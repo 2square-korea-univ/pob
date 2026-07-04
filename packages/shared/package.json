@@ -1,0 +1,9 @@
+{
+  "name": "@haru/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "하루던전 공용 도메인 타입 · 모험 엔진 · 프라이버시 로직 (RN 의존성 없음)",
+  "main": "src/index.ts",
+  "types": "src/index.ts"
+}

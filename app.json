@@ -1,12 +1,13 @@
 {
   "expo": {
-    "name": "pob",
+    "name": "하루던전",
     "slug": "pob",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "pob",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FAF6EC",
     "ios": {
       "icon": "./assets/expo.icon"
     },
@@ -28,7 +29,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#7C6AE8",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }

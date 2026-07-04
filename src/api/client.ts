@@ -1,0 +1,216 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import {
+  AdventureResult,
+  FeedPost,
+  LootItem,
+  PrivacyWarning,
+  ReactionType,
+  UserProfile,
+  WorldArea,
+} from '@/types';
+
+/**
+ * 하루던전 API 클라이언트.
+ * - 베이스 URL은 EXPO_PUBLIC_API_BASE_URL (비밀키는 여기에 절대 넣지 않는다 — LLM 키는 서버 전용)
+ * - 익명 토큰은 AsyncStorage에 보관해 앱 재시작 후에도 같은 모험가로 이어진다.
+ * - 서버가 죽어 있으면 호출부(AppState)가 오프라인 목 모드로 폴백한다.
+ */
+
+const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8787';
+const TOKEN_KEY = 'haru.auth.token';
+const REQUEST_TIMEOUT_MS = 8000;
+
+export class ApiError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+let cachedToken: string | null = null;
+let sessionInFlight: Promise<UserProfile> | null = null;
+
+export async function loadStoredToken(): Promise<string | null> {
+  if (cachedToken) return cachedToken;
+  cachedToken = await AsyncStorage.getItem(TOKEN_KEY);
+  return cachedToken;
+}
+
+async function storeToken(token: string) {
+  cachedToken = token;
+  await AsyncStorage.setItem(TOKEN_KEY, token);
+}
+
+export async function clearToken() {
+  cachedToken = null;
+  await AsyncStorage.removeItem(TOKEN_KEY);
+}
+
+async function request<T>(
+  path: string,
+  options: { method?: string; body?: unknown; auth?: boolean } = {},
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (options.auth !== false) {
+      const token = await loadStoredToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+    const res = await fetch(`${BASE_URL}${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      let code = 'http_error';
+      let message = `요청 실패 (${res.status})`;
+      try {
+        const data = (await res.json()) as { error?: { code?: string; message?: string } };
+        code = data.error?.code ?? code;
+        message = data.error?.message ?? message;
+      } catch {
+        // JSON이 아닌 에러 응답 — 기본 메시지 유지
+      }
+      throw new ApiError(code, message, res.status);
+    }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ── 응답 타입 (서버 계약 — docs/API_SPEC.md) ───────────────────
+
+export interface ProfileDelta {
+  xpGained: number;
+  currencyGained: number;
+  leveledUp?: boolean;
+  level?: number;
+  newTitle?: string | null;
+}
+
+export interface GenerateResponse {
+  adventure: AdventureResult;
+  profileDelta: ProfileDelta;
+  inventoryDelta: { itemId: string; name: string; quantityAdded: number }[];
+  privacyWarnings: PrivacyWarning[];
+  generatedBy: 'mock' | 'claude';
+}
+
+export interface CharacterResponse {
+  profile: UserProfile;
+  recentUnlocks: { name: string; effect: string }[];
+  inventoryPreview: LootItem[];
+  worldProgress: WorldArea[];
+}
+
+// ── 엔드포인트 ─────────────────────────────────────────────────
+
+export const api = {
+  async health() {
+    return request<{ ok: boolean; service: string; version: string }>('/health', { auth: false });
+  },
+
+  /**
+   * 저장된 토큰이 있으면 재사용, 없으면 익명 계정을 만든다.
+   * 단일 비행(single-flight): 동시 호출이 겹쳐도 익명 계정은 하나만 만들어진다.
+   */
+  ensureSession(deviceName?: string): Promise<UserProfile> {
+    if (!sessionInFlight) {
+      sessionInFlight = (async () => {
+        const token = await loadStoredToken();
+        if (token) {
+          try {
+            const me = await request<{ profile: UserProfile }>('/me');
+            return me.profile;
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 401) {
+              await clearToken(); // 만료/유실 → 새 익명 계정
+            } else {
+              throw error;
+            }
+          }
+        }
+        const created = await request<{ token: string; profile: UserProfile }>('/auth/anonymous', {
+          method: 'POST',
+          body: { deviceName },
+          auth: false,
+        });
+        await storeToken(created.token);
+        return created.profile;
+      })().finally(() => {
+        sessionInFlight = null;
+      });
+    }
+    return sessionInFlight;
+  },
+
+  me() {
+    return request<{ profile: UserProfile }>('/me');
+  },
+
+  generateAdventure(input: {
+    rawText: string;
+    moodTags: string[];
+    activityTags?: string[];
+    date: string;
+  }) {
+    return request<GenerateResponse>('/adventures/generate', {
+      method: 'POST',
+      body: { ...input, locale: 'ko-KR' },
+    });
+  },
+
+  listAdventures() {
+    return request<{ adventures: AdventureResult[] }>('/adventures');
+  },
+
+  getAdventure(id: string) {
+    return request<{ adventure: AdventureResult }>(`/adventures/${id}`);
+  },
+
+  saveAdventure(id: string) {
+    return request<{ adventure: AdventureResult; profileDelta: ProfileDelta | null }>(
+      `/adventures/${id}/save`,
+      { method: 'POST' },
+    );
+  },
+
+  shareAdventure(id: string) {
+    return request<{
+      adventure: AdventureResult;
+      post: FeedPost | null;
+      profileDelta: ProfileDelta | null;
+    }>(`/adventures/${id}/share`, { method: 'POST' });
+  },
+
+  feed() {
+    return request<{ posts: FeedPost[] }>('/feed');
+  },
+
+  react(postId: string, type: Exclude<ReactionType, 'comment'>) {
+    return request<{ post: FeedPost }>(`/feed/${postId}/reactions`, {
+      method: 'POST',
+      body: { type },
+    });
+  },
+
+  character() {
+    return request<CharacterResponse>('/character');
+  },
+
+  inventory() {
+    return request<{
+      currency: { stardust: number; memoryStones: number };
+      items: LootItem[];
+      titles: string[];
+    }>('/inventory');
+  },
+};

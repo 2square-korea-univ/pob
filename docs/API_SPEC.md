@@ -1,0 +1,327 @@
+# 하루던전 API 스펙 (API_SPEC)
+
+`server/`(Hono + Drizzle + SQLite)가 제공하는 전체 엔드포인트 계약. 실제 소스: `server/src/app.ts`(라우트), `server/src/auth.ts`(인증), `server/src/errors.ts`(에러 형태). 요청 바디는 서버가 zod로 검증하며, 이 문서의 스키마는 해당 zod 스키마를 그대로 옮긴 것이다.
+
+## 기본 정보
+
+- Base URL: `http://localhost:8787` (dev). 모바일 앱은 `EXPO_PUBLIC_API_BASE_URL`로 설정.
+- 모든 요청/응답 Content-Type: `application/json`.
+- 인증: `Authorization: Bearer <JWT>` 헤더. 인증 필요 엔드포인트는 아래 표의 "인증" 열 참고.
+- 에러 형태 (모든 실패 응답 공통):
+
+```json
+{ "error": { "code": "validation_error", "message": "요청 형식이 올바르지 않아요.", "details": [{ "path": "rawText", "message": "..." }] } }
+```
+
+`details`는 zod 검증 실패 시에만 포함된다. 대표 `code` 값: `validation_error`(400), `invalid_json`(400), `unauthorized`(401), `invalid_token`(401), `not_found`(404), `internal_error`(500).
+
+## 인증 흐름 (익명 → JWT)
+
+1. 클라이언트가 `POST /auth/anonymous`를 호출하면 서버가 새 익명 계정(UUID)을 즉시 생성한다. 로그인/회원가입 화면 없음 — 토큰 자체가 계정 열쇠다.
+2. 계정 생성 직후 `createStarterData()`(`server/src/game/starter.ts`)가 Lv.12 프로필/인벤토리/월드 진행도/시드 모험일지 3건을 채운다. 데모가 첫 화면부터 풍성하도록 하기 위함이며, 실서비스 전환 시 Lv.1 온보딩으로 교체될 자리다.
+3. 서버가 `hono/jwt`로 서명한 JWT(HS256, `sub`=userId, `sid`=sessionId, 30일 만료)를 발급하고, `sessions` 테이블에 `tokenHash`(SHA-256)를 저장한다. 원문 토큰은 저장하지 않는다(향후 무효화/revocation 대비).
+4. 클라이언트는 토큰을 `AsyncStorage`(`src/api/client.ts`)에 저장하고, 이후 모든 인증 필요 요청에 `Authorization: Bearer <token>`을 붙인다.
+5. `requireUser` 미들웨어가 토큰을 검증해 `c.set('userId', payload.sub)`로 신뢰된 userId를 심는다. **클라이언트가 body로 보낸 userId는 절대 신뢰하지 않는다** — 모든 소유권 검사는 JWT의 `sub`만 기준.
+6. 토큰 만료/무효 시 401 `invalid_token` — 클라이언트는 토큰을 지우고 `/auth/anonymous`로 새 계정을 발급받는다(`api.ensureSession()` 참고, `src/api/client.ts`).
+
+익명 계정은 기기/앱 단위이며, 토큰을 잃으면 계정을 복구할 방법이 없다(같은 원리: 새 익명 계정이 새로 생성됨).
+
+## 소유권 규칙
+
+- `entries`(원본 기록)와 `adventures`(모험)는 모두 `userId` 컬럼을 가진다. 조회/저장/공유 시 항상 `row.userId === currentUserId(c)`를 확인하고, 불일치 시 **404**(403이 아님 — 존재 여부 자체를 숨긴다).
+- `feed_posts`는 공개 콘텐츠라 소유자 체크가 없다. 단, sanitize된 필드만 저장되어 있어 원본 유출 경로 자체가 없다(`docs/PRIVACY_AND_SAFETY.md` 참고).
+- `reactions`는 `(postId, userId, type)` 유니크 인덱스로 멱등 추가/삭제.
+
+## 요청 제한 (Rate Limits & Body Size)
+
+남용/폭주 방지를 위한 기본 제한(`server/src/app.ts`의 `DEFAULT_RATE_LIMITS`, `server/src/middleware/rateLimit.ts`). **인메모리 고정 윈도우 구현**이라 단일 프로세스 기준으로만 카운트되며(다중 인스턴스 확장 시 별도 스토어 필요), 서버 재시작 시 카운터가 초기화된다. 테스트/스모크 환경에서는 `rateLimits: false`로 완전히 비활성화할 수 있다(`server/scripts/smoke.ts`, vitest).
+
+| 버킷 | 대상 엔드포인트 | 제한 | 키 기준 |
+| --- | --- | --- | --- |
+| `auth` | `POST /auth/anonymous` | 5분당 10회 | 클라이언트 IP |
+| `generate` | `POST /adventures/generate` | 1분당 8회 | userId(인증 후) |
+| `reaction` | `POST /feed/:postId/reactions` | 1분당 60회 | userId |
+| `comment` | `POST /feed/:postId/comments` | 1분당 20회 | userId |
+
+제한 초과 시 응답 429:
+```json
+{ "error": { "code": "rate_limited", "message": "모험이 너무 빨라요! 잠시 숨을 고르고 다시 시도해 주세요 🌙" } }
+```
+
+요청 본문 크기 제한: `Content-Length`가 64KB(65536바이트)를 초과하면 라우트 진입 전에 413으로 즉시 거부한다.
+```json
+{ "error": { "code": "payload_too_large", "message": "요청이 너무 커요. 조금 줄여서 다시 보내 주세요." } }
+```
+`Content-Length` 헤더가 없는 청크 전송 요청은 이 가드를 우회할 수 있지만, 각 라우트의 zod 필드 길이 제한(예: `rawText.max(2000)`)이 여전히 실질적인 상한선 역할을 한다.
+
+## LLM 프로바이더 & 환경변수
+
+- `LLM_PROVIDER`(`mock` | `claude`, 기본 `mock`)로 전환. `mock`은 `packages/shared`의 결정적 엔진을 사용해 과금이 전혀 없다.
+- `claude` 프로바이더는 `LLM_PROVIDER=claude`와 `ANTHROPIC_API_KEY`가 **둘 다** 설정돼야 활성화된다(`server/src/env.ts`의 `isClaudeEnabled()`). 하나라도 없으면 자동으로 mock으로 동작한다.
+- `ANTHROPIC_MODEL`(기본 `claude-opus-4-8`)로 실제 호출에 사용할 모델명을 지정한다. `LLM_PROVIDER=claude`일 때만 사용되며, 값만 바꾸면 재빌드 없이(서버 재시작만으로) 적용된다.
+- Claude 호출이 실패해도 `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 자동 폴백해 API 응답 자체는 항상 정상적으로 내려간다.
+
+## 엔드포인트
+
+### `GET /health`
+인증: 불필요.
+
+응답 200:
+```json
+{ "ok": true, "service": "haru-dungeon-api", "version": "0.1.0" }
+```
+
+### `POST /auth/anonymous`
+인증: 불필요.
+
+요청 body (전부 optional):
+```json
+{ "deviceName": "iPhone 15" }
+```
+zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})`
+
+응답 201:
+```json
+{
+  "token": "eyJhbGciOi...",
+  "user": { "id": "uuid", "displayName": "이승현", "avatarKey": "🧑‍🎓", "authProvider": "anonymous", "createdAt": "...", "updatedAt": "..." },
+  "profile": { "id": "uuid", "name": "이승현", "level": 12, "stats": [ /* Stat[] */ ], "inventory": [ /* LootItem[] */ ], "worldAreas": [ /* WorldArea[] */ ], "...": "UserProfile 전체" }
+}
+```
+
+### `GET /me`
+인증: 필요.
+
+응답 200: `{ "user": {...}, "profile": UserProfile }` (구조는 `/auth/anonymous`의 `profile`과 동일).
+
+### `PUT /me/profile`
+인증: 필요.
+
+요청 body:
+```json
+{ "displayName": "새이름", "avatarKey": "🧙" }
+```
+zod: `z.object({ displayName: z.string().min(1).max(30).optional(), avatarKey: z.string().max(20).optional() })`
+
+응답 200: `{ "user": {...}, "profile": UserProfile }`
+
+### `POST /entries`
+인증: 필요. rawText는 **작성자 본인만** 이후 조회 가능.
+
+요청 body:
+```json
+{
+  "rawText": "비 맞으면서 출근하고 회의 3개, 저녁엔 헬스장 갔어요",
+  "moodTags": ["workout"],
+  "activityTags": [],
+  "attachmentMetadata": [{ "kind": "photo", "label": "오늘의 순간" }],
+  "date": "2026-07-05",
+  "visibility": "private"
+}
+```
+zod 핵심 제약: `rawText` 1~2000자 필수, `date`는 `yyyy-mm-dd` 정규식, `moodTags`/`activityTags` 최대 10개, `attachmentMetadata` 최대 10개, `visibility`는 `private|friends|public`(기본 `private`).
+
+응답 201:
+```json
+{
+  "entry": { "id": "uuid", "date": "2026-07-05", "rawText": "...", "moodTags": [], "activityTags": [], "attachments": [], "visibility": "private", "privacyStatus": "clean", "createdAt": "..." },
+  "privacyWarnings": [{ "kind": "phone", "message": "..." }]
+}
+```
+
+### `GET /entries`
+인증: 필요. 본인 기록만, `date` 내림차순.
+
+응답 200: `{ "entries": [Entry, ...] }`
+
+### `GET /entries/:id`
+인증: 필요. 타인 소유면 **404**(`not_found`) — 존재 자체를 숨긴다.
+
+응답 200: `{ "entry": Entry }`
+
+### `POST /adventures/generate`
+인증: 필요. 기존 `entryId`를 재사용하거나 새 `rawText`로 즉석 entry를 만든다(둘 중 하나 필수).
+
+요청 body:
+```json
+{
+  "entryId": "uuid (선택)",
+  "rawText": "entryId 없을 때 필수, 1~2000자",
+  "moodTags": [],
+  "activityTags": [],
+  "attachmentMetadata": [],
+  "date": "2026-07-05",
+  "locale": "ko-KR"
+}
+```
+zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(서버 `todayIso()`), `locale`은 리터럴 `ko-KR`만 허용.
+
+동작:
+1. entry 확보(로드 또는 신규 생성) → `detectPrivacyWarnings(rawText)`(서버가 유일한 판정 주체)
+2. `provider.generate(...)` 호출(mock 또는 claude, 아래 "LLM 프로바이더" 섹션 참고)
+3. 출력 검증 후 `adventures` 테이블에 **`isSaved=false, isShared=false`**로 저장 — 아직 확정 안 된 예시 상태
+4. **보상(XP/재화/스탯/인벤토리)은 이 시점에는 적용되지 않는다.** 응답의 `profileDelta`/`inventoryDelta`는 저장/공유 시 반영될 값의 예상치(projection)일 뿐이다.
+
+응답 201:
+```json
+{
+  "adventure": {
+    "id": "uuid", "entryId": "uuid", "date": "2026-07-05",
+    "title": "비의 성채를 통과한 견습 기사",
+    "subtitle": "...", "narrative": ["...", "..."],
+    "statDeltas": [{ "key": "will", "label": "의지", "delta": 3, "tone": "gain" }],
+    "xpGained": 139, "currencyGained": 160,
+    "loot": [{ "id": "wet-cloak", "name": "젖은 망토", "rarity": 1, "icon": "🧥", "quantity": 1, "...": "LootItem" }],
+    "titleBadge": "비를 뚫고 출근한 자",
+    "privacyWarnings": [],
+    "shareCardText": "...", "heroTheme": "rain", "visibility": "private"
+  },
+  "profileDelta": { "xpGained": 139, "currencyGained": 160 },
+  "inventoryDelta": [{ "itemId": "wet-cloak", "name": "젖은 망토", "quantityAdded": 1 }],
+  "privacyWarnings": [],
+  "generatedBy": "mock"
+}
+```
+
+### `GET /adventures`
+인증: 필요. 본인 것 중 **`isSaved=true` 또는 `isShared=true`**만 반환(생성만 하고 버려진 임시 결과는 제외). `date desc, createdAt desc` 정렬.
+
+응답 200: `{ "adventures": [AdventureResult, ...] }`
+
+### `GET /adventures/:id`
+인증: 필요. 타인 소유면 404.
+
+응답 200: `{ "adventure": AdventureResult }`
+
+### `POST /adventures/:id/save`
+인증: 필요. "모험일지에 비공개 저장". 이미 저장돼 있으면 보상 재적용 없이 그대로 반환(`profileDelta: null`).
+
+응답 200(신규 저장):
+```json
+{ "adventure": AdventureResult, "profileDelta": { "xpGained": 139, "currencyGained": 160, "leveledUp": false, "level": 12, "newTitle": "비를 뚫고 출근한 자" }, "inventoryDelta": [InventoryDelta, ...] }
+```
+
+### `POST /adventures/:id/share`
+인증: 필요. 피드에 공개 게시물 생성(`feed_posts`). 최초 저장이 안 된 모험이면 이 시점에 **1회만** 보상 적용 후 `isSaved=true, isShared=true`로 갱신. 이미 저장된 모험을 공유하면 `profileDelta: null`(중복 지급 방지).
+
+동일한 adventure를 다시 공유해도 `feedPosts.adventureId` 유니크 조회로 기존 post를 재사용한다(중복 게시물 방지).
+
+응답 200:
+```json
+{
+  "adventure": AdventureResult,
+  "post": { "id": "uuid", "author": { "name": "이승현", "avatar": "🧑‍🎓", "colorRole": "will" }, "timeAgo": "방금 전", "adventureTitle": "...", "summary": ["...", "...", "..."], "statTags": [{ "label": "의지 +3", "colorRole": "will" }], "lootTags": [{ "label": "젖은 망토", "icon": "🧥" }], "reactions": [{ "type": "blessing", "label": "축복", "count": 1 }, ...], "commentsCount": 0, "imageVariant": "rain", "isMine": true },
+  "profileDelta": { "...": "ProfileDelta 또는 null" },
+  "inventoryDelta": [ "..." ]
+}
+```
+
+### `GET /feed`
+인증: 필요(피드 자체는 공개 콘텐츠지만 라우트는 보호됨). `visibility=public`만, 최신순 50개.
+
+응답 200: `{ "posts": [FeedPost, ...] }` — `summary`/`statTags`/`lootTags`는 항상 sanitize된 판타지 필드만. rawText는 절대 포함되지 않는다(`server/tests/api.test.ts`의 공유 테스트로 검증됨).
+
+### `POST /feed/:postId/reactions`
+인증: 필요.
+
+요청 body: `{ "type": "blessing" | "potion" | "cheer" }`
+
+동작: `(postId, userId, type)` 유니크 인덱스 + `onConflictDoNothing()` — 같은 유저가 같은 타입을 중복 눌러도 카운트가 늘지 않는다(멱등).
+
+응답 200: `{ "post": FeedPost }`
+
+### `DELETE /feed/:postId/reactions/:type`
+인증: 필요. `type`은 URL param(`blessing|potion|cheer`), 아니면 400 `validation_error`.
+
+응답 200: `{ "post": FeedPost }`
+
+### `GET /feed/:postId/comments`
+인증: 필요.
+
+응답 200:
+```json
+{ "comments": [{ "id": "uuid", "body": "...", "author": { "name": "민지", "avatar": "🧙‍♀️" }, "createdAt": "..." }] }
+```
+
+### `POST /feed/:postId/comments`
+인증: 필요. 요청 body: `{ "body": "1~300자" }`. 응답 201: `{ "id": "uuid" }`.
+
+### `GET /character`
+인증: 필요.
+
+응답 200:
+```json
+{
+  "profile": UserProfile,
+  "stats": Stat[],
+  "recentUnlocks": [{ "name": "철벽의 수련자", "effect": "방어력이 +5%" }],
+  "inventoryPreview": LootItem[4개까지],
+  "worldProgress": WorldArea[]
+}
+```
+
+### `GET /inventory`
+인증: 필요.
+
+응답 200:
+```json
+{ "currency": { "stardust": 1240, "memoryStones": 18 }, "items": LootItem[], "titles": string[] }
+```
+
+### `GET /inventory/:itemId`
+인증: 필요. 아이템이 카탈로그(`inventory_items`)에 없으면 404. 소유하지 않은 아이템도 조회는 가능하며 `quantity: 0`으로 응답(도감 상세 뷰용).
+
+응답 200:
+```json
+{ "item": { "id": "wet-cloak", "name": "젖은 망토", "description": "...", "rarity": 1, "icon": "🧥", "quantity": 2, "source": "...", "flavorText": "...", "category": "equipment", "colorRole": "gold" } }
+```
+
+### `GET /world`
+인증: 필요.
+
+응답 200: `{ "areas": WorldArea[] }`
+
+## curl 예시
+
+```bash
+# 1) 익명 계정 발급
+curl -sX POST http://localhost:8787/auth/anonymous \
+  -H 'Content-Type: application/json' -d '{"deviceName":"curl-test"}' | tee /tmp/auth.json
+TOKEN=$(jq -r .token /tmp/auth.json)
+
+# 2) 프로필 확인
+curl -s http://localhost:8787/me -H "Authorization: Bearer $TOKEN"
+
+# 3) 모험 생성 (mock 프로바이더 — 과금 없음)
+curl -sX POST http://localhost:8787/adventures/generate \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"rawText":"비 맞으면서 출근하고 회의 3개, 저녁엔 헬스장 갔어요","date":"2026-07-05"}'
+
+# 4) 저장 (보상 1회 적용)
+curl -sX POST http://localhost:8787/adventures/<adventureId>/save -H "Authorization: Bearer $TOKEN"
+
+# 5) 공유 (피드 게시)
+curl -sX POST http://localhost:8787/adventures/<adventureId>/share -H "Authorization: Bearer $TOKEN"
+
+# 6) 피드 조회
+curl -s http://localhost:8787/feed -H "Authorization: Bearer $TOKEN"
+```
+
+## 인증 확장 계획 (Future Auth Providers)
+
+현재는 `AnonymousAuthProvider`(`server/src/auth.ts`) 하나만 구현되어 있다. 확장은 `AuthProvider` 인터페이스를 구현하는 방식으로 한다:
+
+```ts
+export interface AuthProvider {
+  readonly kind: string;
+  authenticate(db: DB, input: { deviceName?: string }): Promise<{ userId: string; isNew: boolean }>;
+}
+```
+
+향후 프로바이더 추가 시 고려 사항:
+
+- **Apple Sign-In**: `AppleAuthProvider implements AuthProvider` — `input`에 Apple identity token을 추가하고, `authenticate()` 내부에서 Apple JWKS로 검증 후 `users.authProvider = 'apple'`로 기존 계정 매칭(또는 신규 생성). 기존 익명 계정과의 연결(계정 병합)은 별도 `POST /auth/link` 엔드포인트로 설계.
+- **Kakao OAuth**: 동일한 패턴. Kakao access token을 서버가 Kakao API로 검증 후 `authProvider = 'kakao'`.
+- **Better Auth**: Better Auth를 세션/프로바이더 레이어로 앞단에 두고, `requireUser` 미들웨어가 Better Auth 세션에서 `userId`를 읽도록 교체하는 방식도 가능(현재의 순수 JWT는 Better Auth 도입 전까지의 최소 구현).
+- 공통 원칙: `users.authProvider` 컬럼(`server/src/db/schema.ts`)이 이미 프로바이더 종류를 저장하도록 설계되어 있어, 새 프로바이더 추가 시 스키마 변경이 필요 없다. `AnonymousAuthProvider`처럼 `app.ts`에서 `new XxxAuthProvider()`를 라우트에 연결하기만 하면 된다.
+- `issueToken`/`requireUser`(JWT 발급·검증)는 프로바이더와 무관하게 공통으로 재사용된다 — 프로바이더는 "누가 이 userId인지"만 증명하고, 세션 관리는 계속 JWT + `sessions` 테이블이 담당.

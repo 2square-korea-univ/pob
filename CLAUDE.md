@@ -1,1 +1,99 @@
-@AGENTS.md
+# 하루던전 (HaruDungeon) — 프로젝트 컨텍스트
+
+이 문서는 이후 세션에서 이 저장소를 다루는 Claude Code를 위한 영속 컨텍스트입니다. 상세 스펙은 `docs/` 폴더를 참고하세요.
+
+## 앱 컨셉 (한 줄 요약)
+
+AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한(cozy) 판타지 모험 일지로 변환해주는 게이미피케이션 라이프로깅 SNS. 매일이 RPG 모험담이 된다 — 서사, 칭호, 스탯 변화, XP/재화, 전리품 드랍이 따라온다.
+
+감정적 약속: **"별거 아닌 하루도 이야기로 만들 수 있구나."** 지치고 실패하고 게으른 하루도 기억할 가치가 있는 모험으로 대접받아야 한다.
+
+## 제품 원칙 (변경 시 반드시 확인)
+
+1. **기록 부담 최소화** — 한 문장만 써도 만족스러운 결과가 나와야 한다.
+2. **성취만 보상하지 않는다** — 휴식·회복·실패·재도전도 XP/전리품 대상. "회복도 성장입니다."
+3. **비교 아닌 응원 중심 SNS** — 공격적 랭킹/리더보드 금지. 축복·포션·응원 같은 파티(동료) 리액션만.
+4. **원본과 공유 카드는 분리** — raw 기록은 기본 비공개. 공유는 sanitize된 판타지 요약만.
+5. **AI는 진단하지 않는다** — 정신건강 진단 언어 절대 금지. 부드러운 해석만 허용.
+
+카피 톤 상세 규칙은 `docs/PRIVACY_AND_SAFETY.md`와 `docs/PRODUCT_SPEC.md`를 반드시 따를 것. 금지 표현(예: "당신은 우울합니다", "레벨이 낮습니다", "생산성이 부족합니다") 사용 절대 금지.
+
+## 정보 구조
+
+하단 탭 5개: **오늘 / 모험일지 / 피드 / 캐릭터 / 가방**
+주 플로우: 오늘 입력 → "오늘의 모험 생성하기" → 모험 결과 화면(서사/스탯/드랍/칭호) → "피드에 공유"(sanitized) 또는 "비공개 저장"(모험일지로).
+
+## 기술 스택 & 모노레포 구조
+
+2단계(풀스택)부터 3개 워크스페이스로 구성된다:
+
+```
+./                 # 루트 = Expo 모바일 앱 (src/)
+packages/shared/   # 서버·모바일 공용 순수 TS (RN 의존성 금지)
+server/            # Hono API 서버 (Node, 별도 package.json)
+```
+
+- **루트 앱**: Expo SDK 57 + React Native 0.86 + TypeScript strict, Expo Router(`src/app`, `(tabs)` 5탭 + `adventure/[id]`), RN `StyleSheet` + `expo-linear-gradient` + `@expo/vector-icons`, 상태 관리 `src/state/AppState.tsx`(React Context). `src/services/{adventureEngine,privacy}.ts`와 `src/types/index.ts`는 이제 `packages/shared`의 re-export일 뿐이다(실제 로직은 shared에 있음).
+- **packages/shared**: 도메인 타입(`types.ts`), 모험 생성 엔진(`adventureEngine.ts`), 전리품 카탈로그(`loot.ts`), 프라이버시 감지기(`privacy.ts`), 날짜 유틸(`date.ts`). 서버 mock 프로바이더와 모바일 오프라인 폴백/미리보기가 동일 로직을 공유한다.
+- **server**: Hono + `@hono/node-server`, Drizzle ORM + better-sqlite3(`server/data/haru-dungeon.sqlite`, WAL), zod 검증, `hono/jwt` 익명 인증. 전체 계약은 `docs/API_SPEC.md`, 셀프호스팅은 `docs/SELF_HOSTING_MAC_MINI.md` 참고.
+
+## 서버 명령어 (`cd server &&`)
+
+```
+npm install                 # 의존성 설치 (Node >= 20 필요)
+npm run dev                 # tsx watch 개발 서버 (기본 http://localhost:8787)
+npm run build && npm run start:prod   # 프로덕션 빌드/실행
+npm run typecheck           # tsc --noEmit
+npm test                    # vitest (mock 프로바이더만 사용, 과금 없음)
+npm run smoke               # 셀프체크 스모크 테스트 (mock 전용, 과금 없음)
+npm run db:migrate / db:seed / db:backup
+```
+
+## LLM 프로바이더 전환 (mock ↔ claude)
+
+`server/.env`의 `LLM_PROVIDER`로 전환한다. 기본은 `mock`(shared 엔진, API 키 불필요, 과금 없음). `LLM_PROVIDER=claude` + `ANTHROPIC_API_KEY` 둘 다 설정해야 실제 Claude 호출이 활성화되며(`server/src/env.ts`의 `isClaudeEnabled()`), 그렇지 않으면 자동으로 mock으로 동작한다. Claude 호출이 실패해도 `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 폴백해 서비스가 죽지 않는다. 실제 호출에 쓰이는 모델은 `ANTHROPIC_MODEL` env(기본 `claude-opus-4-8`)로 재빌드 없이 바꿀 수 있다.
+
+**라이브 LLM 테스트 금지 규칙**: `RUN_LIVE_LLM_TESTS`는 기본 `false`다. 일반 `npm test`는 mock 프로바이더만 사용하며 절대 과금하지 않는다. 이 값을 임의로 `true`로 바꾸거나 실제 `ANTHROPIC_API_KEY`로 테스트를 돌리지 말 것 — 사용자가 명시적으로 요청했을 때만 예외로 한다.
+
+**왜 서버가 LLM 키를 소유하는가**: `ANTHROPIC_API_KEY`가 클라이언트 번들(`EXPO_PUBLIC_*`)에 들어가면 누구나 추출해 과금을 유발할 수 있으므로, 키는 항상 서버 환경변수에만 존재하고 모바일은 서버 API만 호출한다.
+
+## 프라이버시 강제 (Enforcement)
+
+클라이언트 카피는 안내일 뿐, **실제 강제는 서버가 담당**한다. `packages/shared/src/privacy.ts`의 `detectPrivacyWarnings()`가 유일한 판정 로직이며, 서버(`POST /adventures/generate`)가 저장 직전 이 함수로 경고를 계산해 응답에 싣는다. rawText는 소유자 본인만 조회 가능(타인 요청은 404), 피드에는 sanitize된 판타지 필드만 노출된다. 상세는 `docs/PRIVACY_AND_SAFETY.md`의 "서버 강제(enforcement)" 섹션 참고.
+
+## 코딩 컨벤션
+
+- TypeScript strict 모드 유지, `any` 지양
+- 함수형 컴포넌트만 사용 (클래스 컴포넌트 금지)
+- 스타일은 파일 하단에 `StyleSheet.create(...)`로 배치
+- 컴포넌트 분류: `src/components/{common,adventure,feed,character,inventory}`
+- path alias `@/*` → `src/*`
+- 한국어 UI 카피는 반드시 위 카피 톤 원칙 준수 (docs/PRODUCT_SPEC.md 참고)
+- 새 화면/기능 추가 시 디자인 토큰(`docs/DESIGN_SYSTEM.md`)과 게임 시스템 정의(`docs/GAME_SYSTEM.md`)를 우선 확인하고 임의로 색상/스탯 체계를 만들지 않는다
+
+## 빌드 / 검증 명령 (모바일 앱, 루트에서)
+
+```
+npm install                # 의존성 설치
+npm start                  # Expo dev server
+npm run ios / android / web
+npx tsc --noEmit           # 타입체크
+npm run lint               # 린트
+```
+
+## 핵심 제약 사항
+
+- 원본 raw 기록은 기본 비공개, 공유 콘텐츠는 항상 sanitize를 거쳐야 한다 (주소/회사명/전화번호/실명/의료용어/금융정보 감지)
+- AI 생성 문구에 진단성·비교성·낙인성 표현이 들어가지 않도록 항상 검토
+- 리더보드/공격적 랭킹 UI를 추가하지 않는다
+- 시각 아이덴티티는 cozy fantasy RPG + 모던 SNS 톤 유지 — 다크판타지, 사이버펑크, 유아용 장난감 UI, SaaS 대시보드, 인스타 클론 느낌 금지
+
+## 참고 문서
+
+- `docs/PRODUCT_SPEC.md` — 제품 스펙 (컨셉, 코어 루프, IA, 화면별 스펙, 데이터 모델)
+- `docs/DESIGN_SYSTEM.md` — 디자인 토큰, 타이포그래피, 컴포넌트 인벤토리
+- `docs/GAME_SYSTEM.md` — 스탯/XP/재화/루트/칭호/월드 시스템
+- `docs/PRIVACY_AND_SAFETY.md` — 프라이버시 경계, sanitize 규칙, 경고 카피, 감정 안전 규칙, 서버 강제 섹션
+- `docs/API_SPEC.md` — 서버 API 전체 계약 (엔드포인트, 인증 흐름, 인증 확장 계획)
+- `docs/SELF_HOSTING_MAC_MINI.md` — 맥미니 셀프호스팅(설치/env/백업/Cloudflare Tunnel/launchd)
+- `docs/IMPLEMENTATION_NOTES.md` — 단계별 구현 기록 및 설계 결정, 검증 결과

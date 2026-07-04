@@ -1,0 +1,233 @@
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+
+/**
+ * 하루던전 SQLite 스키마 (Drizzle).
+ *
+ * 포터빌리티 원칙 (미래 Postgres 이전 대비):
+ * - id는 텍스트 UUID
+ * - 날짜/시각은 ISO 문자열 (Postgres timestamptz로 캐스팅 용이)
+ * - 복합 데이터는 *Json 텍스트 컬럼 (Postgres jsonb로 캐스팅 용이)
+ * - boolean은 integer 0/1 (drizzle boolean mode)
+ */
+
+const id = () => text('id').primaryKey();
+const createdAt = () => text('created_at').notNull();
+const updatedAt = () => text('updated_at').notNull();
+
+export const users = sqliteTable('users', {
+  id: id(),
+  displayName: text('display_name').notNull(),
+  avatarKey: text('avatar_key').notNull().default('🧑‍🎓'),
+  authProvider: text('auth_provider').notNull().default('anonymous'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const profiles = sqliteTable('profiles', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  level: integer('level').notNull().default(1),
+  className: text('class_name').notNull().default('탐험가'),
+  streakDays: integer('streak_days').notNull().default(0),
+  xp: integer('xp').notNull().default(0),
+  nextLevelXp: integer('next_level_xp').notNull().default(300),
+  stardust: integer('stardust').notNull().default(0),
+  memoryStones: integer('memory_stones').notNull().default(0),
+  /** Stat[] (shared 타입) */
+  statsJson: text('stats_json').notNull(),
+  /** string[] — 보유 칭호 (최근순) */
+  titlesJson: text('titles_json').notNull().default('[]'),
+  settingsJson: text('settings_json').notNull().default('{}'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const entries = sqliteTable(
+  'entries',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    date: text('date').notNull(), // yyyy-mm-dd
+    /** 원본 기록 — 소유자 외에는 어떤 API로도 노출 금지 */
+    rawText: text('raw_text').notNull(),
+    moodTagsJson: text('mood_tags_json').notNull().default('[]'),
+    activityTagsJson: text('activity_tags_json').notNull().default('[]'),
+    attachmentMetadataJson: text('attachment_metadata_json').notNull().default('[]'),
+    visibility: text('visibility').notNull().default('private'), // private | friends | public
+    privacyStatus: text('privacy_status').notNull().default('clean'), // clean | warned
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('entries_user_date_idx').on(t.userId, t.date)],
+);
+
+export const adventures = sqliteTable(
+  'adventures',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    entryId: text('entry_id')
+      .notNull()
+      .references(() => entries.id),
+    date: text('date').notNull(),
+    title: text('title').notNull(),
+    subtitle: text('subtitle').notNull().default(''),
+    /** string[] — 줄 단위 서사 */
+    narrativeJson: text('narrative_json').notNull(),
+    /** StatDelta[] */
+    statDeltasJson: text('stat_deltas_json').notNull(),
+    xpGained: integer('xp_gained').notNull().default(0),
+    currencyGained: integer('currency_gained').notNull().default(0),
+    /** LootItem[] (shared 타입, 아이콘/색까지 enrich된 상태) */
+    lootJson: text('loot_json').notNull(),
+    titleBadge: text('title_badge').notNull(),
+    /** PrivacyWarning[] */
+    privacyWarningsJson: text('privacy_warnings_json').notNull().default('[]'),
+    shareCardText: text('share_card_text').notNull(),
+    heroTheme: text('hero_theme').notNull().default('dawn'),
+    /** 어떤 프로바이더가 생성했는지 (mock | claude) */
+    generatedBy: text('generated_by').notNull().default('mock'),
+    isSaved: integer('is_saved', { mode: 'boolean' }).notNull().default(false),
+    isShared: integer('is_shared', { mode: 'boolean' }).notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('adventures_user_idx').on(t.userId, t.date)],
+);
+
+export const feedPosts = sqliteTable(
+  'feed_posts',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** 모험 1개당 피드 포스트 1개 (unique). 시드 NPC 포스트는 null — SQLite는 다중 null 허용 */
+    adventureId: text('adventure_id').unique(),
+    authorName: text('author_name').notNull(),
+    authorAvatar: text('author_avatar').notNull().default('🧙'),
+    authorColorRole: text('author_color_role').notNull().default('will'),
+    adventureTitle: text('adventure_title').notNull(),
+    /** string[] — sanitize된 판타지 요약만. rawText 유입 금지 */
+    summaryJson: text('summary_json').notNull(),
+    statTagsJson: text('stat_tags_json').notNull().default('[]'),
+    lootTagsJson: text('loot_tags_json').notNull().default('[]'),
+    imageVariant: text('image_variant').notNull().default('dawn'),
+    visibility: text('visibility').notNull().default('public'),
+    /** 데모 시드용 기본 리액션 수 {blessing,potion,cheer,comment} */
+    seedReactionsJson: text('seed_reactions_json').notNull().default('{}'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('feed_posts_created_idx').on(t.createdAt)],
+);
+
+export const reactions = sqliteTable(
+  'reactions',
+  {
+    id: id(),
+    postId: text('post_id')
+      .notNull()
+      .references(() => feedPosts.id),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    type: text('type').notNull(), // blessing | potion | cheer
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('reactions_unique_idx').on(t.postId, t.userId, t.type)],
+);
+
+export const comments = sqliteTable(
+  'comments',
+  {
+    id: id(),
+    postId: text('post_id')
+      .notNull()
+      .references(() => feedPosts.id),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    body: text('body').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('comments_post_idx').on(t.postId)],
+);
+
+/** 전리품 카탈로그 — shared LOOT_LIBRARY를 시드로 채움 */
+export const inventoryItems = sqliteTable('inventory_items', {
+  id: id(),
+  key: text('key').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull(),
+  rarity: integer('rarity').notNull().default(1),
+  icon: text('icon').notNull(),
+  category: text('category').notNull(), // equipment | consumable | memory | title
+  colorRole: text('color_role').notNull().default('gold'),
+  flavorText: text('flavor_text').notNull(),
+  sourceCondition: text('source_condition').notNull(),
+  createdAt: createdAt(),
+});
+
+export const userInventory = sqliteTable(
+  'user_inventory',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    itemId: text('item_id')
+      .notNull()
+      .references(() => inventoryItems.id),
+    quantity: integer('quantity').notNull().default(1),
+    firstAcquiredAt: text('first_acquired_at').notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('user_inventory_unique_idx').on(t.userId, t.itemId)],
+);
+
+export const worldAreas = sqliteTable('world_areas', {
+  id: id(),
+  key: text('key').notNull().unique(),
+  name: text('name').notNull(),
+  theme: text('theme').notNull(), // castle | mountain | forest | sea
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: createdAt(),
+});
+
+export const userWorldProgress = sqliteTable(
+  'user_world_progress',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    areaId: text('area_id')
+      .notNull()
+      .references(() => worldAreas.id),
+    progress: integer('progress').notNull().default(0),
+    locked: integer('locked', { mode: 'boolean' }).notNull().default(false),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('user_world_unique_idx').on(t.userId, t.areaId)],
+);
+
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    tokenHash: text('token_hash').notNull(),
+    deviceName: text('device_name'),
+    createdAt: createdAt(),
+    expiresAt: text('expires_at').notNull(),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId)],
+);

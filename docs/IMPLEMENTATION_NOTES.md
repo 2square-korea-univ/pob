@@ -1,0 +1,115 @@
+# 구현 노트 (Implementation Notes)
+
+MVP 프로토타입 구현 기록. 2026-07-04 기준.
+
+## 스택 및 구조
+
+- **Expo SDK 57 / React Native 0.86 / TypeScript strict / Expo Router** (`src/app` 디렉토리 convention)
+- 추가 의존성: `expo-linear-gradient`, `@expo/vector-icons`, `eslint` + `eslint-config-expo` (lint 도입 시 자동 설치). 그 외 무거운 의존성 없음.
+- 백엔드/인증/결제/실제 AI API 없음 — 전부 로컬 목(mock).
+
+```
+src/
+  app/                # Expo Router 라우트
+    (tabs)/           # 오늘(index) · journal · feed · character · bag
+    adventure/[id]    # 모험 결과 화면 (모험일지 상세로도 재사용)
+  components/         # common · adventure · feed · character · inventory
+  data/               # loot.ts (전리품 원장) · mockData.ts (시드 데이터)
+  services/           # adventureEngine.ts (목 AI) · privacy.ts (목 개인정보 감지)
+  state/AppState.tsx  # React Context 전역 상태
+  theme/              # colors · typography · spacing
+  types/index.ts      # 도메인 타입 전부
+  utils/date.ts       # 한국어 날짜 포맷
+```
+
+## 주요 설계 결정
+
+1. **목 엔진의 결정성** — `adventureEngine.ts`는 키워드 규칙 + 문자열 해시 시드로 같은 입력에 항상 같은 모험을 만든다. 공개 함수 시그니처(`generateAdventureFromEntry(entry, profile)`)는 미래 LLM 구현과 동일하게 유지 → 이 파일 하나만 교체하면 실제 AI로 전환 가능.
+2. **대표 변환 예시 재현** — 스펙의 캐노니컬 입력("비 맞으면서 출근하고 회의 3개, 저녁엔 헬스장 갔어요")이 제목·서사·스탯(체력+2/의지+3/회복+1/피로도+4)·드랍 4종·칭호까지 스펙과 동일하게 재현되는 것을 스크립트로 검증했다.
+3. **원본/공유 분리** — `pendingAdventure`(생성 직후 미저장 상태)와 저장된 `adventures[]`를 구분. 공유 시 `sanitizeForSharing()`을 거친 판타지 요약만 `FeedPost`가 된다. 프라이버시 경고는 생성 결과 화면에서 부드러운 카피로만 노출.
+4. **일러스트 없이 분위기 만들기** — 저작권 있는 이미지 대신 `HeroScene`(LinearGradient + MaterialCommunityIcons 실루엣 + 비/별 파티클)으로 5가지 테마(rain/sunset/forest/night/dawn)의 풍경을 그린다. 아이템 아이콘은 이모지.
+5. **SDK 57 특이사항** — expo-router 57은 `@react-navigation/*`를 내장(vendored)한다. 커스텀 탭바 타입은 `expo-router/build/react-navigation/bottom-tabs`에서 가져온다. 또한 `eslint-config-expo` 57의 `react-hooks/refs` 규칙 때문에 `useRef(new Animated.Value()).current` 대신 RN의 `useAnimatedValue()`를 사용했다.
+
+## 검증 결과 (실행한 명령)
+
+| 명령 | 결과 |
+| --- | --- |
+| `npx tsc --noEmit` (`npm run typecheck`) | ✅ 통과 (에러 0) |
+| `npm run lint` (`expo lint`) | ✅ 통과 (에러 0 — `react-hooks/refs` 25건 수정 후) |
+| `npx expo export --platform web` | ✅ 번들 성공, 13개 라우트 정적 렌더 성공 |
+| 엔진 검증 스크립트 (esbuild 번들 후 node 실행) | ✅ 15/15 체크 통과 (제목/칭호/스탯 순서/드랍 순서/서사/프라이버시 감지/결정성/'준비·비빔' 오탐 회귀) |
+| 코드 리뷰 (Opus 리뷰어) | ✅ 5건 발견 → 전부 수정: PressableScale 레이아웃 스타일 전달(flex 행 분배), '비 ' 키워드 trim 오탐, 가방 3열 그리드 폭, 스탯 행 flexWrap, 생성 버튼 연타 가드 |
+
+## 알려진 한계 / 가정
+
+- **상태 비영속** — 전부 인메모리. 앱 재시작 시 시드 데이터로 초기화 (MVP 의도).
+- **미디어 첨부는 자리표시** — 실제 사진/영상 선택 없음. 예시 썸네일 2개 고정.
+- **댓글은 목 시트** — 목 댓글 2개 + "응원 남기기" 토스트만.
+- **길드 탭은 안내 카드** — 길드 기능은 컨셉 카드로만 존재.
+- **실명 감지는 휴리스틱** — 성씨 + 호칭 패턴만 감지. 실서비스에서는 NER 필요.
+- **레벨업 없음** — XP는 누적되지만 레벨업 연출은 미구현 (nextLevelXp 초과 시 바만 가득 참).
+- **iOS 시뮬레이터/실기기 확인 미실시** — 이 환경에서는 web 정적 렌더까지만 검증. `npm run ios`로 확인 권장.
+
+## 2단계: 풀스택 (2026-07-05 기준)
+
+MVP 프로토타입(1단계, 전부 로컬 목/인메모리)을 실제 백엔드가 있는 풀스택 구조로 확장했다. 상세 API 계약은 `docs/API_SPEC.md`, 배포는 `docs/SELF_HOSTING_MAC_MINI.md` 참고.
+
+### 이번 단계에서 만든 것
+
+- **`packages/shared`(신규 워크스페이스)** — 1단계에서 `src/services/adventureEngine.ts`, `src/services/privacy.ts`, `src/types/index.ts`에 있던 순수 로직(도메인 타입, 모험 생성 엔진, 전리품 카탈로그, 프라이버시 감지기, 날짜 유틸)을 그대로 옮겼다. 모바일 쪽 원래 파일들은 이제 `export * from '../../packages/shared/src/...'`로 재수출만 한다 — 기존 `@/types`, `@/services/*` import 경로를 깨지 않기 위함.
+- **`server`(신규 워크스페이스)** — Hono API 서버. Drizzle ORM + better-sqlite3로 영속 스토리지, zod로 요청 검증, `hono/jwt` 기반 익명 인증, mock/claude 두 LLM 프로바이더. 라우트 전체는 `server/src/app.ts`.
+- **모바일 연동** — `src/api/client.ts`(fetch 래퍼, AsyncStorage 토큰 보관, 8초 타임아웃)와 `src/state/AppState.tsx`(online/offline 모드 전환, 낙관적 업데이트 후 서버 동기화)를 추가해 화면 코드는 그대로 두고 데이터 소스만 서버로 교체했다.
+
+### 주요 설계 결정
+
+1. **보상은 저장/공유 시점에 적용, 생성 시점 아님** — `POST /adventures/generate`는 미확정 결과(`isSaved=false, isShared=false`)만 만들고 XP/재화/스탯/인벤토리를 건드리지 않는다. `POST /adventures/:id/save` 또는 `/share`에서 처음 저장될 때 한 번만 `applyAdventureRewards()`(`server/src/game/rewards.ts`)가 실행된다. 이렇게 해야 "생성만 해보고 버리는" 탐색적 사용에서 보상이 새지 않는다. 이미 저장된 모험을 다시 save/share하면 `profileDelta: null`로 응답해 중복 지급을 막는다(`server/tests/api.test.ts`의 "저장 시 보상이 1회만 적용된다" 테스트로 검증).
+2. **스타터팩 방식 익명 계정** — 별도 로그인/회원가입 없이 `POST /auth/anonymous` 한 번으로 계정이 생기고, `createStarterData()`(`server/src/game/starter.ts`)가 즉시 Lv.12 프로필 + 인벤토리 8종 + 월드 지역 4개 + 시드 모험일지 3건을 채운다. 첫 실행부터 화면이 비어 보이지 않게 하려는 데모 목적의 선택이며, 실서비스 전환 시 Lv.1 온보딩으로 바꿀 자리로 코드에 주석을 남겨뒀다.
+3. **`seedReactionsJson` 방식** — 피드 게시물의 리액션 카운트를 "실제 reactions 테이블 집계 + seed_reactions_json에 저장된 기본값"의 합으로 계산한다(`server/src/game/serialize.ts`의 `feedPostRowToFeedPost`). NPC 데모 게시물에 그럴듯한 초기 리액션 수(예: 축복 27개)를 주면서도, 실제 유저 리액션은 별도 테이블에 정규화해 멱등 추가/삭제가 가능하게 하는 절충안이다.
+4. **`packages/shared`의 `type: "module"` 이슈 해결** — shared 패키지는 `"type": "module"`, `main`/`types`가 컴파일 안 된 `src/index.ts`를 직접 가리킨다(별도 build 단계 없음). 서버(`tsx`/`esbuild`, ESM)와 모바일(Metro, TS transpile)이 각자의 번들러로 TS 소스를 직접 읽으므로 dist 빌드가 필요 없다. 서버 tsconfig의 `include`에 `../packages/shared/src/**/*.ts`를 명시적으로 추가해 타입체크 범위에 포함시켰다.
+5. **expo-router 57 vendored react-navigation** — 1단계부터 있던 이슈지만 이번 단계에서도 유효: expo-router 57은 `@react-navigation/*`를 내장(vendored)하므로 커스텀 탭바 타입은 `expo-router/build/react-navigation/bottom-tabs`에서 가져와야 하고, 별도로 `@react-navigation/*`를 설치하면 버전 충돌이 난다.
+
+### 검증 결과
+
+| 영역 | 명령 | 결과 |
+| --- | --- | --- |
+| 서버 | `npm run typecheck` (`tsc --noEmit`) | ✅ 통과 |
+| 서버 | `npm test` (vitest) | ✅ 19/19 통과 (`api.test.ts`, `privacy.test.ts`, `provider.test.ts`) — mock 프로바이더만 사용, 과금 없음 |
+| 서버 | `npm run db:migrate` + `npm run db:seed` | ✅ 마이그레이션 적용 + NPC 피드 시드 성공 |
+| 서버 | `curl` 스모크: `/health`, `/auth/anonymous`, `/adventures/generate`(mock), `/adventures/:id/share`, `/feed`, `/character` | ✅ 전부 기대한 형태로 응답 |
+| 모바일 | `npx tsc --noEmit` | ✅ 통과 |
+| 모바일 | `npm run lint` (`expo lint`) | ✅ 통과 |
+| 모바일 | `npx expo export --platform web` | ✅ 웹 번들 성공 |
+| 리뷰 | Opus 리뷰어 (보안/동시성 집중) | ✅ 6건 발견 → 전부 수정: ①save/share 원자적 플립 + `feed_posts.adventureId` unique로 더블탭 이중 보상/포스트 중복 차단(동시성 회귀 테스트 추가, vitest 20/20) ②보상 적용을 better-sqlite3 동기 트랜잭션으로 감싸 lost-update 방지 ③connecting 중 생성도 서버 우선(+single-flight ensureSession) ④401 시 익명 세션 1회 재발급 ⑤낙관적 피드 포스트를 서버 포스트로 교체 ⑥LLM 폴백 로그에 에러 메시지만 기록 |
+
+### 한계
+
+- **오프라인 모드는 자동 재동기화가 없다** — `AppState.tsx`가 서버 연결 실패 시 로컬 목 데이터 + `packages/shared` 엔진으로 데모를 이어가지만, 이후 서버가 다시 살아나도 자동으로 온라인 모드로 전환하거나 오프라인 중 만든 데이터를 서버에 병합하지 않는다(앱 재시작 시에만 재시도).
+- **단일 서버 · 단일 SQLite** — 수평 확장이나 다중 인스턴스 동시 쓰기를 고려하지 않은 구조. 맥미니 1대 셀프호스팅 전제.
+- **익명 계정은 토큰 분실 시 복구 불가** — 이메일/전화번호 등 복구 수단이 없어, `AsyncStorage`가 지워지면(앱 재설치 등) 새 익명 계정으로 시작한다. `docs/API_SPEC.md`의 "인증 확장 계획"이 향후 해결 방향.
+- **미디어 업로드 미구현** — `attachmentMetadata`는 스키마상 받지만 실제 파일 업로드/스토리지 연동은 없다(자리표시 메타데이터만).
+- **댓글 UI는 목 시트 유지** — 서버에 `/feed/:postId/comments` GET/POST는 구현됐지만, 모바일 화면은 여전히 1단계의 목 바텀시트를 사용한다(연동 예정).
+
+## RC0 하드닝 (2026-07-05)
+
+프로덕션 배포 전 안정성/보안 강화 라운드. 신규 기능 추가가 아니라 기존 서버의 견고성을 높이는 데 집중했다.
+
+### 이번 라운드에서 하드닝한 것
+
+1. **env/model 분리** — `ANTHROPIC_MODEL`(기본 `claude-opus-4-8`) env var를 신규 추가(`server/src/env.ts`). `LLM_PROVIDER=claude`일 때만 사용되며, 값만 바꾸면 재빌드 없이 서버 재시작만으로 모델 전환이 가능하다.
+2. **프로덕션 안전장치** — `NODE_ENV=production`에서 `JWT_SECRET`이 기본값(`dev-secret-change-me`)이면 `process.exit(1)`로 기동 자체를 막는다(경고에서 하드 실패로 격상). `CORS_ORIGIN=*`인 채로 프로덕션에서 뜨면 강한 경고 로그를 남긴다.
+3. **레이트 리밋** — 인메모리 고정 윈도우 리미터(`server/src/middleware/rateLimit.ts`) 추가. `auth`(IP당 5분 10회), `generate`(유저당 1분 8회), `reaction`(유저당 1분 60회), `comment`(유저당 1분 20회) 4개 버킷. 초과 시 429 `rate_limited`. 단일 프로세스 전제(다중 인스턴스 확장 시 별도 스토어 필요), 테스트/스모크에서는 `rateLimits: false`로 끌 수 있다.
+4. **요청 본문 크기 제한** — `Content-Length` 64KB 초과 요청을 라우트 진입 전에 413 `payload_too_large`로 조기 차단(`server/src/app.ts`). `Content-Length` 없는 청크 전송은 각 라우트의 zod 필드 길이 제한(`rawText.max(2000)` 등)이 최종 상한 역할을 계속한다.
+5. **SQLite `busy_timeout`** — `busy_timeout = 5000`(5초) pragma 추가(`server/src/db/index.ts`). 기존 `journal_mode = WAL` + `foreign_keys = ON`에 이어, 동시 쓰기 충돌 시 즉시 `SQLITE_BUSY`로 실패하지 않고 잠시 대기 후 재시도하게 한다.
+6. **셀프체크 스모크 테스트** — `npm run smoke`(`server/scripts/smoke.ts`) 신규 추가. 임시 sqlite 파일 + mock 프로바이더만 사용(과금 없음)해 21단계로 헬스체크 → 인증 → entry/모험 생성 → 저장(중복 시도 포함, 이중 보상 없음 검증) → 공유(중복 시도 포함, 피드 포스트 중복 생성 없음 검증) → 피드 rawText/민감정보 미노출 검증 → 리액션 → 캐릭터/인벤토리까지 실제 HTTP 요청으로 확인한다.
+7. **FallbackProvider 테스트 추가** — `server/tests/fallback.test.ts`로 Claude 프로바이더 실패 시 mock으로 자동 폴백하는 경로를 회귀 테스트에 포함(`server/src/llm/index.ts`).
+8. **백업 파일명 수정** — `npm run db:backup`(`server/src/db/backup.ts`)이 실제로 `<DB 파일과 같은 디렉터리>/backups/haru-dungeon-YYYYMMDD-HHmmss.sqlite`에 저장되는 것을 확인/정리. better-sqlite3의 온라인 백업 API로 WAL 중에도 안전하게 스냅샷을 뜬다.
+9. **피드 빈 상태** — 피드에 게시물이 없을 때 "아직 피드에 모험이 없어요.\n첫 모험을 공유해 볼까요?" 안내 카피 추가(`src/app/(tabs)/feed.tsx`). 빈 화면이 아니라 다음 행동을 유도하는 부드러운 카피로 처리.
+10. **`.env.example` 2종 + `.env` git-ignore** — 루트 `.env.example`(모바일, `EXPO_PUBLIC_API_BASE_URL` + 기기별 값 안내 주석)과 `server/.env.example`(서버, 전체 env var 설명 주석 포함) 신규 추가. 루트 `.gitignore`에 `.env`/`.env*.local`(단 `.env.example`은 예외) 규칙 추가로 실수 커밋을 방지.
+
+### 검증 결과
+
+| 명령 | 결과 |
+| --- | --- |
+| `cd server && npm run typecheck` | ✅ 통과 (에러 0) |
+| `cd server && npm test` | ✅ 23/23 통과 (`api.test.ts`, `privacy.test.ts`, `provider.test.ts`, `fallback.test.ts`, `rateLimit.test.ts`) — mock 프로바이더만 사용, 과금 없음 |
+| `cd server && npm run smoke` | ✅ 21/21 단계 통과 — 임시 sqlite, mock 프로바이더, 과금 없음. 중복 저장/공유 시 이중 보상 없음과 피드 응답에 rawText/민감정보 문자열이 전혀 없음을 별도 검증 |

@@ -31,7 +31,9 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
 .env*.local
+!.env.example
 
 # typescript
 *.tsbuildinfo
@@ -41,3 +43,8 @@ example
 # generated native folders
 /ios
 /android
+
+# 하루던전 서버 (비밀키/DB는 절대 커밋 금지)
+server/.env
+server/data/
+server/dist/

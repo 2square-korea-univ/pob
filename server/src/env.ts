@@ -1,0 +1,65 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+/**
+ * 환경변수 검증.
+ * - 기본값은 전부 "과금 없는 로컬 데모"를 향한다: mock 프로바이더, 로컬 SQLite.
+ * - ANTHROPIC_API_KEY는 서버에만 존재한다. 클라이언트로 내려보내는 코드는 금지.
+ */
+const envSchema = z.object({
+  LLM_PROVIDER: z.enum(['mock', 'claude']).default('mock'),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  ANTHROPIC_MODEL: z.string().default('claude-opus-4-8'),
+  RUN_LIVE_LLM_TESTS: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true'),
+  JWT_SECRET: z.string().min(8).default('dev-secret-change-me'),
+  DATABASE_URL: z.string().default('file:./data/haru-dungeon.sqlite'),
+  PORT: z.coerce.number().default(8787),
+  CORS_ORIGIN: z.string().default('*'),
+  // TRUST_PROXY는 리버스 프록시(Cloudflare Tunnel 등) 뒤에서만 켤 것 —
+  // 포트가 직접 노출된 환경에서 켜면 헤더 스푸핑으로 rate limit 우회 가능.
+  TRUST_PROXY: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true'),
+  NODE_ENV: z.string().default('development'),
+});
+
+export const env = envSchema.parse(process.env);
+
+/** Claude 프로바이더 사용 가능 여부 — 명시적 env 플래그 + API 키 둘 다 필요 */
+export function isClaudeEnabled(): boolean {
+  return env.LLM_PROVIDER === 'claude' && !!env.ANTHROPIC_API_KEY;
+}
+
+if (env.LLM_PROVIDER === 'claude' && !env.ANTHROPIC_API_KEY) {
+  console.warn(
+    '[env] LLM_PROVIDER=claude 이지만 ANTHROPIC_API_KEY가 없어 mock 프로바이더로 동작합니다.',
+  );
+}
+
+// 테스트(vitest)에서는 NODE_ENV가 'test'거나 미설정일 수 있다 — 아래 프로덕션 전용 검증은
+// 절대 테스트 실행 경로에 영향을 주면 안 된다.
+const isProduction = env.NODE_ENV === 'production';
+
+if (env.JWT_SECRET === 'dev-secret-change-me') {
+  if (isProduction) {
+    // 프로덕션에서 기본 시크릿은 심각한 보안 취약점 — 하드 실패로 기동을 막는다.
+    console.error(
+      '[env] 치명적 오류: 프로덕션에서 기본 JWT_SECRET(dev-secret-change-me)을 사용할 수 없습니다. ' +
+        '.env의 JWT_SECRET을 무작위 값으로 교체해 주세요 (예: openssl rand -hex 32).',
+    );
+    process.exit(1);
+  } else {
+    console.warn('[env] 개발용 기본 JWT_SECRET을 사용 중입니다. 프로덕션 배포 전 반드시 교체하세요.');
+  }
+}
+
+if (isProduction && env.CORS_ORIGIN === '*') {
+  console.warn(
+    '[env] 경고: 프로덕션에서 CORS_ORIGIN=*(전체 허용) 상태입니다. ' +
+      'Cloudflare Tunnel 도메인 등 실제 클라이언트 출처로 반드시 제한하는 것을 강력히 권장합니다.',
+  );
+}

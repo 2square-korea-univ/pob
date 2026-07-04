@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `feed_posts_adventure_id_unique` ON `feed_posts` (`adventure_id`);

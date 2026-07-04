@@ -1,0 +1,58 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+
+import { env } from '../env.js';
+import { ADVENTURE_SYSTEM_PROMPT, buildUserPrompt } from './prompts/adventureGenerationPrompt.js';
+import {
+  AdventureGenerationInput,
+  AdventureGenerationOutput,
+  AdventureGenerationProvider,
+  adventureGenerationOutputSchema,
+} from './provider.js';
+
+/**
+ * ClaudeAdventureProvider — 서버 전용 실 LLM 프로바이더.
+ *
+ * 안전 규칙:
+ * - 기본 비활성. LLM_PROVIDER=claude + ANTHROPIC_API_KEY가 있을 때만 인스턴스화된다.
+ * - API 키는 서버 환경변수에서만 읽는다. 클라이언트로 절대 전달하지 않는다.
+ * - 구조화 출력(output_config.format + zod)으로 응답을 강제하고, 저장 전에 스키마 검증한다.
+ * - 실패 시 상위(createProvider의 FallbackProvider)에서 mock으로 폴백한다.
+ */
+export class ClaudeAdventureProvider implements AdventureGenerationProvider {
+  readonly name = 'claude' as const;
+  private client: Anthropic;
+
+  constructor(apiKey: string) {
+    this.client = new Anthropic({ apiKey });
+  }
+
+  async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
+    const response = await this.client.messages.parse({
+      model: env.ANTHROPIC_MODEL,
+      max_tokens: 4096,
+      thinking: { type: 'adaptive' },
+      system: [
+        {
+          type: 'text',
+          text: ADVENTURE_SYSTEM_PROMPT,
+          // 시스템 프롬프트는 고정 — 프롬프트 캐시로 반복 호출 비용을 줄인다
+          cache_control: { type: 'ephemeral' },
+        },
+      ],
+      messages: [{ role: 'user', content: buildUserPrompt(input) }],
+      output_config: {
+        format: zodOutputFormat(adventureGenerationOutputSchema),
+      },
+    });
+
+    if (response.stop_reason === 'refusal') {
+      throw new Error('Claude가 요청을 거절했습니다 (stop_reason: refusal)');
+    }
+    if (!response.parsed_output) {
+      throw new Error('Claude 구조화 출력 파싱 실패');
+    }
+    // parse()가 이미 스키마 검증을 하지만, 저장 직전 한 번 더 명시적으로 검증한다.
+    return adventureGenerationOutputSchema.parse(response.parsed_output);
+  }
+}

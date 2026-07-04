@@ -1,0 +1,145 @@
+import { and, eq, sql } from 'drizzle-orm';
+import crypto from 'node:crypto';
+
+import type { AdventureResult, Stat } from '../../../packages/shared/src/index.js';
+import type { DB } from '../db/index.js';
+import { profiles, userInventory, userWorldProgress } from '../db/schema.js';
+
+/**
+ * 모험 보상 적용 — 저장/공유 시점에 한 번만 실행된다 (생성 시점 아님).
+ * 규칙: 레벨업은 XP overflow 이월, 스탯은 0~100 클램프, 피로도는 영구 스탯이 아니므로 미반영.
+ */
+
+export interface ProfileDelta {
+  xpGained: number;
+  currencyGained: number;
+  leveledUp: boolean;
+  level: number;
+  newTitle: string | null;
+}
+
+export interface InventoryDelta {
+  itemId: string;
+  name: string;
+  quantityAdded: number;
+}
+
+/** heroTheme → 진행도가 오르는 월드 지역 */
+const THEME_TO_AREA: Record<string, string> = {
+  rain: 'iron-castle',
+  night: 'iron-castle',
+  sunset: 'training-mountains',
+  dawn: 'training-mountains',
+  forest: 'moonsleep-forest',
+};
+
+/**
+ * better-sqlite3 동기 트랜잭션으로 전체를 감싼다 — 동시 저장 요청이 인터리빙되어도
+ * read-modify-write가 원자적으로 실행된다 (리뷰 지적: lost-update 방지).
+ */
+export function applyAdventureRewards(
+  db: DB,
+  userId: string,
+  adventure: AdventureResult,
+): { profileDelta: ProfileDelta; inventoryDelta: InventoryDelta[] } {
+  return db.transaction((tx) => applyRewardsInTx(tx, userId, adventure));
+}
+
+type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
+
+function applyRewardsInTx(
+  db: Tx,
+  userId: string,
+  adventure: AdventureResult,
+): { profileDelta: ProfileDelta; inventoryDelta: InventoryDelta[] } {
+  const now = new Date().toISOString();
+  const profile = db.select().from(profiles).where(eq(profiles.userId, userId)).get();
+  if (!profile) throw new Error(`profile not found: ${userId}`);
+
+  // XP / 레벨업
+  let xp = profile.xp + adventure.xpGained;
+  let level = profile.level;
+  let nextLevelXp = profile.nextLevelXp;
+  let leveledUp = false;
+  while (xp >= nextLevelXp) {
+    xp -= nextLevelXp;
+    level += 1;
+    nextLevelXp = Math.round(nextLevelXp * 1.15);
+    leveledUp = true;
+  }
+
+  // 스탯 반영 (피로도 제외, 0~100 클램프)
+  const stats = JSON.parse(profile.statsJson) as Stat[];
+  for (const delta of adventure.statDeltas) {
+    if (delta.key === 'fatigue') continue;
+    const stat = stats.find((s) => s.key === delta.key);
+    if (stat) stat.value = Math.max(0, Math.min(100, stat.value + delta.delta));
+  }
+
+  // 칭호
+  const titles = JSON.parse(profile.titlesJson) as string[];
+  let newTitle: string | null = null;
+  if (adventure.titleBadge && !titles.includes(adventure.titleBadge)) {
+    titles.unshift(adventure.titleBadge);
+    newTitle = adventure.titleBadge;
+  }
+
+  db.update(profiles)
+    .set({
+      xp,
+      level,
+      nextLevelXp,
+      stardust: profile.stardust + adventure.currencyGained,
+      statsJson: JSON.stringify(stats),
+      titlesJson: JSON.stringify(titles),
+      updatedAt: now,
+    })
+    .where(eq(profiles.userId, userId))
+    .run();
+
+  // 인벤토리 upsert
+  const inventoryDelta: InventoryDelta[] = [];
+  for (const item of adventure.loot) {
+    const existing = db
+      .select()
+      .from(userInventory)
+      .where(and(eq(userInventory.userId, userId), eq(userInventory.itemId, item.id)))
+      .get();
+    if (existing) {
+      db.update(userInventory)
+        .set({ quantity: existing.quantity + item.quantity, updatedAt: now })
+        .where(eq(userInventory.id, existing.id))
+        .run();
+    } else {
+      db.insert(userInventory).values({
+        id: crypto.randomUUID(),
+        userId,
+        itemId: item.id,
+        quantity: item.quantity,
+        firstAcquiredAt: now,
+        updatedAt: now,
+      }).run();
+    }
+    inventoryDelta.push({ itemId: item.id, name: item.name, quantityAdded: item.quantity });
+  }
+
+  // 월드 진행도 +2
+  const areaId = THEME_TO_AREA[adventure.heroTheme];
+  if (areaId) {
+    db.update(userWorldProgress)
+      .set({ progress: sql`min(100, ${userWorldProgress.progress} + 2)`, updatedAt: now })
+      .where(and(eq(userWorldProgress.userId, userId), eq(userWorldProgress.areaId, areaId)))
+      .run();
+  }
+
+  return {
+    profileDelta: {
+      xpGained: adventure.xpGained,
+      currencyGained: adventure.currencyGained,
+      leveledUp,
+      level,
+      newTitle,
+    },
+    inventoryDelta,
+  };
+}

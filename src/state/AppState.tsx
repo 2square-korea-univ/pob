@@ -1,0 +1,354 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+
+import { api, ApiError, clearToken } from '@/api/client';
+import { INITIAL_PROFILE, SEED_ADVENTURES, SEED_FEED_POSTS } from '@/data/mockData';
+import { generateAdventureFromEntry } from '@/services/adventureEngine';
+import { sanitizeForSharing } from '@/services/privacy';
+import { AdventureResult, DailyEntry, FeedPost, ReactionType, UserProfile } from '@/types';
+import { todayIso } from '@/utils/date';
+
+/**
+ * 전역 상태 — 서버 연동 + 오프라인 폴백.
+ *
+ * 동작 모드:
+ * - online : 하루던전 API 서버가 데이터의 진실 공급원. 생성/저장/공유/리액션이 서버로 간다.
+ * - offline: 서버에 닿지 못하면 로컬 목 데이터 + 공용 엔진으로 데모가 계속 굴러간다.
+ *
+ * LLM API 키는 어느 모드에서도 앱에 존재하지 않는다 — 생성은 항상 서버(또는 로컬 목 엔진).
+ */
+
+export type ConnectionMode = 'connecting' | 'online' | 'offline';
+
+interface AppState {
+  mode: ConnectionMode;
+  profile: UserProfile;
+  adventures: AdventureResult[];
+  feedPosts: FeedPost[];
+  /** 방금 생성되어 아직 저장/공유되지 않은 결과 */
+  pendingAdventure: AdventureResult | null;
+  toast: string | null;
+
+  generateAdventure: (
+    rawText: string,
+    moodTagIds: string[],
+    attachmentCount: number,
+  ) => Promise<AdventureResult>;
+  findAdventure: (id: string) => AdventureResult | undefined;
+  savePrivate: (id: string) => void;
+  shareToFeed: (id: string) => void;
+  reactToPost: (postId: string, type: ReactionType) => void;
+  showToast: (message: string) => void;
+  dismissToast: () => void;
+}
+
+const AppStateContext = createContext<AppState | null>(null);
+
+export function AppStateProvider({ children }: { children: React.ReactNode }) {
+  const [mode, setMode] = useState<ConnectionMode>('connecting');
+  const [profile, setProfile] = useState<UserProfile>(INITIAL_PROFILE);
+  const [adventures, setAdventures] = useState<AdventureResult[]>(SEED_ADVENTURES);
+  const [feedPosts, setFeedPosts] = useState<FeedPost[]>(SEED_FEED_POSTS);
+  const [pendingAdventure, setPendingAdventure] = useState<AdventureResult | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const entryCounter = useRef(0);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** pending 결과의 출처 — 서버 생성이면 save/share도 서버로 보낸다 */
+  const pendingSource = useRef<'server' | 'local'>('local');
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(message);
+    toastTimer.current = setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(null);
+  }, []);
+
+  // ── 부트스트랩: 익명 세션 → 서버 데이터 로드, 실패 시 오프라인 목 모드 ──
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const serverProfile = await api.ensureSession();
+        const [advRes, feedRes] = await Promise.all([api.listAdventures(), api.feed()]);
+        if (cancelled) return;
+        setProfile(serverProfile);
+        setAdventures(advRes.adventures);
+        setFeedPosts(feedRes.posts);
+        setMode('online');
+      } catch {
+        if (cancelled) return;
+        setMode('offline');
+        showToast('서버와 연결하지 못했어요. 오프라인 모험 모드로 계속해요 🏕️');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showToast]);
+
+  const refreshFromServer = useCallback(async () => {
+    try {
+      const [me, advRes, feedRes] = await Promise.all([
+        api.me(),
+        api.listAdventures(),
+        api.feed(),
+      ]);
+      setProfile(me.profile);
+      setAdventures(advRes.adventures);
+      setFeedPosts(feedRes.posts);
+    } catch {
+      // 새로고침 실패는 치명적이지 않다 — 화면의 낙관적 상태 유지
+    }
+  }, []);
+
+  // ── 로컬(오프라인) 생성 경로 — 공용 엔진 사용 ─────────────────
+  const generateLocally = useCallback(
+    (rawText: string, moodTagIds: string[], attachmentCount: number): AdventureResult => {
+      entryCounter.current += 1;
+      const entry: DailyEntry = {
+        id: `entry-${Date.now()}-${entryCounter.current}`,
+        date: todayIso(),
+        rawText,
+        moodTags: moodTagIds,
+        activityTags: [],
+        attachments: Array.from({ length: attachmentCount }, (_, i) => ({
+          id: `att-${i}`,
+          kind: i === 1 ? 'video' : 'photo',
+          label: '오늘의 순간',
+        })),
+        visibility: 'private',
+        createdAt: new Date().toISOString(),
+      };
+      return generateAdventureFromEntry(entry, profile);
+    },
+    [profile],
+  );
+
+  const generateAdventure = useCallback(
+    async (rawText: string, moodTagIds: string[], attachmentCount: number) => {
+      const generateOnServer = async () => {
+        await api.ensureSession(); // connecting 중이어도 세션을 보장 (single-flight라 중복 계정 없음)
+        const res = await api.generateAdventure({
+          rawText,
+          moodTags: moodTagIds,
+          date: todayIso(),
+        });
+        pendingSource.current = 'server';
+        setPendingAdventure(res.adventure);
+        setMode('online');
+        return res.adventure;
+      };
+
+      // connecting(부트스트랩 중)도 서버 우선 — 성공하면 그대로 online 승격
+      if (mode !== 'offline') {
+        try {
+          return await generateOnServer();
+        } catch (error) {
+          // 세션 유실(서버 재시드/토큰 만료) → 새 익명 세션으로 1회 재시도
+          if (error instanceof ApiError && error.status === 401) {
+            try {
+              await clearToken();
+              return await generateOnServer();
+            } catch {
+              // 재시도도 실패 → 아래 오프라인 폴백
+            }
+          } else if (error instanceof ApiError && error.status < 500) {
+            throw error; // 검증 오류 등 — 사용자에게 그대로 전달
+          }
+          setMode('offline');
+          showToast('서버가 잠시 자리를 비웠어요. 오프라인으로 모험을 만들었어요 🏕️');
+        }
+      }
+      const result = generateLocally(rawText, moodTagIds, attachmentCount);
+      pendingSource.current = 'local';
+      setPendingAdventure(result);
+      return result;
+    },
+    [mode, generateLocally, showToast],
+  );
+
+  const findAdventure = useCallback(
+    (id: string) => {
+      if (pendingAdventure?.id === id) return pendingAdventure;
+      return adventures.find((a) => a.id === id);
+    },
+    [pendingAdventure, adventures],
+  );
+
+  /** 오프라인 전용 — 보상을 로컬 프로필에 합산 */
+  const applyRewardsLocally = useCallback((result: AdventureResult) => {
+    setProfile((prev) => {
+      const inventory = [...prev.inventory];
+      for (const item of result.loot) {
+        const existing = inventory.findIndex((i) => i.id === item.id);
+        if (existing >= 0) {
+          inventory[existing] = {
+            ...inventory[existing],
+            quantity: inventory[existing].quantity + item.quantity,
+          };
+        } else {
+          inventory.push(item);
+        }
+      }
+      const titles = prev.titles.includes(result.titleBadge)
+        ? prev.titles
+        : [result.titleBadge, ...prev.titles];
+      return {
+        ...prev,
+        xp: prev.xp + result.xpGained,
+        stardust: prev.stardust + result.currencyGained,
+        inventory,
+        titles,
+      };
+    });
+  }, []);
+
+  const savePrivate = useCallback(
+    (id: string) => {
+      const result = pendingAdventure?.id === id ? pendingAdventure : null;
+      if (!result) return;
+      // 낙관적 로컬 반영 → 화면은 즉시 이동
+      setAdventures((prev) => [{ ...result, visibility: 'private' }, ...prev]);
+      setPendingAdventure(null);
+      showToast('모험일지에 소중히 보관했어요 📖');
+
+      if (pendingSource.current === 'server') {
+        api
+          .saveAdventure(id)
+          .then((res) => {
+            if (res.profileDelta?.leveledUp) {
+              showToast(`레벨 업! Lv.${res.profileDelta.level} 달성 ✨`);
+            }
+            return refreshFromServer();
+          })
+          .catch(() => showToast('저장이 서버에 닿지 못했어요. 나중에 다시 시도돼요.'));
+      } else {
+        applyRewardsLocally(result);
+      }
+    },
+    [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast],
+  );
+
+  const shareToFeed = useCallback(
+    (id: string) => {
+      const result =
+        pendingAdventure?.id === id ? pendingAdventure : adventures.find((a) => a.id === id);
+      if (!result) return;
+      const safe = sanitizeForSharing(result);
+
+      // 낙관적 로컬 포스트 — 서버 응답이 오면 실제 포스트로 교체된다
+      const optimisticPost: FeedPost = {
+        id: `post-${safe.id}`,
+        author: { name: profile.name, avatar: profile.avatar, colorRole: 'will' },
+        timeAgo: '방금 전',
+        adventureTitle: safe.title,
+        summary: safe.narrative.slice(0, 3),
+        statTags: safe.statDeltas
+          .filter((d) => d.tone !== 'effort')
+          .slice(0, 2)
+          .map((d) => ({ label: `${d.label} +${d.delta}`, colorRole: 'will' as const })),
+        lootTags: safe.loot.slice(0, 1).map((l) => ({ label: l.name, icon: l.icon })),
+        reactions: [
+          { type: 'blessing', label: '축복', count: 0 },
+          { type: 'potion', label: '포션', count: 0 },
+          { type: 'cheer', label: '응원', count: 1 },
+        ],
+        commentsCount: 0,
+        imageVariant: safe.heroTheme,
+        isMine: true,
+      };
+      setFeedPosts((prev) => [optimisticPost, ...prev.filter((p) => p.id !== optimisticPost.id)]);
+      if (pendingAdventure?.id === id) {
+        setAdventures((prev) => [{ ...safe }, ...prev]);
+        setPendingAdventure(null);
+      } else {
+        setAdventures((prev) =>
+          prev.map((a) => (a.id === id ? { ...a, visibility: 'shared' } : a)),
+        );
+      }
+      showToast('모험이 피드에 공유되었어요 ✨');
+
+      if (pendingSource.current === 'server' || mode === 'online') {
+        api
+          .shareAdventure(id)
+          .then((res) => {
+            // 낙관적 포스트 → 서버의 실제 포스트로 교체 (id가 달라 리액션이 유실되지 않도록)
+            if (res.post) {
+              const serverPost = { ...res.post, isMine: true };
+              setFeedPosts((prev) =>
+                prev.map((p) => (p.id === optimisticPost.id ? serverPost : p)),
+              );
+            }
+            return refreshFromServer();
+          })
+          .catch(() => showToast('공유가 서버에 닿지 못했어요. 나중에 다시 시도돼요.'));
+      } else {
+        applyRewardsLocally(result);
+      }
+    },
+    [pendingAdventure, adventures, profile, mode, applyRewardsLocally, refreshFromServer, showToast],
+  );
+
+  const reactToPost = useCallback(
+    (postId: string, type: ReactionType) => {
+      // 낙관적 증가
+      setFeedPosts((prev) =>
+        prev.map((post) =>
+          post.id === postId
+            ? {
+                ...post,
+                reactions: post.reactions.map((r) =>
+                  r.type === type ? { ...r, count: r.count + 1 } : r,
+                ),
+              }
+            : post,
+        ),
+      );
+      if (mode === 'online' && type !== 'comment') {
+        api.react(postId, type).catch(() => {
+          // 실패해도 데모 UX를 깨지 않는다 — 다음 새로고침에서 서버 값으로 수렴
+        });
+      }
+    },
+    [mode],
+  );
+
+  const value = useMemo<AppState>(
+    () => ({
+      mode,
+      profile,
+      adventures,
+      feedPosts,
+      pendingAdventure,
+      toast,
+      generateAdventure,
+      findAdventure,
+      savePrivate,
+      shareToFeed,
+      reactToPost,
+      showToast,
+      dismissToast,
+    }),
+    [mode, profile, adventures, feedPosts, pendingAdventure, toast, generateAdventure, findAdventure, savePrivate, shareToFeed, reactToPost, showToast, dismissToast],
+  );
+
+  return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
+}
+
+export function useAppState(): AppState {
+  const ctx = useContext(AppStateContext);
+  if (!ctx) throw new Error('useAppState must be used within AppStateProvider');
+  return ctx;
+}

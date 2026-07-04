@@ -1,0 +1,163 @@
+import { z } from 'zod';
+
+import type { AdventureResult, HeroTheme, LootItem, StatDelta } from '../../../packages/shared/src/index.js';
+import { LOOT_LIBRARY, LootKey, makeLoot } from '../../../packages/shared/src/index.js';
+
+/**
+ * 모험 생성 프로바이더 계약.
+ * LLM 경계의 JSON 스키마는 제품 스펙을 따르고(rarity 문자열 등),
+ * 저장/응답에는 shared AdventureResult 타입으로 매핑해 쓴다.
+ */
+
+export interface AdventureGenerationInput {
+  rawText: string;
+  moodTags: string[];
+  activityTags: string[];
+  date: string; // yyyy-mm-dd
+  locale: 'ko-KR';
+  profile: {
+    displayName: string;
+    level: number;
+    className: string;
+    streakDays: number;
+  };
+}
+
+export const statKeySchema = z.enum([
+  'health',
+  'intellect',
+  'emotion',
+  'social',
+  'will',
+  'recovery',
+  'luck',
+  'fatigue',
+]);
+
+/** LLM이 반환해야 하는 구조화 출력 스키마 (제품 스펙의 JSON 계약) */
+export const adventureGenerationOutputSchema = z.object({
+  title: z.string(),
+  subtitle: z.string(),
+  narrative: z.array(z.string()),
+  statDeltas: z.array(
+    z.object({
+      key: statKeySchema,
+      label: z.string(),
+      delta: z.number(),
+      tone: z.enum(['positive', 'neutral', 'fatigue']),
+    }),
+  ),
+  xpGained: z.number(),
+  currencyGained: z.number(),
+  loot: z.array(
+    z.object({
+      key: z.string(),
+      name: z.string(),
+      description: z.string(),
+      rarity: z.enum(['common', 'rare', 'epic', 'legendary']),
+      quantity: z.number(),
+      flavorText: z.string(),
+    }),
+  ),
+  titleBadge: z.string(),
+  privacyWarnings: z.array(
+    z.object({
+      type: z.string(),
+      message: z.string(),
+      severity: z.enum(['low', 'medium']),
+    }),
+  ),
+  shareCardText: z.string(),
+  heroTheme: z.enum(['rain', 'sunset', 'forest', 'night', 'dawn']).optional(),
+});
+
+export type AdventureGenerationOutput = z.infer<typeof adventureGenerationOutputSchema>;
+
+export interface AdventureGenerationProvider {
+  readonly name: 'mock' | 'claude';
+  generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput>;
+}
+
+// ── 매핑 헬퍼: LLM 출력 ↔ shared 도메인 타입 ─────────────────────
+
+const TONE_TO_SHARED = { positive: 'gain', neutral: 'gentle', fatigue: 'effort' } as const;
+export const TONE_FROM_SHARED = { gain: 'positive', gentle: 'neutral', effort: 'fatigue' } as const;
+
+const RARITY_TO_NUMBER = { common: 1, rare: 2, epic: 3, legendary: 4 } as const;
+export function rarityToString(n: number): 'common' | 'rare' | 'epic' | 'legendary' {
+  if (n >= 4) return 'legendary';
+  if (n === 3) return 'epic';
+  if (n === 2) return 'rare';
+  return 'common';
+}
+
+function clampInt(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+/** 출력 loot → shared LootItem. 카탈로그에 있는 key면 아이콘/색/획득조건을 복원한다. */
+function enrichLoot(loot: AdventureGenerationOutput['loot']): LootItem[] {
+  return loot.slice(0, 4).map((item) => {
+    if (item.key in LOOT_LIBRARY) {
+      return makeLoot(item.key as LootKey, clampInt(item.quantity, 1, 9));
+    }
+    return {
+      id: item.key || `loot-${item.name}`,
+      name: item.name,
+      description: item.description,
+      rarity: RARITY_TO_NUMBER[item.rarity] as LootItem['rarity'],
+      icon: '✨',
+      quantity: clampInt(item.quantity, 1, 9),
+      source: '오늘의 모험에서 획득',
+      flavorText: item.flavorText,
+      category: 'memory',
+      colorRole: 'gold',
+    };
+  });
+}
+
+/** 제목/스탯에서 히어로 테마 추정 (LLM이 생략했을 때의 폴백) */
+function inferHeroTheme(output: AdventureGenerationOutput): HeroTheme {
+  const text = output.title + output.narrative.join(' ');
+  if (/비|빗|폭풍|성채/.test(text)) return 'rain';
+  if (/숲|달잠|휴식|회복/.test(text)) return 'forest';
+  if (/노을|저녁|마감|만찬/.test(text)) return 'sunset';
+  if (/밤|별|달빛/.test(text)) return 'night';
+  return 'dawn';
+}
+
+/**
+ * 검증된 LLM 출력 → 저장/응답용 shared AdventureResult.
+ * 보상 수치는 서버가 상한을 강제한다 (LLM이 과한 값을 줘도 게임 밸런스 유지).
+ */
+export function outputToAdventureResult(params: {
+  output: AdventureGenerationOutput;
+  id: string;
+  entryId: string;
+  date: string;
+}): AdventureResult {
+  const { output, id, entryId, date } = params;
+  const statDeltas: StatDelta[] = output.statDeltas.slice(0, 6).map((d) => ({
+    key: d.key,
+    label: d.label,
+    delta: clampInt(d.delta, 1, 5),
+    tone: TONE_TO_SHARED[d.tone],
+  }));
+  return {
+    id,
+    entryId,
+    date,
+    title: output.title.slice(0, 40),
+    subtitle: output.subtitle.slice(0, 80),
+    narrative: output.narrative.slice(0, 5),
+    statDeltas,
+    xpGained: clampInt(output.xpGained, 10, 300),
+    currencyGained: clampInt(output.currencyGained, 10, 400),
+    loot: enrichLoot(output.loot),
+    titleBadge: output.titleBadge.slice(0, 30),
+    privacyWarnings: [], // 프라이버시 경고는 서버 감지기가 단일 진실 공급원
+    shareCardText: output.shareCardText.slice(0, 200),
+    heroTheme: output.heroTheme ?? inferHeroTheme(output),
+    visibility: 'private',
+  };
+}

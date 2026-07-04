@@ -1,56 +1,54 @@
-# Welcome to your Expo app 👋
+# 하루던전 (HaruDungeon)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한(cozy) 판타지 모험 일지로 바꿔주는 게이미피케이션 라이프로깅 SNS. 매일이 서사·칭호·스탯 변화·전리품 드랍이 있는 RPG 모험담이 된다.
 
-## Get started
+## 모노레포 구조
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+./                 # 루트 = Expo 모바일 앱 (src/)
+packages/shared/   # 서버·모바일 공용 순수 TS 로직 (도메인 타입, 모험 생성 엔진, 프라이버시 감지기)
+server/            # Hono API 서버 (Node, 별도 package.json)
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+## 빠른 시작
 
-### Other setup steps
+### 모바일 앱
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```bash
+cp .env.example .env
+npm install
+npm start
+```
 
-## Learn more
+### 서버 (`cd server`)
 
-To learn more about developing your project with Expo, look at the following resources:
+```bash
+cp .env.example .env
+npm install
+npm run db:migrate && npm run db:seed
+npm run dev
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+기본 `LLM_PROVIDER=mock`이라 API 키 없이도 과금 없이 전체 기능을 확인할 수 있다. 실제 Claude 연동은 `docs/SELF_HOSTING_MAC_MINI.md`의 "Claude 실연동 전 체크리스트"를 먼저 확인한다.
 
-## Join the community
+## 검증
 
-Join our community of developers creating universal apps.
+```bash
+npm run typecheck                       # 모바일 앱 타입체크
+cd server && npm test && npm run smoke  # 서버 유닛 테스트 + 자체 스모크 테스트 (둘 다 mock, 과금 없음)
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## 문서
+
+- `docs/PRODUCT_SPEC.md` — 제품 스펙(컨셉, 코어 루프, 정보 구조, 화면별 스펙)
+- `docs/DESIGN_SYSTEM.md` — 디자인 토큰, 타이포그래피, 컴포넌트 인벤토리
+- `docs/GAME_SYSTEM.md` — 스탯/XP/재화/전리품/칭호/월드 시스템
+- `docs/PRIVACY_AND_SAFETY.md` — 프라이버시 경계, sanitize 규칙, 감정 안전 규칙
+- `docs/API_SPEC.md` — 서버 API 전체 계약(엔드포인트, 인증, 레이트 리밋)
+- `docs/SELF_HOSTING_MAC_MINI.md` — 맥미니 셀프호스팅(설치/배포/백업 복원/롤백/시크릿 로테이션)
+- `docs/QA_CHECKLIST.md` — 수동 UX QA 체크리스트
+- `docs/IMPLEMENTATION_NOTES.md` — 단계별 구현 기록 및 검증 결과
+
+## 프라이버시 원칙
+
+원본 기록(rawText)은 서버가 소유자 본인에게만 노출하고, 피드에는 항상 sanitize된 판타지 요약만 공유된다.
