@@ -30,8 +30,8 @@ const MOCK_COMMENTS = [
   { author: '소희', avatar: '🧚', text: '회복 포션 놓고 갈게요. 내일도 함께 모험해요 🧪' },
 ];
 
-function reactionTotal(post: FeedPost): number {
-  return post.reactions.reduce((sum, r) => sum + r.count, 0);
+function hasAnyReaction(post: FeedPost): boolean {
+  return post.reactions.some((r) => r.count > 0);
 }
 
 export default function FeedScreen() {
@@ -44,7 +44,8 @@ export default function FeedScreen() {
 
   const visiblePosts = useMemo(() => {
     if (filter === 'popular') {
-      return [...feedPosts].sort((a, b) => reactionTotal(b) - reactionTotal(a));
+      // 비교 아닌 응원 중심 원칙 — 반응 수로 순위를 매기지 않고, 응원받은 모험만 기존(최신) 순서로 보여준다.
+      return feedPosts.filter(hasAnyReaction);
     }
     return feedPosts;
   }, [feedPosts, filter]);
@@ -99,7 +100,9 @@ export default function FeedScreen() {
           <MagicalCard style={styles.emptyCard}>
             <Text style={styles.emptyEmoji}>🌙</Text>
             <Text style={styles.emptyText}>
-              아직 피드에 모험이 없어요.{'\n'}첫 모험을 공유해 볼까요?
+              {filter === 'popular'
+                ? '아직 응원을 받은 모험이 없어요.\n먼저 축복을 보내볼까요? ✨'
+                : '아직 피드에 모험이 없어요.\n첫 모험을 공유해 볼까요?'}
             </Text>
             <SecondaryButton label="오늘 기록하러 가기" onPress={() => router.push('/(tabs)')} />
           </MagicalCard>

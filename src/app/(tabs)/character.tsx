@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -18,13 +18,43 @@ import { useAppState } from '@/state/AppState';
 import { colors } from '@/theme/colors';
 import { spacing } from '@/theme/spacing';
 
+/** 서버 recentUnlocks(이름/효과만)에 입힐 코지 아이콘·색조 로테이션 — TITLE_UNLOCKS와 톤을 맞춘다 */
+const UNLOCK_DECOR: { icon: keyof typeof Ionicons.glyphMap; tint: 'will' | 'mind' | 'recovery' }[] = [
+  { icon: 'shield', tint: 'will' },
+  { icon: 'umbrella', tint: 'mind' },
+  { icon: 'bonfire', tint: 'recovery' },
+];
+
 export default function CharacterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, showToast } = useAppState();
+  const { profile, recentUnlocks, refreshCharacter, showToast } = useAppState();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshCharacter();
+    }, [refreshCharacter]),
+  );
 
   const totalStats = profile.stats.reduce((sum, s) => sum + s.value, 0);
   const inventoryPreview = profile.inventory.slice(0, 4);
+
+  /** 최근 해금 카드 데이터 — 서버 값 우선, 없으면 실제 보유 칭호로, 그마저 없으면 마지막에 목 데이터 */
+  const unlockCards = useMemo(() => {
+    if (recentUnlocks && recentUnlocks.length > 0) {
+      return recentUnlocks
+        .slice(0, 3)
+        .map((unlock, index) => ({ ...unlock, ...UNLOCK_DECOR[index % UNLOCK_DECOR.length] }));
+    }
+    if (profile.titles.length > 0) {
+      return profile.titles.slice(0, 3).map((name, index) => ({
+        name,
+        effect: '새로운 이야기가 더해졌어요',
+        ...UNLOCK_DECOR[index % UNLOCK_DECOR.length],
+      }));
+    }
+    return TITLE_UNLOCKS;
+  }, [recentUnlocks, profile.titles]);
 
   return (
     <View style={styles.flex}>
@@ -72,7 +102,7 @@ export default function CharacterScreen() {
             </PressableScale>
           </View>
           <View style={styles.unlockRow}>
-            {TITLE_UNLOCKS.map((unlock) => (
+            {unlockCards.map((unlock) => (
               <UnlockCard
                 key={unlock.name}
                 name={unlock.name}

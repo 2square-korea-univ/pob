@@ -138,3 +138,34 @@ MVP 프로토타입(1단계, 전부 로컬 목/인메모리)을 실제 백엔드
 | `RUN_LOCAL_LLM_TESTS=true npx vitest run tests/localProvider.test.ts` | ✅ 11/11 — localhost:8766의 Qwen3.6-35B-A3B-4bit로 실제 생성, 스키마 유효 (~10초) |
 | E2E (`LLM_PROVIDER=local`로 서버 기동 → `/adventures/generate`) | ✅ 한국어 코지 판타지 서사 정상 생성, `generatedBy: local`, 무기력한 하루도 회복 서사로 변환(제품 원칙 2 준수) |
 | E2E 폴백 (죽은 포트로 `LOCAL_LLM_BASE_URL` 지정) | ✅ `[llm] local 프로바이더 실패 → mock 폴백` 로그와 함께 정상 응답 |
+
+## RC1 감사(audit) 및 수정 (2026-07-05)
+
+전체 저장소를 수용 기준(acceptance criteria) 대비 다차원 감사(멀티에이전트, 발견마다 3렌즈 교차 검증)한 뒤 확정된 결함만 수정했다.
+
+### 수정 내역
+
+- **[major] 프로덕션 부팅 크래시** — `server/src/db/index.ts`의 마이그레이션 폴더 경로가 소스 파일 기준이라 esbuild 번들(`dist/index.js`)에서 깨졌다. 소스 기준 경로가 없으면 `process.cwd()/drizzle`로 폴백하도록 수정. `npm run build && npm run start:prod` 실부팅 + `/health` 응답으로 검증 완료.
+- **익명 계정 기본 이름 실명 제거** — `server/src/auth.ts`가 모든 신규 익명 계정에 실명('이승현')을 부여했고 이 값이 공유 시 `feed_posts.authorName`으로 공개됐다. 기본값을 '모험가'로 교체(실명은 프라이버시 원칙상 공유 콘텐츠에서 제외 대상).
+- **`POST /auth/anonymous` body 생략 허용** — `parseBody`(`server/src/errors.ts`)가 빈 body에서 zod `.default()`가 적용되기 전에 400을 반환하던 문제 수정. 빈 body는 `undefined`로 검증해 스키마 기본값이 동작한다.
+- **프라이버시 감지기 확장** — `packages/shared/src/privacy.ts`에 유선전화(02/0[3-6]x/070)와 카드번호 형태(4-4-4-4, 15~16연속 숫자) 감지 추가. `docs/PRIVACY_AND_SAFETY.md` 감지 표에 "실제 범위" 컬럼을 추가해 MVP 정규식 계층의 한계(실명은 성+호칭 패턴만, 의료는 시설/키워드만)를 정직하게 문서화.
+- **캐릭터/가방 API 연동** — `GET /character`/`GET /inventory`가 데드 코드였고 캐릭터 화면 '최근 해금'이 항상 목 데이터였다. 화면 포커스 시 `refreshCharacter()`/`refreshInventory()`(온라인 전용, 실패 무해)로 서버 값을 반영하고, 해금 카드는 서버 `recentUnlocks` → 보유 칭호 → 목 데이터 순 폴백.
+- **리액션 낙관적 업데이트 수렴** — 성공 시 서버의 실제 포스트로 교체(서버는 유저당 1회 중복 제거), 실패 시 낙관적 증가를 롤백(0 미만 방지). 연타로 카운트가 무한히 부풀던 문제 해소.
+- **저장/공유 실패 시 세션 내 자동 재시도** — 거짓 안내('나중에 다시 시도돼요')였던 토스트를 실제 재시도 큐(id+action 중복 제거, `refreshFromServer`/생성 성공 시 flush)로 뒷받침. 서버 save/share가 멱등이라 재시도는 안전. 한계: 앱 재시작 시 큐 소실(주석으로 명시).
+- **피드 '인기 모험' 탈경쟁화** — 반응 수 정렬(순위 매기기)을 제거하고 "응원받은 모험만 최신순"으로 변경. 비교 아닌 응원 중심 원칙 준수, 칩 자체는 유지.
+- **오늘 화면 작성기 기본값 제거** — 예시 문장이 실제 입력값으로 서버에 제출되던 것을 placeholder로 이동. 빈 입력은 기존의 부드러운 안내 토스트가 처리.
+- **주간 스트립 타임존 버그** — date-only 문자열의 UTC 파싱으로 음수 UTC 오프셋 지역에서 하루가 밀리던 문제를 `parseIsoDateLocal()`(shared) 신설로 수정.
+- **기타** — 빈 파일 `src/env.ts` 삭제, 문서의 stale 경로/타임아웃 서술 정정(`docs/PRIVACY_AND_SAFETY.md`, 이 문서, `docs/API_SPEC.md`).
+
+### 검증 결과
+
+| 명령 | 결과 |
+| --- | --- |
+| `cd server && npm run typecheck` | ✅ 통과 |
+| `cd server && npm test` | ✅ 40 통과 + 라이브 1 skip (mock 전용, 과금 없음) |
+| `cd server && npm run build` | ✅ 통과 |
+| `cd server && npm run smoke` | ✅ 21/21 통과 |
+| `npm run build && npm run start:prod` 실부팅 (스크래치 DB, 8901 포트) | ✅ `/health` 정상 응답 — major 수정 검증 |
+| `npx tsc --noEmit` (루트) | ✅ 통과 |
+| `npm run lint` (루트) | ✅ 통과 |
+| `db:migrate` + `db:seed` (스크래치 DB) → 서버 기동 → `/health`/`/auth/anonymous`/`/feed` | ✅ 전부 정상 |

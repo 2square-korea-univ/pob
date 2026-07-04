@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -23,10 +24,16 @@ const FILTERS: { id: 'all' | LootItem['category']; label: string }[] = [
 
 export default function BagScreen() {
   const insets = useSafeAreaInsets();
-  const { profile } = useAppState();
+  const { profile, refreshInventory } = useAppState();
 
   const [filter, setFilter] = useState<'all' | LootItem['category']>('all');
   const [selectedItem, setSelectedItem] = useState<LootItem | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshInventory();
+    }, [refreshInventory]),
+  );
 
   /** 보유 칭호를 가방에서 볼 수 있는 아이템 형태로 변환 */
   const titleItems: LootItem[] = useMemo(

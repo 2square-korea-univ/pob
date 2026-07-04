@@ -22,13 +22,19 @@ export async function parseBody<T extends z.ZodType>(
   schema: T,
 ): Promise<{ ok: true; data: z.infer<T> } | { ok: false; response: Response }> {
   let raw: unknown;
-  try {
-    raw = await c.req.json();
-  } catch {
-    return {
-      ok: false,
-      response: errorResponse(c, 400, 'invalid_json', '요청 본문이 올바른 JSON이 아니에요.'),
-    };
+  const rawText = await c.req.text();
+  if (rawText.trim() === '') {
+    // 본문이 비어 있으면 undefined로 검증한다 — 스키마에 .default()가 있으면 여기서 적용된다.
+    raw = undefined;
+  } else {
+    try {
+      raw = JSON.parse(rawText);
+    } catch {
+      return {
+        ok: false,
+        response: errorResponse(c, 400, 'invalid_json', '요청 본문이 올바른 JSON이 아니에요.'),
+      };
+    }
   }
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {

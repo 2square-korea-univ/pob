@@ -76,18 +76,18 @@
 ### `POST /auth/anonymous`
 인증: 불필요.
 
-요청 body (전부 optional):
+요청 body: 완전히 optional. 본문을 아예 생략해도(빈 body) 201을 반환한다. 보낼 경우:
 ```json
 { "deviceName": "iPhone 15" }
 ```
-zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})`
+zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — `parseBody`는 빈 본문을 `undefined`로 취급해 이 스키마 레벨 `.default({})`가 적용되게 한다.
 
 응답 201:
 ```json
 {
   "token": "eyJhbGciOi...",
-  "user": { "id": "uuid", "displayName": "이승현", "avatarKey": "🧑‍🎓", "authProvider": "anonymous", "createdAt": "...", "updatedAt": "..." },
-  "profile": { "id": "uuid", "name": "이승현", "level": 12, "stats": [ /* Stat[] */ ], "inventory": [ /* LootItem[] */ ], "worldAreas": [ /* WorldArea[] */ ], "...": "UserProfile 전체" }
+  "user": { "id": "uuid", "displayName": "모험가", "avatarKey": "🧑‍🎓", "authProvider": "anonymous", "createdAt": "...", "updatedAt": "..." },
+  "profile": { "id": "uuid", "name": "모험가", "level": 12, "stats": [ /* Stat[] */ ], "inventory": [ /* LootItem[] */ ], "worldAreas": [ /* WorldArea[] */ ], "...": "UserProfile 전체" }
 }
 ```
 

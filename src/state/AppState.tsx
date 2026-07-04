@@ -34,6 +34,8 @@ interface AppState {
   feedPosts: FeedPost[];
   /** 방금 생성되어 아직 저장/공유되지 않은 결과 */
   pendingAdventure: AdventureResult | null;
+  /** 서버 /character가 내려준 "최근 해금" — 오프라인이거나 아직 못 불러왔으면 null */
+  recentUnlocks: { name: string; effect: string }[] | null;
   toast: string | null;
 
   generateAdventure: (
@@ -45,6 +47,8 @@ interface AppState {
   savePrivate: (id: string) => void;
   shareToFeed: (id: string) => void;
   reactToPost: (postId: string, type: ReactionType) => void;
+  refreshCharacter: () => Promise<void>;
+  refreshInventory: () => Promise<void>;
   showToast: (message: string) => void;
   dismissToast: () => void;
 }
@@ -57,12 +61,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [adventures, setAdventures] = useState<AdventureResult[]>(SEED_ADVENTURES);
   const [feedPosts, setFeedPosts] = useState<FeedPost[]>(SEED_FEED_POSTS);
   const [pendingAdventure, setPendingAdventure] = useState<AdventureResult | null>(null);
+  const [recentUnlocks, setRecentUnlocks] = useState<{ name: string; effect: string }[] | null>(
+    null,
+  );
   const [toast, setToast] = useState<string | null>(null);
 
   const entryCounter = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** pending 결과의 출처 — 서버 생성이면 save/share도 서버로 보낸다 */
   const pendingSource = useRef<'server' | 'local'>('local');
+  /**
+   * 세션 내 저장/공유 재시도 큐 — save/share가 서버에 닿지 못했을 때 여기 쌓인다.
+   * 한계: 앱을 재시작하면 큐가 사라진다(영속화하지 않음). 서버 save/share는 멱등이라 재시도는 안전하다.
+   */
+  const retryQueue = useRef<{ adventureId: string; action: 'save' | 'share' }[]>([]);
 
   const showToast = useCallback((message: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -98,6 +110,33 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     };
   }, [showToast]);
 
+  /** 큐에 쌓인 save/share를 순서대로 재시도 — 성공하면 제거, 실패하면 큐에 남긴다 */
+  const flushRetryQueue = useCallback(async () => {
+    if (retryQueue.current.length === 0) return;
+    const remaining: { adventureId: string; action: 'save' | 'share' }[] = [];
+    for (const job of retryQueue.current) {
+      try {
+        if (job.action === 'save') {
+          await api.saveAdventure(job.adventureId);
+        } else {
+          await api.shareAdventure(job.adventureId);
+        }
+      } catch {
+        remaining.push(job);
+      }
+    }
+    retryQueue.current = remaining;
+  }, []);
+
+  const enqueueRetry = useCallback((adventureId: string, action: 'save' | 'share') => {
+    const exists = retryQueue.current.some(
+      (job) => job.adventureId === adventureId && job.action === action,
+    );
+    if (!exists) {
+      retryQueue.current = [...retryQueue.current, { adventureId, action }];
+    }
+  }, []);
+
   const refreshFromServer = useCallback(async () => {
     try {
       const [me, advRes, feedRes] = await Promise.all([
@@ -111,7 +150,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // 새로고침 실패는 치명적이지 않다 — 화면의 낙관적 상태 유지
     }
-  }, []);
+    await flushRetryQueue();
+  }, [flushRetryQueue]);
 
   // ── 로컬(오프라인) 생성 경로 — 공용 엔진 사용 ─────────────────
   const generateLocally = useCallback(
@@ -148,6 +188,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         pendingSource.current = 'server';
         setPendingAdventure(res.adventure);
         setMode('online');
+        void flushRetryQueue(); // 서버가 다시 응답한다는 신호 — 밀린 저장/공유를 조용히 재시도
         return res.adventure;
       };
 
@@ -176,7 +217,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setPendingAdventure(result);
       return result;
     },
-    [mode, generateLocally, showToast],
+    [mode, generateLocally, showToast, flushRetryQueue],
   );
 
   const findAdventure = useCallback(
@@ -233,12 +274,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             }
             return refreshFromServer();
           })
-          .catch(() => showToast('저장이 서버에 닿지 못했어요. 나중에 다시 시도돼요.'));
+          .catch(() => {
+            enqueueRetry(id, 'save');
+            showToast('저장이 서버에 닿지 못했어요. 연결되면 자동으로 다시 시도할게요 🕯️');
+          });
       } else {
         applyRewardsLocally(result);
       }
     },
-    [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast],
+    [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast, enqueueRetry],
   );
 
   const shareToFeed = useCallback(
@@ -293,12 +337,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             }
             return refreshFromServer();
           })
-          .catch(() => showToast('공유가 서버에 닿지 못했어요. 나중에 다시 시도돼요.'));
+          .catch(() => {
+            enqueueRetry(id, 'share');
+            showToast('공유가 서버에 닿지 못했어요. 연결되면 자동으로 다시 시도할게요 🕯️');
+          });
       } else {
         applyRewardsLocally(result);
       }
     },
-    [pendingAdventure, adventures, profile, mode, applyRewardsLocally, refreshFromServer, showToast],
+    [
+      pendingAdventure,
+      adventures,
+      profile,
+      mode,
+      applyRewardsLocally,
+      refreshFromServer,
+      showToast,
+      enqueueRetry,
+    ],
   );
 
   const reactToPost = useCallback(
@@ -317,13 +373,64 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         ),
       );
       if (mode === 'online' && type !== 'comment') {
-        api.react(postId, type).catch(() => {
-          // 실패해도 데모 UX를 깨지 않는다 — 다음 새로고침에서 서버 값으로 수렴
-        });
+        api
+          .react(postId, type)
+          .then((res) => {
+            // 서버는 유저당 1회로 중복 제거한다 — 응답의 실제 포스트로 교체해 카운트를 수렴시킨다
+            setFeedPosts((prev) =>
+              prev.map((post) =>
+                post.id === postId ? { ...res.post, isMine: post.isMine } : post,
+              ),
+            );
+          })
+          .catch(() => {
+            // 실패 → 낙관적으로 올렸던 카운트를 되돌린다 (0 밑으로 내려가지 않게)
+            setFeedPosts((prev) =>
+              prev.map((post) =>
+                post.id === postId
+                  ? {
+                      ...post,
+                      reactions: post.reactions.map((r) =>
+                        r.type === type ? { ...r, count: Math.max(0, r.count - 1) } : r,
+                      ),
+                    }
+                  : post,
+              ),
+            );
+          });
       }
     },
     [mode],
   );
+
+  /** 서버의 캐릭터 요약(프로필 + 최근 해금)을 새로고침 — 오프라인이면 안전한 no-op */
+  const refreshCharacter = useCallback(async () => {
+    if (mode !== 'online') return;
+    try {
+      const res = await api.character();
+      setProfile(res.profile);
+      setRecentUnlocks(res.recentUnlocks);
+    } catch {
+      // 실패해도 치명적이지 않다 — 화면은 기존 상태를 유지
+    }
+  }, [mode]);
+
+  /** 서버 인벤토리를 새로고침해 profile.inventory에 반영 — 오프라인이면 안전한 no-op */
+  const refreshInventory = useCallback(async () => {
+    if (mode !== 'online') return;
+    try {
+      const res = await api.inventory();
+      setProfile((prev) => ({
+        ...prev,
+        inventory: res.items,
+        titles: res.titles,
+        stardust: res.currency.stardust,
+        memoryStones: res.currency.memoryStones,
+      }));
+    } catch {
+      // 실패해도 치명적이지 않다 — 화면은 기존 상태를 유지
+    }
+  }, [mode]);
 
   const value = useMemo<AppState>(
     () => ({
@@ -332,16 +439,36 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       adventures,
       feedPosts,
       pendingAdventure,
+      recentUnlocks,
       toast,
       generateAdventure,
       findAdventure,
       savePrivate,
       shareToFeed,
       reactToPost,
+      refreshCharacter,
+      refreshInventory,
       showToast,
       dismissToast,
     }),
-    [mode, profile, adventures, feedPosts, pendingAdventure, toast, generateAdventure, findAdventure, savePrivate, shareToFeed, reactToPost, showToast, dismissToast],
+    [
+      mode,
+      profile,
+      adventures,
+      feedPosts,
+      pendingAdventure,
+      recentUnlocks,
+      toast,
+      generateAdventure,
+      findAdventure,
+      savePrivate,
+      shareToFeed,
+      reactToPost,
+      refreshCharacter,
+      refreshInventory,
+      showToast,
+      dismissToast,
+    ],
   );
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

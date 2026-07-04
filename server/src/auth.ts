@@ -35,7 +35,7 @@ export class AnonymousAuthProvider implements AuthProvider {
     const userId = crypto.randomUUID();
     await db.insert(users).values({
       id: userId,
-      displayName: '이승현',
+      displayName: '모험가',
       avatarKey: '🧑‍🎓',
       authProvider: this.kind,
       createdAt: now,

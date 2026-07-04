@@ -25,4 +25,24 @@ describe('detectPrivacyWarnings (서버 강제용 공용 감지기)', () => {
       expect(w.message).not.toMatch(/위험|경고|유출|절대/);
     }
   });
+
+  it('서울 지역번호(02) 유선 전화를 감지한다', () => {
+    const warnings = detectPrivacyWarnings('02-1234-5678로 전화 줬다');
+    expect(warnings.map((w) => w.kind)).toContain('phone');
+  });
+
+  it('그 외 지역번호 유선 전화를 감지한다', () => {
+    const warnings = detectPrivacyWarnings('031-123-4567');
+    expect(warnings.map((w) => w.kind)).toContain('phone');
+  });
+
+  it('카드번호 형태의 숫자열을 감지한다', () => {
+    const warnings = detectPrivacyWarnings('1234-5678-9012-3456');
+    expect(warnings.map((w) => w.kind)).toContain('financial');
+  });
+
+  it('날짜/시각 표현은 전화번호나 금융 정보로 오탐하지 않는다', () => {
+    expect(detectPrivacyWarnings('2026-07-05')).toEqual([]);
+    expect(detectPrivacyWarnings('오후 3시 30분')).toEqual([]);
+  });
 });

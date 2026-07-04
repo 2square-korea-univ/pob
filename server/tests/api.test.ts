@@ -71,6 +71,14 @@ describe('하루던전 API', () => {
     expect(await json(res)).toMatchObject({ ok: true, service: 'haru-dungeon-api' });
   });
 
+  it('POST /auth/anonymous는 body 없이도 201과 토큰을 반환한다', async () => {
+    const res = await app.request('/auth/anonymous', { method: 'POST' });
+    expect(res.status).toBe(201);
+    const body = await json(res);
+    expect(typeof body.token).toBe('string');
+    expect(body.token.length).toBeGreaterThan(0);
+  });
+
   it('익명 인증이 스타터 프로필을 만든다', async () => {
     const res = await authed(tokenA, '/me');
     expect(res.status).toBe(200);

@@ -15,15 +15,13 @@ import { STAT_VISUALS } from '@/components/adventure/statVisuals';
 import { useAppState } from '@/state/AppState';
 import { colors } from '@/theme/colors';
 import { radius, spacing } from '@/theme/spacing';
-import { formatShortKoreanDate, todayIso } from '@/utils/date';
+import { formatShortKoreanDate, parseIsoDateLocal, todayIso } from '@/utils/date';
 
 const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
 
 /** 이번 주 7일 스트립 — 모험이 기록된 날에 보석이 박힌다 */
 function WeekStrip({ recordedDates }: { recordedDates: Set<string> }) {
-  // 주의: date-only 문자열은 UTC로 파싱된다. KST(UTC+9)에서는 같은 달력 날짜라 안전하지만
-  // 음수 UTC 오프셋 지역에서 실행한다면 하루 밀릴 수 있다.
-  const today = new Date(todayIso());
+  const today = parseIsoDateLocal(todayIso());
   const start = new Date(today);
   start.setDate(today.getDate() - today.getDay());
 

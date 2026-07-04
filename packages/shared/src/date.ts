@@ -16,6 +16,16 @@ export function formatShortKoreanDate(isoDate: string): string {
   return `${m}월 ${d}일 (${WEEKDAYS[date.getDay()]})`;
 }
 
+/**
+ * ISO 날짜(yyyy-mm-dd)를 로컬 자정 기준 Date로 파싱한다.
+ * `new Date(isoDate)`는 UTC 자정으로 해석되어 음수 UTC 오프셋 지역에서 하루가 밀릴 수 있다 —
+ * 항상 y/m/d를 분리해 로컬 타임존으로 생성한다.
+ */
+export function parseIsoDateLocal(isoDate: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
 /** 오늘 날짜를 ISO(yyyy-mm-dd)로 */
 export function todayIso(): string {
   const now = new Date();

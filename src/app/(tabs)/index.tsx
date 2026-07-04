@@ -34,7 +34,7 @@ export default function TodayScreen() {
   const insets = useSafeAreaInsets();
   const { profile, generateAdventure, showToast } = useAppState();
 
-  const [text, setText] = useState(EXAMPLE_ENTRY_TEXT);
+  const [text, setText] = useState('');
   const [selectedChips, setSelectedChips] = useState<string[]>(['workout']);
   const [previewSeed, setPreviewSeed] = useState(0);
 
@@ -144,7 +144,7 @@ export default function TodayScreen() {
                 multiline
                 value={text}
                 onChangeText={(next) => setText(next.slice(0, MAX_LENGTH))}
-                placeholder="예) 비 맞으면서 출근하고 회의 3개, 저녁엔 헬스장 갔어요"
+                placeholder={`예) ${EXAMPLE_ENTRY_TEXT}`}
                 placeholderTextColor={colors.textFaint}
               />
               <Text style={styles.charCount}>

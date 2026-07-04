@@ -10,8 +10,16 @@ import * as schema from './schema.js';
 export type DB = ReturnType<typeof createDb>['db'];
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-/** drizzle 마이그레이션 폴더 (server/drizzle) */
-export const MIGRATIONS_FOLDER = path.resolve(HERE, '../../drizzle');
+/**
+ * drizzle 마이그레이션 폴더 (server/drizzle).
+ * - 개발 모드(tsx, src/db/index.ts): HERE 기준 상대 경로가 정확히 server/drizzle을 가리킨다.
+ * - 프로덕션 빌드(dist/index.js로 번들): HERE가 dist/가 되어 상대 경로가 깨지므로,
+ *   해당 경로가 없으면 process.cwd() 기준(server 디렉토리에서 실행한다고 가정, 셀프호스팅 문서 참고)으로 폴백한다.
+ */
+const SOURCE_RELATIVE_MIGRATIONS_FOLDER = path.resolve(HERE, '../../drizzle');
+export const MIGRATIONS_FOLDER = fs.existsSync(SOURCE_RELATIVE_MIGRATIONS_FOLDER)
+  ? SOURCE_RELATIVE_MIGRATIONS_FOLDER
+  : path.resolve(process.cwd(), 'drizzle');
 
 /** DATABASE_URL(file:...) → 실제 파일 경로. ':memory:'는 테스트용 인메모리. */
 export function resolveDbPath(databaseUrl: string): string {
