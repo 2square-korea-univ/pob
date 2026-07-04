@@ -7,9 +7,14 @@ import { z } from 'zod';
  * - ANTHROPIC_API_KEY는 서버에만 존재한다. 클라이언트로 내려보내는 코드는 금지.
  */
 const envSchema = z.object({
-  LLM_PROVIDER: z.enum(['mock', 'claude']).default('mock'),
+  LLM_PROVIDER: z.enum(['mock', 'claude', 'local']).default('mock'),
   ANTHROPIC_API_KEY: z.string().optional(),
   ANTHROPIC_MODEL: z.string().default('claude-opus-4-8'),
+  // 로컬 OpenAI 호환 서버(mlx-lm/llama.cpp/LM Studio 등) — LLM_PROVIDER=local일 때만 사용.
+  // 과금 없음. 모델 미지정 시 /models 첫 항목을 자동 사용한다.
+  LOCAL_LLM_BASE_URL: z.string().default('http://localhost:8766/v1'),
+  LOCAL_LLM_MODEL: z.string().default(''),
+  LOCAL_LLM_TIMEOUT_MS: z.coerce.number().default(120_000),
   RUN_LIVE_LLM_TESTS: z
     .string()
     .default('false')
@@ -32,6 +37,11 @@ export const env = envSchema.parse(process.env);
 /** Claude 프로바이더 사용 가능 여부 — 명시적 env 플래그 + API 키 둘 다 필요 */
 export function isClaudeEnabled(): boolean {
   return env.LLM_PROVIDER === 'claude' && !!env.ANTHROPIC_API_KEY;
+}
+
+/** 로컬 LLM 프로바이더 사용 가능 여부 — API 키 불필요, 과금 없음 */
+export function isLocalLlmEnabled(): boolean {
+  return env.LLM_PROVIDER === 'local';
 }
 
 if (env.LLM_PROVIDER === 'claude' && !env.ANTHROPIC_API_KEY) {

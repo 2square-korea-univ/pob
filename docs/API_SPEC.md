@@ -56,10 +56,12 @@
 
 ## LLM 프로바이더 & 환경변수
 
-- `LLM_PROVIDER`(`mock` | `claude`, 기본 `mock`)로 전환. `mock`은 `packages/shared`의 결정적 엔진을 사용해 과금이 전혀 없다.
+- `LLM_PROVIDER`(`mock` | `claude` | `local`, 기본 `mock`)로 전환. `mock`은 `packages/shared`의 결정적 엔진을 사용해 과금이 전혀 없다.
 - `claude` 프로바이더는 `LLM_PROVIDER=claude`와 `ANTHROPIC_API_KEY`가 **둘 다** 설정돼야 활성화된다(`server/src/env.ts`의 `isClaudeEnabled()`). 하나라도 없으면 자동으로 mock으로 동작한다.
 - `ANTHROPIC_MODEL`(기본 `claude-opus-4-8`)로 실제 호출에 사용할 모델명을 지정한다. `LLM_PROVIDER=claude`일 때만 사용되며, 값만 바꾸면 재빌드 없이(서버 재시작만으로) 적용된다.
-- Claude 호출이 실패해도 `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 자동 폴백해 API 응답 자체는 항상 정상적으로 내려간다.
+- `local` 프로바이더(`server/src/llm/localProvider.ts`)는 `LOCAL_LLM_BASE_URL`(기본 `http://localhost:8766/v1`)의 OpenAI 호환 서버(mlx-lm / llama.cpp / LM Studio 등)를 호출한다. 과금·API 키 없음. `LOCAL_LLM_MODEL`을 비우면 `GET /v1/models`의 첫 모델을 자동 사용한다. 로컬 소형 모델의 enum 이탈(예: rarity를 "희귀"로 응답)은 zod 검증 전에 `normalizeLocalOutput()`이 관대하게 복구한다.
+- LLM 호출이 실패해도(`claude`/`local` 공통) `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 자동 폴백해 API 응답 자체는 항상 정상적으로 내려간다.
+- 응답의 `generatedBy`는 선택된 프로바이더 이름(`mock` | `claude` | `local`)이다. 폴백이 발생해도 기본 프로바이더 이름이 유지된다.
 
 ## 엔드포인트
 

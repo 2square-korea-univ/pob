@@ -73,8 +73,10 @@ export const adventureGenerationOutputSchema = z.object({
 
 export type AdventureGenerationOutput = z.infer<typeof adventureGenerationOutputSchema>;
 
+export type ProviderName = 'mock' | 'claude' | 'local';
+
 export interface AdventureGenerationProvider {
-  readonly name: 'mock' | 'claude';
+  readonly name: ProviderName;
   generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput>;
 }
 

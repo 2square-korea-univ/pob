@@ -27,8 +27,11 @@ cp .env.example .env
 
 | 변수 | 설명 |
 | --- | --- |
-| `LLM_PROVIDER` | `mock`(기본, 과금 없음) 또는 `claude`(실 API 호출) |
+| `LLM_PROVIDER` | `mock`(기본, 과금 없음), `claude`(실 API 호출), `local`(로컬 OpenAI 호환 서버, 과금 없음) |
 | `ANTHROPIC_API_KEY` | `LLM_PROVIDER=claude`일 때만 필요. **서버에만** 존재해야 한다 |
+| `LOCAL_LLM_BASE_URL` | `LLM_PROVIDER=local`일 때 호출할 OpenAI 호환 서버(mlx-lm/llama.cpp/LM Studio 등). 기본 `http://localhost:8766/v1` |
+| `LOCAL_LLM_MODEL` | 비워두면(기본) 로컬 서버 `GET /v1/models`의 첫 모델을 자동 사용 |
+| `LOCAL_LLM_TIMEOUT_MS` | 로컬 LLM 호출 타임아웃. 기본 `120000`(2분) — 느린 로컬 모델 고려 |
 | `ANTHROPIC_MODEL` | `LLM_PROVIDER=claude`일 때만 사용하는 모델명. 기본값 `claude-opus-4-8`. 값만 바꾸면 재빌드 없이 적용되며 서버 재시작만 필요하다 (`server/src/env.ts`) |
 | `RUN_LIVE_LLM_TESTS` | 기본 `false`. 라이브 LLM 테스트를 의도적으로 돌릴 때만 `true` |
 | `JWT_SECRET` | 프로덕션에서는 반드시 무작위 값으로 교체. **프로덕션(`NODE_ENV=production`)에서 기본값(`dev-secret-change-me`)을 그대로 두면 서버가 기동 즉시 `process.exit(1)`로 종료된다** — 데모용 안전장치가 아니라 하드 실패다 |

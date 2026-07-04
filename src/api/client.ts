@@ -20,6 +20,9 @@ import {
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8787';
 const TOKEN_KEY = 'haru.auth.token';
 const REQUEST_TIMEOUT_MS = 8000;
+// 모험 생성은 실제 LLM(local/claude)이 수십 초 걸릴 수 있다 — 서버 측 LLM 타임아웃(최대 120초)
+// 이후 mock 폴백 응답까지 기다릴 수 있도록 일반 요청보다 훨씬 길게 잡는다.
+const GENERATE_TIMEOUT_MS = 130_000;
 
 export class ApiError extends Error {
   constructor(
@@ -52,10 +55,10 @@ export async function clearToken() {
 
 async function request<T>(
   path: string,
-  options: { method?: string; body?: unknown; auth?: boolean } = {},
+  options: { method?: string; body?: unknown; auth?: boolean; timeoutMs?: number } = {},
 ): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? REQUEST_TIMEOUT_MS);
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (options.auth !== false) {
@@ -101,7 +104,7 @@ export interface GenerateResponse {
   profileDelta: ProfileDelta;
   inventoryDelta: { itemId: string; name: string; quantityAdded: number }[];
   privacyWarnings: PrivacyWarning[];
-  generatedBy: 'mock' | 'claude';
+  generatedBy: 'mock' | 'claude' | 'local';
 }
 
 export interface CharacterResponse {
@@ -165,6 +168,7 @@ export const api = {
     return request<GenerateResponse>('/adventures/generate', {
       method: 'POST',
       body: { ...input, locale: 'ko-KR' },
+      timeoutMs: GENERATE_TIMEOUT_MS,
     });
   },
 

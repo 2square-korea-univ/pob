@@ -58,7 +58,7 @@ MVP 프로토타입(1단계, 전부 로컬 목/인메모리)을 실제 백엔드
 
 - **`packages/shared`(신규 워크스페이스)** — 1단계에서 `src/services/adventureEngine.ts`, `src/services/privacy.ts`, `src/types/index.ts`에 있던 순수 로직(도메인 타입, 모험 생성 엔진, 전리품 카탈로그, 프라이버시 감지기, 날짜 유틸)을 그대로 옮겼다. 모바일 쪽 원래 파일들은 이제 `export * from '../../packages/shared/src/...'`로 재수출만 한다 — 기존 `@/types`, `@/services/*` import 경로를 깨지 않기 위함.
 - **`server`(신규 워크스페이스)** — Hono API 서버. Drizzle ORM + better-sqlite3로 영속 스토리지, zod로 요청 검증, `hono/jwt` 기반 익명 인증, mock/claude 두 LLM 프로바이더. 라우트 전체는 `server/src/app.ts`.
-- **모바일 연동** — `src/api/client.ts`(fetch 래퍼, AsyncStorage 토큰 보관, 8초 타임아웃)와 `src/state/AppState.tsx`(online/offline 모드 전환, 낙관적 업데이트 후 서버 동기화)를 추가해 화면 코드는 그대로 두고 데이터 소스만 서버로 교체했다.
+- **모바일 연동** — `src/api/client.ts`(fetch 래퍼, AsyncStorage 토큰 보관, 일반 요청 8초 타임아웃 — 단 `/adventures/generate`는 실제 LLM 응답 시간을 고려해 130초)와 `src/state/AppState.tsx`(online/offline 모드 전환, 낙관적 업데이트 후 서버 동기화)를 추가해 화면 코드는 그대로 두고 데이터 소스만 서버로 교체했다.
 
 ### 주요 설계 결정
 
@@ -113,3 +113,28 @@ MVP 프로토타입(1단계, 전부 로컬 목/인메모리)을 실제 백엔드
 | `cd server && npm run typecheck` | ✅ 통과 (에러 0) |
 | `cd server && npm test` | ✅ 23/23 통과 (`api.test.ts`, `privacy.test.ts`, `provider.test.ts`, `fallback.test.ts`, `rateLimit.test.ts`) — mock 프로바이더만 사용, 과금 없음 |
 | `cd server && npm run smoke` | ✅ 21/21 단계 통과 — 임시 sqlite, mock 프로바이더, 과금 없음. 중복 저장/공유 시 이중 보상 없음과 피드 응답에 rawText/민감정보 문자열이 전혀 없음을 별도 검증 |
+
+## 로컬 LLM 프로바이더 추가 (2026-07-05)
+
+`LLM_PROVIDER=local` — 로컬 OpenAI 호환 서버(mlx-lm / llama.cpp / LM Studio 등)로 모험을 생성하는 세 번째 프로바이더. 과금·API 키 없이 실제 LLM 서사를 쓸 수 있다.
+
+### 설계 결정
+
+- **`response_format: json_schema`를 신뢰하지 않는다** — 로컬 서버 구현마다 지원이 제각각(실측: mlx 계열 서버가 스키마를 무시하고 bare 값을 반환). 대신 `json_object` + 시스템 프롬프트에 명시적 JSON 형식 지시(`LOCAL_JSON_FORMAT_INSTRUCTIONS`)를 사용한다.
+- **관대한 파싱 + 정규화 + zod 검증 3단계** (`server/src/llm/localProvider.ts`):
+  1. `extractJsonObject()` — Qwen류 thinking 모델의 `<think>` 블록, 마크다운 코드펜스, 앞뒤 잡담 제거 후 JSON 추출.
+  2. `normalizeLocalOutput()` — 소형 모델의 복구 가능한 이탈을 고친다: enum 변형(rarity "희귀"→`rare`, tone `gain`→`positive` 등 shared 톤 이름 포함), 문자열 숫자, 복구 불가 스탯 키는 해당 항목만 드랍(모험 전체를 버리지 않음), 복구 불가 heroTheme은 필드 제거로 서버 `inferHeroTheme` 폴백에 위임. 실측에서 라이브 모델이 rarity enum을 벗어나 검증 실패한 사례를 계기로 추가.
+  3. 최종 안전망은 기존 zod 스키마 검증 — 통과 못 하면 `FallbackProvider`가 mock으로 폴백.
+- **모델 자동 발견** — `LOCAL_LLM_MODEL`이 비어 있으면 `GET /v1/models`의 첫 모델을 사용하고 인스턴스에 캐시. env: `LOCAL_LLM_BASE_URL`(기본 `http://localhost:8766/v1`), `LOCAL_LLM_TIMEOUT_MS`(기본 120초).
+- **`generatedBy: "local"`** — adventures.generated_by는 자유 텍스트 컬럼이라 마이그레이션 불필요.
+- **모바일 클라이언트 타임아웃 분리** — `src/api/client.ts`의 `/adventures/generate` 요청만 130초 타임아웃(`GENERATE_TIMEOUT_MS`)을 쓴다. 서버 측 로컬 LLM 타임아웃(기본 120초) + mock 폴백 응답까지 기다릴 수 있게 하기 위함이며, 나머지 요청은 기존 8초를 유지한다. `GenerateResponse.generatedBy` 타입에도 `'local'`이 추가됐다.
+
+### 검증 결과
+
+| 명령 | 결과 |
+| --- | --- |
+| `cd server && npm run typecheck` | ✅ 통과 |
+| `cd server && npm test` | ✅ 33 통과 + 라이브 1 skip — 신규 `tests/localProvider.test.ts`(fetch 주입, 네트워크 없음) 포함 |
+| `RUN_LOCAL_LLM_TESTS=true npx vitest run tests/localProvider.test.ts` | ✅ 11/11 — localhost:8766의 Qwen3.6-35B-A3B-4bit로 실제 생성, 스키마 유효 (~10초) |
+| E2E (`LLM_PROVIDER=local`로 서버 기동 → `/adventures/generate`) | ✅ 한국어 코지 판타지 서사 정상 생성, `generatedBy: local`, 무기력한 하루도 회복 서사로 변환(제품 원칙 2 준수) |
+| E2E 폴백 (죽은 포트로 `LOCAL_LLM_BASE_URL` 지정) | ✅ `[llm] local 프로바이더 실패 → mock 폴백` 로그와 함께 정상 응답 |

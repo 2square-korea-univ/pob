@@ -49,9 +49,11 @@ npm run smoke               # 셀프체크 스모크 테스트 (mock 전용, 과
 npm run db:migrate / db:seed / db:backup
 ```
 
-## LLM 프로바이더 전환 (mock ↔ claude)
+## LLM 프로바이더 전환 (mock ↔ claude ↔ local)
 
-`server/.env`의 `LLM_PROVIDER`로 전환한다. 기본은 `mock`(shared 엔진, API 키 불필요, 과금 없음). `LLM_PROVIDER=claude` + `ANTHROPIC_API_KEY` 둘 다 설정해야 실제 Claude 호출이 활성화되며(`server/src/env.ts`의 `isClaudeEnabled()`), 그렇지 않으면 자동으로 mock으로 동작한다. Claude 호출이 실패해도 `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 폴백해 서비스가 죽지 않는다. 실제 호출에 쓰이는 모델은 `ANTHROPIC_MODEL` env(기본 `claude-opus-4-8`)로 재빌드 없이 바꿀 수 있다.
+`server/.env`의 `LLM_PROVIDER`로 전환한다. 기본은 `mock`(shared 엔진, API 키 불필요, 과금 없음). `LLM_PROVIDER=claude` + `ANTHROPIC_API_KEY` 둘 다 설정해야 실제 Claude 호출이 활성화되며(`server/src/env.ts`의 `isClaudeEnabled()`), 그렇지 않으면 자동으로 mock으로 동작한다. LLM 호출이 실패해도 `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 폴백해 서비스가 죽지 않는다. 실제 호출에 쓰이는 모델은 `ANTHROPIC_MODEL` env(기본 `claude-opus-4-8`)로 재빌드 없이 바꿀 수 있다.
+
+`LLM_PROVIDER=local`은 로컬 OpenAI 호환 서버(mlx-lm/llama.cpp/LM Studio 등, 기본 `http://localhost:8766/v1`, `LOCAL_LLM_*` env)를 호출한다 — API 키 불필요, 과금 없음. `server/src/llm/localProvider.ts` 참고: `response_format: json_object` + 프롬프트 형식 지시 + `normalizeLocalOutput()`(enum 이탈·문자열 숫자 복구) + zod 검증으로 소형 모델의 출력 흔들림에 대응한다. 로컬 라이브 테스트는 `RUN_LOCAL_LLM_TESTS=true npm test`로만 실행된다(기본 skip, 로컬 서버 필요, 과금 없음).
 
 **라이브 LLM 테스트 금지 규칙**: `RUN_LIVE_LLM_TESTS`는 기본 `false`다. 일반 `npm test`는 mock 프로바이더만 사용하며 절대 과금하지 않는다. 이 값을 임의로 `true`로 바꾸거나 실제 `ANTHROPIC_API_KEY`로 테스트를 돌리지 말 것 — 사용자가 명시적으로 요청했을 때만 예외로 한다.
 

@@ -23,7 +23,7 @@ class FailingProvider implements AdventureGenerationProvider {
 }
 
 class FallbackProviderUnderTest implements AdventureGenerationProvider {
-  readonly name: 'mock' | 'claude';
+  readonly name: AdventureGenerationProvider['name'];
   constructor(
     private primary: AdventureGenerationProvider,
     private fallback: AdventureGenerationProvider,

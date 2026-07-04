@@ -1,10 +1,12 @@
-import { env, isClaudeEnabled } from '../env.js';
+import { env, isClaudeEnabled, isLocalLlmEnabled } from '../env.js';
 import { ClaudeAdventureProvider } from './claudeProvider.js';
+import { LocalAdventureProvider } from './localProvider.js';
 import { MockAdventureProvider } from './mockProvider.js';
 import {
   AdventureGenerationInput,
   AdventureGenerationOutput,
   AdventureGenerationProvider,
+  ProviderName,
 } from './provider.js';
 
 /**
@@ -12,7 +14,7 @@ import {
  * 데모/서비스가 LLM 장애로 죽지 않도록 보장한다.
  */
 class FallbackProvider implements AdventureGenerationProvider {
-  readonly name: 'mock' | 'claude';
+  readonly name: ProviderName;
 
   constructor(
     private primary: AdventureGenerationProvider,
@@ -42,6 +44,18 @@ export function getAdventureProvider(): AdventureGenerationProvider {
   if (isClaudeEnabled()) {
     console.log('[llm] Claude 프로바이더 활성화 (실 API 호출 — 과금 발생, 실패 시 mock 폴백)');
     cached = new FallbackProvider(new ClaudeAdventureProvider(env.ANTHROPIC_API_KEY!), mock);
+  } else if (isLocalLlmEnabled()) {
+    console.log(
+      `[llm] 로컬 LLM 프로바이더 활성화 (${env.LOCAL_LLM_BASE_URL} — 과금 없음, 실패 시 mock 폴백)`,
+    );
+    cached = new FallbackProvider(
+      new LocalAdventureProvider({
+        baseUrl: env.LOCAL_LLM_BASE_URL,
+        model: env.LOCAL_LLM_MODEL || undefined,
+        timeoutMs: env.LOCAL_LLM_TIMEOUT_MS,
+      }),
+      mock,
+    );
   } else {
     cached = mock;
   }
