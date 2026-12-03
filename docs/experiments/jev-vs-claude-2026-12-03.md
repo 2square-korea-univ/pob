@@ -4,7 +4,7 @@
 - 목적: 사용자 기록 한 건이 능력치를 얼마나 올릴지 정하는 일을 Jev에 맡겨도 되는지, 특히 Jev가 한국어 기록을 알아듣는지 확인한다.
 - 앱 코드는 바꾸지 않았다. 실험 스크립트는 `scripts/experiments/jev-compare/`, 원자료는 `docs/experiments/jev-vs-claude-2026-12-03/`에 있다.
 
-> **후속 (2026-12-03, 같은 날):** 승현 님 결정으로 **그림자 운영 없이 바로** 7절의 규칙대로 Jev가 능력치를 정하도록 바꿨다(`server/src/llm/jev/`). 0절 4번과 7절의 "먼저 그림자 운영" 단계는 건너뛰었고, 대신 결정마다 Jev 점수·확신도·단계별 확률과 넘김 이유를 `adventures.stat_decision_json`에 저장해 나중에 문턱(1.5, 0.4)을 다시 정할 자료로 쓴다. 넘길 때는 Claude를 따로 부르지 않고 그 기록을 쓴 프로바이더(claude / local / mock)의 statDeltas를 쓴다. 6절의 음수 delta 문제도 함께 고쳤다(1 미만은 버림). 서버 테스트 `server/tests/jev.test.ts`가 이 실험의 영어판 응답 20건으로 요청 본문과 규칙이 2절 표·7절 넘김 결과(r16 하나)와 같은지 확인한다.
+> **후속 (2026-12-03, 같은 날):** 제품 결정으로 **그림자 운영 없이 바로** 7절의 규칙대로 Jev가 능력치를 정하도록 바꿨다(`server/src/llm/jev/`). 0절 4번과 7절의 "먼저 그림자 운영" 단계는 건너뛰었고, 대신 결정마다 Jev 점수·확신도·단계별 확률과 넘김 이유를 `adventures.stat_decision_json`에 저장해 나중에 문턱(1.5, 0.4)을 다시 정할 자료로 쓴다. 넘길 때는 Claude를 따로 부르지 않고 그 기록을 쓴 프로바이더(claude / local / mock)의 statDeltas를 쓴다. 6절의 음수 delta 문제도 함께 고쳤다(1 미만은 버림). 서버 테스트 `server/tests/jev.test.ts`가 이 실험의 영어판 응답 20건으로 요청 본문과 규칙이 2절 표·7절 넘김 결과(r16 하나)와 같은지 확인한다.
 
 ## 0. 결론 먼저
 
@@ -213,12 +213,12 @@ server/node_modules/.bin/tsx scripts/experiments/jev-compare/runKeyword.ts
 #    토큰은 TREG_TOKEN 환경변수나 TREG_ENV_FILE(.env 경로)에서 읽고, 어디에도 쓰지 않는다.
 #    장부의 시도 수가 JEV_MAX_CALLS(기본 40)에 닿으면 멈추고, 실패가 나면 바로 멈춘다.
 server/node_modules/.bin/tsx scripts/experiments/jev-compare/runJev.ts --lang en --ids r13 --dry-run   # 본문만 확인, 무료
-TREG_ENV_FILE=/Users/shlee/app/projects/pob/server/.env \
+TREG_ENV_FILE=server/.env \
   server/node_modules/.bin/tsx scripts/experiments/jev-compare/runJev.ts --lang en
-TREG_ENV_FILE=/Users/shlee/app/projects/pob/server/.env \
+TREG_ENV_FILE=server/.env \
   server/node_modules/.bin/tsx scripts/experiments/jev-compare/runJev.ts --lang ko \
   --ids r01,r04,r05,r07,r08,r09,r10,r11,r12,r13,r14,r15,r16,r17,r18,r19,r20
-TREG_ENV_FILE=/Users/shlee/app/projects/pob/server/.env \
+TREG_ENV_FILE=server/.env \
   server/node_modules/.bin/tsx scripts/experiments/jev-compare/runJev.ts --lang en --ids r16,r19 --repeat rep1
 
 # 3) Claude (claude CLI 로그인 필요, 구독 사용량 사용)

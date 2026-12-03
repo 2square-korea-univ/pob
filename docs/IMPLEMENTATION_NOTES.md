@@ -172,7 +172,7 @@ MVP 프로토타입(1단계, 전부 로컬 목/인메모리)을 실제 백엔드
 
 ## 능력치 결정을 Jev로 (2026-12-03)
 
-승현 님 결정: 기록 한 건의 능력치 증감을 TypeSafe의 결정 모델 **Jev**로 정한다. 그림자 운영 없이 바로 바꾼다. 제목·서사·칭호·전리품은 지금처럼 `LLM_PROVIDER`(claude / local / mock)가 쓴다. 근거는 `docs/experiments/jev-vs-claude-2026-12-03.md`(특히 6·7절).
+제품 결정: 기록 한 건의 능력치 증감을 TypeSafe의 결정 모델 **Jev**로 정한다. 그림자 운영 없이 바로 바꾼다. 제목·서사·칭호·전리품은 지금처럼 `LLM_PROVIDER`(claude / local / mock)가 쓴다. 근거는 `docs/experiments/jev-vs-claude-2026-12-03.md`(특히 6·7절).
 
 ### 먼저 고친 것: 음수 delta가 +1로 뒤집히던 문제
 
