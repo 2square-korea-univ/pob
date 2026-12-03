@@ -168,10 +168,13 @@ zod 핵심 제약: `rawText` 1~2000자 필수, `date`는 `yyyy-mm-dd` 정규식,
   "activityTags": [],
   "attachmentMetadata": [],
   "date": "2026-07-05",
-  "locale": "ko-KR"
+  "locale": "ko-KR",
+  "early": false
 }
 ```
 zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(서버 `todayIso()`), `locale`은 리터럴 `ko-KR`만 허용.
+
+`early: true`(앱이 쓰는 방식, 기본 `false`): 프로바이더가 이야기만 쓰는 경우(`openai`·`mock`)에는 기록·경험치·별가루·프라이버시 경고를 **바로** 저장·응답하고, 능력치와 판타지 번역은 서버가 이어서 채운다. 아직인 부분은 `adventure.pending`(`["stats", "story"]` 중)에 적히고, 그 칸은 그동안 키워드 엔진 값이다. 앱은 `GET /adventures/:id/wait`로 채워진 결과를 받는다. 50ms 안에 끝나는 부분(mock 번역, 꺼진 결정기, 401·429로 막힌 키)은 첫 응답에 함께 실린다. 보상까지 LLM이 정하는 `claude`·`local`은 `early`여도 다 끝난 뒤 한 번에 응답한다.
 
 동작:
 1. entry 확보(로드 또는 신규 생성) → `detectPrivacyWarnings(rawText)`(서버가 유일한 판정 주체)
@@ -202,6 +205,15 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 ```
 `statsDecidedBy`는 능력치를 OpenAI가 정했으면 `openai`, Jev가 정했으면 `jev`, 프로바이더 값으로 넘겼으면(결정기 꺼짐 포함) `fallback`이다. 넘김 이유와 점수는 응답에 싣지 않고 서버에만 저장한다.
 
+`early` 응답에서 아직인 부분이 있으면: `adventure.pending: ["stats", "story"]`, `generatedBy: null`(이야기가 아직), `statsDecidedBy: null`(능력치가 아직), `inventoryDelta: []`(전리품은 번역이 고른다).
+
+### `GET /adventures/:id/wait?pending=stats,story&timeoutMs=20000`
+인증: 필요. 타인 소유면 404. 긴 기다림(long-poll): `pending`에 적은 부분 중 하나라도 끝나면, 또는 `timeoutMs`(0~30000, 기본 20000)가 지나면 그때의 모험을 준다. 앱이 아직이라고 아는 부분이 이미 끝났으면 바로 준다. 앱은 돌아온 `adventure.pending`이 빌 때까지 다시 부른다.
+
+응답 200: `{ "adventure": AdventureResult }` (`pending`이 없으면 다 채워진 것)
+
+뒤 작업은 서버 프로세스 메모리에만 있다. 서버가 그사이 다시 시작되면 남은 칸은 키워드 엔진 값으로 끝낸다(이 엔드포인트나 조회·저장 때).
+
 ### `GET /adventures`
 인증: 필요. 본인 것 중 **`isSaved=true` 또는 `isShared=true`**만 반환(생성만 하고 버려진 임시 결과는 제외). `date desc, createdAt desc` 정렬.
 
@@ -213,7 +225,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 응답 200: `{ "adventure": AdventureResult }`
 
 ### `POST /adventures/:id/save`
-인증: 필요. "모험일지에 비공개 저장". 이미 저장돼 있으면 보상 재적용 없이 그대로 반환(`profileDelta: null`).
+인증: 필요. "모험일지에 비공개 저장". 이미 저장돼 있으면 보상 재적용 없이 그대로 반환(`profileDelta: null`). 능력치·번역을 채우는 중이면 끝날 때까지 기다렸다가(번역 시간 초과 25초) 번역이 고른 전리품으로 보상한다.
 
 응답 200(신규 저장):
 ```json
@@ -221,7 +233,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 ```
 
 ### `POST /adventures/:id/share`
-인증: 필요. 피드에 공개 게시물 생성(`feed_posts`). 최초 저장이 안 된 모험이면 이 시점에 **1회만** 보상 적용 후 `isSaved=true, isShared=true`로 갱신. 이미 저장된 모험을 공유하면 `profileDelta: null`(중복 지급 방지).
+인증: 필요. 피드에 공개 게시물 생성(`feed_posts`). 번역을 채우는 중이면 끝날 때까지 기다렸다가 번역된 제목·서사로 카드를 만든다(키워드 엔진 자리값은 광장에 나가지 않는다). 최초 저장이 안 된 모험이면 이 시점에 **1회만** 보상 적용 후 `isSaved=true, isShared=true`로 갱신. 이미 저장된 모험을 공유하면 `profileDelta: null`(중복 지급 방지).
 
 동일한 adventure를 다시 공유해도 `feedPosts.adventureId` 유니크 조회로 기존 post를 재사용한다(중복 게시물 방지).
 

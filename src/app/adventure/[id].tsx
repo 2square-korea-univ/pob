@@ -6,7 +6,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton, GainChip } from '@/components/f';
-import { Hero } from '@/components/hero';
+import { Hero, PixelBubble } from '@/components/hero';
 import { GrowingLevelPill } from '@/components/result/GrowingLevelPill';
 import { dropsFor, LootDrop } from '@/components/result/LootDrop';
 import { MoodShift } from '@/components/result/MoodShift';
@@ -14,7 +14,8 @@ import { PrivacyNote } from '@/components/result/PrivacyNote';
 import { SentLine } from '@/components/result/SentLine';
 import { SkillBasis } from '@/components/result/SkillBasis';
 import { skillForLine } from '@/components/result/skillMock';
-import { AFTER, LAND_AT, Rise, SWAP_AT } from '@/components/result/stage';
+import { AFTER, LAND_AT, Rise, STORY, SWAP_AFTER_STORY, SWAP_AT } from '@/components/result/stage';
+import { StoryScene } from '@/components/result/StoryScene';
 import { LineIcon } from '@/components/f/LineIcon';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
@@ -23,10 +24,39 @@ import { fColors, fSpace, fType } from '@/theme/f';
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
 /**
- * 기록 결과 (시안 F result.html) — 보낸 한 줄이 윤슬에게 떨어지고, 윤슬의 모습이 바뀌는 화면.
- * 숫자는 작은 글씨다: 모습이 바뀐 뒤 얻은 것 → 숙련도·판단 근거 순으로 올라온다.
- * 모습이 바뀐 뒤 이 기록으로 얻은 전리품·별가루가 윤슬 발밑에 떨어지고, 눌러서 주울 수 있다(LootDrop).
- * 안 주워도 저장할 때 가방에 들어간다. 칭호는 크게 띄우지 않는다(가방·캐릭터 칭호 칩).
+ * 서버가 뒤이어 채운 부분(능력치·번역)은 도착한 때 처음 그려진다. 그려지는 순간 한 번,
+ * 화면을 연 때부터 지금까지(elapsed)를 재서 plan으로 "지금부터 몇 ms 뒤"를 정해 children에 넘긴다.
+ * 처음부터 와 있었으면 elapsed가 0이라 원래 시각표 그대로다.
+ */
+function Arrived({
+  openedAt,
+  run,
+  plan,
+  children,
+}: {
+  openedAt: number;
+  run: boolean;
+  /** elapsed → 화면을 연 때부터 따진 시각(ms). 이미 지났으면 바로 */
+  plan: (elapsed: number) => number;
+  children: (delay: number) => React.ReactNode;
+}) {
+  const [delay] = useState(() => {
+    const elapsed = Date.now() - openedAt;
+    return run ? Math.max(0, plan(elapsed) - elapsed) : 0;
+  });
+  return <>{children(delay)}</>;
+}
+
+/**
+ * 기록 결과 (시안 F result.html) — 보낸 한 줄이 윤슬에게 떨어지고, 그 한 줄이 판타지 장면으로 번역되고,
+ * 윤슬의 모습이 바뀌는 화면.
+ *
+ * 서버는 경험치·모습에 필요한 것부터 바로 주고, 능력치(약 3초)와 판타지 번역(7~9초)은 끝나는 대로 채운다
+ * (adventure.pending, AppState가 받아 붙인다). 그래서 시각표가 둘이다:
+ * - 번역이 처음부터 와 있으면(mock·넘김): 한 줄이 닿음 → 번역 장면 → 모습 바뀜 → 얻은 것 → 전리품
+ * - 번역이 아직이면: 한 줄이 닿음 → 모습 바뀜 → 얻은 것(능력치가 오는 대로) → 윤슬이 "옮기는 중" → 번역 장면 → 전리품
+ * 전리품은 번역이 고르므로 늘 번역 장면 뒤에 떨어진다. 눌러서 줍고, 안 주워도 저장할 때 가방에 들어간다.
+ * 번역이 오기 전에는 광장 공유를 막는다 (광장 카드는 번역으로 만든다).
  *
  * 저장하지 않고 닫거나 뒤로 가면 "나만 보기"로 저장한다 — 원문은 기본 비공개이고, 한 줄만 써도 보상은 받는다.
  */
@@ -52,6 +82,8 @@ export default function AdventureResultScreen() {
   const isPending = !!adventure && pendingAdventure?.id === adventure.id;
   const record = adventure ? heroRecords.find((r) => r.id === adventure.entryId) : undefined;
   const sentText = record?.rawText;
+  const storyPending = !!adventure?.pending?.includes('story');
+  const statsPending = !!adventure?.pending?.includes('stats');
 
   // 처음 열린 순간의 장면을 고정한다 — 저장하며 다시 그려져도 연출이 흔들리지 않게
   const [scene] = useState(() => {
@@ -60,16 +92,57 @@ export default function AdventureResultScreen() {
     const fresh = isPending; // 방금 보낸 기록 (일지에서 다시 열면 연출 없이 지금 모습)
     const changed = fresh && !!change && change.from !== change.to;
     const run = fresh && !reduced;
+    // 번역이 처음부터 와 있으면 번역 장면이 먼저, 모습은 그 뒤에 바뀐다
+    const storyFirst = run && !storyPending;
+    const swapAt = storyFirst ? SWAP_AFTER_STORY : SWAP_AT;
+    const storyEnd = STORY.at + STORY.decodeAfter + STORY.done;
     return {
       fresh,
       to,
       from: changed && change ? change.from : to,
       run,
+      changed,
+      storyFirst,
+      swapAt,
       playChange: run && changed,
       drop: run && !!sentText,
-      revealAt: run ? (changed ? SWAP_AT : LAND_AT) : 0,
+      revealAt: run ? (changed ? swapAt : storyFirst ? storyEnd : LAND_AT) : 0,
     };
   });
+
+  const [openedAt] = useState(() => Date.now());
+
+  // 번역이 아직이면 윤슬이 말풍선으로 기다림을 알린다 (오래 걸리면 한 번 바꾼다)
+  const [waitLine, setWaitLine] = useState<{
+    text: string;
+    key: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!storyPending) return;
+    const elapsed = Date.now() - openedAt;
+    const first = setTimeout(
+      () => setWaitLine({ text: '이야기로 옮기는 중', key: 1 }),
+      Math.max(0, STORY.bubble - elapsed),
+    );
+    const long = setTimeout(
+      () => setWaitLine({ text: '조금만 기다려 줘요', key: 2 }),
+      Math.max(0, STORY.bubbleLong - elapsed),
+    );
+    return () => {
+      clearTimeout(first);
+      clearTimeout(long);
+    };
+  }, [storyPending, openedAt]);
+
+  // 번역이 늦게 도착하면 화면 읽기 프로그램에 알린다
+  const storyTitle = adventure?.title;
+  const storyWasPending = useRef(storyPending);
+  useEffect(() => {
+    if (storyWasPending.current && !storyPending && storyTitle) {
+      AccessibilityInfo.announceForAccessibility(`이야기가 도착했어요. ${storyTitle}`);
+    }
+    storyWasPending.current = storyPending;
+  }, [storyPending, storyTitle]);
 
   const [busy, setBusy] = useState(false);
 
@@ -115,7 +188,7 @@ export default function AdventureResultScreen() {
   };
 
   const onShare = () => {
-    if (busy || !isPending) return;
+    if (busy || !isPending || storyPending) return;
     setBusy(true);
     decided.current = true;
     shareToPlaza(adventure.id); // sanitize된 판타지 요약만 나간다 — 원문은 나가지 않는다
@@ -131,9 +204,25 @@ export default function AdventureResultScreen() {
   const skill = skillForLine(sentText);
   const gains = [
     { key: 'xp', label: `+${adventure.xpGained} XP`, xp: true as const },
-    ...adventure.statDeltas.map((d) => ({ key: d.key, label: `${d.label} ${sign(d.delta)}`, stat: d.key })),
+    ...adventure.statDeltas.map((d) => ({
+      key: d.key,
+      label: `${d.label} ${sign(d.delta)}`,
+      stat: d.key,
+    })),
   ];
   const at = scene.revealAt;
+
+  // 번역 장면: 쓴 한 줄이 내려앉은 뒤, 번역이 와 있는 대로 제목이 풀린다 (elapsed = 번역이 도착한 때)
+  const decodeAt = (elapsed: number) => Math.max(STORY.at + STORY.decodeAfter, elapsed);
+  // 전리품은 번역이 고른다 — 번역이 먼저 왔으면 모습이 바뀐 뒤, 늦게 왔으면 번역 장면이 끝난 뒤
+  const lootAt = (elapsed: number) =>
+    scene.storyFirst && scene.changed
+      ? scene.swapAt + AFTER.loot
+      : Math.max(decodeAt(elapsed) + STORY.done, at + AFTER.loot);
+  // 얻은 것(능력치): 모습이 바뀐 뒤, 능력치가 와 있는 대로 (elapsed = 능력치가 도착한 때)
+  const gainsAt = (elapsed: number) => Math.max(at + AFTER.gains, elapsed);
+  const newBadge =
+    scene.fresh && !storyPending && !!adventure.titleBadge && !profile.titles.includes(adventure.titleBadge);
 
   return (
     <View style={styles.root}>
@@ -170,62 +259,102 @@ export default function AdventureResultScreen() {
           <Hero
             mood={scene.to}
             stageHeight={STAGE_H}
-            change={scene.playChange ? { from: scene.from, at: SWAP_AT } : undefined}
+            change={scene.playChange ? { from: scene.from, at: scene.swapAt } : undefined}
             onChanged={() =>
               AccessibilityInfo.announceForAccessibility(
                 `${HERO_MOOD_COPY[scene.to].name}. ${HERO_MOOD_COPY[scene.to].line}`,
               )
             }
+            hopKey={storyPending ? (waitLine?.key ?? 0) : 0}
           />
           {scene.drop && sentText ? <SentLine text={sentText} /> : null}
-          {scene.fresh ? (
-            <LootDrop
-              drops={dropsFor(adventure.loot, adventure.currencyGained)}
-              at={at + AFTER.loot}
-              run={scene.run}
-              floorY={STAGE_H - FLOOR_FROM_BOTTOM}
-              onPick={showToast}
-            />
+          {/* 윤슬의 말(픽셀 말풍선). 결과 무대는 낮아서 머리 위 대신 무대 위쪽에 띄운다 */}
+          {storyPending && waitLine ? (
+            <View style={styles.waitRow} accessibilityLiveRegion="polite">
+              <PixelBubble popKey={waitLine.key}>{waitLine.text}</PixelBubble>
+            </View>
+          ) : null}
+          {scene.fresh && !storyPending ? (
+            <Arrived openedAt={openedAt} run={scene.run} plan={lootAt}>
+              {(delay) => (
+                <LootDrop
+                  drops={dropsFor(adventure.loot, adventure.currencyGained)}
+                  at={delay}
+                  run={scene.run}
+                  floorY={STAGE_H - FLOOR_FROM_BOTTOM}
+                  onPick={showToast}
+                />
+              )}
+            </Arrived>
           ) : null}
         </View>
 
-        <MoodShift from={scene.from} to={scene.to} play={scene.playChange} swapAt={SWAP_AT} />
+        <StoryScene
+          sentText={sentText}
+          story={
+            storyPending
+              ? null
+              : {
+                  title: adventure.title,
+                  narrative: adventure.narrative,
+                  titleBadge: adventure.titleBadge,
+                }
+          }
+          run={scene.run}
+          openedAt={openedAt}
+          captionAt={STORY.at}
+          revealAt={decodeAt}
+          newBadge={newBadge}
+        />
 
-        <View style={styles.gains} accessibilityLabel="이번 기록으로 오른 것">
-          {gains.map((g, i) => (
-            <Rise key={g.key} delay={at + AFTER.gains + i * AFTER.gainStep} run={scene.run}>
-              <GainChip
-                size="sm"
-                label={g.label}
-                xp={'xp' in g ? g.xp : undefined}
-                stat={'stat' in g ? g.stat : undefined}
-              />
-            </Rise>
-          ))}
-        </View>
+        <MoodShift from={scene.from} to={scene.to} play={scene.playChange} swapAt={scene.swapAt} />
 
-        <Rise delay={at + AFTER.small} run={scene.run}>
-          <Pressable
-            accessibilityRole="link"
-            accessibilityHint="캐릭터 화면에서 능력치를 모두 봐요"
-            onPress={toCharacter}
-            style={({ pressed }) => [styles.toSheet, pressed && styles.toSheetPressed]}
-          >
-            <Text style={styles.toSheetText}>달라진 능력치 전부 보기</Text>
-            <LineIcon name="chev" size={16} color={fColors.ink2} />
-          </Pressable>
-        </Rise>
+        {!statsPending ? (
+          <Arrived openedAt={openedAt} run={scene.run} plan={gainsAt}>
+            {(delay) => (
+              <>
+                <View style={styles.gains} accessibilityLabel="이번 기록으로 오른 것">
+                  {gains.map((g, i) => (
+                    <Rise key={g.key} delay={delay + i * AFTER.gainStep} run={scene.run}>
+                      <GainChip
+                        size="sm"
+                        label={g.label}
+                        xp={'xp' in g ? g.xp : undefined}
+                        stat={'stat' in g ? g.stat : undefined}
+                      />
+                    </Rise>
+                  ))}
+                </View>
 
-        <Rise delay={at + AFTER.small} run={scene.run} style={styles.small}>
-          <SkillBasis
-            skill={skill}
-            sentText={sentText}
-            subtitle={adventure.subtitle}
-            deltas={adventure.statDeltas}
-            trackDelay={at + AFTER.track}
-            run={scene.run}
-          />
-        </Rise>
+                <Rise delay={delay + AFTER.small - AFTER.gains} run={scene.run}>
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityHint="캐릭터 화면에서 능력치를 모두 봐요"
+                    onPress={toCharacter}
+                    style={({ pressed }) => [styles.toSheet, pressed && styles.toSheetPressed]}
+                  >
+                    <Text style={styles.toSheetText}>달라진 능력치 전부 보기</Text>
+                    <LineIcon name="chev" size={16} color={fColors.ink2} />
+                  </Pressable>
+                </Rise>
+
+                <Rise delay={delay + AFTER.small - AFTER.gains} run={scene.run} style={styles.small}>
+                  <SkillBasis
+                    skill={skill}
+                    sentText={sentText}
+                    subtitle={adventure.subtitle}
+                    deltas={adventure.statDeltas}
+                    trackDelay={delay + AFTER.track - AFTER.gains}
+                    run={scene.run}
+                  />
+                </Rise>
+              </>
+            )}
+          </Arrived>
+        ) : (
+          // 능력치가 오기 전에는 칩 자리만 잡아 둔다 (아래 글이 나중에 툭 밀리지 않게)
+          <View style={[styles.gains, styles.gainsWaiting]} />
+        )}
 
         {isPending && adventure.privacyWarnings.length > 0 ? (
           <View style={styles.small}>
@@ -265,8 +394,10 @@ export default function AdventureResultScreen() {
             icon={<LineIcon name="share" />}
             textSize={15}
             onPress={onShare}
-            disabled={busy}
-            accessibilityHint="쓴 문장은 빼고 판타지 요약만 광장에 올려요"
+            disabled={busy || storyPending}
+            accessibilityHint={
+              storyPending ? '이야기를 다 옮기면 광장에 올릴 수 있어요' : '쓴 문장은 빼고 판타지 요약만 광장에 올려요'
+            }
             style={styles.action}
           />
         </View>
@@ -323,12 +454,25 @@ const styles = StyleSheet.create({
   stageWrap: {
     marginHorizontal: -fSpace.md,
   },
+  waitRow: {
+    position: 'absolute',
+    top: fSpace.sm,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 10,
+    pointerEvents: 'none',
+  },
   gains: {
     marginTop: fSpace.md,
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
     gap: fSpace.xs,
+  },
+  /** GainChip sm 한 줄 높이 */
+  gainsWaiting: {
+    height: 32,
   },
   toSheet: {
     minHeight: 44,

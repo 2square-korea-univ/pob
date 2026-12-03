@@ -155,6 +155,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     if (ids.length > 0) setFreshLootIds((prev) => [...new Set([...ids, ...prev])]);
   }, []);
   const clearFreshLoot = useCallback(() => setFreshLootIds([]), []);
+  /** 번역(=전리품)이 오기 전에 저장·공유한 기록 — 번역이 오면 그 전리품을 "새로 들어옴"으로 */
+  const freshOnStory = useRef(new Set<string>());
+  const markFreshWhenStory = useCallback(
+    (result: AdventureResult) => {
+      if (result.pending?.includes('story')) freshOnStory.current.add(result.id);
+      else markFresh(result);
+    },
+    [markFresh],
+  );
 
   // 피로도는 서버 프로필에 생길 때까지 모습 계산에 넘기지 않는다 (피로도 조건 꺼 둠)
   const heroMood = useMemo(() => computeHeroMood({ records: heroRecords, today: todayIso() }), [heroRecords]);
@@ -268,6 +277,69 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     await flushRetryQueue();
   }, [flushRetryQueue]);
 
+  // ── 서버가 뒤이어 채우는 능력치·판타지 번역 받기 ─────────────────
+  /** 지금 받고 있는 모험 id — 같은 모험을 두 번 따라가지 않게 */
+  const following = useRef(new Set<string>());
+
+  /** 채워진 모험을 결과 화면(pending)과 일지(adventures)에 붙인다. 공개 범위는 이 기기에서 고른 것을 지킨다 */
+  const applyLate = useCallback(
+    (next: AdventureResult) => {
+      setPendingAdventure((prev) => (prev?.id === next.id ? { ...next, visibility: prev.visibility } : prev));
+      setAdventures((prev) =>
+        prev.some((a) => a.id === next.id)
+          ? prev.map((a) => (a.id === next.id ? { ...next, visibility: a.visibility } : a))
+          : prev,
+      );
+      if (!next.pending?.includes('story') && freshOnStory.current.delete(next.id)) markFresh(next);
+    },
+    [markFresh],
+  );
+
+  /**
+   * adventure.pending이 빌 때까지 GET /adventures/:id/wait를 다시 부른다 (서버가 끝나는 대로 돌려준다).
+   * 세 번 내리 실패하면 지금 값(키워드 엔진 자리값)으로 끝낸다 — 화면이 "옮기는 중"에 멈춰 있지 않게.
+   * 서버는 그 뒤에도 마저 채우므로, 다음 새로고침에서 번역이 보인다.
+   */
+  const followLate = useCallback(
+    async (adventure: AdventureResult) => {
+      if (!adventure.pending?.length || following.current.has(adventure.id)) return;
+      following.current.add(adventure.id);
+      let current = adventure;
+      let failures = 0;
+      try {
+        while (current.pending?.length) {
+          try {
+            const { adventure: next } = await api.waitAdventure(current.id, current.pending);
+            failures = 0;
+            current = next;
+            applyLate(next);
+          } catch {
+            failures += 1;
+            if (failures >= 3) {
+              applyLate({ ...current, pending: [] });
+              return;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 1000 * failures));
+          }
+        }
+      } finally {
+        following.current.delete(adventure.id);
+      }
+    },
+    [applyLate],
+  );
+
+  // 세션 스냅숏으로 다시 올라왔으면, 채우던 모험을 이어서 받는다
+  const resumedLate = useRef(false);
+  useEffect(() => {
+    if (resumedLate.current || !restored) return;
+    resumedLate.current = true;
+    const late = [restored.pendingAdventure, ...restored.adventures].filter(
+      (a): a is AdventureResult => !!a?.pending?.length,
+    );
+    for (const a of late) void followLate(a);
+  }, [restored, followLate]);
+
   // ── 로컬(오프라인) 생성 경로 — 공용 엔진 사용 ─────────────────
   const generateLocally = useCallback(
     (rawText: string, moodTagIds: string[], attachmentCount: number): AdventureResult => {
@@ -325,6 +397,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         noteRecord(res.adventure, rawText, moodTagIds);
         setMode('online');
         void flushRetryQueue(); // 서버가 다시 응답한다는 신호 — 밀린 저장/공유를 조용히 재시도
+        void followLate(res.adventure); // 능력치·번역이 아직이면 끝나는 대로 받아 붙인다
         return res.adventure;
       };
 
@@ -354,7 +427,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       noteRecord(result, rawText, moodTagIds);
       return result;
     },
-    [mode, generateLocally, showToast, flushRetryQueue, noteRecord],
+    [mode, generateLocally, showToast, flushRetryQueue, noteRecord, followLate],
   );
 
   const findAdventure = useCallback(
@@ -400,7 +473,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       // 낙관적 로컬 반영 → 화면은 즉시 이동
       setAdventures((prev) => [{ ...result, visibility: 'private' }, ...prev]);
       setPendingAdventure(null);
-      markFresh(result);
+      markFreshWhenStory(result);
       showToast('일지에 나만 보기로 저장했어요');
 
       if (pendingSource.current === 'server') {
@@ -420,7 +493,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         applyRewardsLocally(result);
       }
     },
-    [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast, enqueueRetry, markFresh],
+    [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast, enqueueRetry, markFreshWhenStory],
   );
 
   // 결과 화면에서 고르지 않고 떠나는 길에 Provider가 다시 올라왔으면(위 세션 스냅숏), 결과 화면의
@@ -465,11 +538,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         imageVariant: safe.heroTheme,
         isMine: true,
       };
-      setFeedPosts((prev) => [optimisticPost, ...prev.filter((p) => p.id !== optimisticPost.id)]);
+      // 번역이 아직이면 제목·서사가 키워드 엔진 자리값이다 — 서버가 번역을 기다려 만든 카드를 받을 때까지 비워 둔다
+      if (!result.pending?.includes('story')) {
+        setFeedPosts((prev) => [optimisticPost, ...prev.filter((p) => p.id !== optimisticPost.id)]);
+      }
       if (pendingAdventure?.id === id) {
         setAdventures((prev) => [{ ...safe }, ...prev]);
         setPendingAdventure(null);
-        markFresh(result);
+        markFreshWhenStory(result);
       } else {
         setAdventures((prev) =>
           prev.map((a) => (a.id === id ? { ...a, visibility: 'shared' } : a)),
@@ -484,9 +560,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             // 낙관적 포스트 → 서버의 실제 포스트로 교체 (id가 달라 리액션이 유실되지 않도록)
             if (res.post) {
               const serverPost = { ...res.post, isMine: true };
-              setFeedPosts((prev) =>
-                prev.map((p) => (p.id === optimisticPost.id ? serverPost : p)),
-              );
+              setFeedPosts((prev) => [
+                serverPost,
+                ...prev.filter((p) => p.id !== optimisticPost.id && p.id !== serverPost.id),
+              ]);
             }
             return refreshFromServer();
           })
@@ -507,7 +584,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       refreshFromServer,
       showToast,
       enqueueRetry,
-      markFresh,
+      markFreshWhenStory,
     ],
   );
 

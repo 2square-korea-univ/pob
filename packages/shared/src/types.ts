@@ -127,7 +127,17 @@ export interface AdventureResult {
   shareCardText: string; // 공유용 sanitized 요약
   heroTheme: HeroTheme; // 히어로 일러스트 분위기
   visibility: Visibility;
+  /**
+   * 아직 서버가 채우는 중인 부분. 없거나 비었으면 다 채워진 결과다.
+   * - stats: 능력치 증감(statDeltas)이 아직 키워드 엔진 값이다
+   * - story: 판타지 번역(제목·부제·서사·칭호·공유 문장·전리품·장면 테마)이 아직 키워드 엔진 값이다
+   * 경험치·별가루·프라이버시 경고는 처음부터 확정이다.
+   */
+  pending?: AdventurePart[];
 }
+
+/** 기록 결과 중 서버가 뒤이어 채우는 부분 (POST /adventures/generate의 early) */
+export type AdventurePart = 'stats' | 'story';
 
 /** 결과 화면 히어로 카드의 그라디언트 일러스트 분위기 */
 export type HeroTheme = 'rain' | 'sunset' | 'forest' | 'night' | 'dawn';

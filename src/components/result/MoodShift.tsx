@@ -42,7 +42,7 @@ export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
           <View style={styles.pill}>
             <MoodTag mood={from} regular />
           </View>
-          <Text style={[fType.moodLine, styles.center, styles.wasLine]}>{HERO_MOOD_COPY[from].line}</Text>
+          <Text style={[styles.line, styles.wasLine]}>{HERO_MOOD_COPY[from].line}</Text>
         </FadeOut>
       ) : null}
 
@@ -66,7 +66,7 @@ export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
             <MoodTag mood={to} regular />
           </View>
         )}
-        <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
+        <Text style={styles.line} accessibilityRole="header">
           {HERO_MOOD_COPY[to].line}
         </Text>
       </Rise>
@@ -89,7 +89,9 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 1,
   },
-  center: {
+  /** 결과 화면의 큰 글은 번역 제목이다 — 모습 한 줄은 그 아래 둘째 크기 (상태 카드 제목 17) */
+  line: {
+    ...fType.subheading,
     textAlign: 'center',
   },
   wasLine: {

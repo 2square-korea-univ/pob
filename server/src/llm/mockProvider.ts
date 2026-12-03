@@ -29,6 +29,7 @@ const LOOT_ID_TO_KEY: Record<string, string> = {
  */
 export class MockAdventureProvider implements AdventureGenerationProvider {
   readonly name = 'mock' as const;
+  readonly storyOnly = true;
 
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
     const entry: DailyEntry = {

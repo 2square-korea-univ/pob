@@ -19,12 +19,14 @@ import {
  */
 export class FallbackProvider implements AdventureGenerationProvider {
   readonly name: ProviderName;
+  readonly storyOnly: boolean;
 
   constructor(
     private primary: AdventureGenerationProvider,
     private fallback: AdventureGenerationProvider,
   ) {
     this.name = primary.name;
+    this.storyOnly = !!primary.storyOnly && !!fallback.storyOnly;
   }
 
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
