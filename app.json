@@ -33,7 +33,10 @@
           "image": "./assets/hero/pixel/lively@2x.png",
           "imageWidth": 160
         }
-      ]
+      ],
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,
