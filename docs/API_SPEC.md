@@ -224,7 +224,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 ```json
 {
   "adventure": AdventureResult,
-  "post": { "id": "uuid", "author": { "name": "이승현", "avatar": "🧑‍🎓", "colorRole": "will" }, "timeAgo": "방금 전", "adventureTitle": "...", "summary": ["...", "...", "..."], "statTags": [{ "label": "의지 +3", "colorRole": "will" }], "lootTags": [{ "label": "젖은 망토", "icon": "🧥" }], "reactions": [{ "type": "blessing", "label": "축복", "count": 1 }, ...], "commentsCount": 0, "imageVariant": "rain", "isMine": true },
+  "post": { "id": "uuid", "author": { "name": "모험가", "avatar": "🧑‍🎓", "colorRole": "will" }, "timeAgo": "방금 전", "adventureTitle": "...", "summary": ["...", "...", "..."], "statTags": [{ "label": "의지 +3", "colorRole": "will" }], "lootTags": [{ "label": "젖은 망토", "icon": "🧥" }], "reactions": [{ "type": "blessing", "label": "축복", "count": 1 }, ...], "commentsCount": 0, "imageVariant": "rain", "isMine": true },
   "profileDelta": { "...": "ProfileDelta 또는 null" },
   "inventoryDelta": [ "..." ]
 }

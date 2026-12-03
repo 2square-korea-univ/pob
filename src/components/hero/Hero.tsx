@@ -1,0 +1,458 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Image,
+  ImageSourcePropType,
+  Pressable,
+  StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
+} from 'react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+
+import type { HeroMood } from '../../../packages/shared/src';
+import { HERO_MOOD_COPY } from '../../../packages/shared/src';
+import { fColors, fFonts, moodTheme, statColors } from '@/theme/f';
+
+import {
+  FLICK_LEAD_MS,
+  FLICK_MS,
+  FxSpec,
+  SPRAY,
+  flickTracks,
+  hopTrack,
+  moodMotion,
+  sprayTrack,
+  useTrackStyle,
+} from './motion';
+import { PixelBubble, PixelSprite } from './PixelParts';
+import { drop, floor, haloInner, haloOuter, puff, spark } from './sprites';
+
+/** 640×640 투명 PNG. @2x는 원본(320pt 상자에서 1:1), @3x는 최근접 확대본(960). */
+const ART: Record<HeroMood, ImageSourcePropType> = {
+  lively: require('../../../assets/hero/pixel/lively.png'),
+  rest: require('../../../assets/hero/pixel/rest.png'),
+  stiff: require('../../../assets/hero/pixel/stiff.png'),
+  full: require('../../../assets/hero/pixel/full.png'),
+  tired: require('../../../assets/hero/pixel/tired.png'),
+  recover: require('../../../assets/hero/pixel/recover.png'),
+};
+
+/** 발 위치 보정 — 그림마다 발이 상자 가운데가 아니라서 바닥 그림자를 옮긴다 (상자 대비 %) */
+const FOOT_X: Record<HeroMood, number> = { lively: -2.4, rest: -2.7, stiff: 0, full: -7.8, tired: 0, recover: 9.4 };
+
+export type HeroVariant = 'stage' | 'mini' | 'tile';
+
+interface Flick {
+  from: HeroMood;
+  to: HeroMood;
+  /** 만든 뒤 몇 ms에 새 모습으로 바뀌는지 */
+  at: number;
+  id: number;
+}
+
+export interface HeroProps {
+  mood: HeroMood;
+  /**
+   * stage: 빛·바닥·말풍선이 있는 큰 윤슬 (오늘·결과·캐릭터·계획)
+   * mini: 빛 없이 작게, 누르면 폴짝 (광장 제목 줄)
+   * tile: 누르기 없이 몸만 움직이는 네모 타일 (캐릭터의 이유, 일지)
+   */
+  variant?: HeroVariant;
+  /**
+   * 상자 크기(pt). stage 기본 320, mini 80, tile 64.
+   * 160 이상은 160 단위로 내린다(2배 화면에서 그림 한 점 = 화면 한 점). 160 아래는 640을 나누어떨어지는 80·64·40을 쓴다.
+   */
+  size?: number;
+  /** stage 높이 — 오늘 412, 캐릭터 360, 기록 결과 340, 계획 184 */
+  stageHeight?: number;
+  /** 움직임 크기 (--u). 기본: stage 320↑ 1, stage 160 0.5, mini 0.3, tile 0.5 */
+  u?: number;
+  /** 모습 바뀜 연출 (기록 결과): from 모습으로 시작해 at(ms, 기본 1500) 순간 mood로 바뀐다 */
+  change?: { from: HeroMood; at?: number };
+  /** 바뀌는 순간 한 번 */
+  onChanged?: () => void;
+  /** mood가 바뀌면 깜박이며 바꾼다 (계획 칸 미리보기). 기본 true */
+  flickOnChange?: boolean;
+  /** 누르면 인사. stage·mini 기본 true, tile은 항상 false */
+  interactive?: boolean;
+  onGreet?: (line: string) => void;
+  /**
+   * 밖에서 말 걸기 (계획 칸, 광장 카드): key가 바뀔 때마다 한 번 폴짝, stage면 text를 말풍선으로.
+   * 말풍선은 이 값이 null이 될 때까지 떠 있다. 누르면 하는 인사가 이것보다 먼저 보인다.
+   */
+  say?: { text: string; key: number } | null;
+  /** key가 바뀔 때마다 말풍선 없이 한 번 폴짝 (0은 안 뜀) */
+  hopKey?: number;
+  /** 움직임 끄기. 기본은 시스템 '동작 줄이기' 설정을 따른다 */
+  still?: boolean;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** 시안의 --box: 160 이상은 160 단위로 내림 */
+export function snapHeroBox(size: number): number {
+  return size >= 160 ? Math.floor(size / 160) * 160 : size;
+}
+
+interface StageMetrics {
+  haloCell: number;
+  haloBottom: number;
+  walkerBottom: number;
+  floorW: number;
+  floorH: number;
+  fxScale: number;
+  u: number;
+}
+
+function stageMetrics(box: number): StageMetrics {
+  // 320: 오늘·결과·캐릭터 (style.css), 160: 계획 위쪽 (planner.css .plan-hero)
+  return box >= 320
+    ? { haloCell: 8, haloBottom: 16, walkerBottom: 24, floorW: 168, floorH: 20, fxScale: 1, u: 1 }
+    : { haloCell: 4, haloBottom: 0, walkerBottom: 8, floorW: 84, floorH: 10, fxScale: 0.5, u: 0.5 };
+}
+
+const SAY_MS = 1800;
+
+/**
+ * 윤슬 — 시안 F의 주인공.
+ * 모습(6가지)마다 그림과 움직임이 다르고, 누르면 인사하고, 모습이 바뀔 때 깜박이며 바뀐다.
+ * 모습은 그림과 제안만 바꾼다 — 경험치·능력치와는 상관이 없다.
+ */
+export function Hero({
+  mood,
+  variant = 'stage',
+  size,
+  stageHeight = 412,
+  u: uProp,
+  change,
+  onChanged,
+  flickOnChange = true,
+  interactive,
+  onGreet,
+  say: sayProp,
+  hopKey = 0,
+  still,
+  style,
+}: HeroProps) {
+  const reduced = useReducedMotion();
+  const moving = !(still ?? reduced);
+
+  const box = variant === 'stage' ? snapHeroBox(size ?? 320) : (size ?? (variant === 'mini' ? 80 : 64));
+  const metrics = stageMetrics(box);
+  const u = uProp ?? (variant === 'stage' ? metrics.u : variant === 'mini' ? 0.3 : 0.5);
+  const canTap = variant !== 'tile' && (interactive ?? true);
+
+  // ── 모습 바뀜 ──
+  // flick: 옛 모습(from)과 새 모습(to)이 통째로 깜박이다가, 만든 뒤 at(ms)에 새 모습으로 바뀐다.
+  const [flick, setFlick] = useState<Flick | null>(() =>
+    change && moving ? { from: change.from, to: mood, at: change.at ?? 1500, id: 1 } : null,
+  );
+  const [shown, setShown] = useState<HeroMood>(flick ? flick.from : mood);
+  const [target, setTarget] = useState<HeroMood>(mood);
+  const [fxHidden, setFxHidden] = useState(false);
+  const [burst, setBurst] = useState(0);
+  const [hop, setHop] = useState(0);
+  const onChangedRef = useRef(onChanged);
+  useEffect(() => {
+    onChangedRef.current = onChanged;
+  }, [onChanged]);
+
+  // mood prop이 바뀌면 (계획 칸 미리보기 등) — 렌더 중에 다음 상태를 정한다
+  if (mood !== target) {
+    setTarget(mood);
+    if (moving && flickOnChange && variant !== 'tile') {
+      setFlick({ from: shown, to: mood, at: FLICK_LEAD_MS, id: (flick?.id ?? 0) + 1 });
+    } else {
+      setFlick(null);
+      setShown(mood);
+    }
+  }
+
+  // 깜박임 시각표: 효과 숨김 → 바뀜(+반짝이, onChanged) → 폴짝 → 끝
+  useEffect(() => {
+    if (!flick) return;
+    const ts: ReturnType<typeof setTimeout>[] = [];
+    const later = (ms: number, fn: () => void) => ts.push(setTimeout(fn, ms));
+    const flickAt = Math.max(0, flick.at - FLICK_LEAD_MS);
+    later(flickAt, () => setFxHidden(true));
+    later(flick.at, () => {
+      setShown(flick.to);
+      setFxHidden(false);
+      if (variant === 'stage') setBurst((n) => n + 1);
+      onChangedRef.current?.();
+    });
+    later(flick.at + 260, () => setHop((n) => n + 1));
+    later(Math.max(flickAt + FLICK_MS, flick.at + 300), () => setFlick((f) => (f?.id === flick.id ? null : f)));
+    return () => ts.forEach(clearTimeout);
+  }, [flick, variant]);
+
+  // 동작 줄이기: 연출 없이 바로 새 모습, 바뀜 알림만 한 번
+  useEffect(() => {
+    if (change && !moving) onChangedRef.current?.();
+    // 처음 한 번만
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── 밖에서 말 걸기·폴짝: key가 바뀌면 렌더 중에 한 번 뛴다 ──
+  const [seenSayKey, setSeenSayKey] = useState(sayProp?.key);
+  const [seenHopKey, setSeenHopKey] = useState(hopKey);
+  if (sayProp && sayProp.key !== seenSayKey) {
+    setSeenSayKey(sayProp.key);
+    setHop((n) => n + 1);
+  }
+  if (hopKey !== seenHopKey) {
+    setSeenHopKey(hopKey);
+    if (hopKey > 0) setHop((n) => n + 1);
+  }
+
+  // ── 누르면 인사 ──
+  const [say, setSay] = useState<string | null>(null);
+  const [sayKey, setSayKey] = useState(0);
+  const sayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (sayTimer.current) clearTimeout(sayTimer.current);
+  }, []);
+
+  const greet = () => {
+    const line = HERO_MOOD_COPY[shown].hi;
+    setHop((n) => n + 1);
+    if (variant === 'stage') {
+      setSay(line);
+      setSayKey((n) => n + 1);
+      if (sayTimer.current) clearTimeout(sayTimer.current);
+      sayTimer.current = setTimeout(() => setSay(null), SAY_MS);
+    }
+    AccessibilityInfo.announceForAccessibility(line);
+    onGreet?.(line);
+  };
+
+  // ── 움직임 ──
+  const motion = useMemo(() => moodMotion(shown, u), [shown, u]);
+  const hopT = useMemo(() => hopTrack(u), [u]);
+  const flickT = useMemo(() => (flick ? flickTracks(Math.max(0, flick.at - FLICK_LEAD_MS)) : null), [flick]);
+
+  const bodyStyle = useTrackStyle(motion.body ?? null, moving);
+  const floorStyle = useTrackStyle(motion.floor ?? null, moving);
+  const walkerStyle = useTrackStyle(variant === 'tile' ? null : (motion.walker ?? null), moving);
+  const turnStyle = useTrackStyle(motion.turn ?? null, moving);
+  const hopStyle = useTrackStyle(hop > 0 ? hopT : null, moving, hop);
+  const fromStyle = useTrackStyle(flickT?.from ?? null, moving, flick?.id);
+  const toStyle = useTrackStyle(flickT?.to ?? null, moving, flick?.id);
+
+  const copy = HERO_MOOD_COPY[shown];
+  const theme = moodTheme[shown];
+
+  const art = flick ? (
+    <>
+      <Animated.View style={[StyleSheet.absoluteFill, fromStyle]}>
+        <HeroArt mood={flick.from} box={box} />
+      </Animated.View>
+      <Animated.View style={[StyleSheet.absoluteFill, toStyle]}>
+        <HeroArt mood={flick.to} box={box} />
+      </Animated.View>
+    </>
+  ) : (
+    <HeroArt mood={shown} box={box} />
+  );
+
+  const body = (
+    <Animated.View style={[StyleSheet.absoluteFill, turnStyle]}>
+      <Animated.View style={[StyleSheet.absoluteFill, bodyStyle]}>{art}</Animated.View>
+    </Animated.View>
+  );
+
+  // ── 타일: 몸만 ──
+  if (variant === 'tile') {
+    return (
+      <View
+        style={[{ width: box, height: box, backgroundColor: theme.tile, overflow: 'hidden' }, style]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        {body}
+      </View>
+    );
+  }
+
+  const fxScale = variant === 'mini' ? 0.5 : metrics.fxScale;
+  const floorW = variant === 'mini' ? box * 0.52 : metrics.floorW;
+  const floorH = variant === 'mini' ? box * 0.08 : metrics.floorH;
+
+  const walker = (
+    <Animated.View style={[{ width: box, height: box }, walkerStyle]}>
+      <Animated.View
+        style={[
+          styles.floor,
+          {
+            width: floorW,
+            height: floorH,
+            bottom: variant === 'mini' ? 2 : 4,
+            left: box / 2 - floorW / 2 + (FOOT_X[shown] / 100) * box,
+          },
+          floorStyle,
+        ]}
+      >
+        <PixelSprite sprite={floor} color={fColors.floor} cellW={floorW / floor.cols} cellH={floorH / floor.rows} />
+      </Animated.View>
+      <Pressable
+        onPress={canTap ? greet : undefined}
+        disabled={!canTap}
+        accessibilityRole={canTap ? 'button' : 'image'}
+        accessibilityLabel={copy.alt}
+        accessibilityHint={canTap ? '누르면 윤슬이 인사해요' : undefined}
+        style={StyleSheet.absoluteFill}
+      >
+        <Animated.View style={[StyleSheet.absoluteFill, hopStyle]}>
+          {body}
+          {fxHidden || !moving ? null : (
+            <View style={[StyleSheet.absoluteFill, styles.passThrough]}>
+              {motion.fx.map((fx, i) => (
+                <Fx key={`${shown}-${i}`} spec={fx} box={box} scale={fxScale} />
+              ))}
+            </View>
+          )}
+        </Animated.View>
+      </Pressable>
+      {variant === 'stage' && (say ?? sayProp) ? (
+        <View style={styles.sayRow}>
+          {say ? (
+            <SayBubble key={`hi-${sayKey}`} text={say} />
+          ) : sayProp ? (
+            <SayBubble key={`say-${sayProp.key}`} text={sayProp.text} />
+          ) : null}
+        </View>
+      ) : null}
+    </Animated.View>
+  );
+
+  if (variant === 'mini') {
+    return (
+      <View style={[{ width: box, height: box }, style]} accessibilityLabel={`윤슬, ${copy.name}`}>
+        {walker}
+      </View>
+    );
+  }
+
+  // ── 무대 ──
+  const haloSize = haloOuter.cols * metrics.haloCell;
+  return (
+    <View style={[styles.stage, { height: stageHeight }, style]}>
+      <View style={[styles.center, styles.passThrough, { bottom: metrics.haloBottom }]}>
+        <View style={{ width: haloSize, height: haloSize }}>
+          <PixelSprite sprite={haloOuter} color={theme.haloB} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
+          <PixelSprite sprite={haloInner} color={theme.haloA} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
+        </View>
+      </View>
+      {burst > 0 && moving ? (
+        <View style={[styles.spray, styles.passThrough, { top: stageHeight * 0.56 }]}>
+          {SPRAY.map((s, i) => (
+            <SprayBit key={`${burst}-${i}`} x={s.x * u} y={s.y * u} color={s.color} />
+          ))}
+        </View>
+      ) : null}
+      <View style={[styles.center, { bottom: metrics.walkerBottom }]}>{walker}</View>
+    </View>
+  );
+}
+
+function HeroArt({ mood, box }: { mood: HeroMood; box: number }) {
+  return (
+    <Image
+      source={ART[mood]}
+      style={{ width: box, height: box }}
+      resizeMode="contain"
+      fadeDuration={0}
+      accessibilityIgnoresInvertColors
+    />
+  );
+}
+
+function Fx({ spec, box, scale }: { spec: FxSpec; box: number; scale: number }) {
+  const anim = useTrackStyle(spec.track, true);
+  const pos: ViewStyle = {
+    position: 'absolute',
+    top: (spec.top / 100) * box,
+    ...(spec.left !== undefined ? { left: (spec.left / 100) * box } : { right: ((spec.right ?? 0) / 100) * box }),
+  };
+  const cell = Math.max(1, spec.size * scale);
+  let content: React.ReactNode;
+  switch (spec.kind) {
+    case 'zed':
+      content = <Text style={[styles.zed, { fontSize: spec.size * scale, lineHeight: spec.size * scale }]}>z</Text>;
+      break;
+    case 'drop':
+      content = <PixelSprite sprite={drop} color={fColors.sweat} cellW={cell} />;
+      break;
+    case 'puff':
+      content = <PixelSprite sprite={puff} color={fColors.cloud} cellW={cell} style={styles.puff} />;
+      break;
+    case 'spark':
+      content = <PixelSprite sprite={spark} color={fColors.spark} cellW={cell} />;
+      break;
+  }
+  return <Animated.View style={[pos, anim]}>{content}</Animated.View>;
+}
+
+function SayBubble({ text }: { text: string }) {
+  return <PixelBubble popKey={0}>{text}</PixelBubble>;
+}
+
+const SPRAY_COLOR = { spark: fColors.spark, recovery: statColors.recovery, accent: fColors.accent } as const;
+
+function SprayBit({ x, y, color }: { x: number; y: number; color: keyof typeof SPRAY_COLOR }) {
+  const track = useMemo(() => sprayTrack(x, y), [x, y]);
+  const anim = useTrackStyle(track, true);
+  return (
+    <Animated.View style={[styles.sprayBit, anim]}>
+      <PixelSprite sprite={spark} color={SPRAY_COLOR[color]} cellW={2} />
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stage: {
+    alignSelf: 'stretch',
+    overflow: 'hidden',
+  },
+  center: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  floor: {
+    position: 'absolute',
+  },
+  passThrough: {
+    pointerEvents: 'none',
+  },
+  sayRow: {
+    pointerEvents: 'none',
+    position: 'absolute',
+    top: 2,
+    left: -80,
+    right: -80,
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  zed: {
+    fontFamily: fFonts.pixel,
+    color: statColors.intellect,
+  },
+  puff: {
+    opacity: 0.95,
+  },
+  spray: {
+    position: 'absolute',
+    left: '50%',
+    width: 0,
+    height: 0,
+  },
+  sprayBit: {
+    position: 'absolute',
+    left: -7,
+    top: -7,
+  },
+});

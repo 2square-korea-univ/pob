@@ -82,7 +82,7 @@ const ACTIVITIES: ActivityDef[] = [
   {
     id: 'workout',
     label: '운동',
-    keywords: ['헬스', '운동', '요가', '러닝', '달리기', '수영', '등산', '필라테스'],
+    keywords: ['헬스', '운동', '요가', '러닝', '달리기', '뛰었', '달렸', '조깅', '수영', '등산', '필라테스'],
     chipIds: ['workout'],
     place: { name: '단련의 산맥', verb: '오른', priority: 6, heroTheme: 'sunset' },
     actor: { name: '수련자', priority: 6 },
@@ -406,21 +406,4 @@ export function generateAdventureFromEntry(
     heroTheme,
     visibility: 'private',
   };
-}
-
-/** 오늘 화면의 "AI 변환 미리보기" 한 줄 요약 */
-export function previewLine(rawText: string, tags: string[]): string {
-  const hints = extractActivities(rawText, tags);
-  const defs = hints
-    .map((h) => ACTIVITIES.find((a) => a.id === h.id))
-    .filter((d): d is ActivityDef => !!d);
-  if (defs.length === 0) {
-    return '오늘의 기록이 잔잔한 모험담으로 변신할 준비를 하고 있어요.';
-  }
-  const { title } = composeTitle(defs, hashString(rawText));
-  const hasMeeting = hints.some((h) => h.id === 'meeting');
-  const suffix = hasMeeting
-    ? '가 세 번의 회의 보스를 상대했습니다.'
-    : '의 이야기가 펼쳐지고 있습니다.';
-  return `${title}${suffix}`;
 }

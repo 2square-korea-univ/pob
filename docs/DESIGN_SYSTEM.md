@@ -1,113 +1,75 @@
-# 하루던전 — 디자인 시스템 (Design System)
+# 하루던전 — 디자인 시스템 (시안 F)
+
+2026-12-04부터 앱 전체가 시안 F(모던 + 캐릭터 중심)를 따른다. 토큰의 진실 공급원은 코드 `src/theme/f.ts`이고, 이 문서는 그 뜻과 쓰는 법을 적는다. 시안 원본은 `design/mockups/f-hero/`(브랜치 `noah-noba/design-mockups`), 옮기는 계획과 결정은 `docs/design/F-port-plan.md`.
 
 ## 1. 비주얼 아이덴티티
 
-**Cozy fantasy RPG + 모던 모바일 SNS**, 프리미엄 스타트업 퀄리티. 소프트 크림, 라벤더, 스카이블루, 민트, 소프트핑크, 웜골드를 기반으로 한 따뜻하고 부드러운 팔레트. 라운드 카드, 은은한 그림자, 잔잔한 스파클 이펙트, 마법적인 라인 아이콘.
+**조용한 화면 틀 + 색을 가진 캐릭터.** 밝은 회색 종이 바탕에 잉크 글자, 카드는 얇은 테두리로만 나눈다. 색은 픽셀 캐릭터 윤슬, 능력치 점, 그리고 연두 하나가 가진다. 연두(`accent`)는 **오늘 얻은 것**(+XP, 지금 모습, 새로 들어온 전리품 점)에만 쓴다.
 
-**절대 지양할 스타일**: 다크판타지, 사이버펑크, 유아용 장난감 UI, SaaS 대시보드 느낌, 인스타그램 클론 느낌.
+**지양**: 다크판타지, 사이버펑크, 유아용 장난감 UI, SaaS 대시보드, 인스타그램 클론 느낌. 그라데이션 남용, 그림자 덩어리, 경고색(빨강)으로 사람을 몰아세우는 표현.
 
-## 2. 컬러 토큰
+## 2. 색 (`fColors`, `statColors`, `moodTheme`)
 
-| 토큰 | 값 | 용도 |
-|------|-----|------|
-| `background` | `#FAF6EC` (소프트 크림) | 전체 배경 |
-| `sky` gradient | `#BFDCF5` → `#EAF3FC` | 상단 배경/히어로 그라디언트 |
-| `card` | `#FFFDF6` (아이보리) | 카드 배경 |
-| `primary` | `#7C6AE8` (라벤더) | 주요 CTA, 강조 |
-| `primaryLight` | `#A99BF5` | 보조 강조, 비활성 강조 |
-| `primaryDark` | `#4B4390` (인디고) | 진한 강조, 프레스 상태 |
-| `text` | `#3A3560` (네이비-퍼플) | 본문 텍스트 |
-| `textSecondary` | `#8B87A8` | 보조 텍스트, 캡션 |
-| `accentGold` | `#E0A83C` | 희귀도 별, XP, 재화 강조 |
-| `mint` | `#BFE8D2` | 성공/회복 계열 강조 |
-| `pink` | `#F6C6CF` | 감성/소셜 계열 강조 |
+시안 CSS의 `oklch()` 값을 `oklch()` 헬퍼로 hex로 바꿔 쓴다(`src/theme/fColor.ts`). 시안의 `color-mix(in oklab, X p%, Y)`는 `mix(X, p, Y)`.
 
-색상 사용 원칙:
-- 배경은 항상 크림 계열 유지, 순백(`#FFFFFF`)이나 순검정 사용 지양
-- 희귀도 별(★)은 항상 `accentGold` 사용, 다른 색으로 대체 금지
-- 경고/에러 색상(빨강 계열)은 사용을 최소화하고, 사용하더라도 채도를 낮춰 부드럽게 (공격적 느낌 금지)
-- 그라디언트는 하늘/새벽 분위기를 낼 때만 사용 (sky 토큰), 남용 금지
+| 토큰 | 용도 |
+|------|------|
+| `paper` | 화면 바탕 (#F4F6F8 근처). 앱 아이콘 배경·스플래시도 같은 색 |
+| `card` | 카드·탭바·입력칸 |
+| `ink` / `ink2` / `muted` | 글자·진한 버튼 / 보조 글자 / 비활성 탭·캡션 |
+| `rule` / `track` | 테두리·구분선 / 막대 바탕·눌림 |
+| `accent` / `accentInk` | 연두와 그 위 글자 — 오늘 얻은 것에만 |
+| `halo`, `haloWarm`, `floor`, `spark`, `sweat`, `cloud` | 윤슬 무대(빛, 발밑 그림자, 반짝이, 땀, 구름) |
+| `scrim` | 시트 뒤 가림막 (잉크 32%) |
 
-## 3. 타이포그래피
+능력치 색(`statColors`)은 체력·지성·감성·사교·의지·회복·행운·피로도 8가지로 점·막대·칩에만 쓴다. 피로도는 회색이다 — 높아도 경고색을 쓰지 않는다. 모습별 무대 빛은 `moodTheme`.
 
-- 폰트: 시스템 한글 산세리프 (iOS: Apple SD Gothic Neo, Android: Roboto/시스템 기본)
-- 본문 `line-height`: **1.5**
-- 위계 (예시 스케일, 실제 값은 `src/theme/` 참고 후 일치시킬 것):
+## 3. 글자 (`fFonts`, `fType`)
 
-| 레벨 | 용도 | 대략적 크기 | 굵기 |
-|------|------|------------|------|
-| Display | 모험 결과 제목 | 24–28px | Bold |
-| Title | 화면 타이틀, 카드 제목 | 18–20px | SemiBold |
-| Body | 본문, 서사 텍스트 | 15–16px | Regular |
-| Caption | 보조 텍스트, 타임스탬프 | 12–13px | Regular |
-| Label | 배지, 태그 | 11–12px | Medium |
+| 글꼴 | 쓰는 곳 |
+|------|---------|
+| IBM Plex Sans KR (보통·굵게) | 화면 틀의 모든 글자. 굵은 글자는 `fontWeight`가 아니라 굵은 글꼴 이름으로 |
+| Archivo (폭 112%) | 숫자 — 경험치, 레벨, 개수 (`fType.figure`, `tabular-nums`) |
+| 갈무리11 (굵게·보통, 부분 글꼴) | 윤슬의 말풍선, 모습 태그, 지난 모습 이름표. 화면 틀 글자에는 쓰지 않는다 |
 
-- 한글 특성상 자간(letter-spacing)은 과도하게 좁히지 않는다.
+크기는 시안 CSS에서 쓰인 값만: 화면 제목 28, 캐릭터 이름 26, 큰 한 줄 22, 제목 19, 상태 카드 제목 17, 섹션 16, 본문 16/15, 라벨 14, 캡션 13, 작은 글자 12, 픽셀 12.
 
-## 4. Spacing / Radius / Shadow
+## 4. 간격·모서리·움직임
 
-**Spacing 스케일** (4px 기준 배수 권장): 4 / 8 / 12 / 16 / 20 / 24 / 32
+- 간격 `fSpace`: 2 · 4 · 8 · 12 · 16 · 24 · 40 · 64
+- 모서리 `fRadius`: 카드 18, 알약 999, 말풍선 14, 타일 16, 칩 8
+- 틀 `fLayout`: 기준 폭 390, 탭바 60, 누르는 곳 최소 44
+- 움직임 `fMotion`: 120 / 220 / 420ms. 윤슬의 움직임은 2px 단위 스텝(`src/components/hero/`). **동작 줄이기**면 연출 없이 결과 상태를 바로 보여 준다(말풍선·떨어진 전리품은 그대로 보인다)
 
-**Radius**:
-| 토큰 | 값 | 용도 |
-|------|-----|------|
-| `radius.sm` | 16 | 소형 카드, 배지 |
-| `radius.md` | 20 | 일반 카드 |
-| `radius.lg` | 24 | 대형 카드, 모달 |
-| `radius.pill` | 999 | 버튼, 태그, 칩 |
+## 5. 픽셀 그림
 
-**Shadow**: 은은하고 낮은 대비의 그림자만 사용 (예: `shadowOpacity: 0.06–0.1`, `shadowRadius: 8–16`, 어두운 hard shadow 금지). 카드가 살짝 떠 있는 느낌을 주되 화면을 무겁게 만들지 않는다.
+- 윤슬: 여섯 모습 × @2x/@3x 픽셀 그림(`assets/hero/pixel/`) + 부분 스프라이트(반짝이·z·땀). `<Hero mood stageHeight>`(무대), `variant="tile"`(일지 타일), `variant="mini"`(광장 제목 줄)
+- 전리품·재화 아이콘: `assets/loot/<id>.png`, 64칸 격자를 4배로 키운 256px 투명 PNG. id → 파일은 `src/data/lootIcons.ts`(모르는 id는 이모지). **64pt(64의 배수)로 그린다** — iOS는 그림을 부드럽게 줄여서 그 밖의 크기에서는 픽셀이 흐려진다. 희귀도는 그림에 거의 안 드러나므로 필요하면 글자로(가방 설명 카드의 "조금 드묾")
+- 그림 위에 글자를 얹지 않는다. 그림에는 `accessibilityLabel`(윤슬은 모습 설명 `alt`)을 단다
 
-## 5. 컴포넌트 인벤토리
+## 6. 공용 부품
 
-`src/components/{common,adventure,feed,character,inventory}` 구조에 대응.
+| 부품 | 위치 | 설명 |
+|------|------|------|
+| `FButton` | `src/components/f` | 잉크/선 버튼, 크기 lg 52 · md 46 · sm 40, 아이콘·완료 상태 |
+| `GainChip` | 〃 | "+94 XP"(연두), "체력 +2"(능력치 점). 숫자만 Archivo |
+| `LevelRing` | 〃 | 레벨 고리 — 잉크 호(지금까지) + 연두 호(오늘 얻은 몫) |
+| `LineIcon` | 〃 | 선 아이콘 한 벌(시안 SVG 그대로) |
+| `Hero`, `PixelBubble`, `MoodTag`, `MoodBadge` | `src/components/hero` | 윤슬, 픽셀 말풍선, 모습 태그(점 + 이름), 일지·계획의 모습 이름표 |
+| `Toast` | `src/components/common` | 잉크 알약, 이모지 없이. 탭바·입력줄 위에 뜬다 |
+| `BottomNav` | 〃 | 다섯 탭: 오늘·계획·광장·캐릭터·일지 |
+| `LootIcon`, `LootShelf`, `BagSheet` | `src/components/bag` | 전리품 그림, 캐릭터 화면 선반, 가방 시트 |
+| `LootDrop` | `src/components/result` | 기록 결과의 떨어진 전리품 줍기 |
 
-### common
-- `PrimaryButton` — 라벤더 배경, pill radius, 굵은 라벨
-- `Card` — 아이보리 배경, radius.md, 은은한 그림자
-- `Badge` / `Tag` — pill 형태, 상태별 색상(민트=긍정, 골드=희귀도, 핑크=소셜)
-- `Avatar`
-- `SectionHeader`
-- `EmptyState` — 따뜻한 일러스트 + 부드러운 카피
+새 색·글자 크기·간격을 만들지 않는다. 시안에만 있는 치수(시간표 칸 높이 등)는 화면 파일 하단 `StyleSheet.create`에 상수로 둔다.
 
-### adventure
-- `AdventureCard` — 모험일지/피드 공용 카드 (제목, 날짜, 스탯 요약)
-- `StatDeltaBadge` — 스탯 변화 표시 (+/- 아이콘 배지)
-- `LootCard` — 전리품 카드 (희귀도 별, 플레이버 텍스트)
-- `TitleBanner` — 칭호 획득 배너
-- `NarrativeBlock` — 서사 본문 블록
-
-### feed
-- `FeedPostCard` — sanitize된 공유 카드
-- `ReactionBar` — 축복/포션/응원 버튼 (좋아요 수 경쟁 없음)
-- `ReactionSentAnimation` — 잔잔한 스파클 애니메이션
-
-### character
-- `StatRadarChart` / `StatBarList` — 스탯 7종 시각화
-- `XPProgressBar`
-- `FatigueGauge` — 부드러운 표현의 피로도 게이지
-- `TitleList`
-- `WorldMapProgress` — 지역별 진행도 + 잠금 상태
-
-### inventory
-- `CurrencyDisplay` — 별가루/기억석
-- `LootGrid`
-- `LootDetailModal`
-- `CollectionProgress` — 도감형 수집 진행도
-
-## 6. Visual Do / Don't
+## 7. Do / Don't
 
 | Do | Don't |
 |----|-------|
-| 크림/라벤더/골드 중심의 따뜻한 팔레트 | 순백/순검정 배경, 채도 높은 원색 남용 |
-| 둥근 카드, 은은한 그림자, 여백 넉넉히 | 각진 하드 엣지 카드, 진한 드롭섀도우 |
-| 잔잔한 스파클/반짝임 이펙트 | 과도한 파티클, 네온 글로우 |
-| 희귀도 별은 항상 골드 | 희귀도 색상 임의 변경 |
-| 부드러운 라인 아이콘 (마법적 톤) | 각지고 날카로운 아이콘, 유아용 3D 아이콘 |
-| 리액션은 축복/포션/응원 등 온화한 표현 | 좋아요 수 경쟁, 랭킹 배지, 공격적 색상 강조 |
-| 실패/휴식 카드도 카드 톤 통일 (동일한 따뜻함) | 실패/피로 상태에 빨강/경고색 남용 |
-
-## 7. 참고
-
-- 실제 코드 상 토큰 값은 `src/theme/`(또는 `src/constants/theme.ts`)를 단일 진실 공급원(source of truth)으로 삼는다. 이 문서와 코드 값이 어긋나면 코드를 갱신하거나 이 문서를 갱신하여 항상 동기화할 것.
-- 아이콘은 `@expo/vector-icons`의 Ionicons를 기본으로 사용한다.
+| 연두는 오늘 얻은 것 하나에만 | 연두를 장식·브랜드 색으로 쓰기 |
+| 지친 날도 돌아오는 길로 말하기("일찍 자는 것도 회복이에요") | 지친 까닭(야근 등)을 짚거나 경고색으로 표시 |
+| 광고는 "광고" 표시와 광고주를 카드 맨 앞에 | 광고를 보상·윤슬의 말과 엮기 |
+| 숫자는 Archivo, 픽셀 글꼴은 윤슬의 말에만 | 화면 제목에 픽셀 글꼴 |
+| 누르는 곳 44pt 이상, `accessibilityRole`/`accessibilityLabel` | 그림만 있는 버튼에 라벨 없이 |
+| 순위 없이 "함께해요" | 좋아요 수 경쟁, 랭킹 배지, 인원 비교 |

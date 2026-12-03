@@ -44,3 +44,12 @@ export function timeAgoLabel(createdAtIso: string): string {
   if (hours < 24) return `${hours}시간 전`;
   return `${Math.floor(hours / 24)}일 전`;
 }
+
+/** ISO 날짜(yyyy-mm-dd)에서 days만큼 옮긴 날짜 (음수면 과거) */
+export function shiftIsoDate(isoDate: string, days: number): string {
+  const d = parseIsoDateLocal(isoDate);
+  d.setDate(d.getDate() + days);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}

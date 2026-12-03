@@ -1,0 +1,116 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { MoodTag } from '@/components/hero';
+import { LineIcon } from '@/components/f/LineIcon';
+import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';
+import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+
+import { AFTER, FadeOut, Rise } from './stage';
+
+/** 받침이 없거나 ㄹ이면 '로', 그 밖엔 '으로' */
+function toParticle(word: string): '로' | '으로' {
+  const code = word.charCodeAt(word.length - 1);
+  if (code < 0xac00 || code > 0xd7a3) return '로';
+  const jong = (code - 0xac00) % 28;
+  return jong === 0 || jong === 8 ? '로' : '으로';
+}
+
+interface MoodShiftProps {
+  /** 기록 전 모습 (바뀌지 않았으면 to와 같다) */
+  from: HeroMood;
+  to: HeroMood;
+  /** 바뀌는 연출을 보여 주는지 (아니면 끝난 모습만) */
+  play: boolean;
+  /** 바뀌는 순간 (ms) */
+  swapAt: number;
+}
+
+/**
+ * 모습 줄 (시안 .mood-was / .mood-now): 옛 모습 줄과 새 모습 줄이 한 칸을 나눠 쓴다.
+ * 바뀌는 순간 옛 줄이 사라지고, 220ms 뒤 "지쳐 있음 > 개운한 회복" + 새 한 줄이 올라온다.
+ */
+export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
+  const changed = from !== to;
+  const toName = HERO_MOOD_COPY[to].name;
+  const fromName = HERO_MOOD_COPY[from].name;
+
+  return (
+    <View style={styles.mood}>
+      {play && changed ? (
+        <FadeOut delay={swapAt + AFTER.moodWasOut} style={[styles.cell, styles.over]}>
+          <View style={styles.pill}>
+            <MoodTag mood={from} regular />
+          </View>
+          <Text style={[fType.moodLine, styles.center, styles.wasLine]}>{HERO_MOOD_COPY[from].line}</Text>
+        </FadeOut>
+      ) : null}
+
+      <Rise delay={swapAt + AFTER.moodNow} run={play && changed} style={styles.cell}>
+        {changed ? (
+          <View
+            style={styles.shift}
+            accessible
+            accessibilityLabel={`${fromName}에서 ${toName}${toParticle(toName)} 바뀌었어요`}
+          >
+            <View style={styles.pill}>
+              <Text style={[fType.pixelRegular, styles.wasName]}>{fromName}</Text>
+            </View>
+            <LineIcon name="chev" size={16} color={fColors.muted} />
+            <View style={styles.pill}>
+              <MoodTag mood={to} regular />
+            </View>
+          </View>
+        ) : (
+          <View style={styles.pill}>
+            <MoodTag mood={to} regular />
+          </View>
+        )}
+        <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
+          {HERO_MOOD_COPY[to].line}
+        </Text>
+      </Rise>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  mood: {
+    alignItems: 'center',
+  },
+  cell: {
+    alignItems: 'center',
+    gap: fSpace.xs,
+  },
+  over: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 1,
+  },
+  center: {
+    textAlign: 'center',
+  },
+  wasLine: {
+    color: fColors.ink2,
+  },
+  shift: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace['2xs'],
+  },
+  /** 시안 .chip (픽셀 모드): 알약, 카드색, 한 줄 테두리, 글자 줄 높이 28 */
+  pill: {
+    height: 30,
+    justifyContent: 'center',
+    paddingHorizontal: fSpace.sm,
+    borderRadius: fRadius.pill,
+    backgroundColor: fColors.card,
+    borderWidth: 1,
+    borderColor: fColors.rule,
+  },
+  wasName: {
+    color: fColors.muted,
+  },
+});

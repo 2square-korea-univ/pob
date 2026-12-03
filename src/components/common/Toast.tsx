@@ -1,52 +1,72 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppState } from '@/state/AppState';
-import { colors } from '@/theme/colors';
-import { radius, shadows } from '@/theme/spacing';
+import { fColors, fLayout, fRadius, fSpace, fType } from '@/theme/f';
 
-/** 전역 토스트 — 공유/저장 성공 등의 다정한 피드백 */
+/** 오늘 화면 입력줄·결과 화면 버튼 줄의 높이 — 토스트가 이 줄을 가리지 않게 그 위에 띄운다 */
+const ACTION_ROW = 52;
+const LIFT = fLayout.tabBar + ACTION_ROW + fSpace.sm;
+
+/**
+ * 전역 토스트 — 저장·공유 같은 짧은 안내. 시안 F 톤: 잉크 알약, 이모지 없이.
+ * 화면 위쪽 제목·윤슬 말풍선을 가리지 않게 아래, 탭바와 입력줄 위에 뜬다.
+ */
 export function Toast() {
   const { toast } = useAppState();
   const insets = useSafeAreaInsets();
-  const [translateY] = useState(() => new Animated.Value(-80));
+  const reduced = useReducedMotion();
+  const [shown] = useState(() => new Animated.Value(0));
+  // 사라지는 동안에도 글자를 남겨 둔다
+  const [text, setText] = useState(toast);
+  if (toast && toast !== text) setText(toast);
 
   useEffect(() => {
-    Animated.spring(translateY, {
-      toValue: toast ? 0 : -110,
-      useNativeDriver: true,
-      speed: 16,
-      bounciness: 7,
-    }).start();
-  }, [toast, translateY]);
+    if (reduced) {
+      shown.setValue(toast ? 1 : 0);
+      return;
+    }
+    Animated.timing(shown, { toValue: toast ? 1 : 0, duration: 220, useNativeDriver: true }).start();
+  }, [toast, shown, reduced]);
 
   return (
     <Animated.View
-      pointerEvents="none"
-      style={[styles.container, { top: insets.top + 8, transform: [{ translateY }] }]}
+      style={[
+        styles.container,
+        {
+          bottom: insets.bottom + LIFT,
+          opacity: shown,
+          transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
+        },
+      ]}
+      accessibilityLiveRegion="polite"
+      accessibilityElementsHidden={!toast}
+      importantForAccessibility={toast ? 'auto' : 'no-hide-descendants'}
     >
-      {toast ? <Text style={styles.text}>{toast}</Text> : null}
+      {text ? <Text style={styles.text}>{text}</Text> : null}
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
+    pointerEvents: 'none',
     position: 'absolute',
-    left: 24,
-    right: 24,
+    left: fSpace.md,
+    right: fSpace.md,
     zIndex: 50,
-    backgroundColor: colors.indigo,
-    borderRadius: radius.pill,
-    paddingVertical: 13,
-    paddingHorizontal: 20,
     alignItems: 'center',
-    ...shadows.card,
   },
   text: {
-    color: '#FFF9EC',
-    fontSize: 14.5,
-    fontWeight: '700',
+    ...fType.labelBold,
+    color: fColors.card,
+    textAlign: 'center',
+    backgroundColor: fColors.ink,
+    borderRadius: fRadius.card,
+    overflow: 'hidden',
+    paddingVertical: fSpace.sm,
+    paddingHorizontal: fSpace.md,
   },
 });

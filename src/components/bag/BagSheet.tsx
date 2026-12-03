@@ -1,0 +1,265 @@
+/**
+ * 가방 시트 — 캐릭터 화면 선반에서 아래로부터 올라온다.
+ * 별가루·기억석, 모은 전리품(3열), 모은 칭호. 전리품을 누르면 위에 설명 카드가 열린다.
+ * 전리품은 기록 보상이다 — 사라지거나 깎이지 않는다.
+ */
+import React, { useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { FButton } from '@/components/f';
+import type { LootItem } from '@/types';
+import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+
+import { formatCount } from './bagData';
+import { LOOT_ICON_SIZE, LootIcon } from './LootIcon';
+import { CurrencyRow } from './LootShelf';
+
+const SHEET_MAX = '88%';
+const RARITY = ['', '흔함', '조금 드묾', '드묾', '귀함', '전설'] as const;
+
+export function BagSheet({
+  visible,
+  onClose,
+  items,
+  titles,
+  stardust,
+  memoryStones,
+  freshIds,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  items: LootItem[];
+  titles: string[];
+  stardust: number;
+  memoryStones: number;
+  freshIds: readonly string[];
+}) {
+  const insets = useSafeAreaInsets();
+  const [selected, setSelected] = useState<LootItem | null>(null);
+  const close = () => {
+    setSelected(null);
+    onClose();
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+      <View style={styles.root}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="가방 닫기">
+          <View style={styles.backdrop} />
+        </Pressable>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]} accessibilityViewIsModal>
+          <View style={styles.grip} />
+          <View style={styles.head}>
+            <Text style={fType.screenTitle} accessibilityRole="header">
+              가방
+            </Text>
+            <CurrencyRow stardust={stardust} memoryStones={memoryStones} />
+          </View>
+
+          <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+            {selected ? (
+              <View style={styles.detail} accessibilityLiveRegion="polite">
+                <LootIcon item={selected} size={LOOT_ICON_SIZE} />
+                <View style={styles.detailBody}>
+                  <Text style={fType.section}>{selected.name}</Text>
+                  <Text style={fType.caption}>
+                    {RARITY[selected.rarity] ?? ''} · {selected.quantity}개
+                  </Text>
+                  <Text style={styles.detailText}>{selected.description}</Text>
+                  <Text style={styles.flavor}>{selected.flavorText}</Text>
+                  <Text style={fType.caption}>얻는 길: {selected.source}</Text>
+                </View>
+              </View>
+            ) : null}
+
+            <View style={styles.sec}>
+              <Text style={fType.section}>모은 전리품</Text>
+              <Text style={fType.caption}>{items.length}종</Text>
+            </View>
+            {items.length === 0 ? (
+              <Text style={styles.empty}>아직 빈 가방이에요. 한 줄을 남기면 전리품이 하나씩 들어와요.</Text>
+            ) : (
+              <View style={styles.grid}>
+                {items.map((item) => {
+                  const on = selected?.id === item.id;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={`${item.name} ${item.quantity}개${freshIds.includes(item.id) ? ', 새로 들어옴' : ''}`}
+                      accessibilityHint="설명을 펼쳐요"
+                      onPress={() => setSelected(on ? null : item)}
+                      style={({ pressed }) => [styles.cell, on && styles.cellOn, pressed && styles.cellPressed]}
+                    >
+                      <Text style={styles.qty}>×{formatCount(item.quantity)}</Text>
+                      {freshIds.includes(item.id) ? <View style={styles.freshDot} /> : null}
+                      <LootIcon item={item} size={LOOT_ICON_SIZE} />
+                      <Text style={styles.name} numberOfLines={2}>
+                        {item.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+
+            {titles.length > 0 ? (
+              <>
+                <View style={styles.sec}>
+                  <Text style={fType.section}>모은 칭호</Text>
+                  <Text style={fType.caption}>{titles.length}개</Text>
+                </View>
+                <View style={styles.titles}>
+                  {titles.map((t) => (
+                    <View key={t} style={styles.title}>
+                      <Text style={styles.titleText}>{t}</Text>
+                    </View>
+                  ))}
+                </View>
+              </>
+            ) : null}
+          </ScrollView>
+          <FButton label="닫기" tone="line" onPress={close} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const CELL_GAP = fSpace.xs;
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  backdrop: {
+    flex: 1,
+    backgroundColor: fColors.scrim,
+  },
+  sheet: {
+    maxHeight: SHEET_MAX,
+    paddingTop: fSpace.xs,
+    paddingHorizontal: fSpace.md,
+    gap: fSpace.sm,
+    backgroundColor: fColors.paper,
+    borderTopLeftRadius: fRadius.card,
+    borderTopRightRadius: fRadius.card,
+  },
+  grip: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: fColors.rule,
+  },
+  head: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  list: {
+    flexGrow: 0,
+  },
+  listContent: {
+    gap: fSpace.sm,
+    paddingBottom: fSpace.sm,
+  },
+  detail: {
+    flexDirection: 'row',
+    gap: fSpace.sm,
+    padding: fSpace.md,
+    borderRadius: fRadius.card,
+    backgroundColor: fColors.card,
+    borderWidth: 1,
+    borderColor: fColors.rule,
+  },
+  detailBody: {
+    flex: 1,
+    gap: fSpace['2xs'],
+  },
+  detailText: {
+    ...fType.bodySm,
+    color: fColors.ink2,
+  },
+  flavor: {
+    ...fType.caption,
+    color: fColors.ink2,
+  },
+  sec: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    marginTop: fSpace['2xs'],
+  },
+  empty: {
+    ...fType.caption,
+    paddingVertical: fSpace.md,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: CELL_GAP,
+  },
+  cell: {
+    // 3열: (100% - 칸 사이 두 번) / 3
+    width: '31.8%',
+    alignItems: 'center',
+    gap: fSpace.xs,
+    paddingTop: fSpace.lg,
+    paddingBottom: fSpace.sm,
+    paddingHorizontal: fSpace['2xs'],
+    borderRadius: fRadius.card,
+    backgroundColor: fColors.card,
+    borderWidth: 1,
+    borderColor: fColors.rule,
+  },
+  cellOn: {
+    borderColor: fColors.ink,
+  },
+  cellPressed: {
+    backgroundColor: fColors.track,
+  },
+  qty: {
+    position: 'absolute',
+    top: fSpace.xs,
+    right: fSpace.sm,
+    fontFamily: fFonts.figure,
+    fontSize: 12,
+    color: fColors.ink2,
+  },
+  freshDot: {
+    position: 'absolute',
+    top: fSpace.xs + 2,
+    left: fSpace.sm,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: fColors.accent,
+  },
+  name: {
+    ...fType.label,
+    fontFamily: fFonts.bold,
+    textAlign: 'center',
+  },
+  titles: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: fSpace.xs,
+  },
+  title: {
+    height: 30,
+    justifyContent: 'center',
+    paddingHorizontal: fSpace.sm,
+    borderRadius: fRadius.pill,
+    backgroundColor: fColors.card,
+    borderWidth: 1,
+    borderColor: fColors.rule,
+  },
+  titleText: {
+    ...fType.caption,
+    color: fColors.ink2,
+  },
+});

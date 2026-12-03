@@ -1,318 +1,377 @@
-import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AdventureHeroCard } from '@/components/adventure/AdventureHeroCard';
-import { LootItemCard } from '@/components/adventure/LootItemCard';
-import { StatDeltaCard } from '@/components/adventure/StatDeltaCard';
-import { TitleBadge } from '@/components/adventure/TitleBadge';
-import { MagicalCard } from '@/components/common/MagicalCard';
-import { PrimaryButton } from '@/components/common/PrimaryButton';
-import { ScreenHeader } from '@/components/common/ScreenHeader';
-import { SecondaryButton } from '@/components/common/SecondaryButton';
-import { SectionTitle } from '@/components/common/SectionTitle';
-import { SkyBackground } from '@/components/common/SkyBackground';
+import { FButton, GainChip } from '@/components/f';
+import { Hero } from '@/components/hero';
+import { GrowingLevelPill } from '@/components/result/GrowingLevelPill';
+import { dropsFor, LootDrop } from '@/components/result/LootDrop';
+import { MoodShift } from '@/components/result/MoodShift';
+import { PrivacyNote } from '@/components/result/PrivacyNote';
+import { SentLine } from '@/components/result/SentLine';
+import { SkillBasis } from '@/components/result/SkillBasis';
+import { skillForLine } from '@/components/result/skillMock';
+import { AFTER, LAND_AT, Rise, SWAP_AT } from '@/components/result/stage';
+import { LineIcon } from '@/components/f/LineIcon';
+import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
-import { colors } from '@/theme/colors';
-import { radius, spacing } from '@/theme/spacing';
-import { formatKoreanDate } from '@/utils/date';
+import { fColors, fSpace, fType } from '@/theme/f';
 
+const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+
+/**
+ * 기록 결과 (시안 F result.html) — 보낸 한 줄이 윤슬에게 떨어지고, 윤슬의 모습이 바뀌는 화면.
+ * 숫자는 작은 글씨다: 모습이 바뀐 뒤 얻은 것 → 숙련도·판단 근거 순으로 올라온다.
+ * 모습이 바뀐 뒤 이 기록으로 얻은 전리품·별가루가 윤슬 발밑에 떨어지고, 눌러서 주울 수 있다(LootDrop).
+ * 안 주워도 저장할 때 가방에 들어간다. 칭호는 크게 띄우지 않는다(가방·캐릭터 칭호 칩).
+ *
+ * 저장하지 않고 닫거나 뒤로 가면 "나만 보기"로 저장한다 — 원문은 기본 비공개이고, 한 줄만 써도 보상은 받는다.
+ */
 export default function AdventureResultScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { findAdventure, pendingAdventure, savePrivate, shareToFeed } = useAppState();
+  const {
+    findAdventure,
+    pendingAdventure,
+    savePrivate,
+    shareToPlaza,
+    showToast,
+    profile,
+    heroMood,
+    heroRecords,
+    lastMoodChange,
+  } = useAppState();
 
   const adventure = findAdventure(id ?? '');
-  const isPending = pendingAdventure?.id === adventure?.id;
-  // 공유/저장 더블탭 방지 — 한 번 누르면 화면 전환까지 잠근다
-  const [actionBusy, setActionBusy] = React.useState(false);
+  const isPending = !!adventure && pendingAdventure?.id === adventure.id;
+  const record = adventure ? heroRecords.find((r) => r.id === adventure.entryId) : undefined;
+  const sentText = record?.rawText;
+
+  // 처음 열린 순간의 장면을 고정한다 — 저장하며 다시 그려져도 연출이 흔들리지 않게
+  const [scene] = useState(() => {
+    const change = adventure && lastMoodChange?.adventureId === adventure.id ? lastMoodChange : null;
+    const to = change?.to ?? heroMood.mood;
+    const fresh = isPending; // 방금 보낸 기록 (일지에서 다시 열면 연출 없이 지금 모습)
+    const changed = fresh && !!change && change.from !== change.to;
+    const run = fresh && !reduced;
+    return {
+      fresh,
+      to,
+      from: changed && change ? change.from : to,
+      run,
+      playChange: run && changed,
+      drop: run && !!sentText,
+      revealAt: run ? (changed ? SWAP_AT : LAND_AT) : 0,
+    };
+  });
+
+  const [busy, setBusy] = useState(false);
+
+  // 저장·공유를 고르지 않고 이 화면을 떠나면(닫기, 뒤로, 밀어 닫기) 나만 보기로 저장
+  const decided = useRef(false);
+  const leaveSave = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    leaveSave.current = isPending && adventure ? () => savePrivate(adventure.id) : null;
+  }, [isPending, adventure, savePrivate]);
+  useEffect(
+    () =>
+      navigation.addListener('beforeRemove', () => {
+        if (!decided.current) leaveSave.current?.();
+      }),
+    [navigation],
+  );
+
+  const paddingTop = Math.max(insets.top, fSpace.sm);
+  const actionsBottom = Math.max(fSpace.lg, insets.bottom + fSpace.xs);
+
+  const close = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)');
+  };
+  // 캐릭터를 위에 쌓는다 — 뒤로 오면 이 화면에서 저장·공유를 마저 고를 수 있다
+  const toCharacter = () => router.push('/(tabs)/character');
 
   if (!adventure) {
     return (
-      <View style={[styles.missing, { paddingTop: insets.top + 20 }]}>
-        <Text style={styles.missingEmoji}>🗺️</Text>
-        <Text style={styles.missingText}>이 모험의 기록을 찾지 못했어요.</Text>
-        <SecondaryButton label="돌아가기" onPress={() => router.back()} />
+      <View style={[styles.root, styles.missing, { paddingTop }]}>
+        <Text style={[fType.heading, styles.center]}>이 기록을 찾지 못했어요</Text>
+        <FButton tone="line" label="오늘로 돌아가기" onPress={close} style={styles.missingButton} />
       </View>
     );
   }
 
-  const handleShare = () => {
-    if (actionBusy) return;
-    setActionBusy(true);
-    shareToFeed(adventure.id);
-    router.replace('/(tabs)/feed');
+  const onSave = () => {
+    if (busy || !isPending) return;
+    setBusy(true);
+    decided.current = true;
+    savePrivate(adventure.id);
+    router.dismissTo('/(tabs)/journal');
   };
 
-  const handleSavePrivate = () => {
-    if (actionBusy) return;
-    setActionBusy(true);
-    savePrivate(adventure.id);
-    router.replace('/(tabs)/journal');
+  const onShare = () => {
+    if (busy || !isPending) return;
+    setBusy(true);
+    decided.current = true;
+    shareToPlaza(adventure.id); // sanitize된 판타지 요약만 나간다 — 원문은 나가지 않는다
+    router.dismissTo('/(tabs)/plaza');
   };
+
+  const xpBefore = profile.nextLevelXp > 0 ? profile.xp / profile.nextLevelXp : 0;
+  const xpAfter =
+    profile.nextLevelXp > 0
+      ? Math.min(1, (profile.xp + (isPending ? adventure.xpGained : 0)) / profile.nextLevelXp)
+      : 0;
+
+  const skill = skillForLine(sentText);
+  const gains = [
+    { key: 'xp', label: `+${adventure.xpGained} XP`, xp: true as const },
+    ...adventure.statDeltas.map((d) => ({ key: d.key, label: `${d.label} ${sign(d.delta)}`, stat: d.key })),
+  ];
+  const at = scene.revealAt;
 
   return (
-    <View style={styles.flex}>
-      <SkyBackground height={280} />
+    <View style={styles.root}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 6 }]}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop,
+            paddingBottom: scene.fresh ? ACTION_H + fSpace.sm + actionsBottom + fSpace.md : actionsBottom,
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        <ScreenHeader
-          title="오늘의 모험"
-          subtitle={formatKoreanDate(adventure.date)}
-          onBack={() => router.back()}
-          rightIcon="document-text"
-          showEmblem={false}
-        />
+        <View style={styles.top}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="닫고 오늘로 돌아가기"
+            onPress={close}
+            style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
+          >
+            <LineIcon name="close" size={24} />
+          </Pressable>
+          <GrowingLevelPill
+            level={profile.level}
+            from={xpBefore}
+            to={xpAfter}
+            delay={at + AFTER.ring}
+            run={scene.run}
+            onPress={toCharacter}
+          />
+        </View>
 
-        <AdventureHeroCard theme={adventure.heroTheme} title={adventure.title} />
+        <View style={styles.stageWrap}>
+          <Hero
+            mood={scene.to}
+            stageHeight={STAGE_H}
+            change={scene.playChange ? { from: scene.from, at: SWAP_AT } : undefined}
+            onChanged={() =>
+              AccessibilityInfo.announceForAccessibility(
+                `${HERO_MOOD_COPY[scene.to].name}. ${HERO_MOOD_COPY[scene.to].line}`,
+              )
+            }
+          />
+          {scene.drop && sentText ? <SentLine text={sentText} /> : null}
+          {scene.fresh ? (
+            <LootDrop
+              drops={dropsFor(adventure.loot, adventure.currencyGained)}
+              at={at + AFTER.loot}
+              run={scene.run}
+              floorY={STAGE_H - FLOOR_FROM_BOTTOM}
+              onPick={showToast}
+            />
+          ) : null}
+        </View>
 
-        {/* 서사 */}
-        <MagicalCard style={styles.narrativeCard}>
-          {adventure.narrative.map((line) => (
-            <View key={line} style={styles.narrativeRow}>
-              <Text style={styles.narrativeBullet}>✦</Text>
-              <Text style={styles.narrativeLine}>{line}</Text>
-            </View>
-          ))}
-          <View style={styles.moodReadingWrap}>
-            <Ionicons name="cloud-outline" size={13} color={colors.textSecondary} />
-            <Text style={styles.moodReading}>{adventure.subtitle}</Text>
-          </View>
-        </MagicalCard>
+        <MoodShift from={scene.from} to={scene.to} play={scene.playChange} swapAt={SWAP_AT} />
 
-        {/* 스탯 변화 */}
-        <SectionTitle title="모험 중 변화" />
-        <View style={styles.statGrid}>
-          {adventure.statDeltas.map((delta) => (
-            <StatDeltaCard key={delta.key} delta={delta} />
+        <View style={styles.gains} accessibilityLabel="이번 기록으로 오른 것">
+          {gains.map((g, i) => (
+            <Rise key={g.key} delay={at + AFTER.gains + i * AFTER.gainStep} run={scene.run}>
+              <GainChip
+                size="sm"
+                label={g.label}
+                xp={'xp' in g ? g.xp : undefined}
+                stat={'stat' in g ? g.stat : undefined}
+              />
+            </Rise>
           ))}
         </View>
 
-        {/* 전리품 */}
-        <SectionTitle title="오늘의 드랍" />
-        <View style={styles.lootRow}>
-          {adventure.loot.map((item) => (
-            <LootItemCard key={item.id} item={item} />
-          ))}
-        </View>
+        <Rise delay={at + AFTER.small} run={scene.run}>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityHint="캐릭터 화면에서 능력치를 모두 봐요"
+            onPress={toCharacter}
+            style={({ pressed }) => [styles.toSheet, pressed && styles.toSheetPressed]}
+          >
+            <Text style={styles.toSheetText}>달라진 능력치 전부 보기</Text>
+            <LineIcon name="chev" size={16} color={fColors.ink2} />
+          </Pressable>
+        </Rise>
 
-        {/* 보상 요약 */}
-        <View style={styles.rewardRow}>
-          <View style={styles.rewardPill}>
-            <Text style={styles.rewardEmoji}>🪙</Text>
-            <Text style={styles.rewardGold}>별가루 +{adventure.currencyGained}</Text>
-          </View>
-          <View style={styles.rewardPill}>
-            <Text style={styles.rewardEmoji}>💠</Text>
-            <Text style={styles.rewardExp}>EXP +{adventure.xpGained}</Text>
-          </View>
-        </View>
+        <Rise delay={at + AFTER.small} run={scene.run} style={styles.small}>
+          <SkillBasis
+            skill={skill}
+            sentText={sentText}
+            subtitle={adventure.subtitle}
+            deltas={adventure.statDeltas}
+            trackDelay={at + AFTER.track}
+            run={scene.run}
+          />
+        </Rise>
 
-        <TitleBadge badge={adventure.titleBadge} />
-
-        {/* 프라이버시 안내 — 겁주지 않는 다정한 카피 */}
         {isPending && adventure.privacyWarnings.length > 0 ? (
-          <View style={styles.privacyCard}>
-            <View style={styles.privacyHeader}>
-              <Ionicons name="shield-checkmark" size={16} color={colors.primary} />
-              <Text style={styles.privacyTitle}>공유 전 숨기면 좋을 수 있는 정보가 있어요</Text>
-            </View>
-            {adventure.privacyWarnings.map((warning) => (
-              <Text key={warning.kind} style={styles.privacyLine}>
-                · {warning.message}
-              </Text>
-            ))}
-            <Text style={styles.privacyFooter}>
-              피드에는 판타지로 변환된 이야기만 공유돼요. 원본 기록은 나만 볼 수 있어요.
-            </Text>
+          <View style={styles.small}>
+            <PrivacyNote warnings={adventure.privacyWarnings} />
           </View>
         ) : null}
 
-        {/* 액션 */}
-        {isPending ? (
-          <View style={styles.actions}>
-            <PrimaryButton
-              label="피드에 공유"
-              icon="share-social"
-              disabled={actionBusy}
-              onPress={handleShare}
-            />
-            <SecondaryButton
-              label="비공개 저장"
-              icon="lock-closed"
-              disabled={actionBusy}
-              onPress={handleSavePrivate}
-            />
-          </View>
-        ) : (
-          <View style={styles.savedChip}>
-            <Ionicons
-              name={adventure.visibility === 'shared' ? 'people' : 'lock-closed'}
-              size={13}
-              color={colors.textSecondary}
-            />
-            <Text style={styles.savedText}>
-              {adventure.visibility === 'shared'
-                ? '피드에 공유된 모험이에요'
-                : '나만 볼 수 있는 모험이에요'}
+        {!scene.fresh ? (
+          <View style={styles.visibility}>
+            <LineIcon name={adventure.visibility === 'shared' ? 'share' : 'lock'} size={16} color={fColors.muted} />
+            <Text style={fType.caption}>
+              {adventure.visibility === 'shared' ? '광장에 올린 기록이에요' : '나만 보는 기록이에요'}
             </Text>
           </View>
-        )}
+        ) : null}
       </ScrollView>
+
+      {scene.fresh ? (
+        <View style={[styles.actions, { paddingBottom: actionsBottom }]}>
+          <LinearGradient
+            colors={[PAPER_CLEAR, fColors.paper]}
+            locations={[0, 0.28]}
+            style={[StyleSheet.absoluteFill, styles.passThrough]}
+          />
+          <FButton
+            label="나만 보기로 저장"
+            icon={<LineIcon name="lock" color={fColors.card} />}
+            textSize={15}
+            onPress={onSave}
+            disabled={busy}
+            accessibilityHint="일지에 나만 보는 기록으로 남겨요"
+            style={styles.action}
+          />
+          <FButton
+            label="공유 카드 만들기"
+            tone="line"
+            icon={<LineIcon name="share" />}
+            textSize={15}
+            onPress={onShare}
+            disabled={busy}
+            accessibilityHint="쓴 문장은 빼고 판타지 요약만 광장에 올려요"
+            style={styles.action}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
 
+/** 아래 버튼 높이 (FButton) */
+const ACTION_H = 52;
+/** 윤슬 무대 높이와, 무대 아래에서 바닥(발밑 그림자)까지 — 떨어진 전리품이 놓이는 줄 */
+const STAGE_H = 340;
+const FLOOR_FROM_BOTTOM = 22;
+const PAPER_CLEAR = `${fColors.paper}00`;
+
 const styles = StyleSheet.create({
-  flex: {
+  root: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: fColors.paper,
   },
   content: {
-    paddingHorizontal: spacing.screenX,
-    paddingBottom: 48,
-    gap: spacing.lg,
+    paddingHorizontal: fSpace.md,
+  },
+  center: {
+    textAlign: 'center',
   },
   missing: {
-    flex: 1,
-    backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 14,
-    padding: 30,
+    gap: fSpace.md,
+    paddingHorizontal: fSpace.md,
   },
-  missingEmoji: {
-    fontSize: 44,
+  missingButton: {
+    alignSelf: 'stretch',
   },
-  missingText: {
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  narrativeCard: {
-    gap: 10,
-  },
-  narrativeRow: {
-    flexDirection: 'row',
-    gap: 9,
-    alignItems: 'flex-start',
-  },
-  narrativeBullet: {
-    color: colors.accentGold,
-    fontSize: 11,
-    lineHeight: 24,
-  },
-  narrativeLine: {
-    flex: 1,
-    fontSize: 15,
-    lineHeight: 24,
-    color: colors.textPrimary,
-    fontWeight: '500',
-  },
-  moodReadingWrap: {
+  top: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    justifyContent: 'space-between',
   },
-  moodReading: {
-    flex: 1,
-    fontSize: 12.5,
-    color: colors.textSecondary,
-    fontWeight: '600',
-    lineHeight: 18,
+  close: {
+    width: 44,
+    height: 44,
+    marginLeft: -fSpace.sm,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  statGrid: {
+  closePressed: {
+    backgroundColor: fColors.track,
+    transform: [{ translateY: 1 }],
+  },
+  stageWrap: {
+    marginHorizontal: -fSpace.md,
+  },
+  gains: {
+    marginTop: fSpace.md,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 9,
-  },
-  lootRow: {
-    flexDirection: 'row',
-    gap: 9,
-  },
-  rewardRow: {
-    flexDirection: 'row',
     justifyContent: 'center',
-    gap: 10,
+    gap: fSpace.xs,
   },
-  rewardPill: {
+  toSheet: {
+    minHeight: 44,
+    marginTop: fSpace['2xs'],
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.goldSoft,
-    borderRadius: radius.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    justifyContent: 'center',
+    gap: fSpace['3xs'],
   },
-  rewardEmoji: {
-    fontSize: 13,
+  toSheetPressed: {
+    opacity: 0.7,
   },
-  rewardGold: {
-    fontSize: 13.5,
-    fontWeight: '900',
-    color: colors.goldDeep,
+  toSheetText: {
+    ...fType.label,
+    color: fColors.ink2,
+    textDecorationLine: 'underline',
+    textDecorationColor: fColors.rule,
   },
-  rewardExp: {
-    fontSize: 13.5,
-    fontWeight: '900',
-    color: colors.skyDeep,
+  small: {
+    marginTop: fSpace.md,
   },
-  privacyCard: {
-    backgroundColor: colors.primarySoft,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderLavender,
-    padding: 14,
-    gap: 6,
-  },
-  privacyHeader: {
+  visibility: {
+    marginTop: fSpace.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-  },
-  privacyTitle: {
-    flex: 1,
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: colors.primaryDark,
-    lineHeight: 19,
-  },
-  privacyLine: {
-    fontSize: 12.5,
-    color: colors.textPrimary,
-    lineHeight: 19,
-  },
-  privacyFooter: {
-    fontSize: 11.5,
-    color: colors.textSecondary,
-    lineHeight: 17,
-    marginTop: 2,
+    justifyContent: 'center',
+    gap: fSpace['2xs'],
   },
   actions: {
-    gap: 10,
-    marginTop: 4,
-  },
-  savedChip: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 6,
+    gap: fSpace.xs,
+    paddingTop: fSpace.sm,
+    paddingHorizontal: fSpace.md,
   },
-  savedText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.textSecondary,
+  action: {
+    flex: 1,
+    paddingHorizontal: 0,
+  },
+  passThrough: {
+    pointerEvents: 'none',
   },
 });

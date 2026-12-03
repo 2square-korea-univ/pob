@@ -1,223 +1,180 @@
-import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useMemo } from 'react';
+import { useFocusEffect } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { LootItemCard } from '@/components/adventure/LootItemCard';
-import { MagicalCard } from '@/components/common/MagicalCard';
-import { PressableScale } from '@/components/common/PressableScale';
-import { ScreenHeader } from '@/components/common/ScreenHeader';
-import { SkyBackground } from '@/components/common/SkyBackground';
-import { CharacterProfileCard } from '@/components/character/CharacterProfileCard';
-import { StatBar } from '@/components/character/StatBar';
-import { UnlockCard } from '@/components/character/UnlockCard';
-import { WorldMapPreviewCard } from '@/components/character/WorldMapPreviewCard';
-import { TITLE_UNLOCKS } from '@/data/mockData';
+import { recentLoot } from '@/components/bag/bagData';
+import { BagSheet } from '@/components/bag/BagSheet';
+import { LootShelf } from '@/components/bag/LootShelf';
+import { Hero, MoodTag } from '@/components/hero';
+import { LevelCard } from '@/components/sheet/LevelCard';
+import { MoodRulesSheet } from '@/components/sheet/MoodRulesSheet';
+import { moodTrail } from '@/components/sheet/recordText';
+import { todayXp, weekStatGains } from '@/components/sheet/sheetData';
+import { SheetTop } from '@/components/sheet/SheetTop';
+import { SkillsCard } from '@/components/sheet/SkillsCard';
+import { StatsCard } from '@/components/sheet/StatsCard';
+import { WhyCard } from '@/components/sheet/WhyCard';
+import { SKILLS } from '@/data/fMock';
+import { HERO_MOOD_COPY, moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
-import { colors } from '@/theme/colors';
-import { spacing } from '@/theme/spacing';
+import { fColors, fSpace, fType } from '@/theme/f';
+import { todayIso } from '@/utils/date';
 
-/** 서버 recentUnlocks(이름/효과만)에 입힐 코지 아이콘·색조 로테이션 — TITLE_UNLOCKS와 톤을 맞춘다 */
-const UNLOCK_DECOR: { icon: keyof typeof Ionicons.glyphMap; tint: 'will' | 'mind' | 'recovery' }[] = [
-  { icon: 'shield', tint: 'will' },
-  { icon: 'umbrella', tint: 'mind' },
-  { icon: 'bonfire', tint: 'recovery' },
-];
+/** 선반에 놓는 최근 전리품 수 */
+const SHELF_SIZE = 5;
 
+/** 캐릭터 이름 — 시안 F의 주인공. 사용자 이름(profile.name)은 여기 쓰지 않는다. */
+const HERO_NAME = '윤슬';
+
+/**
+ * 캐릭터 (시안 F character.html): 윤슬을 크게 세우고, 지금 모습과 그렇게 된 기록을 먼저,
+ * 윤슬 아래 "최근 전리품" 선반을 누르면 가방 전체가 시트로 올라온다.
+ * 그다음 레벨·능력치·숙련도를 숫자로 보여 준다.
+ */
 export default function CharacterScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, recentUnlocks, refreshCharacter, showToast } = useAppState();
+  const {
+    profile,
+    adventures,
+    heroMood,
+    heroRecordsStatus,
+    freshLootIds,
+    clearFreshLoot,
+    refreshCharacter,
+    refreshInventory,
+    showToast,
+  } = useAppState();
+  const waiting = heroRecordsStatus === 'loading';
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [bagOpen, setBagOpen] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       void refreshCharacter();
-    }, [refreshCharacter]),
+      void refreshInventory();
+    }, [refreshCharacter, refreshInventory]),
   );
 
-  const totalStats = profile.stats.reduce((sum, s) => sum + s.value, 0);
-  const inventoryPreview = profile.inventory.slice(0, 4);
-
-  /** 최근 해금 카드 데이터 — 서버 값 우선, 없으면 실제 보유 칭호로, 그마저 없으면 마지막에 목 데이터 */
-  const unlockCards = useMemo(() => {
-    if (recentUnlocks && recentUnlocks.length > 0) {
-      return recentUnlocks
-        .slice(0, 3)
-        .map((unlock, index) => ({ ...unlock, ...UNLOCK_DECOR[index % UNLOCK_DECOR.length] }));
-    }
-    if (profile.titles.length > 0) {
-      return profile.titles.slice(0, 3).map((name, index) => ({
-        name,
-        effect: '새로운 이야기가 더해졌어요',
-        ...UNLOCK_DECOR[index % UNLOCK_DECOR.length],
-      }));
-    }
-    return TITLE_UNLOCKS;
-  }, [recentUnlocks, profile.titles]);
+  const today = todayIso();
+  const mood = heroMood.mood;
+  const trail = useMemo(() => moodTrail(heroMood, today), [heroMood, today]);
+  const reason = useMemo(() => moodReasonLine(heroMood, today), [heroMood, today]);
+  const gains = useMemo(() => weekStatGains(adventures, today), [adventures, today]);
+  const xpToday = useMemo(() => todayXp(adventures, today), [adventures, today]);
+  const shelf = useMemo(() => recentLoot(adventures, profile.inventory, SHELF_SIZE), [adventures, profile.inventory]);
+  const stats = profile.stats.filter((s) => s.key !== 'fatigue');
+  const fatigue = profile.stats.find((s) => s.key === 'fatigue')?.value ?? null;
 
   return (
-    <View style={styles.flex}>
-      <SkyBackground height={250} />
+    <View style={styles.root}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 6 }]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top }]}
         showsVerticalScrollIndicator={false}
       >
-        <ScreenHeader
-          title="캐릭터"
-          rightIcon="musical-notes"
-          onRightPress={() => showToast('모험가의 노래는 준비 중이에요 🎵')}
+        <SheetTop
+          name={HERO_NAME}
+          level={profile.level}
+          className={profile.className}
+          title={profile.titles[0]}
+          onTitlePress={() => showToast('대표 칭호 바꾸기는 곧 열려요. 모은 칭호는 가방에 있어요.')}
         />
 
-        <CharacterProfileCard profile={profile} />
-
-        {/* 능력치 */}
-        <MagicalCard style={styles.statsCard}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>
-              능력치 <Text style={styles.sectionSparkle}>✦</Text>
+        <View>
+          {waiting ? (
+            <View style={[styles.bleed, { height: 360 }]} />
+          ) : (
+            <Hero mood={mood} stageHeight={360} style={styles.bleed} />
+          )}
+          <View style={[styles.mood, waiting && styles.hidden]} accessibilityElementsHidden={waiting}>
+            <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
+              {HERO_MOOD_COPY[mood].line}
             </Text>
-            <Text style={styles.sectionMeta}>
-              총 능력치 <Text style={styles.sectionMetaStrong}>⭐ {totalStats.toLocaleString()}</Text>
-            </Text>
-          </View>
-          <View style={styles.statList}>
-            {profile.stats.map((stat, index) => (
-              <StatBar key={stat.key} stat={stat} delay={index * 70} />
-            ))}
-          </View>
-        </MagicalCard>
-
-        {/* 최근 해금 */}
-        <MagicalCard style={styles.sectionCard}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>
-              최근 해금 <Text style={styles.sectionSparkle}>✦</Text>
-            </Text>
-            <PressableScale onPress={() => showToast('칭호 도감은 준비 중이에요 🎖️')}>
-              <View style={styles.moreLink}>
-                <Text style={styles.moreLinkText}>더보기</Text>
-                <Ionicons name="chevron-forward" size={12} color={colors.primary} />
-              </View>
-            </PressableScale>
-          </View>
-          <View style={styles.unlockRow}>
-            {unlockCards.map((unlock) => (
-              <UnlockCard
-                key={unlock.name}
-                name={unlock.name}
-                effect={unlock.effect}
-                icon={unlock.icon}
-                tint={unlock.tint}
-              />
-            ))}
-          </View>
-        </MagicalCard>
-
-        {/* 가방 미리보기 */}
-        <MagicalCard style={styles.sectionCard}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionTitleRow}>
-              <Ionicons name="bag-handle" size={15} color={colors.goldDeep} />
-              <Text style={styles.sectionTitle}>가방</Text>
+            <View style={styles.next}>
+              <MoodTag mood={mood} />
+              <Text style={styles.reason} numberOfLines={2}>
+                {reason}
+              </Text>
             </View>
-            <PressableScale onPress={() => router.push('/(tabs)/bag')}>
-              <View style={styles.moreLink}>
-                <Text style={styles.moreLinkText}>전체 보기</Text>
-                <Ionicons name="chevron-forward" size={12} color={colors.primary} />
-              </View>
-            </PressableScale>
           </View>
-          <View style={styles.inventoryRow}>
-            {inventoryPreview.map((item) => (
-              <LootItemCard
-                key={item.id}
-                item={item}
-                showQuantity
-                onPress={() => router.push('/(tabs)/bag')}
-              />
-            ))}
-          </View>
-        </MagicalCard>
+        </View>
 
-        <WorldMapPreviewCard areas={profile.worldAreas} />
+        <LootShelf
+          items={shelf}
+          freshIds={freshLootIds}
+          stardust={profile.stardust}
+          memoryStones={profile.memoryStones}
+          onOpen={() => setBagOpen(true)}
+        />
 
-        <Text style={styles.footerCopy}>오늘도 잘 버텼어요 — 그게 가장 큰 성장이에요 ✦</Text>
+        <WhyCard mood={mood} steps={trail} onMore={() => setRulesOpen(true)} />
+
+        <LevelCard
+          level={profile.level}
+          xp={profile.xp}
+          nextLevelXp={profile.nextLevelXp}
+          todayXp={xpToday}
+          streakDays={profile.streakDays}
+          stardust={profile.stardust}
+        />
+
+        <StatsCard stats={stats} gains={gains} fatigue={fatigue} />
+
+        <SkillsCard skills={SKILLS} />
       </ScrollView>
+
+      <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <BagSheet
+        visible={bagOpen}
+        onClose={() => {
+          setBagOpen(false);
+          clearFreshLoot();
+        }}
+        items={profile.inventory}
+        titles={profile.titles}
+        stardust={profile.stardust}
+        memoryStones={profile.memoryStones}
+        freshIds={freshLootIds}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: {
+  root: {
     flex: 1,
+    backgroundColor: fColors.paper,
   },
   content: {
-    paddingHorizontal: spacing.screenX,
-    paddingBottom: 40,
-    gap: spacing.lg,
+    paddingHorizontal: fSpace.md,
+    paddingBottom: fSpace.lg,
+    gap: fSpace.sm,
   },
-  statsCard: {
-    gap: 14,
+  // 무대는 화면 폭 꽉 채움 (시안 .stage margin-inline: -16px)
+  bleed: {
+    marginHorizontal: -fSpace.md,
   },
-  sectionCard: {
-    gap: 12,
+  hidden: {
+    opacity: 0,
   },
-  sectionHeader: {
-    flexDirection: 'row',
+  mood: {
+    marginTop: fSpace['2xs'],
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: fSpace['2xs'],
   },
-  sectionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sectionTitle: {
-    fontSize: 16.5,
-    fontWeight: '900',
-    color: colors.indigo,
-  },
-  sectionSparkle: {
-    color: colors.accentGold,
-    fontSize: 12,
-  },
-  sectionMeta: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: colors.textSecondary,
-  },
-  sectionMetaStrong: {
-    color: colors.goldDeep,
-    fontWeight: '900',
-    fontSize: 13.5,
-  },
-  statList: {
-    gap: 11,
-  },
-  moreLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  moreLinkText: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  unlockRow: {
-    flexDirection: 'row',
-    gap: 9,
-  },
-  inventoryRow: {
-    flexDirection: 'row',
-    gap: 9,
-  },
-  footerCopy: {
+  center: {
     textAlign: 'center',
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    marginTop: 2,
+  },
+  next: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: fSpace.xs,
+    flexWrap: 'wrap',
+  },
+  reason: {
+    ...fType.bodySm,
+    color: fColors.muted,
+    flexShrink: 1,
   },
 });

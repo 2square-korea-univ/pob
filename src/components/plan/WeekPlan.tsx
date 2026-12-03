@@ -1,0 +1,286 @@
+/**
+ * 계획 — 이번 주 (시안 F planner-week.html): 요일 저녁 칸, 활동 고르기 8개.
+ * 돌아보기 카드와 "이 계획으로 정하기"는 화면(plan.tsx)이 붙인다.
+ */
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+
+import { FCard } from '@/components/f';
+import { ACT_ORDER, ACTS, ActKey, WEEK_COPY } from '@/data/planMock';
+import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+
+import { STAT_LABEL, WEEKDAY, WEEKDAY_FULL, WeekDay, WeekModel, WeekTip } from './model';
+import { LineIcon } from '@/components/f/LineIcon';
+import { IconTile, SecHead, toneInk, toneWash, usePop } from './parts';
+
+// ── 이번 주 저녁 ────────────────────────────────────────────
+
+interface WeekCardProps {
+  model: WeekModel;
+  day: number | null;
+  pop: { day: number; n: number } | null;
+  onChoose: (day: number) => void;
+  onTip: (tip: WeekTip) => void;
+}
+
+export function WeekCard({ model, day, pop, onChoose, onTip }: WeekCardProps) {
+  return (
+    <FCard>
+      <SecHead title={WEEK_COPY.title} sub={WEEK_COPY.sub} />
+      <View style={styles.days}>
+        {model.days.map((d) => (
+          <DayColumn
+            key={d.index}
+            day={d}
+            on={d.index === day}
+            popKey={pop?.day === d.index ? pop.n : null}
+            onPress={() => onChoose(d.index)}
+          />
+        ))}
+      </View>
+      {model.tip ? (
+        <View style={styles.nudge}>
+          <Text style={[fType.caption, styles.nudgeLabel]}>{WEEK_COPY.nudge}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint="그 저녁 칸을 바꿔요"
+            hitSlop={{ top: 2, bottom: 2 }}
+            onPress={() => model.tip && onTip(model.tip)}
+            style={({ pressed }) => [styles.tip, pressed && styles.tipPressed]}
+          >
+            <Text style={fType.labelBold}>{model.tip.label}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </FCard>
+  );
+}
+
+function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; popKey: number | null; onPress: () => void }) {
+  const popStyle = usePop(popKey);
+  const today = day.state === 'today';
+  const ahead = day.state === 'ahead';
+  const icon = <LineIcon name={day.icon} size={22} color={toneInk(day.tone, 72)} />;
+
+  return (
+    <View style={styles.day}>
+      <Text style={[fType.caption, today && styles.todayText]}>{WEEKDAY[day.index]}</Text>
+      <Text style={[fType.figure, styles.date]}>{Number(day.date.slice(8))}</Text>
+      <View style={styles.slotWrap}>
+        {today ? <View style={styles.todayRing} /> : null}
+        {ahead ? (
+          <Animated.View style={[styles.slotFill, popStyle]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={day.label}
+              accessibilityHint="누르면 이 저녁에 할 일을 골라요"
+              hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
+              onPress={onPress}
+              style={({ pressed }) => [
+                styles.slot,
+                on
+                  ? { borderWidth: 2, borderStyle: 'solid', borderColor: fColors.ink, backgroundColor: toneWash(day.tone, 16) }
+                  : { borderWidth: 1.5, borderStyle: 'dashed', borderColor: toneWash(day.tone, 70), backgroundColor: fColors.card },
+                pressed && !on && { backgroundColor: toneWash(day.tone, 10) },
+                pressed && styles.slotPressed,
+              ]}
+            >
+              {icon}
+            </Pressable>
+          </Animated.View>
+        ) : (
+          <View
+            accessible
+            accessibilityRole="image"
+            accessibilityLabel={day.label}
+            style={[styles.slot, { borderWidth: 1, borderColor: toneWash(day.tone, 45), backgroundColor: toneWash(day.tone, 22) }]}
+          >
+            {icon}
+          </View>
+        )}
+      </View>
+      <Text numberOfLines={1} style={[styles.mark, day.state === 'past' && styles.markPast]}>
+        {day.mark}
+      </Text>
+    </View>
+  );
+}
+
+// ── 활동 고르기 ─────────────────────────────────────────────
+
+export function ActPicker({ day, current, onPick }: { day: number; current: ActKey; onPick: (act: ActKey) => void }) {
+  const rows: ActKey[][] = [];
+  for (let i = 0; i < ACT_ORDER.length; i += 2) rows.push(ACT_ORDER.slice(i, i + 2));
+  return (
+    <FCard>
+      <SecHead title={`${WEEKDAY_FULL[day]} 저녁에 무엇을 할까요?`} />
+      <View style={styles.acts}>
+        {rows.map((row) => (
+          <View key={row.join('-')} style={styles.actRow}>
+            {row.map((key) => {
+              const act = ACTS[key];
+              const on = key === current;
+              const sign = act.hint.value > 0 ? '+' : '';
+              const hint = `${STAT_LABEL[act.hint.stat]} ${sign}${act.hint.value}`;
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`${act.name}, ${hint}`}
+                  onPress={() => onPick(key)}
+                  style={({ pressed }) => [styles.act, pressed && styles.actPressed, on && styles.actOn]}
+                >
+                  <IconTile icon={act.icon} tone={act.tone} size={36} radius={10} />
+                  <View style={styles.actText}>
+                    <Text style={styles.actName}>{act.name}</Text>
+                    <Text style={[styles.actHint, on && styles.actHintOn]}>{hint}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+    </FCard>
+  );
+}
+
+const SLOT_MAX = 46;
+const SLOT_RADIUS = 14;
+const ACT_RADIUS = 14;
+
+const styles = StyleSheet.create({
+  days: {
+    flexDirection: 'row',
+    gap: fSpace['2xs'],
+  },
+  day: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    gap: fSpace['2xs'],
+  },
+  todayText: {
+    fontFamily: fFonts.bold,
+    color: fColors.ink,
+  },
+  date: {
+    fontSize: 15,
+    lineHeight: 15,
+  },
+  slotWrap: {
+    width: '100%',
+    maxWidth: SLOT_MAX,
+    aspectRatio: 1,
+  },
+  slotFill: {
+    flex: 1,
+  },
+  slot: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: SLOT_RADIUS,
+  },
+  slotPressed: {
+    transform: [{ scale: 0.96 }],
+  },
+  todayRing: {
+    pointerEvents: 'none',
+    position: 'absolute',
+    top: -4,
+    left: -4,
+    right: -4,
+    bottom: -4,
+    borderRadius: SLOT_RADIUS + 4,
+    borderWidth: 2,
+    borderColor: fColors.accent,
+  },
+  mark: {
+    ...fType.micro,
+    lineHeight: 16,
+    color: fColors.ink2,
+  },
+  markPast: {
+    color: fColors.muted,
+  },
+  nudge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: fSpace.sm,
+    marginTop: fSpace.md,
+    paddingTop: fSpace.sm,
+    borderTopWidth: 1,
+    borderTopColor: fColors.rule,
+  },
+  nudgeLabel: {
+    color: fColors.ink2,
+  },
+  tip: {
+    minHeight: 40,
+    paddingHorizontal: fSpace.sm,
+    justifyContent: 'center',
+    borderRadius: fRadius.pill,
+    borderWidth: 1,
+    borderColor: fColors.muted,
+    backgroundColor: fColors.card,
+  },
+  tipPressed: {
+    backgroundColor: fColors.track,
+    transform: [{ translateY: 1 }],
+  },
+  acts: {
+    gap: fSpace.xs,
+  },
+  actRow: {
+    flexDirection: 'row',
+    gap: fSpace.xs,
+  },
+  act: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.xs,
+    minHeight: 52,
+    paddingVertical: fSpace.xs,
+    paddingLeft: fSpace.xs,
+    paddingRight: fSpace.sm,
+    borderRadius: ACT_RADIUS,
+    borderWidth: 1,
+    borderColor: fColors.rule,
+    backgroundColor: fColors.card,
+  },
+  actOn: {
+    borderWidth: 2,
+    borderColor: fColors.ink,
+    paddingVertical: fSpace.xs - 1,
+    paddingLeft: fSpace.xs - 1,
+    paddingRight: fSpace.sm - 1,
+  },
+  actPressed: {
+    backgroundColor: fColors.paper,
+    borderColor: fColors.muted,
+    transform: [{ translateY: 1 }],
+  },
+  actText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  actName: {
+    fontFamily: fFonts.bold,
+    fontSize: 15,
+    lineHeight: 19,
+    color: fColors.ink,
+  },
+  actHint: {
+    ...fType.micro,
+    lineHeight: 16,
+  },
+  actHintOn: {
+    color: fColors.ink2,
+  },
+});

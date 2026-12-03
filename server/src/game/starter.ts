@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 import type { Stat } from '../../../packages/shared/src/index.js';
-import { LOOT_LIBRARY, LootKey } from '../../../packages/shared/src/index.js';
+import { LOOT_LIBRARY, LootKey, STARTER_RECORD_TAG } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import {
   adventures,
@@ -215,7 +215,8 @@ export async function createStarterData(db: DB, userId: string) {
       date,
       rawText: seed.rawText,
       moodTagsJson: '[]',
-      activityTagsJson: '[]',
+      // 예시 기록 표시 — 일지에는 보이지만 윤슬 모습 계산에서는 빠진다 (첫 화면은 푹 쉬는 중)
+      activityTagsJson: JSON.stringify([STARTER_RECORD_TAG]),
       attachmentMetadataJson: '[]',
       visibility: 'private',
       privacyStatus: 'clean',

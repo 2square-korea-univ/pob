@@ -20,7 +20,7 @@ const INPUT: AdventureGenerationInput = {
   activityTags: ['운동'],
   date: '2026-07-05',
   locale: 'ko-KR',
-  profile: { displayName: '이승현', level: 12, className: '탐험가', streakDays: 7 },
+  profile: { displayName: '모험가', level: 12, className: '탐험가', streakDays: 7 },
 };
 
 const VALID_OUTPUT = {

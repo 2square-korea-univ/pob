@@ -7,3 +7,5 @@ export * from './loot';
 export * from './privacy';
 export * from './adventureEngine';
 export * from './date';
+export * from './heroMood';
+export * from './heroMoodText';

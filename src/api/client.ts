@@ -109,6 +109,16 @@ export interface GenerateResponse {
   statsDecidedBy?: 'jev' | 'fallback';
 }
 
+/** GET /entries 한 건 — rawText는 소유자 본인 것만 내려온다 */
+export interface EntryResponse {
+  id: string;
+  date: string;
+  rawText: string;
+  moodTags: string[];
+  activityTags: string[];
+  createdAt: string;
+}
+
 export interface CharacterResponse {
   profile: UserProfile;
   recentUnlocks: { name: string; effect: string }[];
@@ -172,6 +182,11 @@ export const api = {
       body: { ...input, locale: 'ko-KR' },
       timeoutMs: GENERATE_TIMEOUT_MS,
     });
+  },
+
+  /** 내 기록 목록 (윤슬 모습 계산용). 소유자 본인 것만, date 내림차순. */
+  listEntries() {
+    return request<{ entries: EntryResponse[] }>('/entries');
   },
 
   listAdventures() {
