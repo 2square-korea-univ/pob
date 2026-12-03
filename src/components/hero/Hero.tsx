@@ -20,7 +20,6 @@ import {
   FLICK_LEAD_MS,
   FLICK_MS,
   FxSpec,
-  POP_TRACK,
   SPRAY,
   flickTracks,
   hopTrack,
@@ -80,6 +79,13 @@ export interface HeroProps {
   /** 누르면 인사. stage·mini 기본 true, tile은 항상 false */
   interactive?: boolean;
   onGreet?: (line: string) => void;
+  /**
+   * 밖에서 말 걸기 (계획 칸, 광장 카드): key가 바뀔 때마다 한 번 폴짝, stage면 text를 말풍선으로.
+   * 말풍선은 이 값이 null이 될 때까지 떠 있다. 누르면 하는 인사가 이것보다 먼저 보인다.
+   */
+  say?: { text: string; key: number } | null;
+  /** key가 바뀔 때마다 말풍선 없이 한 번 폴짝 (0은 안 뜀) */
+  hopKey?: number;
   /** 움직임 끄기. 기본은 시스템 '동작 줄이기' 설정을 따른다 */
   still?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -125,6 +131,8 @@ export function Hero({
   flickOnChange = true,
   interactive,
   onGreet,
+  say: sayProp,
+  hopKey = 0,
   still,
   style,
 }: HeroProps) {
@@ -186,6 +194,18 @@ export function Hero({
     // 처음 한 번만
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ── 밖에서 말 걸기·폴짝: key가 바뀌면 렌더 중에 한 번 뛴다 ──
+  const [seenSayKey, setSeenSayKey] = useState(sayProp?.key);
+  const [seenHopKey, setSeenHopKey] = useState(hopKey);
+  if (sayProp && sayProp.key !== seenSayKey) {
+    setSeenSayKey(sayProp.key);
+    setHop((n) => n + 1);
+  }
+  if (hopKey !== seenHopKey) {
+    setSeenHopKey(hopKey);
+    if (hopKey > 0) setHop((n) => n + 1);
+  }
 
   // ── 누르면 인사 ──
   const [say, setSay] = useState<string | null>(null);
@@ -287,7 +307,7 @@ export function Hero({
         <Animated.View style={[StyleSheet.absoluteFill, hopStyle]}>
           {body}
           {fxHidden || !moving ? null : (
-            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <View style={[StyleSheet.absoluteFill, styles.passThrough]}>
               {motion.fx.map((fx, i) => (
                 <Fx key={`${shown}-${i}`} spec={fx} box={box} scale={fxScale} />
               ))}
@@ -295,9 +315,13 @@ export function Hero({
           )}
         </Animated.View>
       </Pressable>
-      {variant === 'stage' && say ? (
-        <View pointerEvents="none" style={styles.sayRow}>
-          <SayBubble key={sayKey} text={say} moving={moving} />
+      {variant === 'stage' && (say ?? sayProp) ? (
+        <View style={styles.sayRow}>
+          {say ? (
+            <SayBubble key={`hi-${sayKey}`} text={say} />
+          ) : sayProp ? (
+            <SayBubble key={`say-${sayProp.key}`} text={sayProp.text} />
+          ) : null}
         </View>
       ) : null}
     </Animated.View>
@@ -315,14 +339,14 @@ export function Hero({
   const haloSize = haloOuter.cols * metrics.haloCell;
   return (
     <View style={[styles.stage, { height: stageHeight }, style]}>
-      <View pointerEvents="none" style={[styles.center, { bottom: metrics.haloBottom }]}>
+      <View style={[styles.center, styles.passThrough, { bottom: metrics.haloBottom }]}>
         <View style={{ width: haloSize, height: haloSize }}>
           <PixelSprite sprite={haloOuter} color={theme.haloB} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
           <PixelSprite sprite={haloInner} color={theme.haloA} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
         </View>
       </View>
       {burst > 0 && moving ? (
-        <View pointerEvents="none" style={[styles.spray, { top: stageHeight * 0.56 }]}>
+        <View style={[styles.spray, styles.passThrough, { top: stageHeight * 0.56 }]}>
           {SPRAY.map((s, i) => (
             <SprayBit key={`${burst}-${i}`} x={s.x * u} y={s.y * u} color={s.color} />
           ))}
@@ -371,13 +395,8 @@ function Fx({ spec, box, scale }: { spec: FxSpec; box: number; scale: number }) 
   return <Animated.View style={[pos, anim]}>{content}</Animated.View>;
 }
 
-function SayBubble({ text, moving }: { text: string; moving: boolean }) {
-  const pop = useTrackStyle(POP_TRACK, moving);
-  return (
-    <Animated.View style={pop} accessibilityLiveRegion="polite">
-      <PixelBubble>{text}</PixelBubble>
-    </Animated.View>
-  );
+function SayBubble({ text }: { text: string }) {
+  return <PixelBubble popKey={0}>{text}</PixelBubble>;
 }
 
 const SPRAY_COLOR = { spark: fColors.spark, recovery: statColors.recovery, accent: fColors.accent } as const;
@@ -406,7 +425,11 @@ const styles = StyleSheet.create({
   floor: {
     position: 'absolute',
   },
+  passThrough: {
+    pointerEvents: 'none',
+  },
   sayRow: {
+    pointerEvents: 'none',
     position: 'absolute',
     top: 2,
     left: -80,

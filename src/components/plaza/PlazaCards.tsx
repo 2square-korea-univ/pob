@@ -17,6 +17,7 @@ import {
   formatWon,
   raceDateParts,
 } from '@/data/plazaMock';
+import { LineIcon } from '@/components/f/LineIcon';
 import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
 
 import {
@@ -27,7 +28,6 @@ import {
   HIT_40,
   KindTag,
   PhotoFrame,
-  PlazaIcon,
 } from './parts';
 
 // ── 모임 ──
@@ -52,7 +52,7 @@ export function GatheringCard({ item, onAction }: { item: PlazaGathering; onActi
           {item.detail ? `\n${item.detail}` : ''}
         </Text>
         <View style={styles.why}>
-          <PlazaIcon name={item.why.icon} size={16} color={fColors.focus} />
+          <LineIcon name={item.why.icon} size={16} color={fColors.focus} />
           <Text style={styles.whyText}>{item.why.text}</Text>
         </View>
         <View style={styles.people} accessible accessibilityLabel={`${item.peopleNoun} ${item.total}명`}>

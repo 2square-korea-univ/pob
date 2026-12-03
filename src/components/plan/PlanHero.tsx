@@ -6,12 +6,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useRef } from 'react';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 
+import { GainChip } from '@/components/f';
 import { Hero, MoodTag } from '@/components/hero';
 import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';
 import { fColors, fSpace, fType } from '@/theme/f';
 
 import { WeekGain } from './model';
-import { PlanGain, SayBubble } from './parts';
+import { gainLabel } from './parts';
 
 interface Props {
   mood: HeroMood;
@@ -39,14 +40,7 @@ export function PlanHero({ mood, line, when, gains, say, onGreet, label }: Props
 
   return (
     <View style={styles.root} accessibilityLabel={label}>
-      <View>
-        <Hero mood={mood} size={160} stageHeight={184} onGreet={onGreet} />
-        {say ? (
-          <View pointerEvents="none" style={styles.sayRow}>
-            <SayBubble key={say.key} text={say.text} />
-          </View>
-        ) : null}
-      </View>
+      <Hero mood={mood} size={160} stageHeight={184} say={say} onGreet={onGreet} />
       <View style={styles.line}>
         <Text style={[fType.heading, styles.center]} accessibilityRole="header">
           {line}
@@ -60,12 +54,12 @@ export function PlanHero({ mood, line, when, gains, say, onGreet, label }: Props
         {gains && gains.length > 0 ? (
           <View style={styles.gains}>
             {gains.map((g) => (
-              <PlanGain key={g.stat} stat={g.stat} value={g.value} small />
+              <GainChip key={g.stat} size="sm" label={gainLabel(g.value, g.stat)} stat={g.stat} />
             ))}
           </View>
         ) : null}
       </View>
-      <LinearGradient pointerEvents="none" colors={[fColors.paper, `${fColors.paper}00`]} style={styles.fade} />
+      <LinearGradient colors={[fColors.paper, `${fColors.paper}00`]} style={styles.fade} />
     </View>
   );
 }
@@ -75,14 +69,6 @@ const styles = StyleSheet.create({
     backgroundColor: fColors.paper,
     paddingBottom: fSpace.sm,
     zIndex: 2,
-  },
-  sayRow: {
-    position: 'absolute',
-    top: 2,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    zIndex: 10,
   },
   line: {
     alignItems: 'center',
@@ -107,6 +93,7 @@ const styles = StyleSheet.create({
     marginTop: fSpace['2xs'],
   },
   fade: {
+    pointerEvents: 'none',
     position: 'absolute',
     left: 0,
     right: 0,

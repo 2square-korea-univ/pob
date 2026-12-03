@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LevelPill } from '@/components/f';
 import { fColors, fSpace, fType } from '@/theme/f';
 
-import { LineIcon } from './LineIcon';
+import { LineIcon } from '@/components/f/LineIcon';
 
 interface TodayTopProps {
   heading: string;

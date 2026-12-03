@@ -11,7 +11,7 @@ import { ACT_ORDER, ACTS, ActKey, WEEK_COPY } from '@/data/planMock';
 import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
 
 import { STAT_LABEL, WEEKDAY, WEEKDAY_FULL, WeekDay, WeekModel, WeekTip } from './model';
-import { PlanIcon } from './PlanIcon';
+import { LineIcon } from '@/components/f/LineIcon';
 import { IconTile, SecHead, toneInk, toneWash, usePop } from './parts';
 
 // ── 이번 주 저녁 ────────────────────────────────────────────
@@ -61,7 +61,7 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
   const popStyle = usePop(popKey);
   const today = day.state === 'today';
   const ahead = day.state === 'ahead';
-  const icon = <PlanIcon name={day.icon} size={22} color={toneInk(day.tone, 72)} />;
+  const icon = <LineIcon name={day.icon} size={22} color={toneInk(day.tone, 72)} />;
 
   return (
     <View style={styles.day}>

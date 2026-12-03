@@ -1,6 +1,6 @@
 /**
  * 계획 화면 부품 — planner.css의 .scope / .sec-head / .gain / .btn(46) / .tile / .face / .say.
- * 공용 부품(FCard·FButton·GainChip)과 크기가 다른 것만 여기 둔다.
+ * 공용 부품(FCard·FButton·GainChip)에 없는 것만 여기 둔다.
  */
 import React, { useEffect, useRef } from 'react';
 import { Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
@@ -13,14 +13,13 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { Hero, PixelBubble } from '@/components/hero';
-import { Track, useTrackStyle } from '@/components/hero/motion';
+import { Hero } from '@/components/hero';
 import type { PlanIconName, PlanScope, PlanTone } from '@/data/planMock';
 import type { HeroMood } from '@/services/heroMood';
 import type { StatKey } from '@/types';
 import { fColors, fFonts, fMotion, fRadius, fSpace, fType, mix, statColors } from '@/theme/f';
 
-import { PlanIcon } from './PlanIcon';
+import { LineIcon } from '@/components/f/LineIcon';
 import { STAT_LABEL } from './model';
 
 export function toneColor(tone: PlanTone): string {
@@ -79,81 +78,11 @@ export function SecHead({ title, sub }: { title: string; sub?: string }) {
   );
 }
 
-// ── 얻은 것 칩 (.gain, 숫자는 Archivo) ────────────────────────
+// ── 얻은 것 칩 글 ("+10 XP", "체력 +3") ─────────────────────────
 
-export function PlanGain({ stat, value, xp, small }: { stat?: StatKey; value: number; xp?: boolean; small?: boolean }) {
-  const sign = value > 0 ? '+' : '';
-  const size = small ? styles.gainTextSm : styles.gainText;
-  return (
-    <View
-      style={[styles.gain, small && styles.gainSm, xp && styles.gainXp]}
-      accessibilityLabel={xp ? `경험치 ${sign}${value}` : `${STAT_LABEL[stat ?? 'health']} ${sign}${value}`}
-    >
-      {xp ? (
-        <Text style={[size, styles.gainXpText]}>
-          <Text style={[size, fType.figure, styles.gainXpText]}>{`${sign}${value}`}</Text> XP
-        </Text>
-      ) : (
-        <>
-          <View style={[styles.dot, { backgroundColor: statColors[stat ?? 'health'] }]} />
-          <Text style={size}>
-            {STAT_LABEL[stat ?? 'health']} <Text style={[size, fType.figure]}>{`${sign}${value}`}</Text>
-          </Text>
-        </>
-      )}
-    </View>
-  );
-}
-
-// ── 46 높이 버튼 (.ask-btns .btn, .retro .btn) ────────────────
-
-export function PlanButton({
-  label,
-  onPress,
-  tone = 'line',
-  expanded,
-  done,
-  wide,
-  style,
-  accessibilityHint,
-}: {
-  label: string;
-  onPress: () => void;
-  tone?: 'ink' | 'line';
-  /** 펼친 상태 (바꿔서 했어) */
-  expanded?: boolean;
-  /** 이미 누른 상태 (내일로 옮겼어요) */
-  done?: boolean;
-  /** 돌아보기 카드의 넓은 버튼 (글자 15) */
-  wide?: boolean;
-  style?: StyleProp<ViewStyle>;
-  accessibilityHint?: string;
-}) {
-  const ink = tone === 'ink';
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded, selected: done }}
-      accessibilityHint={accessibilityHint}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.btn,
-        ink ? styles.btnInk : styles.btnLine,
-        expanded && styles.btnExpanded,
-        done && styles.btnDone,
-        pressed && styles.btnPressed,
-        pressed && (ink ? { backgroundColor: fColors.ink2 } : { backgroundColor: fColors.track }),
-        style,
-      ]}
-    >
-      <Text
-        numberOfLines={1}
-        style={[styles.btnText, wide && styles.btnTextWide, { color: ink ? fColors.card : done ? fColors.ink2 : fColors.ink }]}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
+export function gainLabel(value: number, stat?: StatKey): string {
+  const n = `${value > 0 ? '+' : ''}${value}`;
+  return stat ? `${STAT_LABEL[stat]} ${n}` : `${n} XP`;
 }
 
 // ── 색 타일 (.tile) ─────────────────────────────────────────
@@ -161,7 +90,7 @@ export function PlanButton({
 export function IconTile({ icon, tone, size = 40, radius = 12, iconSize = 20 }: { icon: PlanIconName; tone: PlanTone; size?: number; radius?: number; iconSize?: number }) {
   return (
     <View style={[styles.tile, { width: size, height: size, borderRadius: radius, backgroundColor: toneWash(tone, 18) }]}>
-      <PlanIcon name={icon} size={iconSize} color={toneInk(tone, 70)} />
+      <LineIcon name={icon} size={iconSize} color={toneInk(tone, 70)} />
     </View>
   );
 }
@@ -180,37 +109,8 @@ export function HeroFace({ mood }: { mood: HeroMood }) {
   );
 }
 
-// ── 윤슬이 계획에 맞춰 하는 말 (.plan-hero .say, 2.6초) ───────────
-
-/** px-say-life: 떠오르고, 머물고, 사라진다 — 한 칸씩 */
-const SAY_LIFE: Track = {
-  duration: 2600,
-  loop: false,
-  y: [
-    [0, 6],
-    [0.04, -2],
-    [0.08, 0],
-    [1, 0],
-  ],
-  opacity: [
-    [0, 0],
-    [0.04, 1],
-    [0.9, 1],
-    [0.92, 0],
-    [1, 0],
-  ],
-};
-export const SAY_MS = SAY_LIFE.duration;
-
-export function SayBubble({ text }: { text: string }) {
-  const reduced = useReducedMotion();
-  const life = useTrackStyle(SAY_LIFE, !reduced);
-  return (
-    <Animated.View style={life} accessibilityLiveRegion="polite" accessibilityRole="text">
-      <PixelBubble>{text}</PixelBubble>
-    </Animated.View>
-  );
-}
+// ── 윤슬이 계획에 맞춰 하는 말 (.plan-hero .say): 2.4초 떠 있다가 사라진다 ──
+export const SAY_MS = 2400;
 
 // ── 새 칸 (.blk.fresh 520ms, .slot.pop 460ms) ──────────────────
 
@@ -288,70 +188,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: fSpace.sm,
     marginBottom: fSpace.sm,
-  },
-  gain: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: fSpace['2xs'],
-    height: 34,
-    paddingHorizontal: fSpace.sm,
-    borderRadius: fRadius.pill,
-    backgroundColor: fColors.card,
-    borderWidth: 1,
-    borderColor: fColors.rule,
-  },
-  gainSm: {
-    height: 30,
-    paddingHorizontal: fSpace.xs,
-  },
-  gainXp: {
-    backgroundColor: fColors.accent,
-    borderColor: fColors.accent,
-  },
-  gainText: {
-    ...fType.label,
-  },
-  gainTextSm: {
-    ...fType.caption,
-    color: fColors.ink,
-  },
-  gainXpText: {
-    color: fColors.accentInk,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  btn: {
-    height: 46,
-    borderRadius: fRadius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: fSpace['2xs'],
-  },
-  btnInk: {
-    backgroundColor: fColors.ink,
-  },
-  btnLine: {
-    borderWidth: 1,
-    borderColor: fColors.muted,
-  },
-  btnExpanded: {
-    backgroundColor: fColors.track,
-    borderColor: fColors.ink,
-  },
-  btnDone: {
-    borderColor: fColors.rule,
-  },
-  btnPressed: {
-    transform: [{ translateY: 1 }],
-  },
-  btnText: {
-    ...fType.labelBold,
-  },
-  btnTextWide: {
-    fontSize: 15,
   },
   tile: {
     alignItems: 'center',

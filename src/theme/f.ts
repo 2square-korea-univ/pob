@@ -3,7 +3,6 @@
  * 원본: design/mockups/f-hero/style.css(:root) + shared/base.css. 숫자는 시안과 1:1.
  *
  * 화면 틀은 조용한 B(밝은 회색 종이, 잉크, 연두 강조)이고, 색은 윤슬과 능력치가 가진다.
- * 기존 코지 테마(colors/spacing/typography)는 옛 화면이 다 옮겨질 때까지 옆에 둔다 — 새 화면은 이 파일만 쓴다.
  */
 import type { TextStyle } from 'react-native';
 import { Easing } from 'react-native-reanimated';
@@ -31,6 +30,8 @@ export const fColors = {
   spark: oklch(86, 0.15, 95),
   sweat: oklch(80, 0.09, 230),
   cloud: oklch(88, 0.01, 260),
+  /** 시트 뒤 가림막 (잉크 32%) */
+  scrim: oklch(19, 0.012, 260, 0.32),
 } as const;
 
 /** 능력치 색 — 점, 막대, 칩에 쓴다 */
@@ -111,6 +112,8 @@ export const fFonts = {
   figure: 'ArchivoF-Bold',
   /** 윤슬의 말·모습 태그·z (갈무리11 굵게). 화면 틀 글자에는 쓰지 않는다. */
   pixel: 'Galmuri11-Bold',
+  /** 지난 모습 이름표·결과 화면 모습 칩 (갈무리11 보통) */
+  pixelRegular: 'Galmuri11-Regular',
 } as const;
 
 const t = (size: number, family: string, lineHeight: number, extra: TextStyle = {}): TextStyle => ({
@@ -146,6 +149,7 @@ export const fType = {
   figure: { fontFamily: fFonts.figure, color: fColors.ink, fontVariant: ['tabular-nums'] } as TextStyle,
   /** 픽셀 말풍선·모습 태그 12 */
   pixel: t(12, fFonts.pixel, 1.5),
+  pixelRegular: t(12, fFonts.pixelRegular, 1.5),
 } as const;
 
 /** 움직임 (base.css --dur-*, --ease-*) */

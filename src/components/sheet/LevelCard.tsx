@@ -1,50 +1,18 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
 
-import { FCard } from '@/components/f';
+import { FCard, LevelRing } from '@/components/f';
 import { fColors, fSpace, fType } from '@/theme/f';
 
 import { formatNumber } from './recordText';
 
 const RING = 64;
-const R = 22;
-const LENGTH = 2 * Math.PI * R;
 
 /** 레벨 고리 (시안 .lvring): 잉크 = 어제까지, 연두 = 오늘 얻은 몫 */
 function LevelRing64({ level, before, now }: { level: number; before: number; now: number }) {
-  const arc = (p: number) => `${Math.max(0, Math.min(1, p)) * LENGTH} ${LENGTH}`;
   return (
     <View style={styles.ring}>
-      <Svg width={RING} height={RING} viewBox="0 0 52 52">
-        <Circle cx={26} cy={26} r={R} fill="none" stroke={fColors.track} strokeWidth={5} />
-        {now > 0 ? (
-          <Circle
-            cx={26}
-            cy={26}
-            r={R}
-            fill="none"
-            stroke={fColors.accent}
-            strokeWidth={5}
-            strokeLinecap="round"
-            strokeDasharray={arc(now)}
-            transform="rotate(-90 26 26)"
-          />
-        ) : null}
-        {before > 0 ? (
-          <Circle
-            cx={26}
-            cy={26}
-            r={R}
-            fill="none"
-            stroke={fColors.ink}
-            strokeWidth={5}
-            strokeLinecap="round"
-            strokeDasharray={arc(before)}
-            transform="rotate(-90 26 26)"
-          />
-        ) : null}
-      </Svg>
+      <LevelRing shape="card" size={RING} progress={before} today={Math.max(0, now - before)} />
       <View style={StyleSheet.absoluteFill}>
         <Text style={[fType.figure, styles.ringNum]}>{level}</Text>
       </View>

@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } f
 
 import { fColors, fFonts, fRadius, fSpace } from '@/theme/f';
 
-import { LineIcon } from './LineIcon';
+import { LineIcon } from '@/components/f/LineIcon';
 
 const MAX_LENGTH = 300;
 

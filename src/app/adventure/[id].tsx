@@ -14,7 +14,7 @@ import { SentLine } from '@/components/result/SentLine';
 import { SkillBasis } from '@/components/result/SkillBasis';
 import { skillForLine } from '@/components/result/skillMock';
 import { AFTER, LAND_AT, Rise, SWAP_AT } from '@/components/result/stage';
-import { LineIcon } from '@/components/today/LineIcon';
+import { LineIcon } from '@/components/f/LineIcon';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { fColors, fSpace, fType } from '@/theme/f';

@@ -10,23 +10,10 @@
  */
 import { useReducer } from 'react';
 
+import type { LineIconName } from '@/components/f/LineIcon';
 import type { StatKey } from '@/types';
 
-export type PlanIconName =
-  | 'music'
-  | 'pot'
-  | 'route'
-  | 'leaf'
-  | 'moon'
-  | 'clock'
-  | 'cup'
-  | 'chat'
-  | 'sun'
-  | 'pen'
-  | 'check'
-  | 'people'
-  | 'book'
-  | 'cloud';
+export type PlanIconName = LineIconName;
 
 /** 칸 색: 능력치 색, 식사는 시안 .blk--meal처럼 흐린 회색 */
 export type PlanTone = StatKey | 'muted';

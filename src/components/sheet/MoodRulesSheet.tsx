@@ -3,11 +3,10 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton } from '@/components/f';
-import { Hero } from '@/components/hero';
+import { Hero, MoodBadge } from '@/components/hero';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { fColors, fRadius, fSpace, fType } from '@/theme/f';
 
-import { MoodBadge } from './MoodBadge';
 import { moodConditions } from './recordText';
 
 /** 시트가 화면을 덮는 최대 비율 */
@@ -69,8 +68,7 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     flex: 1,
-    // 가림막 토큰이 아직 없어 발밑 그림자 색(잉크 14%)을 빌린다 — 기반에 토큰 요청
-    backgroundColor: fColors.floor,
+    backgroundColor: fColors.scrim,
   },
   sheet: {
     maxHeight: SHEET_MAX,

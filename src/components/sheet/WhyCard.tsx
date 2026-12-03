@@ -3,11 +3,10 @@ import React from 'react';
 import { Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
 import { FCard } from '@/components/f';
-import { Hero } from '@/components/hero';
+import { Hero, MoodBadge } from '@/components/hero';
 import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';
 import { fColors, fFonts, fSpace, fType, statColors } from '@/theme/f';
 
-import { MoodBadge } from './MoodBadge';
 import { quote, TrailStep } from './recordText';
 import { SecHead } from './SecHead';
 

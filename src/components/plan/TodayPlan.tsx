@@ -4,7 +4,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { FCard } from '@/components/f';
+import { FButton, FCard, GainChip } from '@/components/f';
 import {
   ALT_CHOICES,
   ANSWER_XP,
@@ -20,8 +20,8 @@ import type { HeroMood } from '@/services/heroMood';
 import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
 
 import { clockDigits, clockLabel, durationLabel, TodayModel } from './model';
-import { PlanIcon } from './PlanIcon';
-import { HeroFace, IconTile, PlanButton, PlanGain, SecHead, toneInk, toneWash, Unfold } from './parts';
+import { LineIcon } from '@/components/f/LineIcon';
+import { gainLabel, HeroFace, IconTile, SecHead, toneInk, toneWash, Unfold } from './parts';
 
 // ── 묻기 카드 ───────────────────────────────────────────────
 
@@ -41,13 +41,13 @@ export function AskCard({ answer, altOpen, onAnswer, onToggleAlt, onUndo, onWrit
       <FCard style={styles.doneCard}>
         <View style={styles.done} accessibilityLiveRegion="polite">
           <View style={styles.doneLine}>
-            <PlanIcon name="check" color={fColors.focus} />
+            <LineIcon name="check" color={fColors.focus} />
             <Text style={fType.bodyBold}>{a.done}</Text>
           </View>
           <View style={styles.doneFoot}>
             <View style={styles.gainsRow}>
-              <PlanGain stat={a.gain.stat} value={a.gain.value} />
-              <PlanGain value={ANSWER_XP} xp />
+              <GainChip label={gainLabel(a.gain.value, a.gain.stat)} stat={a.gain.stat} />
+              <GainChip label={gainLabel(ANSWER_XP)} xp />
             </View>
             <Pressable
               accessibilityRole="button"
@@ -77,9 +77,9 @@ export function AskCard({ answer, altOpen, onAnswer, onToggleAlt, onUndo, onWrit
           </View>
         </View>
         <View style={styles.askBtns} accessibilityLabel={ASK.title}>
-          <PlanButton label="그대로 했어" tone="ink" onPress={() => onAnswer('kept')} style={styles.flex} />
-          <PlanButton label="바꿔서 했어" expanded={altOpen} onPress={onToggleAlt} style={styles.flex} />
-          <PlanButton label="못 했어" onPress={() => onAnswer('skipped')} style={styles.flex} />
+          <FButton size="md" label="그대로 했어" tone="ink" onPress={() => onAnswer('kept')} style={styles.flex} />
+          <FButton size="md" tone="line" label="바꿔서 했어" expanded={altOpen} onPress={onToggleAlt} style={styles.flex} />
+          <FButton size="md" tone="line" label="못 했어" onPress={() => onAnswer('skipped')} style={styles.flex} />
         </View>
         {altOpen ? (
           <View style={styles.alt}>
@@ -106,7 +106,7 @@ function Pill({
   hint,
 }: {
   label: string;
-  icon: React.ComponentProps<typeof PlanIcon>['name'];
+  icon: React.ComponentProps<typeof LineIcon>['name'];
   color: string;
   onPress: () => void;
   hint?: string;
@@ -120,7 +120,7 @@ function Pill({
       onPress={onPress}
       style={({ pressed }) => [styles.pill, pressed && styles.pillPressed]}
     >
-      <PlanIcon name={icon} size={16} color={color} />
+      <LineIcon name={icon} size={16} color={color} />
       <Text style={fType.label}>{label}</Text>
     </Pressable>
   );
@@ -222,7 +222,7 @@ function PlanBlock({ slot, on, note, onPress }: { slot: PlanSlot; on: boolean; n
         pressed && styles.blkPressed,
       ]}
     >
-      <PlanIcon name={slot.icon} size={14} color={toneInk(slot.tone, 72)} />
+      <LineIcon name={slot.icon} size={14} color={toneInk(slot.tone, 72)} />
       <Text numberOfLines={1} style={[styles.blkText, on ? styles.blkTextOn : styles.blkTextPlan]}>
         {slot.label}
       </Text>
@@ -240,7 +240,7 @@ function RealBlock({ block, fill }: { block: TimeBlock; fill?: boolean }) {
         { borderWidth: 1, borderColor: toneWash(block.tone, 45), backgroundColor: toneWash(block.tone, 22) },
       ]}
     >
-      <PlanIcon name={block.icon} size={14} color={toneInk(block.tone, 72)} />
+      <LineIcon name={block.icon} size={14} color={toneInk(block.tone, 72)} />
       <Text numberOfLines={1} style={styles.blkText}>
         {block.label}
       </Text>
@@ -269,8 +269,10 @@ export function RetroCard({
         <Text style={[fType.body, styles.flex]}>{text}</Text>
       </View>
       {carry ? (
-        <PlanButton
-          wide
+        <FButton
+          size="md"
+          tone="line"
+          textSize={15}
           label={carry.done ? carry.doneLabel : carry.label}
           done={carry.done}
           onPress={carry.onPress}

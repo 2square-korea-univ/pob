@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { LineIcon } from '@/components/today/LineIcon';
+import { LineIcon } from '@/components/f/LineIcon';
 import type { PrivacyWarning } from '@/types';
 import { fColors, fRadius, fSpace, fType } from '@/theme/f';
 

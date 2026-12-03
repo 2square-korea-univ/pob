@@ -2,8 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Hero } from '@/components/hero';
-import { MoodBadge } from '@/components/sheet/MoodBadge';
+import { Hero, MoodBadge } from '@/components/hero';
 import { formatRecordWhen, quote } from '@/components/sheet/recordText';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { fColors, fFonts, fSpace, fType } from '@/theme/f';

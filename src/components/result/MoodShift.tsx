@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { MoodTag } from '@/components/hero';
-import { LineIcon } from '@/components/today/LineIcon';
+import { LineIcon } from '@/components/f/LineIcon';
 import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';
 import { fColors, fRadius, fSpace, fType } from '@/theme/f';
 
@@ -40,7 +40,7 @@ export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
       {play && changed ? (
         <FadeOut delay={swapAt + AFTER.moodWasOut} style={[styles.cell, styles.over]}>
           <View style={styles.pill}>
-            <MoodTag mood={from} />
+            <MoodTag mood={from} regular />
           </View>
           <Text style={[fType.moodLine, styles.center, styles.wasLine]}>{HERO_MOOD_COPY[from].line}</Text>
         </FadeOut>
@@ -54,16 +54,16 @@ export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
             accessibilityLabel={`${fromName}에서 ${toName}${toParticle(toName)} 바뀌었어요`}
           >
             <View style={styles.pill}>
-              <Text style={[fType.pixel, styles.wasName]}>{fromName}</Text>
+              <Text style={[fType.pixelRegular, styles.wasName]}>{fromName}</Text>
             </View>
             <LineIcon name="chev" size={16} color={fColors.muted} />
             <View style={styles.pill}>
-              <MoodTag mood={to} />
+              <MoodTag mood={to} regular />
             </View>
           </View>
         ) : (
           <View style={styles.pill}>
-            <MoodTag mood={to} />
+            <MoodTag mood={to} regular />
           </View>
         )}
         <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">

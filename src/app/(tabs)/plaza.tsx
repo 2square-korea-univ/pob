@@ -14,7 +14,8 @@ import { KindChips } from '@/components/plaza/KindChips';
 import { AdCard, GatheringCard, ListingPair, RaceCard } from '@/components/plaza/PlazaCards';
 import { PlazaHeader } from '@/components/plaza/PlazaHeader';
 import { PlazaEmpty, PlazaError, PlazaLoading } from '@/components/plaza/PlazaStates';
-import { PhotoCredits, PlazaIcon } from '@/components/plaza/parts';
+import { LineIcon } from '@/components/f/LineIcon';
+import { PhotoCredits } from '@/components/plaza/parts';
 import {
   PlazaFilter,
   PlazaRow,
@@ -172,7 +173,7 @@ export default function PlazaScreen() {
       >
         {basis ? (
           <View style={styles.basis}>
-            <PlazaIcon name="spark" size={16} color={fColors.focus} />
+            <LineIcon name="spark" size={16} color={fColors.focus} />
             <Text style={styles.basisText}>{basis}</Text>
           </View>
         ) : null}
