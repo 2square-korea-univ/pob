@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,7 +10,7 @@ import { SayLine, SAY_LINE_HEIGHT } from '@/components/today/SayLine';
 import { StatsFold } from '@/components/today/StatsFold';
 import { TodayTop } from '@/components/today/TodayTop';
 import { formatDayLong } from '@/components/sheet/recordText';
-import { HERO_MOOD_COPY, moodReasonLine } from '@/services/heroMood';
+import { computeHeroMood, HERO_MOOD_COPY, moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { fColors, fSpace, fType } from '@/theme/f';
 import { todayIso } from '@/utils/date';
@@ -23,12 +23,21 @@ import { todayIso } from '@/utils/date';
 export default function TodayScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, heroMood, heroRecordsStatus, generateAdventure, showToast } = useAppState();
+  const { profile, heroMood, heroRecords, heroRecordsStatus, pendingAdventure, generateAdventure, showToast } =
+    useAppState();
   const waiting = heroRecordsStatus === 'loading';
   const [busy, setBusy] = useState(false);
 
   const today = todayIso();
-  const copy = HERO_MOOD_COPY[heroMood.mood];
+  // 기록 결과가 열려 있는 동안에는 방금 보낸 기록을 빼고 지난 모습을 보여 준다 — 결과 화면이 덮기 전에
+  // 오늘 탭이 '모습 바뀜'을 먼저 비추지 않게. 결과를 닫으면(저장·공유·그냥 떠남) 새 모습으로 바뀐다
+  const sentEntryId = pendingAdventure?.entryId;
+  const mood = useMemo(
+    () =>
+      sentEntryId ? computeHeroMood({ records: heroRecords.filter((r) => r.id !== sentEntryId), today }) : heroMood,
+    [sentEntryId, heroRecords, heroMood, today],
+  );
+  const copy = HERO_MOOD_COPY[mood.mood];
   const progress = profile.nextLevelXp > 0 ? profile.xp / profile.nextLevelXp : 0;
 
   const send = async (line: string): Promise<boolean> => {
@@ -73,7 +82,8 @@ export default function TodayScreen() {
           {waiting ? (
             <View style={[styles.stage, { height: 412 }]} />
           ) : (
-            <Hero mood={heroMood.mood} stageHeight={412} style={styles.stage} />
+            // 모습 바뀜 연출은 기록 결과의 몫 — 결과를 닫고 돌아오면 깜박임 없이 글과 함께 새 모습이다
+            <Hero mood={mood.mood} stageHeight={412} flickOnChange={false} style={styles.stage} />
           )}
 
           <View style={[styles.mood, waiting && styles.hidden]} accessibilityElementsHidden={waiting}>
@@ -81,8 +91,8 @@ export default function TodayScreen() {
               {copy.line}
             </Text>
             <View style={styles.next}>
-              <MoodTag mood={heroMood.mood} />
-              <Text style={styles.reason}>{moodReasonLine(heroMood, today)}</Text>
+              <MoodTag mood={mood.mood} />
+              <Text style={styles.reason}>{moodReasonLine(mood, today)}</Text>
             </View>
           </View>
 
