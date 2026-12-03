@@ -119,12 +119,12 @@ const ENGINE_KIND: Record<string, RecordKind> = {
 };
 
 // 보상 엔진 키워드에 없는 말들. 보상 계산은 건드리지 않으려고 여기 따로 둔다.
-const EXTRA: Record<RecordKind, RegExp> = {
+// 휴식은 따로 두지 않는다 — 잠·쉼은 보상도 받아야 해서 엔진 rest 키워드가 유일한 기준이다.
+const EXTRA: Partial<Record<RecordKind, RegExp>> = {
   exercise:
     /걷기|산책|\d+\s*분\s*(?:동안\s*)?걸었|걸어서 (?:출근|퇴근|왔|갔)|뛰었|뛰고|조깅|스트레칭|자전거|\d+(?:\.\d+)?\s*(?:km|킬로)|홈트|스쿼트|클라이밍|줄넘기|배드민턴|테니스|축구|농구|계단 오르/,
   meal: /먹었|먹고|밥|라면|곱창|치킨|피자|고기|회식|브런치|간식|디저트|배부르|배불러|야식/,
   work: /근무|잔업|당직|보고서|일하고|일하느라/,
-  rest: /푹 잤|푹 쉬|쉬는 날|집콕|일찍 잤|일찍 자/,
 };
 
 const HEARTY = /배부르|배불러|배불렀|과식|야식|잔뜩 먹|많이 먹|배 ?터지|든든하게 먹/;
@@ -137,8 +137,8 @@ export function classifyRecord(record: HeroRecord): RecordSignals {
     const kind = ENGINE_KIND[hint.id];
     if (kind) kinds.add(kind);
   }
-  for (const kind of Object.keys(EXTRA) as RecordKind[]) {
-    if (EXTRA[kind].test(text)) kinds.add(kind);
+  for (const [kind, pattern] of Object.entries(EXTRA) as [RecordKind, RegExp][]) {
+    if (pattern.test(text)) kinds.add(kind);
   }
   const hearty = HEARTY.test(text);
   if (hearty) kinds.add('meal');
