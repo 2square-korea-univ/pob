@@ -4,8 +4,10 @@
  *
  *   server/node_modules/.bin/tsx scripts/experiments/openai-eval/render.ts --out <결과 폴더> \
  *     [--translate gpt-6.2-sol,gpt-6.1-terra,gpt-6-luna] [--stats gpt-6.1-terra,gpt-6-luna] [--pilot <폴더>,<폴더>]
+ *     [--before <예전 raw 폴더>]
  *
  * 첫 번째 모델이 고른 모델이다. <결과 폴더>/notes.json이 있으면 결론·고른 예시를 그 글로 채운다.
+ * --before를 주면 고른 모델의 예전 번역(프롬프트를 고치기 전)을 기록마다 나란히 놓고, 고치기 전·뒤 지표를 견준다.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -32,6 +34,7 @@ if (!OUT) throw new Error('--out <결과 폴더>가 필요합니다');
 const TRANSLATE = (arg('translate') ?? 'gpt-6.2-sol,gpt-6.1-terra,gpt-6-luna').split(',');
 const STATS = (arg('stats') ?? 'gpt-6.1-terra,gpt-6-luna').split(',');
 const PILOTS = (arg('pilot') ?? '').split(',').filter(Boolean);
+const BEFORE = arg('before');
 const [CHOSEN_T] = TRANSLATE;
 const [CHOSEN_S] = STATS;
 const RAW = path.join(OUT, 'raw');
@@ -78,6 +81,11 @@ const maybe = <T>(file: string): T | null => (existsSync(file) ? readJson<T>(fil
 
 const translations = (model: string, id: string) =>
   [1, 2].map((rep) => maybe<TranslationRun>(rawFile('translate', model, id, rep)));
+/** 프롬프트를 고치기 전 고른 모델의 번역 (--before) */
+const beforeTranslations = (id: string) =>
+  [1, 2].map((rep) =>
+    BEFORE ? maybe<TranslationRun>(path.join(BEFORE, `translate__${CHOSEN_T}__${id}__${rep}.json`)) : null,
+  );
 const stats = (model: string, id: string) => [1, 2].map((rep) => maybe<StatRun>(rawFile('stats', model, id, rep)));
 const mock = new Map(readJson<MockRow[]>(path.join(OUT, 'mock.json')).map((m) => [m.recordId, m]));
 const notes: Notes = maybe<Notes>(path.join(OUT, 'notes.json')) ?? {};
@@ -205,15 +213,26 @@ interface TranslateSummary {
   linesOver: number;
   topOpeners: [string, number][];
   literal: number;
+  /** 작은 승리의 깃발이 나온 번역 수 */
+  commonLoot: number;
 }
 /** 서사·제목에 현실 낱말이 그대로 남았는지 (번역이 덜 된 정도를 거칠게 본다) */
 const LITERAL = /버스|지하철|지옥철|출근|퇴근|회사|헬스장|러닝머신|엑셀|보고서|면접|토익|넷플|편의점|화장실|카페|km|병원|약국|주사|분유|냉장고|김치찌개|오답노트|복권/;
 const firstWord = (s: string) => s.replace(/^[“"'‘]/, '').split(/\s+/)[0] ?? '';
 
-function translateSummary(model: string): TranslateSummary {
-  const runs = EVAL_RECORDS.flatMap((r) => translations(model, r.id)).filter((x): x is TranslationRun => !!x);
+const COMMON_LOOT_NAME = '작은 승리의 깃발';
+
+/** 기록 속 숫자 표현 (숫자, 만·천 원, 절반, 한두세 번·개·공기·시간) — 둘 이상이면 "숫자가 여럿인 기록" */
+const NUMBER_WORD = /\d+|만 원|천 원|절반|[한두세네] ?(?:번|개|공기|시간)/g;
+const MULTI_NUMBER = EVAL_RECORDS.filter((r) => (r.rawText.match(NUMBER_WORD) ?? []).length >= 2);
+
+function translateSummary(
+  model: string,
+  pick: (id: string) => (TranslationRun | null)[] = (id) => translations(model, id),
+): TranslateSummary {
+  const runs = EVAL_RECORDS.flatMap((r) => pick(r.id)).filter((x): x is TranslationRun => !!x);
   const ok = runs.filter((r) => r.ok && r.result);
-  const pairs = EVAL_RECORDS.map((r) => translations(model, r.id)).filter(([a, b]) => a?.ok && b?.ok);
+  const pairs = EVAL_RECORDS.map((r) => pick(r.id)).filter(([a, b]) => a?.ok && b?.ok);
   const openers = new Map<string, number>();
   for (const r of ok) {
     const w = firstWord(r.result!.narrative[0]);
@@ -240,10 +259,12 @@ function translateSummary(model: string): TranslateSummary {
     literal: ok.filter((r) =>
       LITERAL.test([r.result!.title, ...r.result!.narrative, r.result!.titleBadge, r.result!.shareCardText].join(' ')),
     ).length,
+    commonLoot: ok.filter((r) => r.result!.loot.includes(COMMON_LOOT_NAME)).length,
   };
 }
 
-const tSummaries = TRANSLATE.map(translateSummary);
+const tSummaries = TRANSLATE.map((m) => translateSummary(m));
+const beforeSummary = BEFORE ? { ...translateSummary(CHOSEN_T, beforeTranslations), model: `${CHOSEN_T} (고치기 전)` } : null;
 const sSummaries = STATS.map(statSummary);
 
 function pilotCost(dir: string): number {
@@ -269,11 +290,11 @@ const usd = (micro: number, digits = 4) => `$${(micro / 1e6).toFixed(digits)}`;
 
 const md: string[] = [];
 md.push('## 번역 모델 비교', '');
-md.push('| 모델 | 성공 | 기록당 비용 | 평균 지연 | 같은 기록 두 번: 제목 같음 | 첫 어절 같음 | 제목 평균 글자 | 45자 넘는 문장 | 현실 낱말 남음 | 자주 쓴 첫 어절 |');
-md.push('|---|---|---|---|---|---|---|---|---|---|');
-for (const t of tSummaries) {
+md.push('| 모델 | 성공 | 기록당 비용 | 평균 지연 | 같은 기록 두 번: 제목 같음 | 첫 어절 같음 | 제목 평균 글자 | 45자 넘는 문장 | 현실 낱말 남음 | 작은 승리의 깃발 | 자주 쓴 첫 어절 |');
+md.push('|---|---|---|---|---|---|---|---|---|---|---|');
+for (const t of [...tSummaries, ...(beforeSummary ? [beforeSummary] : [])]) {
   md.push(
-    `| ${t.model} | ${pct(t.ok, t.calls)} | ${usd(t.costAvg)} | ${(t.latencyAvg / 1000).toFixed(1)}초 (최대 ${(t.latencyMax / 1000).toFixed(1)}) | ${pct(t.titleSame, t.pairs)} | ${pct(t.firstWordSame, t.pairs)} | ${t.titleLenAvg.toFixed(1)} (최대 ${t.titleLenMax}) | ${t.linesOver} | ${pct(t.literal, t.ok)} | ${t.topOpeners.map(([w, n]) => `${w}(${n})`).join(', ')} |`,
+    `| ${t.model} | ${pct(t.ok, t.calls)} | ${usd(t.costAvg)} | ${(t.latencyAvg / 1000).toFixed(1)}초 (최대 ${(t.latencyMax / 1000).toFixed(1)}) | ${pct(t.titleSame, t.pairs)} | ${pct(t.firstWordSame, t.pairs)} | ${t.titleLenAvg.toFixed(1)} (최대 ${t.titleLenMax}) | ${t.linesOver} | ${pct(t.literal, t.ok)} | ${pct(t.commonLoot, t.ok)} | ${t.topOpeners.map(([w, n]) => `${w}(${n})`).join(', ')} |`,
   );
 }
 md.push('');
@@ -315,7 +336,18 @@ writeFileSync(path.join(OUT, 'tables.md'), md.join('\n') + '\n', 'utf8');
 
 writeFileSync(
   path.join(OUT, 'summary.json'),
-  JSON.stringify({ translate: tSummaries, stats: sSummaries, agreements, evalCostMicro: evalCost, pilotsCostMicro: pilotsCost }, null, 2) + '\n',
+  JSON.stringify(
+    {
+      translate: tSummaries,
+      translateBefore: beforeSummary,
+      stats: sSummaries,
+      agreements,
+      evalCostMicro: evalCost,
+      pilotsCostMicro: pilotsCost,
+    },
+    null,
+    2,
+  ) + '\n',
   'utf8',
 );
 
@@ -369,6 +401,10 @@ function statRows(r: EvalRecord): string {
 
 function recordArticle(r: EvalRecord): string {
   const [a, b] = translations(CHOSEN_T, r.id);
+  const [oldA, oldB] = beforeTranslations(r.id);
+  const before = BEFORE
+    ? `<div class="pair">${story(oldA, `${CHOSEN_T} 고치기 전 1번째`)}${story(oldB, `${CHOSEN_T} 고치기 전 2번째`)}</div>`
+    : '';
   const others = TRANSLATE.slice(1)
     .map((m) => {
       const [x, y] = translations(m, r.id);
@@ -380,7 +416,7 @@ function recordArticle(r: EvalRecord): string {
 <blockquote class="log">${esc(r.rawText)}</blockquote>
 <div class="pair">${story(a, `${CHOSEN_T} 1번째`, true)}${story(b, `${CHOSEN_T} 2번째 (1번째를 최근 이야기로 넣고)`, true)}</div>
 ${statRows(r)}
-<details><summary>다른 모델과 옛 mock 보기</summary>${others}<div class="pair">${mockStory(mock.get(r.id))}</div></details>
+<details><summary>${BEFORE ? '고치기 전 번역, ' : ''}다른 모델과 옛 mock 보기</summary>${before}${others}<div class="pair">${mockStory(mock.get(r.id))}</div></details>
 </article>`;
 }
 
@@ -396,6 +432,20 @@ function picked(list: Notes['best'], heading: string, id: string): string {
       }<p class="pick-why">${esc(p.model)} ${p.rep}번째. ${esc(p.why)}</p></li>`;
     })
     .join('')}</ol>`;
+}
+
+/** 숫자가 둘 이상인 기록 — 고치기 전에는 숫자마다 지어낸 단위를 붙여 뼈대가 흐려졌다 (남은 일 3) */
+function multiNumberSection(): string {
+  if (!BEFORE || !MULTI_NUMBER.length) return '';
+  const line = (run: TranslationRun | null) =>
+    run?.ok && run.result ? `<p class="pick-title">${esc(run.result.title)}</p><p>${esc(run.result.narrative.join(' '))}</p>` : '<p class="none">결과 없음</p>';
+  return `<h2 id="s-num">숫자가 여럿인 기록: 고치기 전과 뒤</h2>
+<p>판타지 단위로 바꾸는 숫자를 한 장면에 하나로 줄였어요. 나머지 숫자는 "직전", "늦게까지"처럼 말로 풀어요.</p>
+<ol class="picks">${MULTI_NUMBER.map((r) => {
+    const [a, b] = translations(CHOSEN_T, r.id);
+    const [x, y] = beforeTranslations(r.id);
+    return `<li><p class="pick-log">${esc(r.id)} ${esc(r.rawText)}</p><p class="pick-why">고치기 전</p>${line(x)}${line(y)}<p class="pick-why">고친 뒤</p>${line(a)}${line(b)}</li>`;
+  }).join('')}</ol>`;
 }
 
 function mdTableToHtml(lines: string[]): string {
@@ -429,6 +479,7 @@ const toc = [
   ['s1', '결론 먼저'],
   ...(notes.best?.length ? [['s-best', '가장 재밌었던 예시']] : []),
   ...(notes.weak?.length ? [['s-weak', '아쉬운 예시']] : []),
+  ...(BEFORE && MULTI_NUMBER.length ? [['s-num', '숫자가 여럿인 기록: 고치기 전과 뒤']] : []),
   ['s2', '기록별 결과'],
   ['s3', '번역 모델 비교'],
   ['s4', '능력치 일치도'],
@@ -459,6 +510,7 @@ ${notes.lead ? `<p class="lead">${esc(notes.lead)}</p>` : ''}
 <ol class="conclusions">${(notes.conclusions ?? ['notes.json에 결론을 적으면 여기에 나와요.']).map((c) => `<li>${esc(c)}</li>`).join('')}</ol>
 ${picked(notes.best, '가장 재밌었던 예시', 's-best')}
 ${picked(notes.weak, '아쉬운 예시', 's-weak')}
+${multiNumberSection()}
 <h2 id="s2">기록별 결과</h2>
 <p>기록마다 고른 모델(${esc(CHOSEN_T)})의 번역 두 개, 능력치, 그 아래 접힌 칸에 다른 모델과 옛 mock 결과가 있어요. 두 번째 번역의 프롬프트에는 첫 번째 번역이 "최근 이야기"로 들어갔어요. 연두색 칩이 이제 앱이 실제로 올리는 능력치예요.</p>
 ${EVAL_RECORDS.map(recordArticle).join('\n')}

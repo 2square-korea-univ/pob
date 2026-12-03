@@ -60,6 +60,7 @@
 | `BottomNav` | 〃 | 다섯 탭: 오늘·계획·광장·캐릭터·일지 |
 | `LootIcon`, `LootShelf`, `BagSheet` | `src/components/bag` | 전리품 그림, 캐릭터 화면 선반, 가방 시트 |
 | `LootDrop` | `src/components/result` | 기록 결과의 떨어진 전리품 줍기 |
+| `StoryScene` | `src/components/result` | 기록 결과의 번역 장면: 쓴 한 줄(캡션) → 뒤섞인 픽셀 글자에서 풀려 나오는 판타지 제목(갈무리11 22) → 서사(15, 네 줄 넘으면 접음) → 새 칭호 알약. 번역이 아직이면 픽셀 점 셋 |
 
 새 색·글자 크기·간격을 만들지 않는다. 시안에만 있는 치수(시간표 칸 높이 등)는 화면 파일 하단 `StyleSheet.create`에 상수로 둔다.
 

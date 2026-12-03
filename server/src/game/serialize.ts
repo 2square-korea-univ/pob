@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 
 import type {
+  AdventurePart,
   AdventureResult,
   FeedPost,
   LootItem,
@@ -30,6 +31,10 @@ type AdventureRow = typeof adventures.$inferSelect;
 type FeedPostRow = typeof feedPosts.$inferSelect;
 
 export function adventureRowToResult(row: AdventureRow): AdventureResult {
+  const pending: AdventurePart[] = [
+    ...(row.statsPending ? (['stats'] as const) : []),
+    ...(row.storyPending ? (['story'] as const) : []),
+  ];
   return {
     id: row.id,
     entryId: row.entryId,
@@ -46,6 +51,7 @@ export function adventureRowToResult(row: AdventureRow): AdventureResult {
     shareCardText: row.shareCardText,
     heroTheme: row.heroTheme as AdventureResult['heroTheme'],
     visibility: row.isShared ? 'shared' : 'private',
+    ...(pending.length > 0 ? { pending } : {}),
   };
 }
 

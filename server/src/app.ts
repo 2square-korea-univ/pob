@@ -5,6 +5,7 @@ import { logger } from 'hono/logger';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 
+import type { AdventurePart } from '../../packages/shared/src/index.js';
 import { detectPrivacyWarnings, STARTER_RECORD_TAG, todayIso } from '../../packages/shared/src/index.js';
 import { AnonymousAuthProvider, currentUserId, issueToken, requireUser } from './auth.js';
 import type { DB } from './db/index.js';
@@ -30,6 +31,7 @@ import { applyAdventureRewards } from './game/rewards.js';
 import { createStarterData } from './game/starter.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
+import { MockAdventureProvider } from './llm/mockProvider.js';
 import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT } from './llm/provider.js';
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
@@ -56,6 +58,26 @@ const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
 };
 
 const MAX_BODY_BYTES = 64 * 1024; // 64KB
+
+/**
+ * early 생성에서 응답 전에 기다려 주는 시간. mock 번역·꺼진 결정기·막힌 키(401·429 뒤)처럼 바로 끝나는 부분은
+ * 이 안에 끝나므로 한 번에 실어 보내고, 앱이 "옮기는 중"을 괜히 띄우지 않게 한다.
+ */
+const EARLY_GRACE_MS = 50;
+/** GET /adventures/:id/wait가 한 번에 붙잡고 있는 최대 시간. 번역 시간 초과(25초)보다 조금 길다 */
+const WAIT_MAX_MS = 30_000;
+const WAIT_DEFAULT_MS = 20_000;
+
+type AdventureRow = typeof adventures.$inferSelect;
+type LateWork = Partial<Record<AdventurePart, Promise<void>>>;
+
+function delay(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+function pendingParts(row: AdventureRow): AdventurePart[] {
+  return [...(row.statsPending ? (['stats'] as const) : []), ...(row.storyPending ? (['story'] as const) : [])];
+}
 
 export interface AppDeps {
   db: DB;
@@ -87,6 +109,13 @@ export function createApp({
 }: AppDeps) {
   const app = new Hono<AppEnv>();
   const anonymousAuth = new AnonymousAuthProvider();
+  /** early 생성의 보상 값(경험치·별가루)과 넘김 능력치·이야기 자리값 */
+  const keywordEngine = new MockAdventureProvider();
+  /**
+   * 응답을 먼저 보낸 기록의 뒤 작업 (adventure id → 아직 안 끝난 부분). 약속은 DB를 고친 뒤 풀리고 거부되지 않는다.
+   * 프로세스 메모리에만 있다 — 서버가 다시 시작되면 사라지고, 남은 칸은 ownedAdventure가 키워드 엔진 값으로 끝낸다.
+   */
+  const lateWork = new Map<string, LateWork>();
 
   const limits: Record<RateLimitBucket, RateLimitRule> | null =
     rateLimits === false
@@ -274,8 +303,53 @@ export function createApp({
       attachmentMetadata: z.array(attachmentSchema).max(10).default([]),
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default(() => todayIso()),
       locale: z.literal('ko-KR').default('ko-KR'),
+      /** true면 기록·경험치를 먼저 응답하고, 능력치·판타지 번역은 서버가 이어서 채운다 (GET /adventures/:id/wait) */
+      early: z.boolean().default(false),
     })
     .refine((d) => d.entryId || d.rawText, { message: 'entryId 또는 rawText가 필요해요.' });
+
+  /** 뒤 작업 한 부분을 끝내고 그 칸의 pending을 내린다. 실패하면 자리값(키워드 엔진 값)을 그대로 두고 끝낸다 */
+  function finishPart(
+    adventureId: string,
+    part: AdventurePart,
+    run: () => Promise<Partial<AdventureRow>>,
+  ): Promise<void> {
+    return run()
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`[late] ${part} 실패 → 키워드 엔진 값으로 끝냄: ${message}`);
+        return {};
+      })
+      .then((values) => {
+        db.update(adventures)
+          .set({
+            ...values,
+            ...(part === 'stats' ? { statsPending: false } : { storyPending: false }),
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(adventures.id, adventureId))
+          .run();
+      })
+      .catch((error: unknown) => {
+        console.error(`[late] ${part} 저장 실패: ${error instanceof Error ? error.message : String(error)}`);
+      });
+  }
+
+  function generateResponse(row: AdventureRow) {
+    const adventure = adventureRowToResult(row);
+    const decision = row.statDecisionJson ? (JSON.parse(row.statDecisionJson) as { decidedBy?: string }) : null;
+    return {
+      adventure,
+      profileDelta: { xpGained: adventure.xpGained, currencyGained: adventure.currencyGained },
+      // 이야기가 아직이면 전리품도 아직이다
+      inventoryDelta: row.storyPending
+        ? []
+        : adventure.loot.map((l) => ({ itemId: l.id, name: l.name, quantityAdded: l.quantity })),
+      privacyWarnings: adventure.privacyWarnings,
+      generatedBy: row.storyPending ? null : row.generatedBy,
+      statsDecidedBy: row.statsPending ? null : (decision?.decidedBy ?? 'fallback'),
+    };
+  }
 
   app.post('/adventures/generate', async (c) => {
     const parsed = await parseBody(c, generateSchema);
@@ -341,6 +415,70 @@ export function createApp({
       theme: 'normal',
       recentStories,
     };
+    // early: 키워드 엔진 값으로 먼저 저장·응답하고, 능력치와 이야기는 끝나는 대로 그 칸을 고친다.
+    // 보상(경험치·별가루)이 키워드 엔진 값인 프로바이더(openai·mock)만 이렇게 나눌 수 있다.
+    if (data.early && provider.storyOnly) {
+      const base = await keywordEngine.generate(generationInput);
+      const adventureId = crypto.randomUUID();
+      const toResult = (output: typeof base) =>
+        outputToAdventureResult({ output, record: generationInput, id: adventureId, entryId: entryRow.id, date: entryRow.date });
+      const draft = toResult(base);
+      const now = new Date().toISOString();
+      await db.insert(adventures).values({
+        id: adventureId,
+        userId,
+        entryId: entryRow.id,
+        date: entryRow.date,
+        title: draft.title,
+        subtitle: draft.subtitle,
+        narrativeJson: JSON.stringify(draft.narrative),
+        statDeltasJson: JSON.stringify(draft.statDeltas),
+        xpGained: draft.xpGained,
+        currencyGained: draft.currencyGained,
+        lootJson: JSON.stringify(draft.loot),
+        titleBadge: draft.titleBadge,
+        privacyWarningsJson: JSON.stringify(privacyWarnings),
+        shareCardText: draft.shareCardText,
+        heroTheme: draft.heroTheme,
+        generatedBy: keywordEngine.name,
+        statsPending: true,
+        storyPending: true,
+        isSaved: false,
+        isShared: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      const work: LateWork = {
+        stats: finishPart(adventureId, 'stats', async () => {
+          const decision = await statDecider.decide(generationInput);
+          const { statDeltas } = toResult({ ...base, statDeltas: decision.statDeltas ?? base.statDeltas });
+          return { statDeltasJson: JSON.stringify(statDeltas), statDecisionJson: JSON.stringify(decision.record) };
+        }),
+        story: finishPart(adventureId, 'story', async () => {
+          const { output, generatedBy } = await generateAdventure(provider, generationInput);
+          const story = toResult(output);
+          return {
+            title: story.title,
+            subtitle: story.subtitle,
+            narrativeJson: JSON.stringify(story.narrative),
+            lootJson: JSON.stringify(story.loot),
+            titleBadge: story.titleBadge,
+            shareCardText: story.shareCardText,
+            heroTheme: story.heroTheme,
+            generatedBy,
+          };
+        }),
+      };
+      const allDone = Promise.all(Object.values(work));
+      lateWork.set(adventureId, work);
+      void allDone.then(() => lateWork.delete(adventureId));
+
+      await Promise.race([allDone, delay(EARLY_GRACE_MS)]);
+      const row = await db.select().from(adventures).where(eq(adventures.id, adventureId)).get();
+      return c.json(generateResponse(row!), 201);
+    }
+
     const [{ output, generatedBy }, statDecision] = await Promise.all([
       generateAdventure(provider, generationInput),
       statDecider.decide(generationInput),
@@ -416,18 +554,68 @@ export function createApp({
     return c.json({ adventures: rows.map(adventureRowToResult) });
   });
 
+  async function loadAdventure(id: string): Promise<AdventureRow | undefined> {
+    const row = await db.select().from(adventures).where(eq(adventures.id, id)).get();
+    if (!row || pendingParts(row).length === 0 || lateWork.has(id)) return row;
+    // 채우던 서버가 다시 시작돼 뒤 작업을 잃었다 — 키워드 엔진 값으로 끝낸다
+    db.update(adventures)
+      .set({ statsPending: false, storyPending: false, updatedAt: new Date().toISOString() })
+      .where(eq(adventures.id, id))
+      .run();
+    return { ...row, statsPending: false, storyPending: false };
+  }
+
   async function ownedAdventure(c: Context<AppEnv>) {
     const id = c.req.param('id');
     if (!id) return null;
-    const row = await db.select().from(adventures).where(eq(adventures.id, id)).get();
+    const row = await loadAdventure(id);
     if (!row || row.userId !== currentUserId(c)) return null;
     return row;
+  }
+
+  /** 뒤 작업이 다 끝날 때까지 기다린 행. 저장·공유는 이것으로 보상과 광장 카드를 만든다 */
+  async function settledAdventure(c: Context<AppEnv>) {
+    const row = await ownedAdventure(c);
+    const work = row ? lateWork.get(row.id) : undefined;
+    if (!row || !work) return row;
+    await Promise.all(Object.values(work));
+    return (await loadAdventure(row.id)) ?? null;
   }
 
   app.get('/adventures/:id', async (c) => {
     const row = await ownedAdventure(c);
     if (!row) return errorResponse(c, 404, 'not_found', '모험을 찾을 수 없어요.');
     return c.json({ adventure: adventureRowToResult(row) });
+  });
+
+  /**
+   * 긴 기다림(long-poll): pending에 적은 부분 중 하나라도 끝나면(또는 timeoutMs가 지나면) 그때의 모험을 준다.
+   * 앱은 돌아온 adventure.pending이 빌 때까지 다시 부른다.
+   */
+  const waitQuerySchema = z.object({
+    pending: z
+      .string()
+      .optional()
+      .transform((v) => (v ?? 'stats,story').split(',').filter((p): p is AdventurePart => p === 'stats' || p === 'story')),
+    timeoutMs: z.coerce.number().int().min(0).max(WAIT_MAX_MS).default(WAIT_DEFAULT_MS),
+  });
+
+  app.get('/adventures/:id/wait', async (c) => {
+    const query = waitQuerySchema.safeParse(c.req.query());
+    if (!query.success) return errorResponse(c, 400, 'validation_error', '기다릴 부분이나 시간이 올바르지 않아요.');
+    const row = await ownedAdventure(c);
+    if (!row) return errorResponse(c, 404, 'not_found', '모험을 찾을 수 없어요.');
+
+    const now = pendingParts(row);
+    const work = lateWork.get(row.id);
+    // 앱이 아직 기다린다고 아는 부분이 이미 끝났으면 바로 준다
+    const waiting = query.data.pending.filter((p) => now.includes(p));
+    if (!work || waiting.length < query.data.pending.length || waiting.length === 0) {
+      return c.json({ adventure: adventureRowToResult(row) });
+    }
+    await Promise.race([...waiting.map((p) => work[p] ?? Promise.resolve()), delay(query.data.timeoutMs)]);
+    const latest = await loadAdventure(row.id);
+    return c.json({ adventure: adventureRowToResult(latest ?? row) });
   });
 
   /**
@@ -444,7 +632,8 @@ export function createApp({
   }
 
   app.post('/adventures/:id/save', async (c) => {
-    const row = await ownedAdventure(c);
+    // 전리품이 번역에서 정해지므로, 번역이 끝난 뒤의 값으로 보상한다
+    const row = await settledAdventure(c);
     if (!row) return errorResponse(c, 404, 'not_found', '모험을 찾을 수 없어요.');
     if (!flipSavedOnce(row.id)) {
       return c.json({ adventure: adventureRowToResult({ ...row, isSaved: true }), profileDelta: null, inventoryDelta: null });
@@ -455,7 +644,8 @@ export function createApp({
   });
 
   app.post('/adventures/:id/share', async (c) => {
-    const row = await ownedAdventure(c);
+    // 광장 카드는 번역된 제목·서사로 만든다 (키워드 엔진 자리값이 광장에 나가지 않게)
+    const row = await settledAdventure(c);
     if (!row) return errorResponse(c, 404, 'not_found', '모험을 찾을 수 없어요.');
     const userId = currentUserId(c);
     const now = new Date().toISOString();

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { adventures, userInventory } from '../src/db/schema.js';
+import { adventures, feedPosts, userInventory } from '../src/db/schema.js';
 import { envSchema } from '../src/env.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { FallbackProvider } from '../src/llm/index.js';
@@ -21,8 +21,13 @@ import {
   stageProbabilities,
   statJsonSchema,
 } from '../src/llm/openai/statDecider.js';
-import { LOOT_KEYS } from '../src/llm/openai/translationPrompt.js';
-import { leakedPrivacyKinds, OpenAiAdventureProvider, TranslationRejectedError } from '../src/llm/openai/translator.js';
+import { buildTranslationInstructions, LOOT_KEYS } from '../src/llm/openai/translationPrompt.js';
+import {
+  leakedPrivacyKinds,
+  OpenAiAdventureProvider,
+  pickStoryLoot,
+  TranslationRejectedError,
+} from '../src/llm/openai/translator.js';
 import type { AdventureGenerationInput } from '../src/llm/provider.js';
 import { selectStatDecider, StatDeciderChain } from '../src/llm/stats.js';
 
@@ -533,5 +538,211 @@ describe('POST /adventures/generate + OpenAI', () => {
     expect(ids.length).toBe(2);
     expect(save.status).toBe(200);
     expect(db.select().from(userInventory).all().length).toBeGreaterThan(0);
+  });
+});
+
+// ── early: 보상 먼저, 능력치·번역은 뒤이어 ───────────────────────
+
+describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
+  /** 번역·능력치 응답을 우리가 풀어 줄 때까지 붙잡아 두는 가짜 OpenAI */
+  function gatedOpenAi(story: FakeReply = storyReply()) {
+    const gates: Record<string, () => void> = {};
+    const opened: Record<string, Promise<void>> = {
+      haru_translation: new Promise((r) => (gates.haru_translation = r)),
+      haru_stats: new Promise((r) => (gates.haru_stats = r)),
+    };
+    const impl = (async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { text: { format: { name: string } } };
+      const name = body.text.format.name;
+      await opened[name];
+      const r = name === 'haru_stats' ? statReply({ health: ONE(4), will: ONE(3), fatigue: ONE(4) }) : story;
+      return new Response(JSON.stringify(r.body), { status: r.status ?? 200 });
+    }) as unknown as typeof fetch;
+    return { impl, release: (name: 'haru_translation' | 'haru_stats') => gates[name]() };
+  }
+
+  async function setup(provider: ConstructorParameters<typeof FallbackProvider>[0], statDecider?: StatDecider) {
+    const { db } = createDb(':memory:');
+    runMigrations(db);
+    await ensureCatalog(db);
+    const app = createApp({ db, jwtSecret: 'test-secret-1234', corsOrigin: '*', provider, statDecider, quiet: true, rateLimits: false });
+    const auth = await app.request('/auth/anonymous', { method: 'POST' });
+    const { token } = (await auth.json()) as { token: string };
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+    const generate = async (rawText: string, early = true) => {
+      const res = await app.request('/adventures/generate', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ rawText, date: '2026-12-04', early }),
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()) as any;
+    };
+    const wait = async (id: string, pending = 'stats,story', timeoutMs = 2000) =>
+      (await (await app.request(`/adventures/${id}/wait?pending=${pending}&timeoutMs=${timeoutMs}`, { headers })).json()) as any;
+    return { db, app, headers, generate, wait };
+  }
+
+  function openAiPair(impl: typeof fetch) {
+    const { c } = client(impl);
+    return {
+      provider: new FallbackProvider(
+        new OpenAiAdventureProvider({ client: c, model: 'gpt-6.2-sol', log: () => {} }),
+        new MockAdventureProvider(),
+      ),
+      decider: new OpenAiStatDecider({ client: c, model: 'gpt-6.1-terra', log: () => {} }),
+    };
+  }
+
+  it('mock이면 기다릴 것이 없어 한 번에 다 채워 응답한다 (early를 안 쓴 것과 같은 값)', async () => {
+    const { generate } = await setup(new MockAdventureProvider());
+    const early = await generate('퇴근하고 한강에서 5km 뛰었다');
+    const plain = await generate('퇴근하고 한강에서 5km 뛰었다', false);
+    expect(early.adventure.pending).toBeUndefined();
+    expect(early.generatedBy).toBe('mock');
+    expect(early.statsDecidedBy).toBe('fallback');
+    for (const key of ['title', 'narrative', 'xpGained', 'currencyGained', 'statDeltas', 'loot', 'titleBadge'] as const) {
+      expect(early.adventure[key]).toEqual(plain.adventure[key]);
+    }
+  });
+
+  it('OpenAI가 느리면 경험치부터 응답하고, 능력치·번역은 끝나는 대로 wait로 받는다', async () => {
+    const gate = gatedOpenAi();
+    const { provider, decider } = openAiPair(gate.impl);
+    const { db, generate, wait } = await setup(provider, decider);
+
+    const first = await generate('버스를 타기 위해 열심히 뛰었다');
+    const id = first.adventure.id as string;
+    expect(first.adventure.pending).toEqual(['stats', 'story']);
+    expect(first.adventure.xpGained).toBeGreaterThan(0);
+    expect(first.generatedBy).toBeNull();
+    expect(first.inventoryDelta).toEqual([]);
+
+    // 아무것도 안 끝났으면 timeoutMs 뒤 그대로 준다
+    expect((await wait(id, 'stats,story', 30)).adventure.pending).toEqual(['stats', 'story']);
+
+    gate.release('haru_stats');
+    const afterStats = (await wait(id)).adventure;
+    expect(afterStats.pending).toEqual(['story']);
+    expect(afterStats.statDeltas.map((s: any) => `${s.label}+${s.delta}`).join(' ')).toBe('체력+4 의지+3 피로도+4');
+    expect(afterStats.xpGained).toBe(first.adventure.xpGained);
+
+    gate.release('haru_translation');
+    const done = (await wait(id, 'story')).adventure;
+    expect(done.pending).toBeUndefined();
+    expect(done.title).toBe('뚜껑 닫히기 직전');
+    expect(done.loot.map((l: any) => l.id)).toEqual(['strength-ember']);
+    expect(done.xpGained).toBe(first.adventure.xpGained);
+    const row = db.select().from(adventures).all().find((r) => r.id === id)!;
+    expect(row.generatedBy).toBe('openai');
+    expect(JSON.parse(row.statDecisionJson!)).toMatchObject({ decidedBy: 'openai' });
+  });
+
+  it('앱이 기다린다고 아는 부분이 이미 끝났으면 wait가 바로 돌아온다', async () => {
+    const gate = gatedOpenAi();
+    const { provider, decider } = openAiPair(gate.impl);
+    const { generate, wait } = await setup(provider, decider);
+    const id = (await generate('버스를 타기 위해 열심히 뛰었다')).adventure.id;
+    gate.release('haru_stats');
+    await wait(id); // stats가 끝날 때까지
+    const started = Date.now();
+    const again = (await wait(id, 'stats,story', 5000)).adventure;
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(again.pending).toEqual(['story']);
+    gate.release('haru_translation');
+    await wait(id, 'story');
+  });
+
+  it('번역 중에 저장하면 번역이 끝난 뒤의 전리품으로 보상한다', async () => {
+    const gate = gatedOpenAi();
+    const { provider, decider } = openAiPair(gate.impl);
+    const { db, app, headers, generate } = await setup(provider, decider);
+    const id = (await generate('버스를 타기 위해 열심히 뛰었다')).adventure.id;
+
+    const saving = app.request(`/adventures/${id}/save`, { method: 'POST', headers });
+    gate.release('haru_stats');
+    gate.release('haru_translation');
+    const saved = (await (await saving).json()) as any;
+    expect(saved.adventure.title).toBe('뚜껑 닫히기 직전');
+    expect(saved.adventure.pending).toBeUndefined();
+    const owned = db.select().from(userInventory).all().map((r) => r.itemId);
+    expect(owned).toContain('strength-ember');
+  });
+
+  it('번역 중에 공유해도 광장 카드는 번역된 이야기로 만든다', async () => {
+    const gate = gatedOpenAi();
+    const { provider, decider } = openAiPair(gate.impl);
+    const { db, app, headers, generate } = await setup(provider, decider);
+    const id = (await generate('버스를 타기 위해 열심히 뛰었다')).adventure.id;
+
+    const sharing = app.request(`/adventures/${id}/share`, { method: 'POST', headers });
+    gate.release('haru_stats');
+    gate.release('haru_translation');
+    const shared = (await (await sharing).json()) as any;
+    expect(shared.post.adventureTitle).toBe('뚜껑 닫히기 직전');
+    const post = db.select().from(feedPosts).all().find((p) => p.adventureId === id)!;
+    expect(post.adventureTitle).toBe('뚜껑 닫히기 직전');
+    expect(post.summaryJson).not.toContain('버스');
+  });
+
+  it('번역이 실패하면 키워드 엔진 이야기로 끝내고 generatedBy는 mock이다', async () => {
+    const gate = gatedOpenAi(errorReply(500, null));
+    const { provider, decider } = openAiPair(gate.impl);
+    const { db, generate, wait } = await setup(provider, decider);
+    const first = await generate('퇴근하고 헬스장 갔다');
+    gate.release('haru_stats');
+    gate.release('haru_translation');
+    let latest = first.adventure;
+    while (latest.pending) latest = (await wait(latest.id, latest.pending.join(','))).adventure;
+    expect(latest.title).toBe(first.adventure.title); // 자리값(키워드 엔진)이 그대로 남는다
+    const row = db.select().from(adventures).all().find((r) => r.id === latest.id)!;
+    expect(row.generatedBy).toBe('mock');
+  });
+
+  it('채우던 서버가 다시 시작돼 뒤 작업을 잃으면 키워드 엔진 값으로 끝낸다', async () => {
+    const gate = gatedOpenAi();
+    const { provider, decider } = openAiPair(gate.impl);
+    const { db, headers, generate } = await setup(provider, decider);
+    const first = await generate('버스를 타기 위해 열심히 뛰었다');
+    // 같은 DB를 새 프로세스(새 앱)가 연다
+    const restarted = createApp({ db, jwtSecret: 'test-secret-1234', corsOrigin: '*', provider, statDecider: decider, quiet: true, rateLimits: false });
+    const res = await restarted.request(`/adventures/${first.adventure.id}`, { headers });
+    const body = (await res.json()) as any;
+    expect(body.adventure.pending).toBeUndefined();
+    expect(body.adventure.title).toBe(first.adventure.title);
+    const save = await restarted.request(`/adventures/${first.adventure.id}/save`, { method: 'POST', headers });
+    expect(save.status).toBe(200);
+    gate.release('haru_stats');
+    gate.release('haru_translation');
+  });
+
+  it('보상까지 LLM이 정하는 프로바이더(claude·local)는 early여도 한 번에 응답한다', async () => {
+    const mock = new MockAdventureProvider();
+    const legacy = { name: 'local' as const, generate: (i: AdventureGenerationInput) => mock.generate(i) };
+    const { generate } = await setup(legacy);
+    const body = await generate('퇴근하고 헬스장 갔다');
+    expect(body.adventure.pending).toBeUndefined();
+    expect(body.generatedBy).toBe('local');
+  });
+});
+
+describe('번역 규칙 다듬기 (2026-12-04 평가의 남은 일 3·4)', () => {
+  it('숫자가 둘 이상이면 하나만 판타지 단위로 바꾸라고 지시한다', () => {
+    const instructions = buildTranslationInstructions();
+    expect(instructions).toContain('판타지 단위로 바꾸는 숫자는 한 장면에 하나뿐이에요');
+  });
+
+  it('작은 승리의 깃발은 다른 전리품이 있으면 빼고, 그것뿐이면 남긴다', () => {
+    expect(pickStoryLoot(['strengthEmber', 'victoryFlag'])).toEqual(['strengthEmber']);
+    expect(pickStoryLoot(['victoryFlag', 'victoryFlag'])).toEqual(['victoryFlag']);
+    expect(pickStoryLoot(['meetingRune', 'meetingRune', 'gimbapScroll'])).toEqual(['meetingRune', 'gimbapScroll']);
+    expect(buildTranslationInstructions()).toContain('victoryFlag는 어느 것도 가깝지 않을 때만');
+  });
+
+  it('번역 결과의 전리품에서도 깃발이 빠진다', async () => {
+    const f = fakeFetch(storyReply({ ...STORY, loot: ['victoryFlag', 'strengthEmber'] }));
+    const { p } = translator(f.impl);
+    const out = await p.generate(input('퇴근하고 한강에서 5km 뛰었다. 끝까지 완주!'));
+    expect(out.loot.map((l) => l.key)).toEqual(['strengthEmber']);
   });
 });

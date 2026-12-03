@@ -165,12 +165,19 @@ async function main() {
 
     let adventure2: any;
     {
+      // 앱처럼 early로 — mock이면 기다릴 것이 없어 첫 응답에 다 실린다
       const { status, body } = await authed('/adventures/generate', {
         method: 'POST',
-        body: JSON.stringify({ rawText: '친구랑 카페 갔어요', date: '2026-07-05' }),
+        body: JSON.stringify({ rawText: '친구랑 카페 갔어요', date: '2026-07-05', early: true }),
       });
-      assert('POST /adventures/generate (#2)', status === 201);
+      assert('POST /adventures/generate (#2, early)', status === 201 && body.adventure?.pending === undefined);
       adventure2 = body.adventure;
+
+      const waited = await authed(`/adventures/${adventure2.id}/wait?pending=stats,story&timeoutMs=5000`);
+      assert(
+        'GET /adventures/:id/wait — 다 채워졌으면 바로 준다',
+        waited.status === 200 && waited.body.adventure?.title === adventure2.title && !waited.body.adventure?.pending,
+      );
     }
 
     const beforeFeed = await authed('/feed');

@@ -33,6 +33,16 @@ import {
  */
 
 export const TRANSLATION_TIMEOUT_MS = 25_000;
+
+/** 어느 전리품도 맞지 않을 때의 흔한 보상. 다른 전리품과 함께 오면 뺀다 (자주 나오면 시시해진다) */
+const COMMON_LOOT_KEY = 'victoryFlag';
+
+/** 번역이 고른 전리품 key — 겹친 것과, 다른 전리품이 있을 때의 흔한 깃발을 뺀다 */
+export function pickStoryLoot(keys: readonly string[]): string[] {
+  const unique = [...new Set(keys)];
+  const specific = unique.filter((k) => k !== COMMON_LOOT_KEY);
+  return specific.length > 0 ? specific : unique;
+}
 /** effort none 모델의 온도. 무작위 장면 재료·최근 이야기와 함께 매번 다른 장면을 만든다 */
 export const TRANSLATION_TEMPERATURE = 1;
 
@@ -111,6 +121,7 @@ function errorMessage(err: unknown): string {
 
 export class OpenAiAdventureProvider implements AdventureGenerationProvider {
   readonly name = 'openai' as const;
+  readonly storyOnly = true;
   private base = new MockAdventureProvider();
   private client: OpenAiResponsesClient;
   private model: string;
@@ -182,7 +193,7 @@ export class OpenAiAdventureProvider implements AdventureGenerationProvider {
       heroTheme: story.heroTheme,
       // 지어낸 key가 와도 그대로 넘긴다 — outputToAdventureResult의 카탈로그 문지기가 카탈로그 아이템으로 바꾼다.
       // 비었으면 키워드 엔진의 전리품을 쓴다
-      loot: story.loot.length === 0 ? base.loot : [...new Set(story.loot)].map((key) => {
+      loot: story.loot.length === 0 ? base.loot : pickStoryLoot(story.loot).map((key) => {
         const found = findLootKey(key);
         const item = found ? LOOT_LIBRARY[found] : null;
         return {

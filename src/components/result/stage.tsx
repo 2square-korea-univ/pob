@@ -13,10 +13,36 @@ import { fColors, fMotion, fRadius } from '@/theme/f';
 /**
  * 기록 결과의 시각표 (시안 result.css). 모든 지연은 바뀌는 순간(--swap-at)에 매달려 있다.
  * 윤슬이 바뀐 뒤에 얻은 것이, 그다음에 작은 글씨(숙련도·판단 근거)가 올라온다.
+ *
+ * 판타지 번역(STORY)이 처음부터 와 있으면(mock·넘김) 번역 장면이 먼저 나오고 모습이 그 뒤에 바뀐다(swapAfterStory).
+ * 번역이 아직이면 모습은 SWAP_AT에 먼저 바뀌고, 번역은 도착하는 대로 장면을 연다.
  */
 export const SWAP_AT = 1500;
 /** 모습이 그대로일 때 — 보낸 한 줄이 윤슬에게 닿는 즈음부터 올라온다 */
 export const LAND_AT = 900;
+
+/** 번역 장면 (StoryScene). at·bubble은 화면을 연 때부터, 나머지는 제목이 풀리기 시작한 때부터 */
+export const STORY = {
+  /** 보낸 한 줄이 윤슬에게 닿아, 쓴 한 줄이 이야기 자리에 작게 내려앉는다 */
+  at: 1000,
+  /** 번역이 아직이면 윤슬이 "이야기로 옮기는 중" 말풍선을 띄운다 (보낸 한 줄이 다 사라진 뒤) */
+  bubble: 1250,
+  /** 번역이 오래 걸리면 말풍선을 한 번 바꾼다 */
+  bubbleLong: 7000,
+  /** 쓴 한 줄이 자리 잡고 제목이 풀리기 시작할 때까지 */
+  decodeAfter: 200,
+  /** 제목이 뒤섞인 글자에서 한 글자씩 풀리는 시간 */
+  decode: 640,
+  /** 제목이 다 풀린 뒤 서사 */
+  narrative: 640,
+  /** 새 칭호 */
+  badge: 1060,
+  /** 장면이 다 끝나는 때 (뒤따르는 연출의 기준) */
+  done: 1300,
+} as const;
+
+/** 번역이 처음부터 와 있을 때 모습이 바뀌는 순간 — 번역 장면이 끝난 뒤 */
+export const SWAP_AFTER_STORY = STORY.at + STORY.decodeAfter + STORY.done + 100;
 export const AFTER = {
   moodWasOut: 0,
   moodNow: 220,

@@ -12,8 +12,9 @@ import type { JournalRow } from './journalWeeks';
 const MINI = 64;
 
 /**
- * 일지 한 줄 (시안 journal.html .day): 그날의 윤슬 타일, 시각, 쓴 한 줄, 그 한 줄이 남긴 모습·경험치·공개 범위.
- * 오늘 줄은 줄 전체가 기록 결과로 가는 버튼이고, 모습 이름표만 연두다.
+ * 일지 한 줄 (시안 journal.html .day): 그날의 윤슬 타일, 시각, 쓴 한 줄, 그 한 줄이 번역된 판타지 제목(작게),
+ * 그 한 줄이 남긴 모습·경험치·공개 범위. 오늘 줄은 줄 전체가 기록 결과로 가는 버튼이고, 모습 이름표만 연두다.
+ * 쓴 한 줄은 나만 보는 일지에만 있다 — 광장에는 판타지 요약만 나간다.
  */
 export function JournalDayRow({
   row,
@@ -33,6 +34,8 @@ export function JournalDayRow({
   const shared = adventure?.visibility === 'shared';
   const openId = isToday ? (adventure?.id ?? pendingId) : undefined;
   const visLabel = pendingId ? '저장 전' : shared ? '광장에 올림' : '나만 보기';
+  // 번역이 아직이면(서버가 채우는 중) 키워드 엔진 자리값이라 보이지 않는다
+  const story = adventure && !adventure.pending?.includes('story') ? adventure.title : null;
 
   const body = (
     <>
@@ -40,6 +43,11 @@ export function JournalDayRow({
       <View style={styles.entry}>
         <Text style={fType.micro}>{when}</Text>
         <Text style={[styles.wrote, isToday && styles.wroteNow]}>{quote(text)}</Text>
+        {story ? (
+          <Text style={styles.story} numberOfLines={1}>
+            {story}
+          </Text>
+        ) : null}
         <View style={styles.came}>
           <MoodBadge mood={mood} now={isToday && !example} label={example ? '예시 기록' : undefined} />
           {adventure ? (
@@ -56,7 +64,7 @@ export function JournalDayRow({
     </>
   );
 
-  const a11y = `${when}, ${quote(text)}, ${example ? '예시 기록' : HERO_MOOD_COPY[mood].name}${adventure ? `, 경험치 ${adventure.xpGained}` : ''}, ${visLabel}`;
+  const a11y = `${when}, ${quote(text)}${story ? `, 이야기 ${story}` : ''}, ${example ? '예시 기록' : HERO_MOOD_COPY[mood].name}${adventure ? `, 경험치 ${adventure.xpGained}` : ''}, ${visLabel}`;
 
   if (openId) {
     return (
@@ -117,6 +125,11 @@ const styles = StyleSheet.create({
   },
   wroteNow: {
     fontFamily: fFonts.bold,
+  },
+  /** 그날 번역 제목: 결과 화면 제목과 같은 픽셀 글꼴로 작게 */
+  story: {
+    ...fType.pixelRegular,
+    color: fColors.ink2,
   },
   came: {
     flexDirection: 'row',

@@ -109,6 +109,12 @@ export interface AdventureGeneration {
 
 export interface AdventureGenerationProvider {
   readonly name: ProviderName;
+  /**
+   * true면 이 프로바이더가 정하는 것은 이야기(제목·부제·서사·칭호·공유 문장·전리품·장면 테마)뿐이고,
+   * 경험치·별가루·능력치는 키워드 엔진(mock) 값과 같다. 그래서 서버가 보상을 먼저 응답하고
+   * 이야기는 뒤이어 채울 수 있다 (POST /adventures/generate의 early). claude·local은 보상도 LLM이 정해서 false.
+   */
+  readonly storyOnly?: boolean;
   generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput>;
   /** 다른 프로바이더로 넘길 수 있는 프로바이더만 구현한다 (FallbackProvider) */
   generateWithSource?(input: AdventureGenerationInput): Promise<AdventureGeneration>;

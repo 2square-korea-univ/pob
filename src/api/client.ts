@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
+  AdventurePart,
   AdventureResult,
   FeedPost,
   LootItem,
@@ -23,6 +24,11 @@ const REQUEST_TIMEOUT_MS = 8000;
 // 모험 생성은 실제 LLM(local/claude)이 수십 초 걸릴 수 있다 — 서버 측 LLM 타임아웃(최대 120초)
 // 이후 mock 폴백 응답까지 기다릴 수 있도록 일반 요청보다 훨씬 길게 잡는다.
 const GENERATE_TIMEOUT_MS = 130_000;
+/** 서버가 GET /adventures/:id/wait에서 붙잡고 있는 시간과, 그보다 조금 긴 요청 시간 초과 */
+const WAIT_HOLD_MS = 20_000;
+const WAIT_TIMEOUT_MS = WAIT_HOLD_MS + 8_000;
+/** 번역을 채우는 중에 저장·공유하면 서버가 번역이 끝날 때까지(최대 25초) 기다렸다가 보상한다 */
+const SETTLE_TIMEOUT_MS = 35_000;
 
 export class ApiError extends Error {
   constructor(
@@ -104,9 +110,10 @@ export interface GenerateResponse {
   profileDelta: ProfileDelta;
   inventoryDelta: { itemId: string; name: string; quantityAdded: number }[];
   privacyWarnings: PrivacyWarning[];
-  generatedBy: 'mock' | 'claude' | 'local' | 'openai';
-  /** 능력치를 OpenAI·Jev가 정했는지, generatedBy 프로바이더 값으로 넘겼는지 (서버 진단용, 화면에는 쓰지 않음) */
-  statsDecidedBy?: 'openai' | 'jev' | 'fallback';
+  /** 이야기를 실제로 쓴 프로바이더. 아직 채우는 중이면(adventure.pending에 story) null */
+  generatedBy: 'mock' | 'claude' | 'local' | 'openai' | null;
+  /** 능력치를 OpenAI·Jev가 정했는지, generatedBy 프로바이더 값으로 넘겼는지 (서버 진단용, 화면에는 쓰지 않음). 채우는 중이면 null */
+  statsDecidedBy?: 'openai' | 'jev' | 'fallback' | null;
 }
 
 /** GET /entries 한 건 — rawText는 소유자 본인 것만 내려온다 */
@@ -177,10 +184,19 @@ export const api = {
     activityTags?: string[];
     date: string;
   }) {
+    // early: 경험치·모습에 필요한 것부터 바로 받고, 능력치·판타지 번역은 waitAdventure로 이어 받는다
     return request<GenerateResponse>('/adventures/generate', {
       method: 'POST',
-      body: { ...input, locale: 'ko-KR' },
+      body: { ...input, locale: 'ko-KR', early: true },
       timeoutMs: GENERATE_TIMEOUT_MS,
+    });
+  },
+
+  /** pending 중 하나라도 끝나면(또는 서버가 WAIT_HOLD_MS 동안 붙잡은 뒤) 그때의 모험을 준다 */
+  waitAdventure(id: string, pending: AdventurePart[]) {
+    const query = `pending=${pending.join(',')}&timeoutMs=${WAIT_HOLD_MS}`;
+    return request<{ adventure: AdventureResult }>(`/adventures/${id}/wait?${query}`, {
+      timeoutMs: WAIT_TIMEOUT_MS,
     });
   },
 
@@ -200,7 +216,7 @@ export const api = {
   saveAdventure(id: string) {
     return request<{ adventure: AdventureResult; profileDelta: ProfileDelta | null }>(
       `/adventures/${id}/save`,
-      { method: 'POST' },
+      { method: 'POST', timeoutMs: SETTLE_TIMEOUT_MS },
     );
   },
 
@@ -209,7 +225,7 @@ export const api = {
       adventure: AdventureResult;
       post: FeedPost | null;
       profileDelta: ProfileDelta | null;
-    }>(`/adventures/${id}/share`, { method: 'POST' });
+    }>(`/adventures/${id}/share`, { method: 'POST', timeoutMs: SETTLE_TIMEOUT_MS });
   },
 
   feed() {

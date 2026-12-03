@@ -98,6 +98,12 @@ export const adventures = sqliteTable(
      * 이 컬럼이 생기기 전 모험은 null.
      */
     statDecisionJson: text('stat_decision_json'),
+    /**
+     * 응답을 먼저 보내고 서버가 이어서 채우는 중인지 (POST /adventures/generate의 early).
+     * 그동안 해당 칸은 키워드 엔진 값이다. 서버가 그사이 다시 시작되면 키워드 엔진 값으로 끝낸다.
+     */
+    statsPending: integer('stats_pending', { mode: 'boolean' }).notNull().default(false),
+    storyPending: integer('story_pending', { mode: 'boolean' }).notNull().default(false),
     isSaved: integer('is_saved', { mode: 'boolean' }).notNull().default(false),
     isShared: integer('is_shared', { mode: 'boolean' }).notNull().default(false),
     createdAt: createdAt(),
