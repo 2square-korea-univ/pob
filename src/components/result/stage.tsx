@@ -23,6 +23,8 @@ export const AFTER = {
   gains: 500,
   gainStep: 50,
   ring: 500,
+  /** 떨어진 전리품: 바뀌고 폴짝(260ms) 뒤 */
+  loot: 320,
   small: 700,
   track: 820,
 } as const;

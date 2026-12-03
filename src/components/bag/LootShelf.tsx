@@ -1,0 +1,159 @@
+/**
+ * 캐릭터 화면 "최근 전리품" 선반 — 윤슬 아래, 최근에 주운 전리품 몇 개와 별가루·기억석.
+ * 선반이나 "가방 열기"를 누르면 가방 전체가 아래에서 시트로 올라온다(BagSheet).
+ * 막 들어온 전리품에는 연두 점(연두는 오늘 얻은 것에만 쓴다).
+ */
+import { Ionicons } from '@expo/vector-icons';
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import type { LootItem } from '@/types';
+import { fColors, fFonts, fRadius, fSpace, fType, statColors } from '@/theme/f';
+
+import { formatCount } from './bagData';
+import { LootIcon } from './LootIcon';
+
+export function CurrencyRow({ stardust, memoryStones }: { stardust: number; memoryStones: number }) {
+  return (
+    <View
+      style={styles.coins}
+      accessible
+      accessibilityLabel={`별가루 ${formatCount(stardust)}, 기억석 ${formatCount(memoryStones)}`}
+    >
+      <View style={styles.coin}>
+        <Ionicons name="star" size={16} color={statColors.luck} />
+        <Text style={styles.coinFig}>{formatCount(stardust)}</Text>
+      </View>
+      <View style={styles.coin}>
+        <Ionicons name="diamond" size={14} color={statColors.will} />
+        <Text style={styles.coinFig}>{formatCount(memoryStones)}</Text>
+      </View>
+    </View>
+  );
+}
+
+export function LootShelf({
+  items,
+  freshIds,
+  stardust,
+  memoryStones,
+  onOpen,
+}: {
+  items: LootItem[];
+  freshIds: readonly string[];
+  stardust: number;
+  memoryStones: number;
+  onOpen: () => void;
+}) {
+  const fresh = items.filter((i) => freshIds.includes(i.id)).length;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`최근 전리품 ${items.map((i) => i.name).join(', ')}${fresh > 0 ? `, 새로 들어온 것 ${fresh}개` : ''}`}
+      accessibilityHint="가방을 열어 모은 전리품과 칭호를 모두 봐요"
+      onPress={onOpen}
+      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+    >
+      <View style={styles.head}>
+        <Text style={fType.section}>최근 전리품</Text>
+        <View style={styles.open}>
+          <Text style={styles.openText}>가방 열기</Text>
+          <Ionicons name="chevron-forward" size={16} color={fColors.muted} />
+        </View>
+      </View>
+      {items.length > 0 ? (
+        <View>
+          <View style={styles.items}>
+            {items.map((item) => (
+              <View key={item.id} style={styles.slot}>
+                <LootIcon item={item} size={52} tile={false} />
+                {freshIds.includes(item.id) ? <View style={styles.freshDot} /> : null}
+              </View>
+            ))}
+          </View>
+          <View style={styles.board} />
+        </View>
+      ) : (
+        <Text style={styles.empty}>한 줄을 남기면 전리품이 하나씩 놓여요</Text>
+      )}
+      <CurrencyRow stardust={stardust} memoryStones={memoryStones} />
+    </Pressable>
+  );
+}
+
+// 선반 판자 (시안 opt-a-shelf: 칸 아래 얇은 판)
+const BOARD_H = 8;
+
+const styles = StyleSheet.create({
+  card: {
+    padding: fSpace.md,
+    gap: fSpace.sm,
+    borderRadius: fRadius.card,
+    backgroundColor: fColors.card,
+    borderWidth: 1,
+    borderColor: fColors.rule,
+  },
+  pressed: {
+    backgroundColor: fColors.track,
+  },
+  head: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  open: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace['3xs'],
+  },
+  openText: {
+    ...fType.label,
+    color: fColors.muted,
+  },
+  items: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'flex-end',
+    paddingHorizontal: fSpace.xs,
+  },
+  slot: {
+    alignItems: 'center',
+  },
+  freshDot: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: fColors.accent,
+    borderWidth: 2,
+    borderColor: fColors.card,
+  },
+  board: {
+    height: BOARD_H,
+    marginTop: -fSpace['2xs'],
+    borderRadius: fRadius.chip,
+    backgroundColor: fColors.desk,
+  },
+  empty: {
+    ...fType.caption,
+    textAlign: 'center',
+    paddingVertical: fSpace.md,
+  },
+  coins: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: fSpace.lg,
+  },
+  coin: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace['2xs'],
+  },
+  coinFig: {
+    fontFamily: fFonts.figure,
+    fontSize: 16,
+    color: fColors.ink,
+  },
+});

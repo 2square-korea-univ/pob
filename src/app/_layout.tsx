@@ -31,7 +31,6 @@ export default function RootLayout() {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="adventure/[id]" />
-        <Stack.Screen name="bag" />
         <Stack.Screen name="dev/hero" />
       </Stack>
       <Toast />

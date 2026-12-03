@@ -1,8 +1,11 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { recentLoot } from '@/components/bag/bagData';
+import { BagSheet } from '@/components/bag/BagSheet';
+import { LootShelf } from '@/components/bag/LootShelf';
 import { Hero, MoodTag } from '@/components/hero';
 import { LevelCard } from '@/components/sheet/LevelCard';
 import { MoodRulesSheet } from '@/components/sheet/MoodRulesSheet';
@@ -18,24 +21,39 @@ import { useAppState } from '@/state/AppState';
 import { fColors, fSpace, fType } from '@/theme/f';
 import { todayIso } from '@/utils/date';
 
+/** 선반에 놓는 최근 전리품 수 */
+const SHELF_SIZE = 5;
+
 /** 캐릭터 이름 — 시안 F의 주인공. 사용자 이름(profile.name)은 여기 쓰지 않는다. */
 const HERO_NAME = '윤슬';
 
 /**
  * 캐릭터 (시안 F character.html): 윤슬을 크게 세우고, 지금 모습과 그렇게 된 기록을 먼저,
- * 그다음 레벨·능력치·숙련도를 숫자로 보여 준다. 가방은 오른쪽 위 버튼에서 들어간다.
+ * 윤슬 아래 "최근 전리품" 선반을 누르면 가방 전체가 시트로 올라온다.
+ * 그다음 레벨·능력치·숙련도를 숫자로 보여 준다.
  */
 export default function CharacterScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, adventures, heroMood, heroRecordsStatus, refreshCharacter, showToast } = useAppState();
+  const {
+    profile,
+    adventures,
+    heroMood,
+    heroRecordsStatus,
+    freshLootIds,
+    clearFreshLoot,
+    refreshCharacter,
+    refreshInventory,
+    showToast,
+  } = useAppState();
   const waiting = heroRecordsStatus === 'loading';
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [bagOpen, setBagOpen] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       void refreshCharacter();
-    }, [refreshCharacter]),
+      void refreshInventory();
+    }, [refreshCharacter, refreshInventory]),
   );
 
   const today = todayIso();
@@ -44,6 +62,7 @@ export default function CharacterScreen() {
   const reason = useMemo(() => moodReasonLine(heroMood, today), [heroMood, today]);
   const gains = useMemo(() => weekStatGains(adventures, today), [adventures, today]);
   const xpToday = useMemo(() => todayXp(adventures, today), [adventures, today]);
+  const shelf = useMemo(() => recentLoot(adventures, profile.inventory, SHELF_SIZE), [adventures, profile.inventory]);
   const stats = profile.stats.filter((s) => s.key !== 'fatigue');
   const fatigue = profile.stats.find((s) => s.key === 'fatigue')?.value ?? null;
 
@@ -59,7 +78,6 @@ export default function CharacterScreen() {
           className={profile.className}
           title={profile.titles[0]}
           onTitlePress={() => showToast('대표 칭호 바꾸기는 곧 열려요. 모은 칭호는 가방에 있어요.')}
-          onBagPress={() => router.push('/bag')}
         />
 
         <View>
@@ -81,7 +99,15 @@ export default function CharacterScreen() {
           </View>
         </View>
 
-        <WhyCard mood={mood} steps={trail} onMore={() => setRulesOpen(true)} style={styles.why} />
+        <LootShelf
+          items={shelf}
+          freshIds={freshLootIds}
+          stardust={profile.stardust}
+          memoryStones={profile.memoryStones}
+          onOpen={() => setBagOpen(true)}
+        />
+
+        <WhyCard mood={mood} steps={trail} onMore={() => setRulesOpen(true)} />
 
         <LevelCard
           level={profile.level}
@@ -98,6 +124,18 @@ export default function CharacterScreen() {
       </ScrollView>
 
       <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <BagSheet
+        visible={bagOpen}
+        onClose={() => {
+          setBagOpen(false);
+          clearFreshLoot();
+        }}
+        items={profile.inventory}
+        titles={profile.titles}
+        stardust={profile.stardust}
+        memoryStones={profile.memoryStones}
+        freshIds={freshLootIds}
+      />
     </View>
   );
 }
@@ -138,8 +176,5 @@ const styles = StyleSheet.create({
     ...fType.bodySm,
     color: fColors.muted,
     flexShrink: 1,
-  },
-  why: {
-    marginTop: fSpace.xs,
   },
 });

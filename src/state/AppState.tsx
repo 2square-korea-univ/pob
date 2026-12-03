@@ -83,6 +83,9 @@ interface AppState {
   heroMood: HeroMoodResult;
   /** 마지막으로 만든 기록의 모습 바뀜 (기록 결과 화면이 adventureId로 맞춰 본다) */
   lastMoodChange: MoodChange | null;
+  /** 가방에 막 들어온 전리품 id — 캐릭터 선반·가방에 표시하고, 가방을 열면 지운다 */
+  freshLootIds: string[];
+  clearFreshLoot: () => void;
 
   generateAdventure: (
     rawText: string,
@@ -115,6 +118,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [heroRecords, setHeroRecords] = useState<HeroRecord[]>([]);
   const [heroRecordsStatus, setHeroRecordsStatus] = useState<HeroRecordsStatus>('loading');
   const [lastMoodChange, setLastMoodChange] = useState<MoodChange | null>(null);
+  const [freshLootIds, setFreshLootIds] = useState<string[]>([]);
+  /** 저장·공유로 가방에 들어간 전리품을 "새로 들어옴"으로 */
+  const markFresh = useCallback((result: AdventureResult) => {
+    const ids = result.loot.map((l) => l.id);
+    if (ids.length > 0) setFreshLootIds((prev) => [...new Set([...ids, ...prev])]);
+  }, []);
+  const clearFreshLoot = useCallback(() => setFreshLootIds([]), []);
 
   // 피로도는 서버 프로필에 생길 때까지 모습 계산에 넘기지 않는다 (피로도 조건 꺼 둠)
   const heroMood = useMemo(() => computeHeroMood({ records: heroRecords, today: todayIso() }), [heroRecords]);
@@ -357,6 +367,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       // 낙관적 로컬 반영 → 화면은 즉시 이동
       setAdventures((prev) => [{ ...result, visibility: 'private' }, ...prev]);
       setPendingAdventure(null);
+      markFresh(result);
       showToast('일지에 나만 보기로 저장했어요');
 
       if (pendingSource.current === 'server') {
@@ -376,7 +387,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         applyRewardsLocally(result);
       }
     },
-    [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast, enqueueRetry],
+    [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast, enqueueRetry, markFresh],
   );
 
   const shareToPlaza = useCallback(
@@ -411,6 +422,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       if (pendingAdventure?.id === id) {
         setAdventures((prev) => [{ ...safe }, ...prev]);
         setPendingAdventure(null);
+        markFresh(result);
       } else {
         setAdventures((prev) =>
           prev.map((a) => (a.id === id ? { ...a, visibility: 'shared' } : a)),
@@ -448,6 +460,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       refreshFromServer,
       showToast,
       enqueueRetry,
+      markFresh,
     ],
   );
 
@@ -493,6 +506,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       heroRecordsStatus,
       heroMood,
       lastMoodChange,
+      freshLootIds,
+      clearFreshLoot,
       generateAdventure,
       findAdventure,
       savePrivate,
@@ -514,6 +529,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       heroRecordsStatus,
       heroMood,
       lastMoodChange,
+      freshLootIds,
+      clearFreshLoot,
       generateAdventure,
       findAdventure,
       savePrivate,

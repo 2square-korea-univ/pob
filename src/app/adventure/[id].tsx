@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FButton, GainChip } from '@/components/f';
 import { Hero } from '@/components/hero';
 import { GrowingLevelPill } from '@/components/result/GrowingLevelPill';
+import { dropsFor, LootDrop } from '@/components/result/LootDrop';
 import { MoodShift } from '@/components/result/MoodShift';
 import { PrivacyNote } from '@/components/result/PrivacyNote';
 import { SentLine } from '@/components/result/SentLine';
@@ -24,7 +25,8 @@ const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 /**
  * 기록 결과 (시안 F result.html) — 보낸 한 줄이 윤슬에게 떨어지고, 윤슬의 모습이 바뀌는 화면.
  * 숫자는 작은 글씨다: 모습이 바뀐 뒤 얻은 것 → 숙련도·판단 근거 순으로 올라온다.
- * 칭호·전리품은 이 화면에서 뺐지만 데이터와 저장은 그대로다(가방에 계속 쌓인다).
+ * 모습이 바뀐 뒤 이 기록으로 얻은 전리품·별가루가 윤슬 발밑에 떨어지고, 눌러서 주울 수 있다(LootDrop).
+ * 안 주워도 저장할 때 가방에 들어간다. 칭호는 크게 띄우지 않는다(가방·캐릭터 칭호 칩).
  *
  * 저장하지 않고 닫거나 뒤로 가면 "나만 보기"로 저장한다 — 원문은 기본 비공개이고, 한 줄만 써도 보상은 받는다.
  */
@@ -39,6 +41,7 @@ export default function AdventureResultScreen() {
     pendingAdventure,
     savePrivate,
     shareToPlaza,
+    showToast,
     profile,
     heroMood,
     heroRecords,
@@ -166,7 +169,7 @@ export default function AdventureResultScreen() {
         <View style={styles.stageWrap}>
           <Hero
             mood={scene.to}
-            stageHeight={340}
+            stageHeight={STAGE_H}
             change={scene.playChange ? { from: scene.from, at: SWAP_AT } : undefined}
             onChanged={() =>
               AccessibilityInfo.announceForAccessibility(
@@ -175,6 +178,15 @@ export default function AdventureResultScreen() {
             }
           />
           {scene.drop && sentText ? <SentLine text={sentText} /> : null}
+          {scene.fresh ? (
+            <LootDrop
+              drops={dropsFor(adventure.loot, adventure.currencyGained)}
+              at={at + AFTER.loot}
+              run={scene.run}
+              floorY={STAGE_H - FLOOR_FROM_BOTTOM}
+              onPick={showToast}
+            />
+          ) : null}
         </View>
 
         <MoodShift from={scene.from} to={scene.to} play={scene.playChange} swapAt={SWAP_AT} />
@@ -265,6 +277,9 @@ export default function AdventureResultScreen() {
 
 /** 아래 버튼 높이 (FButton) */
 const ACTION_H = 52;
+/** 윤슬 무대 높이와, 무대 아래에서 바닥(발밑 그림자)까지 — 떨어진 전리품이 놓이는 줄 */
+const STAGE_H = 340;
+const FLOOR_FROM_BOTTOM = 22;
 const PAPER_CLEAR = `${fColors.paper}00`;
 
 const styles = StyleSheet.create({
