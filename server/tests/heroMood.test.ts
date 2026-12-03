@@ -4,9 +4,11 @@ import {
   HERO_MOOD_COPY,
   HERO_MOODS,
   HeroRecord,
+  STARTER_RECORD_TAG,
   classifyRecord,
   computeHeroMood,
   computeHeroMoodChange,
+  isStarterRecord,
 } from '../../packages/shared/src/index.js';
 
 const TODAY = '2026-12-03';
@@ -67,6 +69,27 @@ describe('computeHeroMood (여섯 모습 규칙)', () => {
     const r = computeHeroMood({ records, today: TODAY });
     expect(r).toMatchObject({ mood: 'tired', rule: 'overwork' });
     expect(r.evidence.map((e) => e.id)).toEqual(records.map((e) => e.id));
+  });
+
+  it('업무 기록이 한 건뿐이면 지쳐 있음이 아니다 — 야근 한 번으로 바로 지치지 않는다', () => {
+    const one = computeHeroMood({ records: [rec(0, '오늘도 야근, 집에 오니 11시 반')], today: TODAY });
+    expect(one.mood).not.toBe('tired');
+    const two = computeHeroMood({ records: [rec(0, '야근'), rec(2, '회의만 여섯 시간')], today: TODAY });
+    expect(two).toMatchObject({ mood: 'tired', rule: 'overwork' });
+  });
+
+  it('스타터 팩 예시 기록은 모습 계산에서 빠진다 — 새 계정은 푹 쉬는 중으로 시작', () => {
+    const starter = [
+      rec(0, '퇴근하고 한강에서 5km 뛰었다', { tags: [STARTER_RECORD_TAG] }),
+      rec(1, '오늘도 야근', { tags: [STARTER_RECORD_TAG] }),
+      rec(2, '야근하고 김밥', { tags: [STARTER_RECORD_TAG] }),
+    ];
+    expect(starter.every(isStarterRecord)).toBe(true);
+    expect(computeHeroMood({ records: starter, today: TODAY })).toMatchObject({ mood: 'rest', rule: 'no-records' });
+    // 내 기록이 하나 생기면 그것만 본다
+    const withMine = computeHeroMood({ records: [...starter, rec(0, '오늘 한 줄')], today: TODAY });
+    expect(withMine.mood).toBe('lively');
+    expect(withMine.facts.daysRecorded7).toBe(1);
   });
 
   it('업무가 딱 절반이면 지쳐 있음이 아니다', () => {

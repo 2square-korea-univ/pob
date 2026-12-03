@@ -5,6 +5,7 @@ import { createDb, runMigrations } from '../src/db/index.js';
 import { seedDemoFeed } from '../src/db/seed.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { STARTER_RECORD_TAG, computeHeroMood } from '../../packages/shared/src/index.js';
 
 /**
  * API 통합 테스트 — 인메모리 SQLite + mock 프로바이더.
@@ -86,6 +87,26 @@ describe('하루던전 API', () => {
     expect(body.profile.level).toBe(12);
     expect(body.profile.stats).toHaveLength(7);
     expect(body.profile.inventory.length).toBeGreaterThan(0);
+  });
+
+  it('스타터 팩 예시 기록에는 starter 태그가 붙어, 새 계정의 첫 모습은 푹 쉬는 중이다', async () => {
+    const resNew = await app.request('/auth/anonymous', {
+      method: 'POST',
+      body: JSON.stringify({}),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const token = (await json(resNew)).token;
+    const { entries } = await json(await authed(token, '/entries'));
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.every((e: any) => e.activityTags.includes(STARTER_RECORD_TAG))).toBe(true);
+    const records = entries.map((e: any) => ({
+      id: e.id,
+      date: e.date,
+      rawText: e.rawText,
+      tags: [...e.moodTags, ...e.activityTags],
+    }));
+    const today = entries[0].date;
+    expect(computeHeroMood({ records, today })).toMatchObject({ mood: 'rest', rule: 'no-records' });
   });
 
   it('토큰 없이는 보호 엔드포인트에 접근할 수 없다', async () => {
