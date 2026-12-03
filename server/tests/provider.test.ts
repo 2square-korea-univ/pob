@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { LOCAL_JSON_FORMAT_INSTRUCTIONS } from '../src/llm/localProvider.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { ADVENTURE_SYSTEM_PROMPT } from '../src/llm/prompts/adventureGenerationPrompt.js';
 import { outputToAdventureResult } from '../src/llm/provider.js';
 
 const CANONICAL_INPUT = {
@@ -61,6 +63,42 @@ describe('MockAdventureProvider', () => {
     expect(cloak?.icon).toBe('🧥');
     expect(cloak?.flavorText).toContain('망토');
     expect(result.statDeltas.map((d) => d.tone)).toEqual(['gain', 'gain', 'gentle', 'effort']);
+  });
+
+  it('1 미만 delta는 +1로 뒤집지 않고 버린다 (12시간 잔 날 피로도 −5 회귀)', () => {
+    const result = outputToAdventureResult({
+      output: {
+        title: '달잠의 숲에서 보낸 긴 밤',
+        subtitle: '테스트',
+        narrative: ['푹 잤어요.'],
+        statDeltas: [
+          { key: 'health', label: '체력', delta: 4, tone: 'positive' },
+          { key: 'recovery', label: '회복', delta: 6, tone: 'neutral' }, // 5 초과 → 5
+          { key: 'fatigue', label: '피로도', delta: -5, tone: 'fatigue' }, // 피로가 풀림 → 버림
+          { key: 'emotion', label: '감성', delta: -2, tone: 'positive' },
+          { key: 'will', label: '의지', delta: 0, tone: 'positive' },
+          { key: 'luck', label: '행운', delta: 0.4, tone: 'positive' },
+        ],
+        xpGained: 100,
+        currencyGained: 100,
+        loot: [],
+        titleBadge: '테스트',
+        privacyWarnings: [],
+        shareCardText: '테스트',
+      },
+      id: 'adv-neg',
+      entryId: 'entry-neg',
+      date: '2026-12-03',
+    });
+    expect(result.statDeltas).toEqual([
+      { key: 'health', label: '체력', delta: 4, tone: 'gain' },
+      { key: 'recovery', label: '회복', delta: 5, tone: 'gentle' },
+    ]);
+  });
+
+  it('프롬프트가 delta를 1~5 양수로만 쓰라고 명시한다', () => {
+    expect(ADVENTURE_SYSTEM_PROMPT).toContain('delta는 1~5 사이의 양의 정수만');
+    expect(LOCAL_JSON_FORMAT_INSTRUCTIONS).toContain('delta는 1~5 정수만');
   });
 
   it('모르는 loot key는 기본 아이콘으로 안전하게 처리한다', () => {
