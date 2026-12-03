@@ -1,0 +1,118 @@
+import React from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { FButton } from '@/components/f';
+import { Hero } from '@/components/hero';
+import { HERO_MOOD_COPY } from '@/services/heroMood';
+import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+
+import { MoodBadge } from './MoodBadge';
+import { moodConditions } from './recordText';
+
+/** 시트가 화면을 덮는 최대 비율 */
+const SHEET_MAX = '86%';
+
+/**
+ * "여섯 가지 모습과 바뀌는 조건" 안내 시트 (시안은 states.html로 갔던 링크).
+ * 모습은 그림과 한 줄 제안만 바꾼다는 약속을 맨 위에 둔다. 조건 숫자는 HERO_MOOD_RULES에서 온다.
+ */
+export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.root}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="안내 닫기"
+        >
+          <View style={styles.backdrop} />
+        </Pressable>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]} accessibilityViewIsModal>
+          <View style={styles.grip} />
+          <Text style={fType.subheading} accessibilityRole="header">
+            여섯 가지 모습과 바뀌는 조건
+          </Text>
+          <Text style={styles.lede}>
+            모습은 윤슬의 그림과 한 줄 제안만 바꿔요. 경험치와 능력치는 그대로예요. 겹치면 위에 있는 모습이 먼저예요.
+          </Text>
+          <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
+            {moodConditions().map(({ mood, when }) => (
+              <View
+                key={mood}
+                style={styles.item}
+                accessible
+                accessibilityLabel={`${HERO_MOOD_COPY[mood].name}. ${when}. 돌아오는 길, ${HERO_MOOD_COPY[mood].wayBack}`}
+              >
+                <Hero mood={mood} variant="tile" size={64} />
+                <View style={styles.itemBody}>
+                  <MoodBadge mood={mood} />
+                  <Text style={styles.when}>{when}</Text>
+                  <Text style={fType.caption}>{HERO_MOOD_COPY[mood].wayBack}</Text>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+          <FButton label="닫기" tone="line" onPress={onClose} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  backdrop: {
+    flex: 1,
+    // 가림막 토큰이 아직 없어 발밑 그림자 색(잉크 14%)을 빌린다 — 기반에 토큰 요청
+    backgroundColor: fColors.floor,
+  },
+  sheet: {
+    maxHeight: SHEET_MAX,
+    paddingTop: fSpace.xs,
+    paddingHorizontal: fSpace.md,
+    gap: fSpace.xs,
+    backgroundColor: fColors.card,
+    borderTopLeftRadius: fRadius.card,
+    borderTopRightRadius: fRadius.card,
+  },
+  grip: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: fColors.rule,
+    marginBottom: fSpace.xs,
+  },
+  lede: {
+    ...fType.label,
+    color: fColors.ink2,
+  },
+  list: {
+    flexGrow: 0,
+  },
+  listContent: {
+    paddingVertical: fSpace.xs,
+  },
+  item: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.sm,
+    paddingVertical: fSpace.sm,
+    borderTopWidth: 1,
+    borderTopColor: fColors.rule,
+  },
+  itemBody: {
+    flex: 1,
+    gap: fSpace['2xs'],
+  },
+  when: {
+    ...fType.label,
+    color: fColors.ink,
+  },
+});
