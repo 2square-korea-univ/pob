@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 
 import { makeLoot } from '@/data/loot';
+import type { HeroRecord } from '@/services/heroMood';
 import { AdventureResult, FeedPost, MoodChip, Stat, UserProfile, WorldArea } from '@/types';
+import { shiftIsoDate } from '@/utils/date';
 
 /** 오늘 화면의 무드/활동 칩 */
 export const MOOD_CHIPS: MoodChip[] = [
@@ -209,3 +211,19 @@ export const SEED_FEED_POSTS: FeedPost[] = [
     imageVariant: 'sunset',
   },
 ];
+
+/**
+ * 오프라인 데모용 최근 기록 — 시안 F 일지의 한 주를 오늘 기준으로 옮긴 것.
+ * 야근 두 번 → 지쳐 있음. 여기서 "퇴근하고 한강에서 5km 뛰었다"를 쓰면 개운한 회복으로 바뀐다.
+ */
+export function seedHeroRecords(today: string): HeroRecord[] {
+  const at = (daysAgo: number, time: string) => {
+    const date = shiftIsoDate(today, -daysAgo);
+    return { date, createdAt: `${date}T${time}:00` };
+  };
+  return [
+    { id: 'seed-rec-1', rawText: '점심 먹고 회사 근처 20분 걸었다', ...at(3, '13:20') },
+    { id: 'seed-rec-2', rawText: '야근하고 편의점 김밥으로 저녁', ...at(2, '22:05') },
+    { id: 'seed-rec-3', rawText: '오늘도 야근, 집에 오니 11시 반', ...at(1, '23:40') },
+  ];
+}

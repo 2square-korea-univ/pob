@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
 import { HeroScene } from '@/components/adventure/HeroScene';
+import { Hero, MoodTag } from '@/components/hero';
 import { MagicalCard } from '@/components/common/MagicalCard';
 import { PressableScale } from '@/components/common/PressableScale';
 import { PrimaryButton } from '@/components/common/PrimaryButton';
@@ -23,8 +24,10 @@ import { SkyBackground } from '@/components/common/SkyBackground';
 import { SparkleDecor } from '@/components/common/SparkleDecor';
 import { EXAMPLE_ENTRY_TEXT, MOOD_CHIPS } from '@/data/mockData';
 import { previewLine } from '@/services/adventureEngine';
+import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { colors } from '@/theme/colors';
+import { fColors, fSpace, fType } from '@/theme/f';
 import { radius, shadows, spacing } from '@/theme/spacing';
 
 const MAX_LENGTH = 300;
@@ -32,7 +35,8 @@ const MAX_LENGTH = 300;
 export default function TodayScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, generateAdventure, showToast } = useAppState();
+  const { profile, generateAdventure, showToast, heroMood } = useAppState();
+  const moodCopy = HERO_MOOD_COPY[heroMood.mood];
 
   const [text, setText] = useState('');
   const [selectedChips, setSelectedChips] = useState<string[]>(['workout']);
@@ -89,6 +93,16 @@ export default function TodayScreen() {
           showsVerticalScrollIndicator={false}
         >
           <ScreenHeader title="하루던전" rightIcon="document-text" onRightPress={() => showToast('오늘의 두루마리가 준비되어 있어요 📜')} />
+
+          {/* 시안 F 기반: 윤슬 자리 (오늘 레인이 이 화면 전체를 시안 F로 다시 짠다) */}
+          <View style={styles.heroBlock}>
+            <Hero mood={heroMood.mood} stageHeight={412} style={styles.heroStage} />
+            <Text style={[fType.moodLine, styles.heroLine]}>{moodCopy.line}</Text>
+            <View style={styles.heroNext}>
+              <MoodTag mood={heroMood.mood} />
+              <Text style={fType.bodySm}>{moodCopy.wayBack}</Text>
+            </View>
+          </View>
 
           {/* 인사 카드 */}
           <MagicalCard style={styles.greetingCard}>
@@ -270,6 +284,24 @@ export default function TodayScreen() {
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
+  },
+  heroBlock: {
+    marginHorizontal: -spacing.screenX,
+    paddingBottom: fSpace.md,
+    alignItems: 'center',
+    gap: fSpace['2xs'],
+    backgroundColor: fColors.paper,
+  },
+  heroStage: {
+    alignSelf: 'stretch',
+  },
+  heroLine: {
+    textAlign: 'center',
+  },
+  heroNext: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.xs,
   },
   content: {
     paddingHorizontal: spacing.screenX,

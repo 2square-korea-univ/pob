@@ -63,11 +63,7 @@ export default function CharacterScreen() {
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 6 }]}
         showsVerticalScrollIndicator={false}
       >
-        <ScreenHeader
-          title="캐릭터"
-          rightIcon="musical-notes"
-          onRightPress={() => showToast('모험가의 노래는 준비 중이에요 🎵')}
-        />
+        <ScreenHeader title="캐릭터" rightIcon="bag-handle" onRightPress={() => router.push('/bag')} />
 
         <CharacterProfileCard profile={profile} />
 
@@ -121,7 +117,7 @@ export default function CharacterScreen() {
               <Ionicons name="bag-handle" size={15} color={colors.goldDeep} />
               <Text style={styles.sectionTitle}>가방</Text>
             </View>
-            <PressableScale onPress={() => router.push('/(tabs)/bag')}>
+            <PressableScale onPress={() => router.push('/bag')}>
               <View style={styles.moreLink}>
                 <Text style={styles.moreLinkText}>전체 보기</Text>
                 <Ionicons name="chevron-forward" size={12} color={colors.primary} />
@@ -134,7 +130,7 @@ export default function CharacterScreen() {
                 key={item.id}
                 item={item}
                 showQuantity
-                onPress={() => router.push('/(tabs)/bag')}
+                onPress={() => router.push('/bag')}
               />
             ))}
           </View>

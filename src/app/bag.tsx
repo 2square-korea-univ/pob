@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,8 +22,13 @@ const FILTERS: { id: 'all' | LootItem['category']; label: string }[] = [
   { id: 'title', label: '칭호' },
 ];
 
+/**
+ * 가방(전리품). 시안 F에서 어디에 둘지 아직 정하지 않아 탭에서 빼고, 캐릭터 화면에서 들어오는 쌓인 화면으로 둔다.
+ * 모양은 옛 코지 테마 그대로 — 자리가 정해지면 그때 옮긴다.
+ */
 export default function BagScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { profile, refreshInventory } = useAppState();
 
   const [filter, setFilter] = useState<'all' | LootItem['category']>('all');
@@ -66,7 +71,7 @@ export default function BagScreen() {
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 6 }]}
         showsVerticalScrollIndicator={false}
       >
-        <ScreenHeader title="가방" />
+        <ScreenHeader title="가방" onBack={() => router.back()} />
 
         <CurrencyRow stardust={profile.stardust} memoryStones={profile.memoryStones} />
 
@@ -119,6 +124,7 @@ export default function BagScreen() {
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
+    backgroundColor: colors.background,
   },
   content: {
     paddingHorizontal: spacing.screenX,

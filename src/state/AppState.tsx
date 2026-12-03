@@ -8,9 +8,16 @@ import React, {
   useState,
 } from 'react';
 
-import { api, ApiError, clearToken } from '@/api/client';
-import { INITIAL_PROFILE, SEED_ADVENTURES, SEED_FEED_POSTS } from '@/data/mockData';
+import { api, ApiError, clearToken, EntryResponse } from '@/api/client';
+import { INITIAL_PROFILE, SEED_ADVENTURES, SEED_FEED_POSTS, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
+import {
+  computeHeroMood,
+  computeHeroMoodChange,
+  HeroMood,
+  HeroMoodResult,
+  HeroRecord,
+} from '@/services/heroMood';
 import { sanitizeForSharing } from '@/services/privacy';
 import { AdventureResult, DailyEntry, FeedPost, ReactionType, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
@@ -27,6 +34,23 @@ import { todayIso } from '@/utils/date';
 
 export type ConnectionMode = 'connecting' | 'online' | 'offline';
 
+/** 방금 만든 기록으로 윤슬 모습이 어떻게 바뀌었는지 — 기록 결과 화면의 모습 바뀜 연출용 */
+export interface MoodChange {
+  adventureId: string;
+  from: HeroMood;
+  to: HeroMood;
+}
+
+function entryToRecord(entry: EntryResponse): HeroRecord {
+  return {
+    id: entry.id,
+    date: entry.date,
+    createdAt: entry.createdAt,
+    rawText: entry.rawText,
+    tags: [...entry.moodTags, ...entry.activityTags],
+  };
+}
+
 interface AppState {
   mode: ConnectionMode;
   profile: UserProfile;
@@ -37,6 +61,12 @@ interface AppState {
   /** 서버 /character가 내려준 "최근 해금" — 오프라인이거나 아직 못 불러왔으면 null */
   recentUnlocks: { name: string; effect: string }[] | null;
   toast: string | null;
+  /** 윤슬 모습 계산에 쓰는 최근 기록 (online: GET /entries, offline: 데모 기록 + 이번 세션 기록) */
+  heroRecords: HeroRecord[];
+  /** 지금 윤슬 모습 — 그림과 제안만 바꾼다. 경험치·능력치와는 무관. */
+  heroMood: HeroMoodResult;
+  /** 마지막으로 만든 기록의 모습 바뀜 (기록 결과 화면이 adventureId로 맞춰 본다) */
+  lastMoodChange: MoodChange | null;
 
   generateAdventure: (
     rawText: string,
@@ -65,6 +95,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     null,
   );
   const [toast, setToast] = useState<string | null>(null);
+  const [heroRecords, setHeroRecords] = useState<HeroRecord[]>(() => seedHeroRecords(todayIso()));
+  const [lastMoodChange, setLastMoodChange] = useState<MoodChange | null>(null);
+
+  const fatigue = profile.stats.find((s) => s.key === 'fatigue')?.value ?? 0;
+  const heroMood = useMemo(
+    () => computeHeroMood({ records: heroRecords, today: todayIso(), fatigue }),
+    [heroRecords, fatigue],
+  );
 
   const entryCounter = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -93,11 +131,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const serverProfile = await api.ensureSession();
-        const [advRes, feedRes] = await Promise.all([api.listAdventures(), api.feed()]);
+        const [advRes, feedRes, entryRes] = await Promise.all([
+          api.listAdventures(),
+          api.feed(),
+          api.listEntries().catch(() => null), // 모습 계산용 — 실패해도 앱은 뜬다
+        ]);
         if (cancelled) return;
         setProfile(serverProfile);
         setAdventures(advRes.adventures);
         setFeedPosts(feedRes.posts);
+        if (entryRes) setHeroRecords(entryRes.entries.map(entryToRecord));
         setMode('online');
       } catch {
         if (cancelled) return;
@@ -139,14 +182,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const refreshFromServer = useCallback(async () => {
     try {
-      const [me, advRes, feedRes] = await Promise.all([
+      const [me, advRes, feedRes, entryRes] = await Promise.all([
         api.me(),
         api.listAdventures(),
         api.feed(),
+        api.listEntries().catch(() => null),
       ]);
       setProfile(me.profile);
       setAdventures(advRes.adventures);
       setFeedPosts(feedRes.posts);
+      if (entryRes) setHeroRecords(entryRes.entries.map(entryToRecord));
     } catch {
       // 새로고침 실패는 치명적이지 않다 — 화면의 낙관적 상태 유지
     }
@@ -176,6 +221,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [profile],
   );
 
+  /** 새 기록을 모습 계산에 더하고, 모습이 어떻게 바뀌는지 남긴다 */
+  const noteRecord = useCallback(
+    (result: AdventureResult, rawText: string, moodTagIds: string[]) => {
+      const record: HeroRecord = {
+        id: result.entryId,
+        date: result.date,
+        createdAt: new Date().toISOString(),
+        rawText,
+        tags: moodTagIds,
+      };
+      const change = computeHeroMoodChange(
+        { records: heroRecords.filter((r) => r.id !== record.id), today: todayIso(), fatigue },
+        record,
+      );
+      setLastMoodChange({ adventureId: result.id, from: change.from.mood, to: change.to.mood });
+      setHeroRecords((prev) => [...prev.filter((r) => r.id !== record.id), record]);
+    },
+    [heroRecords, fatigue],
+  );
+
   const generateAdventure = useCallback(
     async (rawText: string, moodTagIds: string[], attachmentCount: number) => {
       const generateOnServer = async () => {
@@ -187,6 +252,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         });
         pendingSource.current = 'server';
         setPendingAdventure(res.adventure);
+        noteRecord(res.adventure, rawText, moodTagIds);
         setMode('online');
         void flushRetryQueue(); // 서버가 다시 응답한다는 신호 — 밀린 저장/공유를 조용히 재시도
         return res.adventure;
@@ -215,9 +281,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       const result = generateLocally(rawText, moodTagIds, attachmentCount);
       pendingSource.current = 'local';
       setPendingAdventure(result);
+      noteRecord(result, rawText, moodTagIds);
       return result;
     },
-    [mode, generateLocally, showToast, flushRetryQueue],
+    [mode, generateLocally, showToast, flushRetryQueue, noteRecord],
   );
 
   const findAdventure = useCallback(
@@ -441,6 +508,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       pendingAdventure,
       recentUnlocks,
       toast,
+      heroRecords,
+      heroMood,
+      lastMoodChange,
       generateAdventure,
       findAdventure,
       savePrivate,
@@ -459,6 +529,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       pendingAdventure,
       recentUnlocks,
       toast,
+      heroRecords,
+      heroMood,
+      lastMoodChange,
       generateAdventure,
       findAdventure,
       savePrivate,
