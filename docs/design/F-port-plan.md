@@ -57,7 +57,7 @@
 - `fatigue` — `profile.stats`의 `fatigue` 값(0~100).
 - 설정: `useMeal`, `useWork`(식사·업무 기록을 모습에 반영할지, 기본 켜짐).
 
-**기록 나누기 (지금 키워드, 나중에 Jev).** `classifyRecord`가 기록 하나를 `{ kinds: ('exercise'|'meal'|'work'|'rest')[], hearty }`로 나눈다. 보상 엔진의 활동 감지(`extractActivities`: workout→운동, meal→식사, work·meeting→업무, rest→휴식)를 먼저 쓰고, 모습에만 필요한 말(걷기·산책·n분 걸었·뛰었·km·스트레칭 / 근무·잔업 / 푹 잤·일찍 잤 …)을 따로 더한다. 보상 계산 키워드는 건드리지 않았다. `hearty`는 "배부르게·야식·과식·잔뜩 먹" 같은 말을 직접 쓴 경우만. 출퇴근은 업무로 보지 않는다.
+**기록 나누기 (지금 키워드, 나중에 Jev).** `classifyRecord`가 기록 하나를 `{ kinds: ('exercise'|'meal'|'work'|'rest')[], hearty }`로 나눈다. 보상 엔진의 활동 감지(`extractActivities`: workout→운동, meal→식사, work·meeting→업무, rest→휴식)를 먼저 쓰고, 모습에만 필요한 말(걷기·산책·n분 걸었·뛰었·km·스트레칭 / 근무·잔업 …)을 따로 더한다. 보상 계산 키워드는 건드리지 않았다. 휴식만은 따로 더하지 않는다 — 잠·쉼(잤·푹 자·일찍 자·잠들었·꿀잠·숙면·쉬고·쉬는 날·집콕 …)은 보상도 받아야 해서 엔진 rest 키워드에 넣었고, "못 잤다·쉬고 싶다·늦게 잤다" 같은 반대 뜻은 엔진의 `negations`가 걸러 낸다(2026-12-04). `hearty`는 "배부르게·야식·과식·잔뜩 먹" 같은 말을 직접 쓴 경우만. 출퇴근은 업무로 보지 않는다.
 **Jev로 바꿀 자리:** 서버나 Jev가 나눈 결과를 `HeroRecord.signals`에 채워 보내면 키워드를 건너뛴다. 또는 `options.classify`에 Jev 분류기를 넣는다. 규칙과 화면은 그대로 둔다.
 
 **규칙 (겹치면 위에서부터).** 숫자는 `HERO_MOOD_RULES`에만 있다.

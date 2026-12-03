@@ -31,6 +31,11 @@ interface ActivityDef {
   id: string;
   label: string;
   keywords: string[];
+  /**
+   * 키워드를 찾기 전에 원문에서 지우는 반대 뜻 표현 ("못 잤다", "쉬고 싶다").
+   * 키워드가 '잤'처럼 활용 어간이라 부정문에도 걸리기 때문에 둔다.
+   */
+  negations?: RegExp[];
   /** 무드/활동 칩 id와 매칭 */
   chipIds?: string[];
   /** 제목의 무대 후보: "비의 성채를 통과한 ..." */
@@ -116,7 +121,23 @@ const ACTIVITIES: ActivityDef[] = [
   {
     id: 'rest',
     label: '휴식',
-    keywords: ['쉬었', '휴식', '낮잠', '늦잠', '아무것도', '누워', '침대', '뒹굴'],
+    // '잤'은 자다의 과거형 어간이라 "잤다·잤어·푹 잤고·12시간 잤음"을 다 잡는다.
+    // '잠'은 넣지 않는다 — '잠깐·잠시·잠실'에 걸린다.
+    keywords: [
+      '쉬었', '쉬고', '푹 쉬', '쉬는 날', '휴식', '집콕',
+      '잤', '푹 자', '일찍 자', '잠들었', '낮잠', '늦잠', '꿀잠', '숙면',
+      '아무것도', '누워', '침대', '뒹굴',
+    ],
+    negations: [
+      // 못 잤다 · 잘 못 잤다 · 안 자고 · 못 쉬었다 ('동안 잤다'는 남기려고 앞이 띄어쓰기일 때만)
+      /(?:^|\s)(?:잘?못|안) ?(?:잤|자|잠들|쉬)/g,
+      // 잠들지 못했다 · 쉬지도 못했다 · 쉬지 않고
+      /(?:잠들|자|쉬)지 ?(?:도 ?)?(?:못|않)/g,
+      // 늦게 잤다 — 늦게 잠든 날 ('늦게까지 잤다'는 늦잠이라 남는다)
+      /늦게 ?(?:잤|자)/g,
+      // 쉬고 싶다 · 자고 싶다 — 아직 못 쉰 날
+      /(?:자|쉬)고 ?싶/g,
+    ],
     chipIds: ['tired'],
     place: { name: '달잠의 숲', verb: '거닌', priority: 7, heroTheme: 'forest' },
     actor: { name: '여행자', priority: 4 },
@@ -171,8 +192,9 @@ const ACTIVITIES: ActivityDef[] = [
 export function extractActivities(rawText: string, tags: string[]): ActivityHint[] {
   const hints: ActivityHint[] = [];
   for (const def of ACTIVITIES) {
+    const text = (def.negations ?? []).reduce((t, re) => t.replace(re, ' '), rawText);
     // 키워드의 공백은 의도적 — '비 '는 '준비'·'비빔' 같은 오탐을 막는다. trim하지 말 것.
-    const keyword = def.keywords.find((k) => rawText.includes(k));
+    const keyword = def.keywords.find((k) => text.includes(k));
     const chip = def.chipIds?.find((c) => tags.includes(c));
     if (keyword || chip) {
       hints.push({ id: def.id, label: def.label, matched: keyword?.trim() ?? chip ?? '' });
