@@ -333,6 +333,7 @@ export function createApp({
     const adventureId = crypto.randomUUID();
     const adventure = outputToAdventureResult({
       output: { ...output, statDeltas: statDecision.statDeltas ?? output.statDeltas },
+      record: generationInput,
       id: adventureId,
       entryId: entryRow.id,
       date: entryRow.date,

@@ -203,6 +203,17 @@ export function extractActivities(rawText: string, tags: string[]): ActivityHint
   return hints;
 }
 
+/** 잡힌 활동이 떨어뜨리는 전리품 key. 활동 표 순서, 겹치지 않게. */
+export function lootKeysForActivities(hints: ActivityHint[]): LootKey[] {
+  const keys: LootKey[] = [];
+  for (const def of ACTIVITIES) {
+    if (def.loot && hints.some((h) => h.id === def.id) && !keys.includes(def.loot)) {
+      keys.push(def.loot);
+    }
+  }
+  return keys;
+}
+
 // ── 무드 추론 ────────────────────────────────────────────────
 
 export type MoodTone = 'tired' | 'bright' | 'calm' | 'proud';

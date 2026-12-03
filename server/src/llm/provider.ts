@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
 import type { AdventureResult, HeroTheme, LootItem, StatDelta } from '../../../packages/shared/src/index.js';
-import { LOOT_LIBRARY, LootKey, makeLoot } from '../../../packages/shared/src/index.js';
+import {
+  LOOT_LIBRARY,
+  LootKey,
+  extractActivities,
+  findLootKey,
+  lootKeysForActivities,
+  makeLoot,
+} from '../../../packages/shared/src/index.js';
 
 /**
  * 모험 생성 프로바이더 계약.
@@ -73,6 +80,9 @@ export const adventureGenerationOutputSchema = z.object({
 
 export type AdventureGenerationOutput = z.infer<typeof adventureGenerationOutputSchema>;
 
+/** 지어낸 전리품을 대신할 아이템을 고를 때 보는 원래 기록 */
+export type LootSourceRecord = Pick<AdventureGenerationInput, 'rawText' | 'moodTags' | 'activityTags'>;
+
 export type ProviderName = 'mock' | 'claude' | 'local';
 
 export interface AdventureGenerationProvider {
@@ -85,7 +95,6 @@ export interface AdventureGenerationProvider {
 const TONE_TO_SHARED = { positive: 'gain', neutral: 'gentle', fatigue: 'effort' } as const;
 export const TONE_FROM_SHARED = { gain: 'positive', gentle: 'neutral', effort: 'fatigue' } as const;
 
-const RARITY_TO_NUMBER = { common: 1, rare: 2, epic: 3, legendary: 4 } as const;
 export function rarityToString(n: number): 'common' | 'rare' | 'epic' | 'legendary' {
   if (n >= 4) return 'legendary';
   if (n === 3) return 'epic';
@@ -97,25 +106,31 @@ function clampInt(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
-/** 출력 loot → shared LootItem. 카탈로그에 있는 key면 아이콘/색/획득조건을 복원한다. */
-function enrichLoot(loot: AdventureGenerationOutput['loot']): LootItem[] {
-  return loot.slice(0, 4).map((item) => {
-    if (item.key in LOOT_LIBRARY) {
-      return makeLoot(item.key as LootKey, clampInt(item.quantity, 1, 9));
-    }
-    return {
-      id: item.key || `loot-${item.name}`,
-      name: item.name,
-      description: item.description,
-      rarity: RARITY_TO_NUMBER[item.rarity] as LootItem['rarity'],
-      icon: '✨',
-      quantity: clampInt(item.quantity, 1, 9),
-      source: '오늘의 모험에서 획득',
-      flavorText: item.flavorText,
-      category: 'memory',
-      colorRole: 'gold',
-    };
-  });
+/** 지어낸 전리품을 채울 활동 전리품이 남지 않았을 때. 어떤 하루에도 맞는 "아무도 모르게 이겨낸 하루"의 깃발. */
+const FALLBACK_LOOT_KEY: LootKey = 'victoryFlag';
+
+/**
+ * 출력 loot → 카탈로그 LootItem. 카탈로그 밖 id는 저장 때 user_inventory 외래키에 걸려
+ * 기록 저장이 통째로 실패하므로 여기서 카탈로그 id로만 받는다.
+ * 지어낸 key는 버리지 않고, 그 기록의 활동이 떨어뜨리는 아이템(없으면 FALLBACK_LOOT_KEY) 중
+ * 아직 안 나온 것으로 바꾼다 — AI가 준 보상 수가 줄지 않게.
+ */
+function catalogLoot(
+  loot: AdventureGenerationOutput['loot'],
+  record: LootSourceRecord,
+): LootItem[] {
+  const items = loot.slice(0, 4).map((item) => ({ item, key: findLootKey(item.key) }));
+  const chosen = new Set(items.flatMap(({ key }) => (key ? [key] : [])));
+  const hints = extractActivities(record.rawText, [...record.moodTags, ...record.activityTags]);
+  const spare = [...lootKeysForActivities(hints), FALLBACK_LOOT_KEY].filter((k) => !chosen.has(k));
+
+  const result: LootItem[] = [];
+  for (const { item, key } of items) {
+    const finalKey = key ?? spare.shift();
+    if (!finalKey || result.some((l) => l.id === LOOT_LIBRARY[finalKey].id)) continue;
+    result.push(makeLoot(finalKey, clampInt(item.quantity, 1, 9)));
+  }
+  return result;
 }
 
 /** 제목/스탯에서 히어로 테마 추정 (LLM이 생략했을 때의 폴백) */
@@ -134,11 +149,12 @@ function inferHeroTheme(output: AdventureGenerationOutput): HeroTheme {
  */
 export function outputToAdventureResult(params: {
   output: AdventureGenerationOutput;
+  record: LootSourceRecord;
   id: string;
   entryId: string;
   date: string;
 }): AdventureResult {
-  const { output, id, entryId, date } = params;
+  const { output, record, id, entryId, date } = params;
   // 능력치는 오르기만 한다. 1 미만(0·음수)을 1로 끌어올리면 "피로가 풀렸다(−5)"가
   // "피로도 +1"로 뒤집히므로, 클램프 전에 버린다.
   const statDeltas: StatDelta[] = output.statDeltas
@@ -160,7 +176,7 @@ export function outputToAdventureResult(params: {
     statDeltas,
     xpGained: clampInt(output.xpGained, 10, 300),
     currencyGained: clampInt(output.currencyGained, 10, 400),
-    loot: enrichLoot(output.loot),
+    loot: catalogLoot(output.loot, record),
     titleBadge: output.titleBadge.slice(0, 30),
     privacyWarnings: [], // 프라이버시 경고는 서버 감지기가 단일 진실 공급원
     shareCardText: output.shareCardText.slice(0, 200),

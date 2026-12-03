@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
 import type { AdventureResult, Stat } from '../../../packages/shared/src/index.js';
+import { LOOT_LIBRARY, findLootKey } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { profiles, userInventory, userWorldProgress } from '../db/schema.js';
 
@@ -100,10 +101,15 @@ function applyRewardsInTx(
   // 인벤토리 upsert
   const inventoryDelta: InventoryDelta[] = [];
   for (const item of adventure.loot) {
+    // 생성 때 카탈로그 id로 걸러지지만, 그 전에 claude·local이 만든 미저장 기록은 지어낸 id를
+    // 들고 있을 수 있다. 그런 id는 외래키에 걸려 저장 전체를 깨뜨리므로 그 한 줄만 건너뛴다.
+    const lootKey = findLootKey(item.id);
+    if (!lootKey) continue;
+    const itemId = LOOT_LIBRARY[lootKey].id;
     const existing = db
       .select()
       .from(userInventory)
-      .where(and(eq(userInventory.userId, userId), eq(userInventory.itemId, item.id)))
+      .where(and(eq(userInventory.userId, userId), eq(userInventory.itemId, itemId)))
       .get();
     if (existing) {
       db.update(userInventory)
@@ -114,13 +120,13 @@ function applyRewardsInTx(
       db.insert(userInventory).values({
         id: crypto.randomUUID(),
         userId,
-        itemId: item.id,
+        itemId,
         quantity: item.quantity,
         firstAcquiredAt: now,
         updatedAt: now,
       }).run();
     }
-    inventoryDelta.push({ itemId: item.id, name: item.name, quantityAdded: item.quantity });
+    inventoryDelta.push({ itemId, name: item.name, quantityAdded: item.quantity });
   }
 
   // 월드 진행도 +2

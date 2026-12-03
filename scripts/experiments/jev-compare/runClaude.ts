@@ -107,7 +107,7 @@ async function runOne(record: ExperimentRecord, schemaJson: string, cwd: string)
   const structured = cli?.structured_output;
   const validated = adventureGenerationOutputSchema.safeParse(structured);
   const appResult = validated.success
-    ? outputToAdventureResult({ output: validated.data, id: `cmp-${record.id}`, entryId: record.id, date: EXPERIMENT_DATE })
+    ? outputToAdventureResult({ output: validated.data, record: input, id: `cmp-${record.id}`, entryId: record.id, date: EXPERIMENT_DATE })
     : null;
   writeJson(outPath('claude', `${record.id}.json`), {
     record,

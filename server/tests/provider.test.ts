@@ -55,6 +55,7 @@ describe('MockAdventureProvider', () => {
     const output = await provider.generate(CANONICAL_INPUT);
     const result = outputToAdventureResult({
       output,
+      record: CANONICAL_INPUT,
       id: 'adv-1',
       entryId: 'entry-1',
       date: CANONICAL_INPUT.date,
@@ -86,6 +87,7 @@ describe('MockAdventureProvider', () => {
         privacyWarnings: [],
         shareCardText: '테스트',
       },
+      record: { rawText: '12시간 푹 잤어요', moodTags: [], activityTags: [] },
       id: 'adv-neg',
       entryId: 'entry-neg',
       date: '2026-12-03',
@@ -101,7 +103,7 @@ describe('MockAdventureProvider', () => {
     expect(LOCAL_JSON_FORMAT_INSTRUCTIONS).toContain('delta는 1~5 정수만');
   });
 
-  it('모르는 loot key는 기본 아이콘으로 안전하게 처리한다', () => {
+  it('모르는 loot key는 카탈로그 아이템으로 바꾸고 보상 상한은 지킨다', () => {
     const result = outputToAdventureResult({
       output: {
         title: '테스트',
@@ -124,12 +126,14 @@ describe('MockAdventureProvider', () => {
         privacyWarnings: [],
         shareCardText: '테스트',
       },
+      record: { rawText: '오늘은 카페에서 책을 읽었어요', moodTags: [], activityTags: [] },
       id: 'adv-2',
       entryId: 'entry-2',
       date: '2026-07-05',
     });
-    expect(result.loot[0].icon).toBe('✨');
-    expect(result.loot[0].rarity).toBe(4);
+    // 카페 → 커피의 성배. 지어낸 legendary 등급은 따라오지 않는다
+    expect(result.loot.map((l) => l.id)).toEqual(['coffee-grail']);
+    expect(result.loot[0].rarity).toBe(3);
     expect(result.xpGained).toBe(300); // 서버 상한
   });
 });
