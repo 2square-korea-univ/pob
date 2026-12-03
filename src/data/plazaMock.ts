@@ -383,15 +383,15 @@ const OPENING: Record<HeroMood, string> = {
  * 광장에 들어왔을 때 윤슬의 첫마디. 개운한 회복이고 오늘 뛴 거리가 기록에 있으면 그 거리를 말한다
  * (시안: "5km 뛴 김에 구경 가자!"). 원문은 소유자 화면 안에서 숫자 하나만 읽고 밖으로 내보내지 않는다.
  */
-export function plazaOpeningLine(mood: HeroMood, heroMood: HeroMoodResult): string {
-  if (mood === 'recover' && heroMood.mood === 'recover') {
+export function plazaOpeningLine(heroMood: HeroMoodResult): string {
+  if (heroMood.mood === 'recover') {
     for (const record of heroMood.evidence) {
       const text = record.rawText ?? '';
       const km = text.match(/(\d+(?:\.\d+)?)\s*(?:km|킬로)/i)?.[1];
       if (km && /뛰|뛴|달리|달린|러닝|조깅/.test(text)) return `${km}km 뛴 김에 구경 가자!`;
     }
   }
-  return OPENING[mood];
+  return OPENING[heroMood.mood];
 }
 
 /** "러닝 Lv8, 통기타 Lv3 기록에 맞춰 골랐어요" */

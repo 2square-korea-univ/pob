@@ -79,7 +79,7 @@ export default function PlazaScreen() {
 
   // ── 윤슬의 말 ──
   const mood = heroMood.mood;
-  const baseLine = view === 'full' ? plazaOpeningLine(mood, heroMood) : PLAZA_VIEW_LINE[view];
+  const baseLine = view === 'full' ? plazaOpeningLine(heroMood) : PLAZA_VIEW_LINE[view];
   const [said, setSaid] = useState<string | null>(null);
   const [hopKey, setHopKey] = useState(0);
   const [seenView, setSeenView] = useState(view);
