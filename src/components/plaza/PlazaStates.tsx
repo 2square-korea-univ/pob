@@ -14,9 +14,10 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { FButton } from '@/components/f';
+import { LineIcon } from '@/components/f/LineIcon';
 import { fColors, fRadius, fSpace, fType } from '@/theme/f';
 
-import { CardButton } from './parts';
 
 /** 유령 카드가 숨 쉬듯 흐려졌다 돌아온다 (breathe-ghost 1400ms, 동작 줄이기면 멈춤) */
 function useBreathe() {
@@ -66,7 +67,14 @@ export function PlazaEmpty({ areaName, onAddHobby }: { areaName: string; onAddHo
         이번 주 {areaName} 근처 소식은 아직 없어요
       </Text>
       <Text style={styles.messageText}>취미를 하나 더 알려 주면 그 취미 소식도 찾아 볼게요.</Text>
-      <CardButton label="취미 더하기" icon="plus" onPress={onAddHobby} style={styles.messageBtn} />
+      <FButton
+        size="sm"
+        tone="line"
+        label="취미 더하기"
+        icon={<LineIcon name="plus" />}
+        onPress={onAddHobby}
+        style={styles.messageBtn}
+      />
     </View>
   );
 }
@@ -78,7 +86,7 @@ export function PlazaError({ onRetry }: { onRetry: () => void }) {
         소식을 불러오지 못했어요
       </Text>
       <Text style={styles.messageText}>인터넷 연결이 잠깐 끊긴 것 같아요. 기록은 그대로 남아 있어요.</Text>
-      <CardButton label="다시 불러오기" onPress={onRetry} style={styles.messageBtn} />
+      <FButton size="sm" tone="line" label="다시 불러오기" onPress={onRetry} style={styles.messageBtn} />
     </View>
   );
 }

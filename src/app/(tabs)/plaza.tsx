@@ -13,6 +13,7 @@ import {
 import { KindChips } from '@/components/plaza/KindChips';
 import { AdCard, GatheringCard, ListingPair, RaceCard } from '@/components/plaza/PlazaCards';
 import { PlazaHeader } from '@/components/plaza/PlazaHeader';
+import { StoryCard } from '@/components/plaza/StoryCard';
 import { PlazaEmpty, PlazaError, PlazaLoading } from '@/components/plaza/PlazaStates';
 import { LineIcon } from '@/components/f/LineIcon';
 import { PhotoCredits } from '@/components/plaza/parts';
@@ -59,11 +60,12 @@ function isView(v: unknown): v is PlazaView {
 
 /**
  * 광장 — 내 취미 기록과 이어지는 모임·대회·중고·과외 소식 (시안 F connect.html).
+ * 기록 결과에서 "공유 카드 만들기"로 올린 내 이야기(판타지 요약)는 "전체" 맨 위에 보인다.
  * 제목 줄 오른쪽의 작은 윤슬이 화면 가운데를 지나는 카드마다 한마디씩 한다. 광고에는 말을 붙이지 않는다.
  * 지금은 목업이다(src/data/plazaMock.ts). 개발 때는 `/plaza?view=loading|empty|error`나 제목 길게 누르기로 목록 상태를 본다.
  */
 export default function PlazaScreen() {
-  const { heroMood, showToast } = useAppState();
+  const { heroMood, feedPosts, showToast } = useAppState();
   const router = useRouter();
   const params = useLocalSearchParams<{ view?: string }>();
   const forced = __DEV__ && isView(params.view) ? params.view : null;
@@ -72,7 +74,9 @@ export default function PlazaScreen() {
   const feed = state.status === 'ready' ? state.feed : null;
 
   const [filter, setFilter] = useState<PlazaFilter>('all');
-  const rows = useMemo(() => (feed ? buildRows(feed, filter) : []), [feed, filter]);
+  // 내가 광장에 올린 이야기 (서버가 sanitize한 요약) — 최근 셋
+  const myStories = useMemo(() => feedPosts.filter((p) => p.isMine).slice(0, 3), [feedPosts]);
+  const rows = useMemo(() => (feed ? buildRows(feed, filter, myStories) : []), [feed, filter, myStories]);
   const counts = feed && feed.items.length > 0 ? countByKind(feed.items) : null;
   const area = (feed ?? PLAZA_FEED).area;
   const basis = plazaBasisLine((feed ?? PLAZA_FEED).skillIds);
@@ -126,6 +130,8 @@ export default function PlazaScreen() {
 
   const renderRow = (row: PlazaRow) => {
     switch (row.type) {
+      case 'story':
+        return <StoryCard post={row.post} />;
       case 'ad':
         return <AdCard ad={row.ad} onOpen={() => showToast(SOON.ad)} />;
       case 'pair':

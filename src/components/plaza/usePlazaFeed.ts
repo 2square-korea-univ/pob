@@ -15,6 +15,7 @@ import {
   PlazaView,
   loadPlazaFeed,
 } from '@/data/plazaMock';
+import type { FeedPost } from '@/types';
 
 export type PlazaFeedState =
   | { status: 'loading' }
@@ -82,17 +83,19 @@ export function countByKind(items: PlazaItem[]): Record<PlazaFilter, number> {
   return counts;
 }
 
-/** 화면에 한 줄로 놓이는 것: 카드 한 장, 반쪽 카드 둘, 광고 */
+/** 화면에 한 줄로 놓이는 것: 내 이야기, 카드 한 장, 반쪽 카드 둘, 광고 */
 export type PlazaRow =
+  | { key: string; type: 'story'; post: FeedPost }
   | { key: string; type: 'item'; item: Exclude<PlazaItem, PlazaListing> }
   | { key: string; type: 'pair'; items: PlazaListing[] }
   | { key: string; type: 'ad'; ad: PlazaAd };
 
 /**
  * 고른 분류로 거르고, 이어진 중고·과외는 둘씩 나란히 묶는다.
- * 광고는 "전체"에서만 첫 카드 다음에 한 번 — 분류를 고른 사람에게 끼워 넣지 않는다.
+ * 광장에 올린 내 이야기(stories, 최근순)는 "전체" 맨 위에.
+ * 광고는 "전체"에서만 첫 소식 카드 다음에 한 번 — 분류를 고른 사람에게 끼워 넣지 않는다.
  */
-export function buildRows(feed: PlazaFeed, filter: PlazaFilter): PlazaRow[] {
+export function buildRows(feed: PlazaFeed, filter: PlazaFilter, stories: readonly FeedPost[] = []): PlazaRow[] {
   const items = filter === 'all' ? feed.items : feed.items.filter((i) => i.kind === filter);
   const rows: PlazaRow[] = [];
   let pending: PlazaListing[] = [];
@@ -113,12 +116,17 @@ export function buildRows(feed: PlazaFeed, filter: PlazaFilter): PlazaRow[] {
   if (filter === 'all' && feed.ad && rows.length > 0) {
     rows.splice(1, 0, { key: feed.ad.id, type: 'ad', ad: feed.ad });
   }
-  return rows;
+  if (filter !== 'all') return rows;
+  return [...stories.map((post): PlazaRow => ({ key: `story-${post.id}`, type: 'story', post })), ...rows];
 }
+
+/** 내 이야기 카드가 화면 가운데를 지날 때 윤슬의 말 */
+const STORY_QUIP = '내 이야기도 광장에 걸렸어!';
 
 /** 이 줄이 화면 가운데를 지날 때 윤슬이 할 말. 나란한 둘은 왼쪽 것(시안: 먼저 걸리는 카드). 광고는 없음. */
 export function rowQuip(row: PlazaRow): string | undefined {
   if (row.type === 'ad') return undefined;
+  if (row.type === 'story') return STORY_QUIP;
   if (row.type === 'pair') return row.items[0]?.quip;
   return row.item.quip;
 }

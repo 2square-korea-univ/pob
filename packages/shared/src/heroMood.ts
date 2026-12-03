@@ -147,12 +147,24 @@ export function classifyRecord(record: HeroRecord): RecordSignals {
 
 // ── 규칙 ──────────────────────────────────────────────────────
 
+/**
+ * 서버 스타터 팩이 새 계정에 심는 예시 기록의 태그 (entries.activityTags).
+ * 일지에 보여 줄 수는 있지만 모습 계산에는 넣지 않는다 — 기록이 없는 첫 화면은 푹 쉬는 중.
+ */
+export const STARTER_RECORD_TAG = 'starter';
+
+export function isStarterRecord(record: HeroRecord): boolean {
+  return record.tags?.includes(STARTER_RECORD_TAG) ?? false;
+}
+
 /** 숫자는 여기서만 고친다. 문서: docs/design/F-port-plan.md "캐릭터 모습 규칙" */
 export const HERO_MOOD_RULES = {
   /** 마지막 기록 뒤 이 날수를 넘기면 푹 쉬는 중 */
   awayAfterDays: 3,
   /** 업무 비율을 보는 창 (오늘 포함) */
   workWindowDays: 3,
+  /** 그 창 안 업무 기록이 이만큼은 있어야 지쳐 있음 (야근 한 번으로 바로 지치지 않게) */
+  tiredWorkMin: 2,
   /** 이 피로도 이상이면 지쳐 있음 */
   tiredFatigue: 70,
   /** 든든 판정 창과, 그 안에서 든든하게 먹었다고 쓴 날 수 */
@@ -173,7 +185,7 @@ export type HeroMoodRule =
   | 'no-records' // 기록이 아직 없음 → 푹 쉬는 중
   | 'away' // 마지막 기록 뒤 3일 넘게 → 푹 쉬는 중
   | 'recover' // 지쳐 있음·찌뿌둥·든든 다음에 오늘 운동 → 개운한 회복
-  | 'overwork' // 최근 3일 기록 중 업무가 절반 넘음 → 지쳐 있음
+  | 'overwork' // 최근 3일 기록 중 업무가 2건 이상이고 절반 넘음 → 지쳐 있음
   | 'high-fatigue' // 피로도 70 이상 → 지쳐 있음
   | 'hearty' // 최근 2일 모두 든든하게 먹었다고 씀 → 든든하고 느긋
   | 'no-exercise' // 꾸준히 기록하는데 5일째 운동 없음 → 찌뿌둥
@@ -193,7 +205,10 @@ export interface HeroMoodInput extends HeroMoodOptions {
   records: readonly HeroRecord[];
   /** 기준일 (로컬 yyyy-mm-dd) */
   today: string;
-  /** 피로도 0~100 (profile.stats의 fatigue). 없으면 0 */
+  /**
+   * 피로도 0~100 (profile.stats의 fatigue). 없으면 피로도 조건(지쳐 있음 70↑, 활기 60 미만)을 보지 않는다.
+   * 지금 서버 프로필에 피로도가 없어서 앱은 넘기지 않는다.
+   */
   fatigue?: number;
 }
 
@@ -276,7 +291,7 @@ function evaluate(
 
   const recent = within(R.workWindowDays);
   const work = recent.filter((i) => has(i, 'work'));
-  if (useWork && recent.length > 0 && work.length * 2 > recent.length) {
+  if (useWork && work.length >= R.tiredWorkMin && work.length * 2 > recent.length) {
     return result('tired', 'overwork', pick(work));
   }
   if (fatigue >= R.tiredFatigue) return result('tired', 'high-fatigue');
@@ -302,12 +317,14 @@ function evaluate(
 
 /**
  * 최근 기록으로 지금 모습을 정한다. 순수 함수 — 입력을 바꾸지 않고, 보상 값은 다루지 않는다.
+ * 스타터 예시 기록(isStarterRecord)과 앞날짜 기록은 세지 않는다.
  * 여러 조건이 겹치면 위에서부터: 푹 쉬는 중 → 개운한 회복 → 지쳐 있음 → 든든하고 느긋 → 찌뿌둥 → 활기.
  */
 export function computeHeroMood(input: HeroMoodInput): HeroMoodResult {
   const classify = input.classify ?? classifyRecord;
   const todayNum = dayNumber(input.today);
   const items: Classified[] = input.records
+    .filter((record) => !isStarterRecord(record))
     .map((record) => ({
       record,
       ago: todayNum - dayNumber(record.date),

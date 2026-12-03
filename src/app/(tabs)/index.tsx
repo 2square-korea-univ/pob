@@ -9,8 +9,8 @@ import { Hero, MoodTag } from '@/components/hero';
 import { SayLine, SAY_LINE_HEIGHT } from '@/components/today/SayLine';
 import { StatsFold } from '@/components/today/StatsFold';
 import { TodayTop } from '@/components/today/TodayTop';
-import { formatTodayHeading, moodReasonLine } from '@/components/today/moodLine';
-import { HERO_MOOD_COPY } from '@/services/heroMood';
+import { formatDayLong } from '@/components/sheet/recordText';
+import { HERO_MOOD_COPY, moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { fColors, fSpace, fType } from '@/theme/f';
 import { todayIso } from '@/utils/date';
@@ -61,7 +61,7 @@ export default function TodayScreen() {
           showsVerticalScrollIndicator={false}
         >
           <TodayTop
-            heading={formatTodayHeading(today)}
+            heading={formatDayLong(today)}
             level={profile.level}
             progress={progress}
             onCalendar={() => router.navigate('/(tabs)/plan')}

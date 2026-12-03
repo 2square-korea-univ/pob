@@ -4,7 +4,7 @@
  */
 import { Image } from 'expo-image';
 import React from 'react';
-import { Linking, Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import type { StatKey } from '../../../packages/shared/src';
 import { LineIcon, LineIconName } from '@/components/f/LineIcon';
@@ -99,46 +99,6 @@ export function PhotoFrame({
   );
 }
 
-// ── 카드 안 버튼 (.post .btn: 높이 40, 글자 14) ──
-
-export function CardButton({
-  label,
-  tone = 'line',
-  icon,
-  onPress,
-  accessibilityLabel,
-  accessibilityHint,
-  style,
-}: {
-  label: string;
-  tone?: 'ink' | 'line';
-  icon?: LineIconName;
-  onPress: () => void;
-  accessibilityLabel?: string;
-  accessibilityHint?: string;
-  style?: StyleProp<ViewStyle>;
-}) {
-  const ink = tone === 'ink';
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityHint={accessibilityHint}
-      onPress={onPress}
-      hitSlop={HIT_40}
-      style={({ pressed }) => [
-        styles.btn,
-        ink ? styles.btnInk : styles.btnLine,
-        pressed && (ink ? styles.btnInkPressed : styles.btnLinePressed),
-        style,
-      ]}
-    >
-      {icon ? <LineIcon name={icon} color={ink ? fColors.card : fColors.ink} /> : null}
-      <Text style={[styles.btnText, { color: ink ? fColors.card : fColors.ink }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 // ── 사진 출처 (.credits) ──
 
 export function PhotoCredits() {
@@ -170,7 +130,6 @@ export const HIT_40 = { top: 2, bottom: 2, left: 0, right: 0 } as const;
 const AV = 44;
 const AV_S = 26;
 const RING = 2;
-const BTN_H = 40;
 const KIND_LINE = 24;
 const CREDIT_SIZE = 11;
 
@@ -250,35 +209,6 @@ const styles = StyleSheet.create({
     left: 0,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  btn: {
-    height: BTN_H,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: fSpace.xs,
-    paddingHorizontal: fSpace.md,
-    borderRadius: fRadius.pill,
-    flexShrink: 0,
-  },
-  btnInk: {
-    backgroundColor: fColors.ink,
-  },
-  btnInkPressed: {
-    backgroundColor: fColors.ink2,
-    transform: [{ translateY: 1 }],
-  },
-  btnLine: {
-    borderWidth: 1,
-    borderColor: fColors.muted,
-  },
-  btnLinePressed: {
-    backgroundColor: fColors.track,
-    transform: [{ translateY: 1 }],
-  },
-  btnText: {
-    fontFamily: fFonts.bold,
-    fontSize: 14,
   },
   credits: {
     marginTop: fSpace.lg,

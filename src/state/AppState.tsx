@@ -34,6 +34,15 @@ import { todayIso } from '@/utils/date';
 
 export type ConnectionMode = 'connecting' | 'online' | 'offline';
 
+/**
+ * 모습 계산용 기록(heroRecords)의 상태.
+ * - loading: 서버에서 아직 못 받음 (빈 배열)
+ * - ready: 서버 GET /entries 그대로
+ * - error: 온라인인데 GET /entries 실패 (빈 배열 — 데모 기록을 섞지 않는다)
+ * - demo: 오프라인 데모 기록 + 이번 세션 기록
+ */
+export type HeroRecordsStatus = 'loading' | 'ready' | 'error' | 'demo';
+
 /** 방금 만든 기록으로 윤슬 모습이 어떻게 바뀌었는지 — 기록 결과 화면의 모습 바뀜 연출용 */
 export interface MoodChange {
   adventureId: string;
@@ -51,6 +60,12 @@ function entryToRecord(entry: EntryResponse): HeroRecord {
   };
 }
 
+/** 앞 목록을 기준으로, 뒤 목록에만 있는 기록(이번 세션에 만든 것)을 덧붙인다 */
+function mergeRecords(base: HeroRecord[], extra: HeroRecord[]): HeroRecord[] {
+  const ids = new Set(base.map((r) => r.id));
+  return [...base, ...extra.filter((r) => !ids.has(r.id))];
+}
+
 interface AppState {
   mode: ConnectionMode;
   profile: UserProfile;
@@ -63,6 +78,7 @@ interface AppState {
   toast: string | null;
   /** 윤슬 모습 계산에 쓰는 최근 기록 (online: GET /entries, offline: 데모 기록 + 이번 세션 기록) */
   heroRecords: HeroRecord[];
+  heroRecordsStatus: HeroRecordsStatus;
   /** 지금 윤슬 모습 — 그림과 제안만 바꾼다. 경험치·능력치와는 무관. */
   heroMood: HeroMoodResult;
   /** 마지막으로 만든 기록의 모습 바뀜 (기록 결과 화면이 adventureId로 맞춰 본다) */
@@ -75,7 +91,8 @@ interface AppState {
   ) => Promise<AdventureResult>;
   findAdventure: (id: string) => AdventureResult | undefined;
   savePrivate: (id: string) => void;
-  shareToFeed: (id: string) => void;
+  /** 광장에 올리기 — sanitize된 판타지 요약만 나간다. 원문은 절대 나가지 않는다. */
+  shareToPlaza: (id: string) => void;
   reactToPost: (postId: string, type: ReactionType) => void;
   refreshCharacter: () => Promise<void>;
   refreshInventory: () => Promise<void>;
@@ -95,14 +112,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     null,
   );
   const [toast, setToast] = useState<string | null>(null);
-  const [heroRecords, setHeroRecords] = useState<HeroRecord[]>(() => seedHeroRecords(todayIso()));
+  const [heroRecords, setHeroRecords] = useState<HeroRecord[]>([]);
+  const [heroRecordsStatus, setHeroRecordsStatus] = useState<HeroRecordsStatus>('loading');
   const [lastMoodChange, setLastMoodChange] = useState<MoodChange | null>(null);
 
-  const fatigue = profile.stats.find((s) => s.key === 'fatigue')?.value ?? 0;
-  const heroMood = useMemo(
-    () => computeHeroMood({ records: heroRecords, today: todayIso(), fatigue }),
-    [heroRecords, fatigue],
-  );
+  // 피로도는 서버 프로필에 생길 때까지 모습 계산에 넘기지 않는다 (피로도 조건 꺼 둠)
+  const heroMood = useMemo(() => computeHeroMood({ records: heroRecords, today: todayIso() }), [heroRecords]);
 
   const entryCounter = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -140,12 +155,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setProfile(serverProfile);
         setAdventures(advRes.adventures);
         setFeedPosts(feedRes.posts);
-        if (entryRes) setHeroRecords(entryRes.entries.map(entryToRecord));
+        if (entryRes) {
+          // 연결 중에 서버로 만든 기록이 있으면 그대로 둔다 (응답이 그 전 시점일 수 있다)
+          setHeroRecords((prev) => mergeRecords(entryRes.entries.map(entryToRecord), prev));
+          setHeroRecordsStatus('ready');
+        } else {
+          setHeroRecordsStatus('error');
+        }
         setMode('online');
       } catch {
         if (cancelled) return;
         setMode('offline');
-        showToast('서버와 연결하지 못했어요. 오프라인 모험 모드로 계속해요 🏕️');
+        setHeroRecords((prev) => mergeRecords(seedHeroRecords(todayIso()), prev));
+        setHeroRecordsStatus('demo');
+        showToast('서버와 연결하지 못했어요. 오프라인으로 계속해요');
       }
     })();
     return () => {
@@ -191,7 +214,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setProfile(me.profile);
       setAdventures(advRes.adventures);
       setFeedPosts(feedRes.posts);
-      if (entryRes) setHeroRecords(entryRes.entries.map(entryToRecord));
+      if (entryRes) {
+        setHeroRecords(entryRes.entries.map(entryToRecord));
+        setHeroRecordsStatus('ready');
+      }
     } catch {
       // 새로고침 실패는 치명적이지 않다 — 화면의 낙관적 상태 유지
     }
@@ -232,13 +258,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         tags: moodTagIds,
       };
       const change = computeHeroMoodChange(
-        { records: heroRecords.filter((r) => r.id !== record.id), today: todayIso(), fatigue },
+        { records: heroRecords.filter((r) => r.id !== record.id), today: todayIso() },
         record,
       );
       setLastMoodChange({ adventureId: result.id, from: change.from.mood, to: change.to.mood });
       setHeroRecords((prev) => [...prev.filter((r) => r.id !== record.id), record]);
     },
-    [heroRecords, fatigue],
+    [heroRecords],
   );
 
   const generateAdventure = useCallback(
@@ -275,7 +301,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             throw error; // 검증 오류 등 — 사용자에게 그대로 전달
           }
           setMode('offline');
-          showToast('서버가 잠시 자리를 비웠어요. 오프라인으로 모험을 만들었어요 🏕️');
+          showToast('서버가 잠시 자리를 비웠어요. 오프라인으로 기록했어요');
         }
       }
       const result = generateLocally(rawText, moodTagIds, attachmentCount);
@@ -330,20 +356,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       // 낙관적 로컬 반영 → 화면은 즉시 이동
       setAdventures((prev) => [{ ...result, visibility: 'private' }, ...prev]);
       setPendingAdventure(null);
-      showToast('모험일지에 소중히 보관했어요 📖');
+      showToast('일지에 나만 보기로 저장했어요');
 
       if (pendingSource.current === 'server') {
         api
           .saveAdventure(id)
           .then((res) => {
             if (res.profileDelta?.leveledUp) {
-              showToast(`레벨 업! Lv.${res.profileDelta.level} 달성 ✨`);
+              showToast(`레벨이 올랐어요. 이제 Lv ${res.profileDelta.level}이에요`);
             }
             return refreshFromServer();
           })
           .catch(() => {
             enqueueRetry(id, 'save');
-            showToast('저장이 서버에 닿지 못했어요. 연결되면 자동으로 다시 시도할게요 🕯️');
+            showToast('저장이 서버에 닿지 못했어요. 연결되면 다시 보낼게요');
           });
       } else {
         applyRewardsLocally(result);
@@ -352,7 +378,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast, enqueueRetry],
   );
 
-  const shareToFeed = useCallback(
+  const shareToPlaza = useCallback(
     (id: string) => {
       const result =
         pendingAdventure?.id === id ? pendingAdventure : adventures.find((a) => a.id === id);
@@ -389,7 +415,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           prev.map((a) => (a.id === id ? { ...a, visibility: 'shared' } : a)),
         );
       }
-      showToast('모험이 피드에 공유되었어요 ✨');
+      showToast('광장에 판타지 요약만 올렸어요. 쓴 문장은 나만 봐요');
 
       if (pendingSource.current === 'server' || mode === 'online') {
         api
@@ -406,7 +432,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           })
           .catch(() => {
             enqueueRetry(id, 'share');
-            showToast('공유가 서버에 닿지 못했어요. 연결되면 자동으로 다시 시도할게요 🕯️');
+            showToast('광장에 올리지 못했어요. 연결되면 다시 보낼게요');
           });
       } else {
         applyRewardsLocally(result);
@@ -509,12 +535,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       recentUnlocks,
       toast,
       heroRecords,
+      heroRecordsStatus,
       heroMood,
       lastMoodChange,
       generateAdventure,
       findAdventure,
       savePrivate,
-      shareToFeed,
+      shareToPlaza,
       reactToPost,
       refreshCharacter,
       refreshInventory,
@@ -530,12 +557,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       recentUnlocks,
       toast,
       heroRecords,
+      heroRecordsStatus,
       heroMood,
       lastMoodChange,
       generateAdventure,
       findAdventure,
       savePrivate,
-      shareToFeed,
+      shareToPlaza,
       reactToPost,
       refreshCharacter,
       refreshInventory,

@@ -38,8 +38,7 @@ export default function AdventureResultScreen() {
     findAdventure,
     pendingAdventure,
     savePrivate,
-    shareToFeed,
-    showToast,
+    shareToPlaza,
     profile,
     heroMood,
     heroRecords,
@@ -116,10 +115,8 @@ export default function AdventureResultScreen() {
     if (busy || !isPending) return;
     setBusy(true);
     decided.current = true;
-    shareToFeed(adventure.id); // sanitize된 판타지 요약만 나간다
-    // 옛 피드는 탭에서 숨겼다 — 이동도 안내도 일지 기준으로 (광장 방향이 정해지면 다시 잇는다)
-    showToast('판타지 요약만 공유했어요. 쓴 문장은 나만 봐요');
-    router.dismissTo('/(tabs)/journal');
+    shareToPlaza(adventure.id); // sanitize된 판타지 요약만 나간다 — 원문은 나가지 않는다
+    router.dismissTo('/(tabs)/plaza');
   };
 
   const xpBefore = profile.nextLevelXp > 0 ? profile.xp / profile.nextLevelXp : 0;
@@ -186,10 +183,10 @@ export default function AdventureResultScreen() {
           {gains.map((g, i) => (
             <Rise key={g.key} delay={at + AFTER.gains + i * AFTER.gainStep} run={scene.run}>
               <GainChip
+                size="sm"
                 label={g.label}
                 xp={'xp' in g ? g.xp : undefined}
                 stat={'stat' in g ? g.stat : undefined}
-                style={styles.gain}
               />
             </Rise>
           ))}
@@ -244,6 +241,7 @@ export default function AdventureResultScreen() {
           <FButton
             label="나만 보기로 저장"
             icon={<LineIcon name="lock" color={fColors.card} />}
+            textSize={15}
             onPress={onSave}
             disabled={busy}
             accessibilityHint="일지에 나만 보는 기록으로 남겨요"
@@ -253,9 +251,10 @@ export default function AdventureResultScreen() {
             label="공유 카드 만들기"
             tone="line"
             icon={<LineIcon name="share" />}
+            textSize={15}
             onPress={onShare}
             disabled={busy}
-            accessibilityHint="쓴 문장은 빼고 판타지 요약만 공유해요"
+            accessibilityHint="쓴 문장은 빼고 판타지 요약만 광장에 올려요"
             style={styles.action}
           />
         </View>
@@ -315,11 +314,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     justifyContent: 'center',
     gap: fSpace.xs,
-  },
-  /** 시안 .gains .gain: 좌우 8, 줄 높이 30 (+ 테두리) */
-  gain: {
-    height: 32,
-    paddingHorizontal: fSpace.xs,
   },
   toSheet: {
     minHeight: 44,

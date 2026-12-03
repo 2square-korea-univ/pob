@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { GainChip } from '@/components/f';
+import { FButton, GainChip } from '@/components/f';
 import {
   PLAZA_KIND_LABEL,
   PlazaAd,
@@ -24,7 +24,6 @@ import {
   Avatar,
   AvatarMore,
   AvatarStack,
-  CardButton,
   HIT_40,
   KindTag,
   PhotoFrame,
@@ -77,14 +76,16 @@ export function GatheringCard({ item, onAction }: { item: PlazaGathering; onActi
             accessibilityLabel={`참가하면 오르는 값: ${item.gains.map((g) => g.label).join(', ')}`}
           >
             {item.gains.map((g) => (
-              <GainChip key={g.label} label={g.label} stat={g.stat} style={styles.gain} />
+              <GainChip key={g.label} size="sm" label={g.label} stat={g.stat} />
             ))}
           </View>
-          <CardButton
+          <FButton
+            size="sm"
             label={item.action.label}
-            tone={item.action.tone}
+            tone={item.action.tone ?? 'line'}
             onPress={onAction}
             accessibilityLabel={`${item.title}, ${item.action.label}`}
+            style={styles.cardBtn}
           />
         </View>
       </View>
@@ -130,7 +131,14 @@ export function AdCard({ ad, onOpen }: { ad: PlazaAd; onOpen: () => void }) {
         >
           {({ pressed }) => <Text style={[styles.adWhyText, pressed && { color: fColors.ink }]}>{ad.why}</Text>}
         </Pressable>
-        <CardButton label={ad.cta} onPress={onOpen} accessibilityLabel={`광고, ${ad.advertiser} ${ad.cta}`} />
+        <FButton
+          size="sm"
+          tone="line"
+          label={ad.cta}
+          onPress={onOpen}
+          accessibilityLabel={`광고, ${ad.advertiser} ${ad.cta}`}
+          style={styles.cardBtn}
+        />
       </View>
       {whyOpen ? (
         <Text style={styles.adWhyDetail} accessibilityLiveRegion="polite">
@@ -253,7 +261,6 @@ const TITLE_LH = Math.round(19 * 1.3);
 const META_LH = 21; // 14 × 1.5
 const PEOPLE_MIN_W = 48;
 const ROLE_SIZE = 11;
-const GAIN_H = 30; // .act .gain: 줄 높이 28 + 테두리
 const BLOCK = 76; // 대회 날짜 칸
 const BRAND = 64;
 const BLOCK_RADIUS = 14;
@@ -339,9 +346,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     gap: fSpace['2xs'],
   },
-  gain: {
-    height: GAIN_H,
-    paddingHorizontal: fSpace.xs,
+  cardBtn: {
+    flexShrink: 0,
   },
   // 광고
   ad: {
