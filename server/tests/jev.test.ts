@@ -344,9 +344,10 @@ describe('Jev 호출 경로', () => {
 });
 
 describe('JEV_PROVIDER 설정', () => {
-  it('기본은 treg, 빈 값도 treg, 모르는 값은 거절한다', () => {
-    expect(envSchema.parse({}).JEV_PROVIDER).toBe('treg');
-    expect(envSchema.parse({ JEV_PROVIDER: '' }).JEV_PROVIDER).toBe('treg');
+  it('기본은 off(2026-12-04부터 꺼 둠), 빈 값도 off, 모르는 값은 거절한다', () => {
+    expect(envSchema.parse({}).JEV_PROVIDER).toBe('off');
+    expect(envSchema.parse({ JEV_PROVIDER: '' }).JEV_PROVIDER).toBe('off');
+    expect(envSchema.parse({ JEV_PROVIDER: 'treg' }).JEV_PROVIDER).toBe('treg');
     expect(envSchema.parse({ JEV_PROVIDER: 'off' }).JEV_PROVIDER).toBe('off');
     expect(() => envSchema.parse({ JEV_PROVIDER: 'claude' })).toThrow();
   });

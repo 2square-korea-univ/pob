@@ -1,11 +1,11 @@
-import { and, desc, eq, or, sql } from 'drizzle-orm';
+import { and, desc, eq, notLike, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 
-import { detectPrivacyWarnings, todayIso } from '../../packages/shared/src/index.js';
+import { detectPrivacyWarnings, STARTER_RECORD_TAG, todayIso } from '../../packages/shared/src/index.js';
 import { AnonymousAuthProvider, currentUserId, issueToken, requireUser } from './auth.js';
 import type { DB } from './db/index.js';
 import {
@@ -30,7 +30,7 @@ import { applyAdventureRewards } from './game/rewards.js';
 import { createStarterData } from './game/starter.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
-import { outputToAdventureResult } from './llm/provider.js';
+import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT } from './llm/provider.js';
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
 
@@ -62,7 +62,7 @@ export interface AppDeps {
   jwtSecret: string;
   corsOrigin: string;
   provider: AdventureGenerationProvider;
-  /** 능력치 결정기 (Jev). 생략하면 꺼진 결정기 — 프로바이더가 쓴 statDeltas를 그대로 쓴다 */
+  /** 능력치 결정기 (llm/stats.ts). 생략하면 꺼진 결정기 — 프로바이더가 쓴 statDeltas를 그대로 쓴다 */
   statDecider?: StatDecider;
   quiet?: boolean;
   /** false로 넘기면 레이트리밋을 완전히 비활성화한다 (기본은 DEFAULT_RATE_LIMITS 사용). */
@@ -306,10 +306,26 @@ export function createApp({
     // 2) 생성 전 프라이버시 감지 (서버가 단일 진실 공급원)
     const privacyWarnings = detectPrivacyWarnings(entryRow.rawText);
 
-    // 3) 프로바이더(제목·서사·칭호·전리품)와 능력치 결정기(Jev)를 함께 부른다.
+    // 3) 프로바이더(제목·서사·칭호·전리품)와 능력치 결정기를 함께 부른다.
     //    서로 기다리지 않게 동시에 돌리고, decide()는 던지지 않는다.
     const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
+    // 같은 사용자의 최근 이야기 — 번역이 같은 장면을 되풀이하지 않게 (판타지 필드만, 원문은 넣지 않는다).
+    // 스타터 팩 예시 기록은 사용자가 쓴 이야기가 아니라서 뺀다.
+    const recentStories = db
+      .select({ title: adventures.title, narrativeJson: adventures.narrativeJson })
+      .from(adventures)
+      .innerJoin(entries, eq(entries.id, adventures.entryId))
+      .where(
+        and(
+          eq(adventures.userId, userId),
+          notLike(entries.activityTagsJson, `%${JSON.stringify(STARTER_RECORD_TAG)}%`),
+        ),
+      )
+      .orderBy(desc(adventures.createdAt))
+      .limit(RECENT_STORY_LIMIT)
+      .all()
+      .map((r) => ({ title: r.title, narrative: JSON.parse(r.narrativeJson) as string[] }));
     const generationInput: AdventureGenerationInput = {
       rawText: entryRow.rawText,
       moodTags: JSON.parse(entryRow.moodTagsJson),
@@ -322,14 +338,16 @@ export function createApp({
         className: profile?.className ?? '탐험가',
         streakDays: profile?.streakDays ?? 0,
       },
+      theme: 'normal',
+      recentStories,
     };
-    const [output, statDecision] = await Promise.all([
-      provider.generate(generationInput),
+    const [{ output, generatedBy }, statDecision] = await Promise.all([
+      generateAdventure(provider, generationInput),
       statDecider.decide(generationInput),
     ]);
 
     // 4) 검증된 출력 → 도메인 타입 → 저장 (아직 미저장 상태: isSaved=false)
-    //    Jev가 정하지 못했으면 프로바이더의 statDeltas를 쓴다 (mock이면 키워드 엔진 값)
+    //    결정기가 정하지 못했으면 프로바이더의 statDeltas를 쓴다 (mock·openai면 키워드 엔진 값)
     const adventureId = crypto.randomUUID();
     const adventure = outputToAdventureResult({
       output: { ...output, statDeltas: statDecision.statDeltas ?? output.statDeltas },
@@ -357,7 +375,7 @@ export function createApp({
       privacyWarningsJson: JSON.stringify(privacyWarnings),
       shareCardText: adventure.shareCardText,
       heroTheme: adventure.heroTheme,
-      generatedBy: provider.name,
+      generatedBy,
       statDecisionJson: JSON.stringify(statDecision.record),
       isSaved: false,
       isShared: false,
@@ -376,7 +394,7 @@ export function createApp({
           quantityAdded: l.quantity,
         })),
         privacyWarnings,
-        generatedBy: provider.name,
+        generatedBy,
         statsDecidedBy: statDecision.record.decidedBy,
       },
       201,

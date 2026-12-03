@@ -52,17 +52,19 @@ npm run smoke               # 셀프체크 스모크 테스트 (mock 전용, 과
 npm run db:migrate / db:seed / db:backup
 ```
 
-## LLM 프로바이더 전환 (mock ↔ claude ↔ local)
+## LLM 프로바이더 전환 (mock ↔ openai ↔ claude ↔ local)
 
 `server/.env`의 `LLM_PROVIDER`로 전환한다. 기본은 `mock`(shared 엔진, API 키 불필요, 과금 없음). `LLM_PROVIDER=claude` + `ANTHROPIC_API_KEY` 둘 다 설정해야 실제 Claude 호출이 활성화되며(`server/src/env.ts`의 `isClaudeEnabled()`), 그렇지 않으면 자동으로 mock으로 동작한다. LLM 호출이 실패해도 `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 폴백해 서비스가 죽지 않는다. 실제 호출에 쓰이는 모델은 `ANTHROPIC_MODEL` env(기본 `claude-opus-4-8`)로 재빌드 없이 바꿀 수 있다.
 
+`LLM_PROVIDER=openai`(2026-12-04부터 쓰는 경로)는 OpenAI Responses API로 **판타지 번역**(제목·서사·칭호·전리품)을 한다 — `LLM_PROVIDER=openai` + `OPENAI_API_KEY` 둘 다 있어야 켜진다. 경험치·별가루는 키워드 엔진 값 그대로다. 번역은 제품의 핵심이라 원칙(뼈대 번역, 매번 새로, 화면 길이)이 `docs/GAME_SYSTEM.md` 11절에 있고 프롬프트는 `server/src/llm/openai/translationPrompt.ts`다. 프롬프트나 모델(`OPENAI_TRANSLATION_MODEL`, 기본 `gpt-6.2-sol`)을 바꾸면 `scripts/experiments/openai-eval/`로 다시 평가할 것(실제 호출·과금, 결과는 git 밖 폴더에). OpenAI 크레딧은 2026-12-14에 끝난다 — 그 뒤 `429 insufficient_quota`가 오면 로그 경고 한 번 + mock·키워드 엔진으로 넘긴다(13절).
+
 `LLM_PROVIDER=local`은 로컬 OpenAI 호환 서버(mlx-lm/llama.cpp/LM Studio 등, 기본 `http://localhost:8766/v1`, `LOCAL_LLM_*` env)를 호출한다 — API 키 불필요, 과금 없음. `server/src/llm/localProvider.ts` 참고: `response_format: json_object` + 프롬프트 형식 지시 + `normalizeLocalOutput()`(enum 이탈·문자열 숫자 복구) + zod 검증으로 소형 모델의 출력 흔들림에 대응한다. 로컬 라이브 테스트는 `RUN_LOCAL_LLM_TESTS=true npm test`로만 실행된다(기본 skip, 로컬 서버 필요, 과금 없음).
 
-**능력치 결정은 Jev**: 기록 한 건의 능력치 증감(`statDeltas`)은 TypeSafe의 결정 모델 Jev가 정한다(`server/src/llm/jev/`, 2026-12-03 결정, 그림자 운영 없이 바로 적용). 제목·서사·칭호·전리품은 위 프로바이더가 쓰고, 두 호출은 동시에 나간다. 경로는 `JEV_PROVIDER=treg|openrouter|off`(기본 `treg`, `TREG_TOKEN`/`OPENROUTER_API_KEY` 없으면 자동 꺼짐). 호출 실패·10초 초과·응답 검증 실패·확신도 0.4 미만이면 프로바이더의 statDeltas로 넘기고, 결정 내역(점수·확신도·넘김 이유)은 `adventures.stat_decision_json`에 저장한다. Jev는 내부 이름이다 — 화면 문구에는 쓰지 않는다(기록 결과의 판단 근거도 이름표 없이 원문 인용과 오른 능력치만). 질문 문구(`server/src/llm/jev/questions.ts`)를 바꾸면 `docs/experiments/jev-vs-claude-2026-12-03.md`의 실험을 다시 돌려 문턱(1.5 / 0.4)을 확인할 것.
+**능력치 결정은 `STAT_DECIDER`**(`server/src/llm/stats.ts`, `openai|jev|keyword`, 비우면 OpenAI 키가 있을 때 `openai`): 기록 한 건의 능력치 증감(`statDeltas`)은 OpenAI 결정기(`server/src/llm/openai/statDecider.ts`, `OPENAI_STAT_MODEL` 기본 `gpt-6.1-terra`)가 Jev 질문 설계 그대로 정한다(2026-12-04 결정). 제목·서사·칭호·전리품은 위 프로바이더가 쓰고, 두 호출은 동시에 나간다. 넘김(키 없음·401·429·10초 초과·검증 실패·확신도 0.4 미만)이면 Jev(켜 두었다면) → 프로바이더의 statDeltas 순으로 넘어가고, 결정 내역(점수·확신도·넘김 이유·앞에서 넘긴 결정기)은 `adventures.stat_decision_json`에 저장한다. **Jev(`server/src/llm/jev/`)는 꺼 두었다**(`JEV_PROVIDER` 기본 `off`, 코드는 그대로) — 다시 켜려면 `STAT_DECIDER=jev` + `JEV_PROVIDER=treg`. Jev·OpenAI는 내부 이름이다 — 화면 문구에는 쓰지 않는다(기록 결과의 판단 근거도 이름표 없이 원문 인용과 오른 능력치만). 질문 문구(`server/src/llm/jev/questions.ts`)를 바꾸면 `docs/experiments/jev-vs-claude-2026-12-03.md`의 실험과 `scripts/experiments/openai-eval/`를 다시 돌려 문턱(1.5 / 0.4)을 확인할 것.
 
-**라이브 LLM 테스트 금지 규칙**: `RUN_LIVE_LLM_TESTS`는 기본 `false`다. 일반 `npm test`는 mock 프로바이더만 사용하며 절대 과금하지 않는다. 이 값을 임의로 `true`로 바꾸거나 실제 `ANTHROPIC_API_KEY`·`TREG_TOKEN`으로 테스트를 돌리지 말 것 — 사용자가 명시적으로 요청했을 때만 예외로 한다.
+**라이브 LLM 테스트 금지 규칙**: `RUN_LIVE_LLM_TESTS`는 기본 `false`다. 일반 `npm test`는 mock 프로바이더와 가짜 OpenAI 응답만 사용하며 절대 과금하지 않는다. 이 값을 임의로 `true`로 바꾸거나 실제 `ANTHROPIC_API_KEY`·`OPENAI_API_KEY`·`TREG_TOKEN`으로 테스트를 돌리지 말 것 — 사용자가 명시적으로 요청했을 때만 예외로 한다.
 
-**왜 서버가 LLM 키를 소유하는가**: `ANTHROPIC_API_KEY`(그리고 `TREG_TOKEN`·`OPENROUTER_API_KEY`)가 클라이언트 번들(`EXPO_PUBLIC_*`)에 들어가면 누구나 추출해 과금을 유발할 수 있으므로, 키는 항상 서버 환경변수에만 존재하고 모바일은 서버 API만 호출한다.
+**왜 서버가 LLM 키를 소유하는가**: `ANTHROPIC_API_KEY`(그리고 `OPENAI_API_KEY`·`TREG_TOKEN`·`OPENROUTER_API_KEY`)가 클라이언트 번들(`EXPO_PUBLIC_*`)에 들어가면 누구나 추출해 과금을 유발할 수 있으므로, 키는 항상 서버 환경변수에만 존재하고 모바일은 서버 API만 호출한다.
 
 ## 프라이버시 강제 (Enforcement)
 

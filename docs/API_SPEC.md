@@ -56,17 +56,22 @@
 
 ## LLM 프로바이더 & 환경변수
 
-- `LLM_PROVIDER`(`mock` | `claude` | `local`, 기본 `mock`)로 전환. `mock`은 `packages/shared`의 결정적 엔진을 사용해 과금이 전혀 없다.
+- `LLM_PROVIDER`(`mock` | `openai` | `claude` | `local`, 기본 `mock`)로 전환. `mock`은 `packages/shared`의 결정적 엔진을 사용해 과금이 전혀 없다.
+- `openai` 프로바이더(`server/src/llm/openai/translator.ts`)는 `LLM_PROVIDER=openai`와 `OPENAI_API_KEY`가 **둘 다** 있어야 켜진다. OpenAI Responses API의 구조화 출력(strict JSON 스키마)으로 제목·서사·부제·칭호·공유 문장·전리품 key·장면 테마만 쓰고, 경험치·별가루는 키워드 엔진 값을 그대로 쓴다. 모델은 `OPENAI_TRANSLATION_MODEL`(기본 `gpt-6.2-sol`), 시간 제한 25초, 요청은 `store: false`. 번역 원칙과 길이 한도는 `docs/GAME_SYSTEM.md` 11절. 생성 요청에는 같은 사용자의 최근 이야기 4개(제목·서사, 스타터 예시 제외)와 테마 id(`normal`)가 함께 들어간다.
+- 번역 응답이 길이 상한(제목 24자, 문장 90자, 서사 2~4문장)을 넘거나, 공유될 문구에 원문의 이름·회사·병원·금액 같은 표현이 그대로 들어가면 버리고 mock으로 넘긴다.
 - `claude` 프로바이더는 `LLM_PROVIDER=claude`와 `ANTHROPIC_API_KEY`가 **둘 다** 설정돼야 활성화된다(`server/src/env.ts`의 `isClaudeEnabled()`). 하나라도 없으면 자동으로 mock으로 동작한다.
 - `ANTHROPIC_MODEL`(기본 `claude-opus-4-8`)로 실제 호출에 사용할 모델명을 지정한다. `LLM_PROVIDER=claude`일 때만 사용되며, 값만 바꾸면 재빌드 없이(서버 재시작만으로) 적용된다.
 - `local` 프로바이더(`server/src/llm/localProvider.ts`)는 `LOCAL_LLM_BASE_URL`(기본 `http://localhost:8766/v1`)의 OpenAI 호환 서버(mlx-lm / llama.cpp / LM Studio 등)를 호출한다. 과금·API 키 없음. `LOCAL_LLM_MODEL`을 비우면 `GET /v1/models`의 첫 모델을 자동 사용한다. 로컬 소형 모델의 enum 이탈(예: rarity를 "희귀"로 응답)은 zod 검증 전에 `normalizeLocalOutput()`이 관대하게 복구한다.
-- LLM 호출이 실패해도(`claude`/`local` 공통) `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 자동 폴백해 API 응답 자체는 항상 정상적으로 내려간다.
-- 응답의 `generatedBy`는 선택된 프로바이더 이름(`mock` | `claude` | `local`)이다. 폴백이 발생해도 기본 프로바이더 이름이 유지된다.
+- LLM 호출이 실패해도(`openai`/`claude`/`local` 공통) `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 자동 폴백해 API 응답 자체는 항상 정상적으로 내려간다. OpenAI가 `401`이나 `429 insufficient_quota`(크레딧 만료)를 돌려주면 서버 로그에 경고를 한 번 남기고 10분 동안은 부르지 않고 바로 넘긴다(`docs/GAME_SYSTEM.md` 13절).
+- 응답의 `generatedBy`(와 `adventures.generated_by`)는 그 이야기를 실제로 만든 프로바이더(`mock` | `openai` | `claude` | `local`)다. 폴백했으면 `mock`이다 (2026-12-04부터. 그 전에는 폴백해도 설정한 프로바이더 이름이 남았다).
 
-### 능력치 결정 (Jev)
+### 능력치 결정 (`STAT_DECIDER`)
 
-- 기록 한 건의 능력치 증감(`statDeltas`)은 TypeSafe의 결정 모델 **Jev**가 정한다(`server/src/llm/jev/`). 제목·서사·칭호·전리품은 위 프로바이더가 그대로 쓴다. 두 호출은 동시에 나간다.
-- 경로는 `JEV_PROVIDER`(`treg` | `openrouter` | `off`, 기본 `treg`)로 고른다. `treg`는 Treg 경유(`TREG_TOKEN`), `openrouter`는 OpenRouter Decisions API 직접 호출(`OPENROUTER_API_KEY`, Treg 수수료가 없어 더 쌈). 고른 경로의 키가 없으면 자동으로 꺼진다. 모델은 `JEV_MODEL`(기본 `typesafe/jev-1.14`). 기록당 비용은 약 $0.0001, 지연은 Treg 경유 p50 약 3초다.
+- 기록 한 건의 능력치 증감(`statDeltas`)은 능력치 결정기가 정한다(`server/src/llm/stats.ts`). 제목·서사·칭호·전리품은 위 프로바이더가 그대로 쓴다. 두 호출은 동시에 나간다.
+- `STAT_DECIDER`(`openai` | `jev` | `keyword`)로 고른다. 비우면 `OPENAI_API_KEY`가 있을 때 `openai`, 없으면 `keyword`(프로바이더 값). `openai`가 넘기면 Jev(켜 두었다면) → 프로바이더 값 순으로 넘어가고, 앞에서 넘긴 결정 기록은 `previous`에 남는다.
+- **OpenAI 결정기**(`server/src/llm/openai/statDecider.ts`, 2026-12-04부터 기본): 아래 Jev와 같은 상태 설명·질문·단계 정의를 OpenAI 구조화 출력으로 묻고 능력치마다 단계(0~5)와 확신도를 받는다. 모델은 `OPENAI_STAT_MODEL`(기본 `gpt-6.1-terra`), temperature 0, 시간 제한 10초. 추론 없이 부를 수 있는 모델이면 단계 숫자 토큰의 logprobs로 단계별 확률을 얻어 점수(기대값)와 확신도를 계산하고, 아니면 모델이 고른 단계와 스스로 말한 확신도를 쓴다. 반영 규칙·넘김 조건·저장은 Jev와 같다. 기록당 약 $0.0005, 2~4초(번역과 동시에 나가므로 기다림은 늘지 않는다).
+- **Jev**는 2026-12-04부터 꺼 두었다(코드는 그대로). 아래는 Jev를 켰을 때의 동작이다.
+- 경로는 `JEV_PROVIDER`(`treg` | `openrouter` | `off`, 기본 `off`)로 고른다. `treg`는 Treg 경유(`TREG_TOKEN`), `openrouter`는 OpenRouter Decisions API 직접 호출(`OPENROUTER_API_KEY`, Treg 수수료가 없어 더 쌈). 고른 경로의 키가 없으면 자동으로 꺼진다. 모델은 `JEV_MODEL`(기본 `typesafe/jev-1.14`). 기록당 비용은 약 $0.0001, 지연은 Treg 경유 p50 약 3초다.
 - 질문은 영어, 기록 원문은 한국어 그대로 `& < >`만 이스케이프해 `<user_log>`에 넣는다. 능력치 8개를 각각 0~5단계 `score` 질문으로 묻는다(문구는 `docs/experiments/jev-vs-claude-2026-12-03.md`의 영어판과 같다).
 - 규칙: 점수 1.5 이상인 능력치만 반올림한 단계(1~5)만큼 올린다. 최대 5개, 2개 미만이면 0.5 이상에서 점수 큰 순서로 채운다. 피로도는 tone `fatigue`(`effort`)다.
 - **넘김(폴백)**: 호출 실패, 10초 초과, 응답 검증 실패(`model`이 `typesafe/jev-`로 시작, 8문항 모두 `score` 답, 점수 0~5, 확신도 0~1), 올릴 능력치(점수 1.5 이상) 중 확신도 0.4 미만이 하나라도 있음, 0.5 이상인 능력치가 하나도 없음 → 프로바이더가 쓴 `statDeltas`를 쓴다(mock이면 키워드 엔진 값).
@@ -170,7 +175,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 동작:
 1. entry 확보(로드 또는 신규 생성) → `detectPrivacyWarnings(rawText)`(서버가 유일한 판정 주체)
-2. `provider.generate(...)`(mock / claude / local)와 능력치 결정기(Jev)를 동시에 호출. 능력치는 Jev 값을 쓰고, Jev가 넘기면 프로바이더 값을 쓴다(위 "능력치 결정 (Jev)" 참고)
+2. `provider.generate(...)`(mock / openai / claude / local)와 능력치 결정기(OpenAI·Jev)를 동시에 호출. 능력치는 결정기 값을 쓰고, 결정기가 넘기면 프로바이더 값을 쓴다(위 "능력치 결정" 참고)
 3. 출력 검증 후 `adventures` 테이블에 **`isSaved=false, isShared=false`**로 저장 — 아직 확정 안 된 예시 상태
 4. **보상(XP/재화/스탯/인벤토리)은 이 시점에는 적용되지 않는다.** 응답의 `profileDelta`/`inventoryDelta`는 저장/공유 시 반영될 값의 예상치(projection)일 뿐이다.
 
@@ -191,11 +196,11 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
   "profileDelta": { "xpGained": 139, "currencyGained": 160 },
   "inventoryDelta": [{ "itemId": "wet-cloak", "name": "젖은 망토", "quantityAdded": 1 }],
   "privacyWarnings": [],
-  "generatedBy": "mock",
-  "statsDecidedBy": "jev"
+  "generatedBy": "openai",
+  "statsDecidedBy": "openai"
 }
 ```
-`statsDecidedBy`는 능력치를 Jev가 정했으면 `jev`, 프로바이더 값으로 넘겼으면(Jev 꺼짐 포함) `fallback`이다. 넘김 이유와 점수는 응답에 싣지 않고 서버에만 저장한다.
+`statsDecidedBy`는 능력치를 OpenAI가 정했으면 `openai`, Jev가 정했으면 `jev`, 프로바이더 값으로 넘겼으면(결정기 꺼짐 포함) `fallback`이다. 넘김 이유와 점수는 응답에 싣지 않고 서버에만 저장한다.
 
 ### `GET /adventures`
 인증: 필요. 본인 것 중 **`isSaved=true` 또는 `isShared=true`**만 반환(생성만 하고 버려진 임시 결과는 제외). `date desc, createdAt desc` 정렬.

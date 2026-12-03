@@ -50,11 +50,14 @@ export interface JevStatScore {
   probabilities: number[];
 }
 
-/** adventures.stat_decision_json에 저장하는 결정 기록 */
+/**
+ * adventures.stat_decision_json에 저장하는 결정 기록. Jev와 OpenAI 결정기(llm/openai/statDecider.ts)가 함께 쓴다.
+ * 앞 결정기가 넘겨 다음 결정기로 갔으면 앞의 기록이 previous에 남는다 (StatDeciderChain).
+ */
 export interface StatDecisionRecord {
-  decidedBy: 'jev' | 'fallback';
+  decidedBy: 'jev' | 'openai' | 'fallback';
   fallbackReason?: StatFallbackReason;
-  route?: JevRoute;
+  route?: JevRoute | 'openai';
   /** 응답이 검증되면 응답의 실제 모델(예: typesafe/jev-1.14-20261014), 아니면 요청한 모델 */
   model?: string;
   questions?: string;
@@ -66,6 +69,12 @@ export interface StatDecisionRecord {
   lowConfidence?: StatKey[];
   /** 짧은 원인. 응답 본문은 기록 원문을 되울릴 수 있어 넣지 않는다 */
   error?: string;
+  /** OpenAI: 점수를 단계 숫자 토큰의 logprobs로 셌는지, 모델이 스스로 말한 단계·확신도로 셌는지 */
+  scoring?: 'logprobs' | 'self_report' | 'mixed';
+  /** OpenAI: 토큰 수 */
+  tokens?: { input: number; cached: number; output: number };
+  /** 이 결정기 앞에서 넘긴 결정기들의 기록 (먼저 시도한 것이 앞) */
+  previous?: StatDecisionRecord[];
 }
 
 export interface StatDecision {
@@ -78,7 +87,7 @@ export interface StatDecider {
   decide(input: AdventureGenerationInput): Promise<StatDecision>;
 }
 
-/** Jev를 쓰지 않는 결정기 (JEV_PROVIDER=off, 키 없음, 테스트 기본값) */
+/** 능력치를 정하지 않는 결정기 (STAT_DECIDER=keyword, 키 없음, 테스트 기본값) */
 export class DisabledStatDecider implements StatDecider {
   async decide(): Promise<StatDecision> {
     return { statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: 'disabled' } };

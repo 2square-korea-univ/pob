@@ -72,6 +72,20 @@ export function detectPrivacyWarnings(rawText: string): PrivacyWarning[] {
 }
 
 /**
+ * 원문에서 감지된 표현을 가리지 않고 그대로 돌려준다.
+ * 서버가 AI가 쓴 공유 문구(제목·서사·칭호)에 원문의 민감한 표현이 새어 들었는지 볼 때만 쓴다.
+ * 화면이나 응답에 그대로 내보내지 말 것 — 사용자에게 보여 줄 때는 detectPrivacyWarnings를 쓴다.
+ */
+export function findPrivacyMatches(rawText: string): { kind: PrivacyWarning['kind']; text: string }[] {
+  return DETECTORS.flatMap((detector) =>
+    [...rawText.matchAll(new RegExp(detector.pattern.source, 'g'))].map((m) => ({
+      kind: detector.kind,
+      text: m[0],
+    })),
+  );
+}
+
+/**
  * 공유용으로 안전하게 다듬는다.
  * 판타지 서사만 남기고, 원본 표현이 새어들 수 있는 자리를 정리한다.
  */
