@@ -1,4 +1,3 @@
-import { env } from '../../env.js';
 import { OpenRouterJevClient, TregJevClient } from './client.js';
 import { DisabledStatDecider, JevStatDecider, StatDecider } from './decider.js';
 import { DEFAULT_JEV_MODEL } from './questions.js';
@@ -14,7 +13,10 @@ export interface StatDeciderConfig {
   log?: (message: string) => void;
 }
 
-/** 설정 → 결정기. 고른 경로의 키가 없으면 꺼진 결정기와 그 이유를 돌려준다 */
+/**
+ * Jev 설정 → 결정기. 고른 경로의 키가 없으면 꺼진 결정기와 그 이유를 돌려준다.
+ * 환경변수로 고르는 쪽은 llm/stats.ts(STAT_DECIDER)다.
+ */
 export function createStatDecider(config: StatDeciderConfig): { decider: StatDecider; summary: string } {
   const model = config.model || DEFAULT_JEV_MODEL;
   if (config.provider === 'treg') {
@@ -43,19 +45,6 @@ export function createStatDecider(config: StatDeciderConfig): { decider: StatDec
     };
   }
   return { decider: new DisabledStatDecider(), summary: '꺼짐 (JEV_PROVIDER=off)' };
-}
-
-let cached: { decider: StatDecider; summary: string } | null = null;
-
-/** 환경변수에 따른 능력치 결정기. 꺼져 있으면 프로바이더가 쓴 statDeltas를 그대로 쓴다 */
-export function getStatDecider(): { decider: StatDecider; summary: string } {
-  cached ??= createStatDecider({
-    provider: env.JEV_PROVIDER,
-    tregToken: env.TREG_TOKEN,
-    openRouterApiKey: env.OPENROUTER_API_KEY,
-    model: env.JEV_MODEL,
-  });
-  return cached;
 }
 
 export type { StatDecider, StatDecision, StatDecisionRecord } from './decider.js';

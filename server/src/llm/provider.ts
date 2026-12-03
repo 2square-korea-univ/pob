@@ -16,6 +16,18 @@ import {
  * 저장/응답에는 shared AdventureResult 타입으로 매핑해 쓴다.
  */
 
+/** 판타지 번역 테마. 지금은 normal 하나 — 테마가 늘면 여기와 llm/openai/themes.ts에 더한다 */
+export type AdventureThemeId = 'normal';
+
+/** 프롬프트에 넣는 최근 이야기 수. 많을수록 겹침을 잘 피하지만 입력 토큰이 는다 */
+export const RECENT_STORY_LIMIT = 4;
+
+/** 같은 사용자의 최근 이야기 — 번역이 같은 무대·문장을 되풀이하지 않게 프롬프트에 넣는다 */
+export interface RecentStory {
+  title: string;
+  narrative: string[];
+}
+
 export interface AdventureGenerationInput {
   rawText: string;
   moodTags: string[];
@@ -28,6 +40,10 @@ export interface AdventureGenerationInput {
     className: string;
     streakDays: number;
   };
+  /** 기본 normal. OpenAI 번역만 읽는다 */
+  theme?: AdventureThemeId;
+  /** 최신 것이 앞. OpenAI 번역만 읽는다 */
+  recentStories?: RecentStory[];
 }
 
 export const statKeySchema = z.enum([
@@ -83,11 +99,28 @@ export type AdventureGenerationOutput = z.infer<typeof adventureGenerationOutput
 /** 지어낸 전리품을 대신할 아이템을 고를 때 보는 원래 기록 */
 export type LootSourceRecord = Pick<AdventureGenerationInput, 'rawText' | 'moodTags' | 'activityTags'>;
 
-export type ProviderName = 'mock' | 'claude' | 'local';
+export type ProviderName = 'mock' | 'claude' | 'local' | 'openai';
+
+export interface AdventureGeneration {
+  output: AdventureGenerationOutput;
+  /** 실제로 이 출력을 만든 프로바이더. 폴백했으면 감싼 프로바이더가 아니라 폴백한 쪽이다 */
+  generatedBy: ProviderName;
+}
 
 export interface AdventureGenerationProvider {
   readonly name: ProviderName;
   generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput>;
+  /** 다른 프로바이더로 넘길 수 있는 프로바이더만 구현한다 (FallbackProvider) */
+  generateWithSource?(input: AdventureGenerationInput): Promise<AdventureGeneration>;
+}
+
+/** 출력과 그것을 실제로 만든 프로바이더 이름. generatedBy 기록·응답은 이것을 쓴다 */
+export async function generateAdventure(
+  provider: AdventureGenerationProvider,
+  input: AdventureGenerationInput,
+): Promise<AdventureGeneration> {
+  if (provider.generateWithSource) return provider.generateWithSource(input);
+  return { output: await provider.generate(input), generatedBy: provider.name };
 }
 
 // ── 매핑 헬퍼: LLM 출력 ↔ shared 도메인 타입 ─────────────────────

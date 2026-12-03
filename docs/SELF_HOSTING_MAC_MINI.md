@@ -27,16 +27,19 @@ cp .env.example .env
 
 | 변수 | 설명 |
 | --- | --- |
-| `LLM_PROVIDER` | `mock`(기본, 과금 없음), `claude`(실 API 호출), `local`(로컬 OpenAI 호환 서버, 과금 없음) |
+| `LLM_PROVIDER` | `mock`(기본, 과금 없음), `openai`(OpenAI 판타지 번역, 과금), `claude`(실 API 호출), `local`(로컬 OpenAI 호환 서버, 과금 없음) |
+| `OPENAI_API_KEY` | `LLM_PROVIDER=openai`·`STAT_DECIDER=openai`에 필요. **서버에만** 존재해야 한다. 비우면 아무것도 OpenAI로 가지 않는다 |
+| `OPENAI_TRANSLATION_MODEL` / `OPENAI_STAT_MODEL` | 비우면 `gpt-6.2-sol`(번역, 기록당 약 $0.009) / `gpt-6.1-terra`(능력치, 기록당 약 $0.0005). 바꾸면 `scripts/experiments/openai-eval/`로 다시 평가할 것 |
+| `STAT_DECIDER` | 능력치 결정 경로 `openai` / `jev` / `keyword`. 비우면 OpenAI 키가 있을 때 `openai`, 없으면 `keyword`. 부팅 로그의 `능력치 결정:` 줄로 상태를 확인한다 |
 | `ANTHROPIC_API_KEY` | `LLM_PROVIDER=claude`일 때만 필요. **서버에만** 존재해야 한다 |
 | `LOCAL_LLM_BASE_URL` | `LLM_PROVIDER=local`일 때 호출할 OpenAI 호환 서버(mlx-lm/llama.cpp/LM Studio 등). 기본 `http://localhost:8766/v1` |
 | `LOCAL_LLM_MODEL` | 비워두면(기본) 로컬 서버 `GET /v1/models`의 첫 모델을 자동 사용 |
 | `LOCAL_LLM_TIMEOUT_MS` | 로컬 LLM 호출 타임아웃. 기본 `120000`(2분) — 느린 로컬 모델 고려 |
 | `ANTHROPIC_MODEL` | `LLM_PROVIDER=claude`일 때만 사용하는 모델명. 기본값 `claude-opus-4-8`. 값만 바꾸면 재빌드 없이 적용되며 서버 재시작만 필요하다 (`server/src/env.ts`) |
-| `JEV_PROVIDER` | 능력치 결정(Jev) 경로. `treg`(기본, `TREG_TOKEN` 필요), `openrouter`(`OPENROUTER_API_KEY` 필요, Treg 수수료 없음), `off`. 고른 경로의 키가 없으면 자동으로 꺼지고 `LLM_PROVIDER`가 쓴 능력치를 쓴다. 부팅 로그의 `능력치 결정:` 줄로 상태를 확인한다 |
+| `JEV_PROVIDER` | Jev 경로. `off`(기본, 2026-12-04부터 꺼 둠), `treg`(`TREG_TOKEN` 필요), `openrouter`(`OPENROUTER_API_KEY` 필요, Treg 수수료 없음). 켜면 `STAT_DECIDER=jev`의 결정기, 또는 OpenAI가 넘길 때의 다음 결정기가 된다 |
 | `JEV_MODEL` | 비워두면 `typesafe/jev-1.14`. 바꾸면 `docs/experiments/jev-vs-claude-2026-12-03.md`의 실험을 다시 돌려 문턱을 확인할 것 |
 | `TREG_TOKEN` / `OPENROUTER_API_KEY` | Jev 호출 키. 기록당 약 $0.0001. **서버에만** 존재해야 한다 |
-| `RUN_LIVE_LLM_TESTS` | 기본 `false`. 라이브 LLM 테스트를 의도적으로 돌릴 때만 `true` (Jev 실제 호출 테스트도 이때만 돈다) |
+| `RUN_LIVE_LLM_TESTS` | 기본 `false`. 라이브 LLM 테스트를 의도적으로 돌릴 때만 `true` (OpenAI·Jev 실제 호출 테스트도 이때만 돈다) |
 | `JWT_SECRET` | 프로덕션에서는 반드시 무작위 값으로 교체. **프로덕션(`NODE_ENV=production`)에서 기본값(`dev-secret-change-me`)을 그대로 두면 서버가 기동 즉시 `process.exit(1)`로 종료된다** — 데모용 안전장치가 아니라 하드 실패다 |
 | `DATABASE_URL` | 기본 `file:./data/haru-dungeon.sqlite` |
 | `PORT` | 기본 `8787` |

@@ -22,10 +22,13 @@ process.env.JWT_SECRET = 'smoke-test-secret';
 process.env.NODE_ENV = 'test';
 process.env.CORS_ORIGIN = '*';
 delete process.env.ANTHROPIC_API_KEY;
-// 스모크는 과금 없음 — Jev 능력치 결정도 끈다
+// 스모크는 과금 없음 — OpenAI·Jev 능력치 결정도 끈다.
+// 키는 지우지 않고 빈 값으로 둔다: dotenv는 없는 변수만 채우므로, 지우면 server/.env의 키가 다시 들어온다.
 process.env.JEV_PROVIDER = 'off';
-delete process.env.TREG_TOKEN;
-delete process.env.OPENROUTER_API_KEY;
+process.env.STAT_DECIDER = 'keyword';
+process.env.OPENAI_API_KEY = '';
+process.env.TREG_TOKEN = '';
+process.env.OPENROUTER_API_KEY = '';
 
 type StepResult = { name: string; ok: boolean; detail?: string };
 const results: StepResult[] = [];

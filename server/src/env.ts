@@ -4,11 +4,15 @@ import { z } from 'zod';
 /**
  * 환경변수 검증.
  * - 기본값은 전부 "과금 없는 로컬 데모"를 향한다: mock 프로바이더, 로컬 SQLite.
- *   능력치 결정(Jev)은 기본 경로가 treg지만 TREG_TOKEN이 있을 때만 켜지므로, 키 없는 환경은 과금이 없다.
- * - ANTHROPIC_API_KEY·TREG_TOKEN·OPENROUTER_API_KEY는 서버에만 존재한다. 클라이언트로 내려보내는 코드는 금지.
+ *   능력치 결정은 OPENAI_API_KEY가 있을 때만 OpenAI로 가므로, 키 없는 환경은 과금이 없다.
+ * - ANTHROPIC_API_KEY·OPENAI_API_KEY·TREG_TOKEN·OPENROUTER_API_KEY는 서버에만 존재한다.
+ *   클라이언트로 내려보내는 코드는 금지.
  */
+
+/** 빈 값(FOO=)은 설정하지 않은 것으로 본다 — .env에 빈 줄이 있어도 기본값이 살아 있게 */
+const blankAsUnset = (v: unknown) => (v === '' ? undefined : v);
 export const envSchema = z.object({
-  LLM_PROVIDER: z.enum(['mock', 'claude', 'local']).default('mock'),
+  LLM_PROVIDER: z.enum(['mock', 'claude', 'local', 'openai']).default('mock'),
   ANTHROPIC_API_KEY: z.string().optional(),
   ANTHROPIC_MODEL: z.string().default('claude-opus-4-8'),
   // 로컬 OpenAI 호환 서버(mlx-lm/llama.cpp/LM Studio 등) — LLM_PROVIDER=local일 때만 사용.
@@ -16,12 +20,17 @@ export const envSchema = z.object({
   LOCAL_LLM_BASE_URL: z.string().default('http://localhost:8766/v1'),
   LOCAL_LLM_MODEL: z.string().default(''),
   LOCAL_LLM_TIMEOUT_MS: z.coerce.number().default(120_000),
-  // 능력치 결정(Jev). 고른 경로의 키가 있어야 켜지고, 없으면 프로바이더 statDeltas를 쓴다.
-  // 빈 값(JEV_PROVIDER=)은 기본값으로 본다 — .env에 빈 줄이 있어도 부팅이 죽지 않게.
-  JEV_PROVIDER: z.preprocess(
-    (v) => (v === '' ? undefined : v),
-    z.enum(['treg', 'openrouter', 'off']).default('treg'),
-  ),
+  // OpenAI (Responses API). LLM_PROVIDER=openai면 판타지 번역, STAT_DECIDER=openai면 능력치 결정에 쓴다.
+  OPENAI_API_KEY: z.preprocess(blankAsUnset, z.string().optional()),
+  OPENAI_BASE_URL: z.preprocess(blankAsUnset, z.string().default('https://api.openai.com/v1')),
+  // 기본 모델은 2026-12-04 평가(scripts/experiments/openai-eval)로 골랐다. 바꾸면 평가를 다시 돌릴 것.
+  OPENAI_TRANSLATION_MODEL: z.preprocess(blankAsUnset, z.string().default('gpt-6.2-sol')),
+  OPENAI_STAT_MODEL: z.preprocess(blankAsUnset, z.string().default('gpt-6.1-terra')),
+  // 능력치 결정 경로. 비워 두면 OPENAI_API_KEY가 있을 때 openai, 없으면 keyword(프로바이더 statDeltas).
+  STAT_DECIDER: z.preprocess(blankAsUnset, z.enum(['openai', 'jev', 'keyword']).optional()),
+  // Jev 호출 경로. 기본 off(2026-12-04부터 꺼 둠). treg|openrouter로 켜면 STAT_DECIDER=jev의 결정기,
+  // 또는 STAT_DECIDER=openai가 넘길 때의 다음 결정기가 된다.
+  JEV_PROVIDER: z.preprocess(blankAsUnset, z.enum(['treg', 'openrouter', 'off']).default('off')),
   JEV_MODEL: z.string().default(''),
   TREG_TOKEN: z.string().optional(),
   OPENROUTER_API_KEY: z.string().optional(),
@@ -49,6 +58,11 @@ export function isClaudeEnabled(): boolean {
   return env.LLM_PROVIDER === 'claude' && !!env.ANTHROPIC_API_KEY;
 }
 
+/** OpenAI 판타지 번역 사용 가능 여부 — 명시적 env 플래그 + API 키 둘 다 필요 */
+export function isOpenAiTranslationEnabled(): boolean {
+  return env.LLM_PROVIDER === 'openai' && !!env.OPENAI_API_KEY;
+}
+
 /** 로컬 LLM 프로바이더 사용 가능 여부 — API 키 불필요, 과금 없음 */
 export function isLocalLlmEnabled(): boolean {
   return env.LLM_PROVIDER === 'local';
@@ -58,6 +72,10 @@ if (env.LLM_PROVIDER === 'claude' && !env.ANTHROPIC_API_KEY) {
   console.warn(
     '[env] LLM_PROVIDER=claude 이지만 ANTHROPIC_API_KEY가 없어 mock 프로바이더로 동작합니다.',
   );
+}
+
+if (env.LLM_PROVIDER === 'openai' && !env.OPENAI_API_KEY) {
+  console.warn('[env] LLM_PROVIDER=openai 이지만 OPENAI_API_KEY가 없어 mock 프로바이더로 동작합니다.');
 }
 
 // 테스트(vitest)에서는 NODE_ENV가 'test'거나 미설정일 수 있다 — 아래 프로덕션 전용 검증은

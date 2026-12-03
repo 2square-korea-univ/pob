@@ -217,3 +217,30 @@ MVP 프로토타입(1단계, 전부 로컬 목/인메모리)을 실제 백엔드
 | `cd server && npm run smoke` | ✅ 21/21 |
 | Expo web 390×844 @2x (mock 서버, `JEV_PROVIDER=off`) | ✅ 기록 0건 첫 화면, 지쳐 있음 → 개운한 회복, 줍기, 선반·시트, 다섯 탭, 동작 줄이기, 오프라인 뒤로 가기 |
 | iOS 시뮬레이터 (Expo Go 57.0.9, 전용 기기 만들어 쓰고 지움) | ✅ 같은 흐름 녹화 |
+
+## OpenAI 판타지 번역 + 능력치 결정 (2026-12-04)
+
+승현 님 결정(2026-12-04): OpenAI API 크레딧($200, 2026-12-14까지)을 써서 기록을 판타지로 번역하고, 능력치도 Jev 대신 OpenAI로 정한다. Jev 코드는 그대로 두고 끈다(`JEV_PROVIDER` 기본 `off`). 원칙·결정 경로·크레딧이 끝난 뒤는 `docs/GAME_SYSTEM.md` 11~13절.
+
+설계 결정:
+- **번역과 보상을 나눈다** — OpenAI는 제목·서사·한 줄·칭호·공유 문장·전리품만 쓴다. 경험치·별가루와 기본 능력치는 늘 키워드 엔진 값이라, 어느 경로로 가도 보상 크기가 같다.
+- **매번 새로** — 요청마다 "장면 여는 방식" 8가지 중 하나와 "장면 재료" 32개 중 둘을 무작위로 고르고, 사용자의 최근 이야기 4개(스타터 예시 제외)를 넣어 겹치지 않게 한다. 번역은 temperature 1(추론 모델은 effort low), 능력치는 temperature 0.
+- **능력치 점수는 logprobs 기대값** — 단계 숫자만 받고 그 토큰의 logprobs로 단계 확률을 얻어 Jev와 같은 "기대값 점수 + 분포 확신도"를 만든다. 확신도를 글로 받으면 능력치 사이에 끼는 숫자가 흔들려 같은 기록 두 번 결과가 덜 같았다(luna 21/33 → 24/33).
+- **크레딧이 끝나면** — 401·`insufficient_quota`는 서버를 멈추지 않는다. 경고를 한 번 크게 남기고 10분 동안 부르지 않고 바로 mock·키워드 엔진으로 넘긴다. 잠깐 몰린 429·시간 초과·검증 실패는 그 요청만 넘긴다.
+- **generatedBy는 실제로 만든 쪽** — 이전에는 `FallbackProvider`가 넘겨도 감싼 프로바이더 이름(`openai`)이 저장됐다. 크레딧이 끝난 뒤 모든 mock 기록이 `openai`로 남지 않게 `generateAdventure()`가 실제 프로바이더를 돌려준다.
+- **공유 문장 누출 검사** — 원문에서 찾은 이름·회사·전화번호·의료 낱말이 번역 결과에 그대로 나오면 그 번역을 버리고 mock으로 넘긴다(`leakedPrivacyKinds`). 원문은 OpenAI로 가지만 `store: false`, 프로필 이름은 보내지 않는다.
+
+모델 고르기(`scripts/experiments/openai-eval/`, 기록 33개 × 두 번): 번역 `gpt-6.2-sol`(기록당 $0.0088, 7.7초, 가장 재치 있음), 능력치 `gpt-6.1-terra`(기록당 $0.0005, Jev와 완전히 같음 6/20·능력치당 평균 차이 0.24, 키워드 엔진은 0/20·0.81). 평가·개발 비용은 합쳐 약 $1.53. 비교 페이지와 보고서는 git 밖(`design/mockups/_hub/openai/`)에 둔다.
+
+### 검증 결과
+
+| 확인 | 결과 |
+|------|------|
+| `cd server && npm run typecheck` | ✅ 통과 |
+| `cd server && npm test` | ✅ 169 통과 + 6 skip(라이브·로컬 LLM) — 새 `tests/openai.test.ts` 22개(가짜 응답만, 과금 없음): 정상, 요청 모양(strict 스키마·전리품 enum·`store: false`·이름 안 보냄), 장면 씨앗, 500·시간 초과·검증 실패 7종 → mock(`generatedBy: mock`), 이름·회사 누출 → mock, 빈 전리품, `insufficient_quota` 경고 한 번·10분 쉼, 401, 잠깐 429는 안 쉼, API 201 + mock·키워드 저장, 능력치 logprobs 점수·자기 보고·확신도 넘김·실패 이유, 확신도 공식(Jev 응답과 평균 차이 0.047), 결정 경로 연쇄와 설정, API 저장·지어낸 전리품(PR #5) |
+| `cd server && npm run smoke` | ✅ 21/21 (`STAT_DECIDER=keyword`, 키 비움) |
+| `cd server && npm run build` | ✅ |
+| `npx tsc --noEmit`, `npm run lint` (루트) | ✅ 통과 |
+| 실제 서버(`LLM_PROVIDER=openai`, 키 있음) → `/auth/anonymous` → `/adventures/generate` → `/save` 2건 | ✅ 201(6~7초)·200, DB `generated_by=openai`, `stat_decision_json` = openai·gpt-6.1-terra·logprobs. "버스를 타기 위해 열심히 뛰었다" → 「바람마차에 한 발 차이」 |
+| 실제 서버, 틀린 키 | ✅ 401 경고 한 번 → 번역 mock·능력치 키워드 엔진, 두 번째 요청은 부르지 않고 바로 넘김, `generated_by=mock`, 저장 200 |
+| `RUN_LIVE_LLM_TESTS=true npx vitest run tests/openai.live.test.ts` | ✅ 2/2 — 같은 기록 두 번 → 「고래 등에 막차 타기」/「휘파람보다 반 발 먼저」, 능력치 terra 2.3초 311µ$. 합계 약 $0.017 |
