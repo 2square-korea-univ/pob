@@ -5,7 +5,6 @@
  * 줍는 것은 연출이다 — 보상은 저장할 때(닫기·뒤로 포함) 그대로 가방에 들어간다. 안 주워도 잃지 않는다.
  * 동작 줄이기면 떨어지는 연출 없이 놓여 있고, 누르면 바로 들어간다.
  */
-import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
@@ -20,9 +19,9 @@ import Animated, {
 
 import { PixelSprite } from '@/components/hero';
 import { objectParticle } from '@/components/bag/bagData';
-import { LootIcon } from '@/components/bag/LootIcon';
+import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from '@/components/bag/LootIcon';
 import type { LootItem } from '@/types';
-import { fColors, fLayout, statColors } from '@/theme/f';
+import { fColors } from '@/theme/f';
 
 // 반짝이 (sprites.ts의 spark와 같은 모양, 3×3)
 const SPARK = {
@@ -34,9 +33,9 @@ const SPARK = {
   ] as [number, number, number, number][],
 };
 
-/** 무대 가운데에서 좌우로 얼마나 떨어진 곳에 놓는지 — 윤슬 발을 피해 바깥쪽부터 */
-const SLOTS = [-116, 116, -158, 158, -74, 74];
-const ITEM = 40;
+/** 무대 가운데에서 좌우로 얼마나 떨어진 곳에 놓는지 — 윤슬 발을 피해, 아이템끼리 겹치지 않게 */
+const SLOTS = [-88, 88, -152, 152];
+const ITEM = LOOT_ICON_SIZE;
 const DROP_FROM = -150;
 const STEP_MS = 140;
 const FLY_MS = 420;
@@ -49,8 +48,10 @@ export interface Drop {
   item?: LootItem;
 }
 
+/** 바닥에 놓을 것: 전리품 앞에서부터, 별가루가 있으면 한 자리는 별가루. 자리가 모자라 못 놓은 것도 가방에는 들어간다 */
 export function dropsFor(loot: readonly LootItem[], stardust: number): Drop[] {
-  const drops: Drop[] = loot.map((item, i) => ({
+  const room = stardust > 0 ? SLOTS.length - 1 : SLOTS.length;
+  const drops: Drop[] = loot.slice(0, room).map((item, i) => ({
     key: `${item.id}-${i}`,
     kind: 'loot',
     name: item.name,
@@ -62,7 +63,7 @@ export function dropsFor(loot: readonly LootItem[], stardust: number): Drop[] {
       kind: 'stardust',
       name: `별가루 ${stardust}개`,
     });
-  return drops.slice(0, SLOTS.length);
+  return drops;
 }
 
 export function LootDrop({
@@ -173,18 +174,13 @@ function DropItem({
           accessibilityLabel={`${drop.name} 줍기`}
           accessibilityHint="눌러서 가방에 넣어요. 안 주워도 저장할 때 가방에 들어가요"
           disabled={picked}
-          hitSlop={(fLayout.hit - ITEM) / 2}
           onPress={pick}
           style={styles.press}
         >
           {drop.kind === 'loot' && drop.item ? (
             <LootIcon item={drop.item} size={ITEM} tile={false} />
           ) : (
-            <View style={styles.dust}>
-              <Ionicons name="star" size={18} color={statColors.luck} style={styles.dust1} />
-              <Ionicons name="star" size={12} color={statColors.luck} style={styles.dust2} />
-              <Ionicons name="star" size={10} color={statColors.luck} style={styles.dust3} />
-            </View>
+            <CurrencyIcon kind="stardust" size={ITEM} />
           )}
         </Pressable>
         <Animated.View style={[styles.spark, sparkle]}>
@@ -213,37 +209,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dust: {
-    width: ITEM,
-    height: ITEM,
-  },
-  dust1: {
-    position: 'absolute',
-    left: 11,
-    top: 14,
-  },
-  dust2: {
-    position: 'absolute',
-    left: 2,
-    top: 6,
-  },
-  dust3: {
-    position: 'absolute',
-    right: 2,
-    top: 2,
-  },
   spark: {
     pointerEvents: 'none',
     position: 'absolute',
-    right: -4,
-    top: -4,
+    right: 4,
+    top: 4,
   },
   shadow: {
     pointerEvents: 'none',
     position: 'absolute',
-    left: 8,
-    right: 8,
-    bottom: -4,
+    left: 14,
+    right: 14,
+    bottom: 2,
     height: 4,
     backgroundColor: fColors.floor,
   },

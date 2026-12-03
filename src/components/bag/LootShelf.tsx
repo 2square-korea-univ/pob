@@ -8,10 +8,12 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { LootItem } from '@/types';
-import { fColors, fFonts, fRadius, fSpace, fType, statColors } from '@/theme/f';
+import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
 
 import { formatCount } from './bagData';
-import { LootIcon } from './LootIcon';
+import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from './LootIcon';
+
+const COIN = 32;
 
 export function CurrencyRow({ stardust, memoryStones }: { stardust: number; memoryStones: number }) {
   return (
@@ -21,11 +23,11 @@ export function CurrencyRow({ stardust, memoryStones }: { stardust: number; memo
       accessibilityLabel={`별가루 ${formatCount(stardust)}, 기억석 ${formatCount(memoryStones)}`}
     >
       <View style={styles.coin}>
-        <Ionicons name="star" size={16} color={statColors.luck} />
+        <CurrencyIcon kind="stardust" size={COIN} />
         <Text style={styles.coinFig}>{formatCount(stardust)}</Text>
       </View>
       <View style={styles.coin}>
-        <Ionicons name="diamond" size={14} color={statColors.will} />
+        <CurrencyIcon kind="memoryStones" size={COIN} />
         <Text style={styles.coinFig}>{formatCount(memoryStones)}</Text>
       </View>
     </View>
@@ -66,7 +68,7 @@ export function LootShelf({
           <View style={styles.items}>
             {items.map((item) => (
               <View key={item.id} style={styles.slot}>
-                <LootIcon item={item} size={52} tile={false} />
+                <LootIcon item={item} size={LOOT_ICON_SIZE} tile={false} />
                 {freshIds.includes(item.id) ? <View style={styles.freshDot} /> : null}
               </View>
             ))}
@@ -114,7 +116,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-around',
     alignItems: 'flex-end',
-    paddingHorizontal: fSpace.xs,
   },
   slot: {
     alignItems: 'center',
@@ -149,7 +150,7 @@ const styles = StyleSheet.create({
   coin: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: fSpace['2xs'],
+    gap: fSpace['3xs'],
   },
   coinFig: {
     fontFamily: fFonts.figure,

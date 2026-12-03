@@ -12,7 +12,7 @@ import type { LootItem } from '@/types';
 import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
 
 import { formatCount } from './bagData';
-import { LootIcon } from './LootIcon';
+import { LOOT_ICON_SIZE, LootIcon } from './LootIcon';
 import { CurrencyRow } from './LootShelf';
 
 const SHEET_MAX = '88%';
@@ -60,7 +60,7 @@ export function BagSheet({
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
             {selected ? (
               <View style={styles.detail} accessibilityLiveRegion="polite">
-                <LootIcon item={selected} size={64} />
+                <LootIcon item={selected} size={LOOT_ICON_SIZE} />
                 <View style={styles.detailBody}>
                   <Text style={fType.section}>{selected.name}</Text>
                   <Text style={fType.caption}>
@@ -95,7 +95,7 @@ export function BagSheet({
                     >
                       <Text style={styles.qty}>×{formatCount(item.quantity)}</Text>
                       {freshIds.includes(item.id) ? <View style={styles.freshDot} /> : null}
-                      <LootIcon item={item} size={56} />
+                      <LootIcon item={item} size={LOOT_ICON_SIZE} />
                       <Text style={styles.name} numberOfLines={2}>
                         {item.name}
                       </Text>
