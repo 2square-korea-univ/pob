@@ -28,7 +28,8 @@ const HERO_NAME = '윤슬';
 export default function CharacterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, adventures, heroMood, refreshCharacter, showToast } = useAppState();
+  const { profile, adventures, heroMood, heroRecordsStatus, refreshCharacter, showToast } = useAppState();
+  const waiting = heroRecordsStatus === 'loading';
   const [rulesOpen, setRulesOpen] = useState(false);
 
   useFocusEffect(
@@ -62,8 +63,12 @@ export default function CharacterScreen() {
         />
 
         <View>
-          <Hero mood={mood} stageHeight={360} style={styles.bleed} />
-          <View style={styles.mood}>
+          {waiting ? (
+            <View style={[styles.bleed, { height: 360 }]} />
+          ) : (
+            <Hero mood={mood} stageHeight={360} style={styles.bleed} />
+          )}
+          <View style={[styles.mood, waiting && styles.hidden]} accessibilityElementsHidden={waiting}>
             <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
               {HERO_MOOD_COPY[mood].line}
             </Text>
@@ -110,6 +115,9 @@ const styles = StyleSheet.create({
   // 무대는 화면 폭 꽉 채움 (시안 .stage margin-inline: -16px)
   bleed: {
     marginHorizontal: -fSpace.md,
+  },
+  hidden: {
+    opacity: 0,
   },
   mood: {
     marginTop: fSpace['2xs'],

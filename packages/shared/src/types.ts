@@ -159,10 +159,3 @@ export interface FeedPost {
   imageVariant: HeroTheme;
   isMine?: boolean;
 }
-
-/** 오늘 화면의 무드/활동 칩 */
-export interface MoodChip {
-  id: string;
-  emoji: string;
-  label: string;
-}

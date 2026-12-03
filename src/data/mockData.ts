@@ -1,20 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
-
 import { makeLoot } from '@/data/loot';
 import type { HeroRecord } from '@/services/heroMood';
-import { AdventureResult, FeedPost, MoodChip, Stat, UserProfile, WorldArea } from '@/types';
+import { AdventureResult, Stat, UserProfile, WorldArea } from '@/types';
 import { shiftIsoDate } from '@/utils/date';
-
-/** 오늘 화면의 무드/활동 칩 */
-export const MOOD_CHIPS: MoodChip[] = [
-  { id: 'tired', emoji: '😵', label: '피곤' },
-  { id: 'workout', emoji: '💪', label: '운동' },
-  { id: 'cafe', emoji: '☕', label: '카페' },
-  { id: 'friend', emoji: '👥', label: '친구' },
-];
-
-/** 예시 입력 — 레퍼런스의 대표 변환 예제 */
-export const EXAMPLE_ENTRY_TEXT = '비 맞으면서 출근하고 회의 3개, 저녁엔 헬스장 갔어요';
 
 export const USER_STATS: Stat[] = [
   { key: 'health', label: '체력', value: 82, icon: 'heart', colorRole: 'health' },
@@ -33,21 +20,10 @@ export const WORLD_AREAS: WorldArea[] = [
   { id: 'starlight-sea', name: '별빛 바다', progress: 0, locked: true, theme: 'sea' },
 ];
 
-/** 칭호와 그 축복 효과 (레퍼런스의 "최근 해금" 카드) */
-export const TITLE_UNLOCKS: {
-  name: string;
-  effect: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  tint: 'will' | 'mind' | 'recovery';
-}[] = [
-  { name: '철벽의 수련자', effect: '방어력이 +5%', icon: 'shield', tint: 'will' },
-  { name: '비를 뚫고 출근한 자', effect: '의지가 +3%', icon: 'umbrella', tint: 'mind' },
-  { name: '모닥불의 동료', effect: '회복력이 +5%', icon: 'bonfire', tint: 'recovery' },
-];
 
 export const INITIAL_PROFILE: UserProfile = {
   id: 'user-1',
-  name: '이승현',
+  name: '모험가',
   avatar: '🧑‍🎓',
   level: 12,
   className: '탐험가',
@@ -57,7 +33,7 @@ export const INITIAL_PROFILE: UserProfile = {
   stardust: 1240,
   memoryStones: 18,
   stats: USER_STATS,
-  titles: TITLE_UNLOCKS.map((t) => t.name),
+  titles: ['철벽의 수련자', '비를 뚫고 출근한 자', '모닥불의 동료'],
   inventory: [
     makeLoot('coffeeGrail', 1),
     makeLoot('wetCloak', 2),
@@ -71,8 +47,8 @@ export const INITIAL_PROFILE: UserProfile = {
   worldAreas: WORLD_AREAS,
 };
 
-/** 모험일지 시드 — 과거의 기록들 */
-export const SEED_ADVENTURES: AdventureResult[] = [
+/** 오프라인 데모 일지 — 데모 기록(seedHeroRecords)과 entryId·날짜가 짝이 맞는 모험 */
+const SEED_ADVENTURE_TEMPLATES: AdventureResult[] = [
   {
     id: 'adv-seed-3',
     entryId: 'entry-seed-3',
@@ -154,68 +130,22 @@ export const SEED_ADVENTURES: AdventureResult[] = [
   },
 ];
 
-/** 피드 스토리 아바타 행 */
-export const STORY_AVATARS: { id: string; name: string; avatar: string; colorRole: 'will' | 'gold' | 'mind' | 'fatigue' | 'social'; isMe?: boolean; online?: boolean }[] = [
-  { id: 'me', name: '내 이야기', avatar: '🧑‍🎓', colorRole: 'will', isMe: true },
-  { id: 'minji', name: '민지', avatar: '🧙‍♀️', colorRole: 'gold', online: true },
-  { id: 'hyunwoo', name: '현우', avatar: '🧝', colorRole: 'mind', online: true },
-  { id: 'sohee', name: '소희', avatar: '🧚', colorRole: 'fatigue', online: true },
-  { id: 'guild', name: '길드 소식', avatar: '🐈‍⬛', colorRole: 'social' },
+/** 데모 기록 하나 → 짝이 되는 모험 (템플릿 순서: rec-1 걷기, rec-2 야근·김밥, rec-3 야근) */
+const SEED_PAIRS: [recordId: string, templateId: string][] = [
+  ['seed-rec-1', 'adv-seed-2'],
+  ['seed-rec-2', 'adv-seed-3'],
+  ['seed-rec-3', 'adv-seed-1'],
 ];
 
-export const SEED_FEED_POSTS: FeedPost[] = [
-  {
-    id: 'post-minji',
-    author: { name: '민지', avatar: '🧙‍♀️', colorRole: 'gold' },
-    timeAgo: '2시간 전',
-    adventureTitle: '지하철 던전을 돌파한 빛의 사제',
-    summary: [
-      '어둠 속의 환영을 이겨내고, 잊힌 제단을 밝혔어요.',
-      '동료들과의 믿음이 길이 되어 준 모험이었습니다.',
-      '다음엔 더 깊은 곳으로!',
-    ],
-    statTags: [
-      { label: '인내 +2', colorRole: 'will' },
-      { label: '사교 +1', colorRole: 'health' },
-    ],
-    lootTags: [{ label: '커피의 성배', icon: '☕' }],
-    reactions: [
-      { type: 'blessing', label: '축복', count: 27 },
-      { type: 'potion', label: '포션', count: 18 },
-      { type: 'cheer', label: '응원', count: 34 },
-    ],
-    commentsCount: 6,
-    imageVariant: 'night',
-  },
-  {
-    id: 'post-hyunwoo',
-    author: { name: '현우', avatar: '🧝', colorRole: 'mind' },
-    timeAgo: '4시간 전',
-    adventureTitle: '마감의 용을 베어낸 서기',
-    summary: [
-      '노을의 언덕에서 마감의 용을 맞아 싸웠습니다.',
-      '기록은 힘이 되고, 협력은 기적이 되었어요.',
-      '오늘도 한 줄의 역사를 새겨봅니다.',
-    ],
-    statTags: [
-      { label: '지식 +2', colorRole: 'mind' },
-      { label: '민첩 +1', colorRole: 'recovery' },
-    ],
-    lootTags: [{ label: '용의 비늘 조각', icon: '🐉' }],
-    reactions: [
-      { type: 'blessing', label: '축복', count: 41 },
-      { type: 'potion', label: '포션', count: 23 },
-      { type: 'cheer', label: '응원', count: 52 },
-    ],
-    commentsCount: 12,
-    imageVariant: 'sunset',
-  },
-];
+export function seedAdventures(today: string): AdventureResult[] {
+  const records = new Map(seedHeroRecords(today).map((r) => [r.id, r]));
+  return SEED_PAIRS.map(([recordId, templateId]) => {
+    const template = SEED_ADVENTURE_TEMPLATES.find((a) => a.id === templateId) as AdventureResult;
+    const record = records.get(recordId) as HeroRecord;
+    return { ...template, entryId: record.id, date: record.date };
+  }).reverse();
+}
 
-/**
- * 오프라인 데모용 최근 기록 — 시안 F 일지의 한 주를 오늘 기준으로 옮긴 것.
- * 야근 두 번 → 지쳐 있음. 여기서 "퇴근하고 한강에서 5km 뛰었다"를 쓰면 개운한 회복으로 바뀐다.
- */
 export function seedHeroRecords(today: string): HeroRecord[] {
   const at = (daysAgo: number, time: string) => {
     const date = shiftIsoDate(today, -daysAgo);

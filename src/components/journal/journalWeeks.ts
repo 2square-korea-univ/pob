@@ -80,14 +80,11 @@ export function buildJournal({
   adventures,
   pending,
   today,
-  fatigue,
 }: {
   records: readonly HeroRecord[];
   adventures: readonly AdventureResult[];
   pending: AdventureResult | null;
   today: string;
-  /** 지금 피로도 — 지난날의 피로도는 남아 있지 않아서 오늘 줄에만 쓴다 */
-  fatigue: number;
 }): JournalWeek[] {
   // 분류는 한 번만 (줄마다 모습을 다시 계산해도 키워드를 다시 돌리지 않게)
   const sorted = records
@@ -103,11 +100,8 @@ export function buildJournal({
     const day = dayNumber(record.date);
     while (dayNumber(sorted[start].date) < day - LOOKBACK_DAYS) start += 1;
     const isToday = record.date === today;
-    const mood = computeHeroMood({
-      records: sorted.slice(start, i + 1),
-      today: record.date,
-      fatigue: isToday ? fatigue : 0,
-    }).mood;
+    // 피로도는 서버 프로필에 생길 때까지 모습 계산에 넣지 않는다
+    const mood = computeHeroMood({ records: sorted.slice(start, i + 1), today: record.date }).mood;
     const adventure = byEntry.get(record.id);
     rows.push({
       record,

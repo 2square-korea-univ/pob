@@ -19,13 +19,12 @@ import { todayIso } from '@/utils/date';
 export default function JournalScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, heroRecords, adventures, pendingAdventure } = useAppState();
+  const { profile, heroRecords, heroRecordsStatus, adventures, pendingAdventure } = useAppState();
 
   const today = todayIso();
-  const fatigue = profile.stats.find((s) => s.key === 'fatigue')?.value ?? 0;
   const weeks = useMemo(
-    () => buildJournal({ records: heroRecords, adventures, pending: pendingAdventure, today, fatigue }),
-    [heroRecords, adventures, pendingAdventure, today, fatigue],
+    () => buildJournal({ records: heroRecords, adventures, pending: pendingAdventure, today }),
+    [heroRecords, adventures, pendingAdventure, today],
   );
 
   const open = useCallback((id: string) => router.push(`/adventure/${id}`), [router]);
@@ -81,13 +80,25 @@ export default function JournalScreen() {
         renderItem={renderWeek}
         ListHeaderComponent={header}
         ListEmptyComponent={
-          <FCard style={styles.empty}>
-            <Hero mood="rest" variant="tile" size={64} />
-            <Text style={[fType.bodySm, styles.emptyText]}>
-              아직 남긴 한 줄이 없어요.{'\n'}한 줄만 써도 윤슬이 일어나요.
-            </Text>
-            <FButton label="오늘 한 줄 쓰기" tone="line" onPress={() => router.navigate('/')} style={styles.emptyBtn} />
-          </FCard>
+          heroRecordsStatus === 'loading' ? (
+            <FCard style={styles.empty}>
+              <Text style={[fType.bodySm, styles.emptyText]}>기록을 불러오고 있어요</Text>
+            </FCard>
+          ) : heroRecordsStatus === 'error' ? (
+            <FCard style={styles.empty}>
+              <Text style={[fType.bodySm, styles.emptyText]}>
+                기록을 불러오지 못했어요.{'\n'}잠시 뒤에 다시 열어 주세요.
+              </Text>
+            </FCard>
+          ) : (
+            <FCard style={styles.empty}>
+              <Hero mood="rest" variant="tile" size={64} />
+              <Text style={[fType.bodySm, styles.emptyText]}>
+                아직 남긴 한 줄이 없어요.{'\n'}한 줄만 써도 윤슬이 일어나요.
+              </Text>
+              <FButton label="오늘 한 줄 쓰기" tone="line" onPress={() => router.navigate('/')} style={styles.emptyBtn} />
+            </FCard>
+          )
         }
         contentContainerStyle={[styles.content, { paddingTop: insets.top }]}
         showsVerticalScrollIndicator={false}

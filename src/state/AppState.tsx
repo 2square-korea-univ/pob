@@ -9,7 +9,7 @@ import React, {
 } from 'react';
 
 import { api, ApiError, clearToken, EntryResponse } from '@/api/client';
-import { INITIAL_PROFILE, SEED_ADVENTURES, SEED_FEED_POSTS, seedHeroRecords } from '@/data/mockData';
+import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
 import {
   computeHeroMood,
@@ -19,7 +19,7 @@ import {
   HeroRecord,
 } from '@/services/heroMood';
 import { sanitizeForSharing } from '@/services/privacy';
-import { AdventureResult, DailyEntry, FeedPost, ReactionType, UserProfile } from '@/types';
+import { AdventureResult, DailyEntry, FeedPost, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
 
 /**
@@ -93,7 +93,6 @@ interface AppState {
   savePrivate: (id: string) => void;
   /** 광장에 올리기 — sanitize된 판타지 요약만 나간다. 원문은 절대 나가지 않는다. */
   shareToPlaza: (id: string) => void;
-  reactToPost: (postId: string, type: ReactionType) => void;
   refreshCharacter: () => Promise<void>;
   refreshInventory: () => Promise<void>;
   showToast: (message: string) => void;
@@ -105,8 +104,9 @@ const AppStateContext = createContext<AppState | null>(null);
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [mode, setMode] = useState<ConnectionMode>('connecting');
   const [profile, setProfile] = useState<UserProfile>(INITIAL_PROFILE);
-  const [adventures, setAdventures] = useState<AdventureResult[]>(SEED_ADVENTURES);
-  const [feedPosts, setFeedPosts] = useState<FeedPost[]>(SEED_FEED_POSTS);
+  const [adventures, setAdventures] = useState<AdventureResult[]>([]);
+  /** 광장 이야기 (서버가 sanitize한 요약). 광장은 이 중 내 것(isMine)만 보여 준다 */
+  const [feedPosts, setFeedPosts] = useState<FeedPost[]>([]);
   const [pendingAdventure, setPendingAdventure] = useState<AdventureResult | null>(null);
   const [recentUnlocks, setRecentUnlocks] = useState<{ name: string; effect: string }[] | null>(
     null,
@@ -166,6 +166,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       } catch {
         if (cancelled) return;
         setMode('offline');
+        setAdventures((prev) => [...prev, ...seedAdventures(todayIso())]);
         setHeroRecords((prev) => mergeRecords(seedHeroRecords(todayIso()), prev));
         setHeroRecordsStatus('demo');
         showToast('서버와 연결하지 못했어요. 오프라인으로 계속해요');
@@ -450,52 +451,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
-  const reactToPost = useCallback(
-    (postId: string, type: ReactionType) => {
-      // 낙관적 증가
-      setFeedPosts((prev) =>
-        prev.map((post) =>
-          post.id === postId
-            ? {
-                ...post,
-                reactions: post.reactions.map((r) =>
-                  r.type === type ? { ...r, count: r.count + 1 } : r,
-                ),
-              }
-            : post,
-        ),
-      );
-      if (mode === 'online' && type !== 'comment') {
-        api
-          .react(postId, type)
-          .then((res) => {
-            // 서버는 유저당 1회로 중복 제거한다 — 응답의 실제 포스트로 교체해 카운트를 수렴시킨다
-            setFeedPosts((prev) =>
-              prev.map((post) =>
-                post.id === postId ? { ...res.post, isMine: post.isMine } : post,
-              ),
-            );
-          })
-          .catch(() => {
-            // 실패 → 낙관적으로 올렸던 카운트를 되돌린다 (0 밑으로 내려가지 않게)
-            setFeedPosts((prev) =>
-              prev.map((post) =>
-                post.id === postId
-                  ? {
-                      ...post,
-                      reactions: post.reactions.map((r) =>
-                        r.type === type ? { ...r, count: Math.max(0, r.count - 1) } : r,
-                      ),
-                    }
-                  : post,
-              ),
-            );
-          });
-      }
-    },
-    [mode],
-  );
-
   /** 서버의 캐릭터 요약(프로필 + 최근 해금)을 새로고침 — 오프라인이면 안전한 no-op */
   const refreshCharacter = useCallback(async () => {
     if (mode !== 'online') return;
@@ -542,7 +497,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       findAdventure,
       savePrivate,
       shareToPlaza,
-      reactToPost,
       refreshCharacter,
       refreshInventory,
       showToast,
@@ -564,7 +518,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       findAdventure,
       savePrivate,
       shareToPlaza,
-      reactToPost,
       refreshCharacter,
       refreshInventory,
       showToast,

@@ -23,7 +23,8 @@ import { todayIso } from '@/utils/date';
 export default function TodayScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, heroMood, generateAdventure, showToast } = useAppState();
+  const { profile, heroMood, heroRecordsStatus, generateAdventure, showToast } = useAppState();
+  const waiting = heroRecordsStatus === 'loading';
   const [busy, setBusy] = useState(false);
 
   const today = todayIso();
@@ -68,9 +69,14 @@ export default function TodayScreen() {
             onLevel={() => router.navigate('/(tabs)/character')}
           />
 
-          <Hero mood={heroMood.mood} stageHeight={412} style={styles.stage} />
+          {/* 서버 기록을 받기 전에는 빈 무대 — 푹 쉬는 중이 잠깐 비쳤다 바뀌지 않게 */}
+          {waiting ? (
+            <View style={[styles.stage, { height: 412 }]} />
+          ) : (
+            <Hero mood={heroMood.mood} stageHeight={412} style={styles.stage} />
+          )}
 
-          <View style={styles.mood}>
+          <View style={[styles.mood, waiting && styles.hidden]} accessibilityElementsHidden={waiting}>
             <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
               {copy.line}
             </Text>
@@ -114,6 +120,9 @@ const styles = StyleSheet.create({
   },
   stage: {
     marginHorizontal: -fSpace.md,
+  },
+  hidden: {
+    opacity: 0,
   },
   mood: {
     alignItems: 'center',
