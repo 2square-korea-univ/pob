@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton, GainChip } from '@/components/f';
 import { Hero, PixelBubble } from '@/components/hero';
+import { FLICK_LEAD_MS } from '@/components/hero/motion';
 import { GrowingLevelPill } from '@/components/result/GrowingLevelPill';
 import { dropsFor, LootDrop } from '@/components/result/LootDrop';
 import { MoodShift } from '@/components/result/MoodShift';
@@ -14,7 +15,7 @@ import { PrivacyNote } from '@/components/result/PrivacyNote';
 import { SentLine } from '@/components/result/SentLine';
 import { SkillBasis } from '@/components/result/SkillBasis';
 import { skillForLine } from '@/components/result/skillMock';
-import { AFTER, LAND_AT, Rise, STORY, SWAP_AFTER_STORY, SWAP_AT } from '@/components/result/stage';
+import { AFTER, LAND_AT, moodSwapAt, Rise, STORY, SWAP_AFTER_STORY, SWAP_AT } from '@/components/result/stage';
 import { StoryScene } from '@/components/result/StoryScene';
 import { LineIcon } from '@/components/f/LineIcon';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
@@ -54,7 +55,8 @@ function Arrived({
  * 서버는 경험치·모습에 필요한 것부터 바로 주고, 능력치(약 3초)와 판타지 번역(7~9초)은 끝나는 대로 채운다
  * (adventure.pending, AppState가 받아 붙인다). 그래서 시각표가 둘이다:
  * - 번역이 처음부터 와 있으면(mock·넘김): 한 줄이 닿음 → 번역 장면 → 모습 바뀜 → 얻은 것 → 전리품
- * - 번역이 아직이면: 한 줄이 닿음 → 모습 바뀜 → 얻은 것(능력치가 오는 대로) → 윤슬이 "옮기는 중" → 번역 장면 → 전리품
+ * - 번역이 아직이면: 한 줄이 닿음 → 윤슬이 "옮기는 중" → 모습 바뀜(능력치가 오는 대로) → 얻은 것 → 번역 장면 → 전리품
+ * 모습은 능력치와 함께 바뀐다: 능력치가 올 때까지 윤슬 그림·모습 칩·한 줄 셋 다 옛 모습이고, 바뀌는 순간 함께 바뀐다.
  * 전리품은 번역이 고르므로 늘 번역 장면 뒤에 떨어진다. 눌러서 줍고, 안 주워도 저장할 때 가방에 들어간다.
  * 번역이 오기 전에는 광장 공유를 막는다 (광장 카드는 번역으로 만든다).
  *
@@ -111,6 +113,19 @@ export default function AdventureResultScreen() {
   });
 
   const [openedAt] = useState(() => Date.now());
+
+  // 윤슬 그림은 능력치가 올 때까지 옛 모습이다. 바뀌는 순간(moodSwapAt)보다 FLICK_LEAD_MS 먼저 새 모습을 넘기면
+  // 윤슬이 그동안 깜박이다가 그 순간 바뀐다 — 모습 칩·한 줄(MoodShift)과 같은 순간
+  const [heroShown, setHeroShown] = useState(scene.playChange ? scene.from : scene.to);
+  useEffect(() => {
+    if (statsPending || heroShown === scene.to) return;
+    const elapsed = Date.now() - openedAt;
+    const swap = setTimeout(
+      () => setHeroShown(scene.to),
+      Math.max(0, moodSwapAt(scene.swapAt, elapsed) - FLICK_LEAD_MS - elapsed),
+    );
+    return () => clearTimeout(swap);
+  }, [statsPending, heroShown, scene, openedAt]);
 
   // 번역이 아직이면 윤슬이 말풍선으로 기다림을 알린다 (오래 걸리면 한 번 바꾼다)
   const [waitLine, setWaitLine] = useState<{
@@ -214,13 +229,18 @@ export default function AdventureResultScreen() {
 
   // 번역 장면: 쓴 한 줄이 내려앉은 뒤, 번역이 와 있는 대로 제목이 풀린다 (elapsed = 번역이 도착한 때)
   const decodeAt = (elapsed: number) => Math.max(STORY.at + STORY.decodeAfter, elapsed);
-  // 전리품은 번역이 고른다 — 번역이 먼저 왔으면 모습이 바뀐 뒤, 늦게 왔으면 번역 장면이 끝난 뒤
+  // 모습이 바뀌는 순간 (elapsed = 능력치가 도착한 때, 처음부터 와 있었으면 0)
+  const swapAt = (elapsed: number) => moodSwapAt(scene.swapAt, elapsed);
+  // 전리품은 번역이 고른다 — 번역이 먼저 왔으면 모습이 바뀐 뒤, 늦게 왔으면 번역 장면이 끝난 뒤.
+  // 모습이 바뀌는 기록이면 능력치(=바뀌는 순간)도 기다린다 (elapsed = 번역과 능력치 중 늦게 온 때)
   const lootAt = (elapsed: number) =>
     scene.storyFirst && scene.changed
-      ? scene.swapAt + AFTER.loot
+      ? swapAt(elapsed) + AFTER.loot
       : Math.max(decodeAt(elapsed) + STORY.done, at + AFTER.loot);
-  // 얻은 것(능력치): 모습이 바뀐 뒤, 능력치가 와 있는 대로 (elapsed = 능력치가 도착한 때)
-  const gainsAt = (elapsed: number) => Math.max(at + AFTER.gains, elapsed);
+  const lootReady = !storyPending && !(scene.changed && statsPending);
+  // 얻은 것(능력치): 모습이 바뀐 뒤 (elapsed = 능력치가 도착한 때)
+  const gainsAt = (elapsed: number) =>
+    scene.changed ? swapAt(elapsed) + AFTER.gains : Math.max(at + AFTER.gains, elapsed);
   const newBadge =
     scene.fresh && !storyPending && !!adventure.titleBadge && !profile.titles.includes(adventure.titleBadge);
 
@@ -257,9 +277,8 @@ export default function AdventureResultScreen() {
 
         <View style={styles.stageWrap}>
           <Hero
-            mood={scene.to}
+            mood={heroShown}
             stageHeight={STAGE_H}
-            change={scene.playChange ? { from: scene.from, at: scene.swapAt } : undefined}
             onChanged={() =>
               AccessibilityInfo.announceForAccessibility(
                 `${HERO_MOOD_COPY[scene.to].name}. ${HERO_MOOD_COPY[scene.to].line}`,
@@ -274,7 +293,7 @@ export default function AdventureResultScreen() {
               <PixelBubble popKey={waitLine.key}>{waitLine.text}</PixelBubble>
             </View>
           ) : null}
-          {scene.fresh && !storyPending ? (
+          {scene.fresh && lootReady ? (
             <Arrived openedAt={openedAt} run={scene.run} plan={lootAt}>
               {(delay) => (
                 <LootDrop
@@ -307,7 +326,14 @@ export default function AdventureResultScreen() {
           newBadge={newBadge}
         />
 
-        <MoodShift from={scene.from} to={scene.to} play={scene.playChange} swapAt={scene.swapAt} />
+        {scene.playChange && statsPending ? (
+          // 능력치가 올 때까지 옛 모습 칩·한 줄 (윤슬 그림도 옛 모습)
+          <MoodShift from={scene.from} to={scene.from} play={false} swapAt={0} />
+        ) : (
+          <Arrived openedAt={openedAt} run={scene.playChange} plan={swapAt}>
+            {(delay) => <MoodShift from={scene.from} to={scene.to} play={scene.playChange} swapAt={delay} />}
+          </Arrived>
+        )}
 
         {!statsPending ? (
           <Arrived openedAt={openedAt} run={scene.run} plan={gainsAt}>

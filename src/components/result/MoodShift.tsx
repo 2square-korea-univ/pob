@@ -28,7 +28,8 @@ interface MoodShiftProps {
 
 /**
  * 모습 줄 (시안 .mood-was / .mood-now): 옛 모습 줄과 새 모습 줄이 한 칸을 나눠 쓴다.
- * 바뀌는 순간 옛 줄이 사라지고, 220ms 뒤 "지쳐 있음 > 개운한 회복" + 새 한 줄이 올라온다.
+ * 옛 줄은 윤슬이 깜박이는 동안(바뀌기 전 220ms) 사라지고, 바뀌는 순간 "지쳐 있음 > 개운한 회복" + 새 한 줄이
+ * 올라온다 — 윤슬 그림과 같은 순간에 바뀐다.
  */
 export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
   const changed = from !== to;
