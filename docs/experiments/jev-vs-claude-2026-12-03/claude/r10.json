@@ -1,0 +1,258 @@
+{
+  "record": {
+    "id": "r10",
+    "category": "취미(대회)",
+    "rawText": "동네 배드민턴 대회 나갔다가 1회전에서 탈락함. 그래도 재밌었다",
+    "source": "new",
+    "expected": [
+      "health",
+      "emotion",
+      "will"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n동네 배드민턴 대회 나갔다가 1회전에서 탈락함. 그래도 재밌었다\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 18625,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 19185,
+    "stop_reason": "tool_use",
+    "session_id": "623a26fb-b70a-44aa-a984-d1569e143f53",
+    "total_cost_usd": 0.041100199999999996,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1116,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1127,
+      "output_tokens_details": {
+        "thinking_tokens": 41
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1116,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1127,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1116,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1116
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1322,
+        "outputTokens": 224,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.0002442,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 200,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1127,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1116,
+        "webSearchRequests": 0,
+        "costUSD": 0.040855999999999996,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 41,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1116,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"모닥불의 광장에서 셔틀콕을 겨룬 탐험가\",\"subtitle\":\"승패보다 즐거움을 챙겨 돌아온 하루\",\"narrative\":[\"깃털 화살이 오가는 광장의 대련장에 용감히 발을 들였어요.\",\"첫 겨룸에서 상대의 기세에 밀려났지만, 당신의 라켓은 끝까지 가볍고 즐거웠습니다.\",\"결과표의 숫자보다, 땀 흘리며 웃던 그 순간이 오늘의 진짜 전리품이었어요.\",\"도전 그 자체가 이미 한 번의 멋진 모험이었습니다.\",\"내일의 모험도 당신과 함께할게요.\"],\"statDeltas\":[{\"key\":\"health\",\"label\":\"체력\",\"delta\":2,\"tone\":\"positive\"},{\"key\":\"emotion\",\"label\":\"감정\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"will\",\"label\":\"의지\",\"delta\":2,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":3,\"tone\":\"fatigue\"}],\"xpGained\":120,\"currencyGained\":140,\"loot\":[{\"key\":\"featherArrowRacket\",\"name\":\"깃털 화살의 라켓\",\"description\":\"가볍게 휘두를수록 마음이 즐거워지는 대련의 라켓.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"이기든 지든, 휘두르는 순간만큼은 온전히 당신의 것이었어요.\"},{\"key\":\"braveChallengeFlag\",\"name\":\"도전의 작은 깃발\",\"description\":\"결과와 상관없이, 링 위에 선 자에게만 주어지는 깃발.\",\"rarity\":\"epic\",\"quantity\":1,\"flavorText\":\"발을 들인 그 순간, 당신은 이미 승자였습니다.\"},{\"key\":\"joyfulSweatVial\",\"name\":\"즐거운 땀방울의 물약\",\"description\":\"힘껏 움직인 뒤에만 맺히는, 개운함이 담긴 물약.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"숨이 차오를수록 웃음도 함께 번졌어요.\"}],\"titleBadge\":\"즐겁게 도전한 자\",\"privacyWarnings\":[],\"shareCardText\":\"첫 겨룸에서 밀려났지만, 끝까지 즐거웠던 하루. 도전 그 자체가 오늘의 전리품! #하루던전 #즐겁게도전한자\"}",
+    "structured_output": {
+      "title": "모닥불의 광장에서 셔틀콕을 겨룬 탐험가",
+      "subtitle": "승패보다 즐거움을 챙겨 돌아온 하루",
+      "narrative": [
+        "깃털 화살이 오가는 광장의 대련장에 용감히 발을 들였어요.",
+        "첫 겨룸에서 상대의 기세에 밀려났지만, 당신의 라켓은 끝까지 가볍고 즐거웠습니다.",
+        "결과표의 숫자보다, 땀 흘리며 웃던 그 순간이 오늘의 진짜 전리품이었어요.",
+        "도전 그 자체가 이미 한 번의 멋진 모험이었습니다.",
+        "내일의 모험도 당신과 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "health",
+          "label": "체력",
+          "delta": 2,
+          "tone": "positive"
+        },
+        {
+          "key": "emotion",
+          "label": "감정",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 2,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 3,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 120,
+      "currencyGained": 140,
+      "loot": [
+        {
+          "key": "featherArrowRacket",
+          "name": "깃털 화살의 라켓",
+          "description": "가볍게 휘두를수록 마음이 즐거워지는 대련의 라켓.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "이기든 지든, 휘두르는 순간만큼은 온전히 당신의 것이었어요."
+        },
+        {
+          "key": "braveChallengeFlag",
+          "name": "도전의 작은 깃발",
+          "description": "결과와 상관없이, 링 위에 선 자에게만 주어지는 깃발.",
+          "rarity": "epic",
+          "quantity": 1,
+          "flavorText": "발을 들인 그 순간, 당신은 이미 승자였습니다."
+        },
+        {
+          "key": "joyfulSweatVial",
+          "name": "즐거운 땀방울의 물약",
+          "description": "힘껏 움직인 뒤에만 맺히는, 개운함이 담긴 물약.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "숨이 차오를수록 웃음도 함께 번졌어요."
+        }
+      ],
+      "titleBadge": "즐겁게 도전한 자",
+      "privacyWarnings": [],
+      "shareCardText": "첫 겨룸에서 밀려났지만, 끝까지 즐거웠던 하루. 도전 그 자체가 오늘의 전리품! #하루던전 #즐겁게도전한자"
+    },
+    "ttft_ms": 2192,
+    "type": "result",
+    "duration_ms": 18027,
+    "uuid": "d91687b0-1015-4c55-9356-593b84c11bcb",
+    "ttft_stream_ms": 1505,
+    "time_to_request_ms": 411,
+    "first_content_frame_ms": 1505,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 2,
+      "tone": "positive"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 2,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 2,
+      "tone": "gain"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 2,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "effort"
+    }
+  ]
+}

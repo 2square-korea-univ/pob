@@ -1,0 +1,258 @@
+{
+  "record": {
+    "id": "r07",
+    "category": "친구",
+    "rawText": "친구랑 카페에서 수다 떨었어요",
+    "source": "reused",
+    "expected": [
+      "social",
+      "emotion"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n친구랑 카페에서 수다 떨었어요\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 17863,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 18303,
+    "stop_reason": "tool_use",
+    "session_id": "a12e65a3-dad3-4a85-a782-e706468d7043",
+    "total_cost_usd": 0.0410941,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1095,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1136,
+      "output_tokens_details": {
+        "thinking_tokens": 29
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1095,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1136,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1095,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1095
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1301,
+        "outputTokens": 186,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.0002231,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 166,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1136,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1095,
+        "webSearchRequests": 0,
+        "costUSD": 0.040871000000000005,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 29,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1095,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"모닥불의 광장에서 마음을 나눈 동행자\",\"subtitle\":\"7일째 이어지는 기록, 오늘은 따뜻한 수다의 날\",\"narrative\":[\"모닥불의 광장 한켠, 향기로운 마나의 성배를 앞에 두고 동료 기사와 마주 앉았어요.\",\"오간 이야기들은 작지만 반짝이는 조각이 되어 서로의 마음을 데워 주었습니다.\",\"특별한 전투도, 거창한 임무도 없었지만 함께 웃는 시간만으로 마음의 곳간이 넉넉히 채워졌어요.\",\"누군가와 나누는 수다는 그 자체로 훌륭한 회복의 마법이랍니다.\",\"내일의 모험도 당신과 함께할게요.\"],\"statDeltas\":[{\"key\":\"social\",\"label\":\"사교\",\"delta\":4,\"tone\":\"positive\"},{\"key\":\"emotion\",\"label\":\"감정\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":2,\"tone\":\"neutral\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":1,\"tone\":\"fatigue\"}],\"xpGained\":90,\"currencyGained\":120,\"loot\":[{\"key\":\"friendshipShard\",\"name\":\"우정의 조각\",\"description\":\"함께 나눈 대화에서 피어난 따뜻한 결정체\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"손에 쥐면 그날의 웃음소리가 희미하게 울려 퍼져요.\"},{\"key\":\"coffeeGrail\",\"name\":\"커피의 성배\",\"description\":\"향기로운 온기로 마음을 데워 주는 성배\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"한 모금마다 수다가 더 즐거워지는 신비한 음료가 담겨 있어요.\"},{\"key\":\"chatterMelody\",\"name\":\"수다의 선율\",\"description\":\"끊이지 않고 이어진 다정한 이야기의 메아리\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"들으면 괜히 입꼬리가 올라가는, 포근한 대화의 리듬이에요.\"}],\"titleBadge\":\"마음을 나눈 동행자\",\"privacyWarnings\":[],\"shareCardText\":\"오늘은 모닥불의 광장에서 동료 기사와 마나의 성배를 나누며 수다를 떤 날. 우정의 조각을 얻었어요 ☕✨\",\"heroTheme\":\"sunset\"}",
+    "structured_output": {
+      "title": "모닥불의 광장에서 마음을 나눈 동행자",
+      "subtitle": "7일째 이어지는 기록, 오늘은 따뜻한 수다의 날",
+      "narrative": [
+        "모닥불의 광장 한켠, 향기로운 마나의 성배를 앞에 두고 동료 기사와 마주 앉았어요.",
+        "오간 이야기들은 작지만 반짝이는 조각이 되어 서로의 마음을 데워 주었습니다.",
+        "특별한 전투도, 거창한 임무도 없었지만 함께 웃는 시간만으로 마음의 곳간이 넉넉히 채워졌어요.",
+        "누군가와 나누는 수다는 그 자체로 훌륭한 회복의 마법이랍니다.",
+        "내일의 모험도 당신과 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "social",
+          "label": "사교",
+          "delta": 4,
+          "tone": "positive"
+        },
+        {
+          "key": "emotion",
+          "label": "감정",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 2,
+          "tone": "neutral"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 1,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 90,
+      "currencyGained": 120,
+      "loot": [
+        {
+          "key": "friendshipShard",
+          "name": "우정의 조각",
+          "description": "함께 나눈 대화에서 피어난 따뜻한 결정체",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "손에 쥐면 그날의 웃음소리가 희미하게 울려 퍼져요."
+        },
+        {
+          "key": "coffeeGrail",
+          "name": "커피의 성배",
+          "description": "향기로운 온기로 마음을 데워 주는 성배",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "한 모금마다 수다가 더 즐거워지는 신비한 음료가 담겨 있어요."
+        },
+        {
+          "key": "chatterMelody",
+          "name": "수다의 선율",
+          "description": "끊이지 않고 이어진 다정한 이야기의 메아리",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "들으면 괜히 입꼬리가 올라가는, 포근한 대화의 리듬이에요."
+        }
+      ],
+      "titleBadge": "마음을 나눈 동행자",
+      "privacyWarnings": [],
+      "shareCardText": "오늘은 모닥불의 광장에서 동료 기사와 마나의 성배를 나누며 수다를 떤 날. 우정의 조각을 얻었어요 ☕✨",
+      "heroTheme": "sunset"
+    },
+    "ttft_ms": 2227,
+    "type": "result",
+    "duration_ms": 17202,
+    "uuid": "df4f38f3-7648-43e5-91d1-52438e5122bc",
+    "ttft_stream_ms": 1412,
+    "time_to_request_ms": 303,
+    "first_content_frame_ms": 1412,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "social",
+      "label": "사교",
+      "delta": 4,
+      "tone": "positive"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 2,
+      "tone": "neutral"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 1,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "social",
+      "label": "사교",
+      "delta": 4,
+      "tone": "gain"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 2,
+      "tone": "gentle"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 1,
+      "tone": "effort"
+    }
+  ]
+}

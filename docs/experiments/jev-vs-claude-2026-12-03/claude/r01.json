@@ -1,0 +1,259 @@
+{
+  "record": {
+    "id": "r01",
+    "category": "운동",
+    "rawText": "퇴근하고 한강에서 5km 뛰었다. 숨차서 죽는 줄 알았는데 끝까지 완주!",
+    "source": "new",
+    "expected": [
+      "health",
+      "will",
+      "fatigue"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n퇴근하고 한강에서 5km 뛰었다. 숨차서 죽는 줄 알았는데 끝까지 완주!\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 19333,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 20079,
+    "stop_reason": "tool_use",
+    "session_id": "961a25ce-d52d-4c39-a573-a55090c203b7",
+    "total_cost_usd": 0.042776499999999995,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1124,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1191,
+      "output_tokens_details": {
+        "thinking_tokens": 42
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1124,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1191,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1124,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1124
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1330,
+        "outputTokens": 215,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.0002405,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 193,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1191,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1124,
+        "webSearchRequests": 0,
+        "costUSD": 0.042536,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 42,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1124,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"달빛 강변을 완주한 질주의 기사\",\"subtitle\":\"5km의 강변 코스를 끝까지 달려낸 하루\",\"narrative\":[\"성채의 하루 일과를 마치고, 당신은 달빛이 흐르는 강변의 긴 길 위에 섰어요.\",\"숨이 차올라 심장이 북처럼 울렸지만, 두 다리는 멈추기를 거부했습니다.\",\"포기하고 싶은 순간마다 한 걸음씩 더 내디뎌, 마침내 5리(里)의 질주를 완주해냈어요.\",\"오늘의 당신은 스스로의 한계를 조금 더 뒤로 밀어낸 진정한 질주의 기사였습니다.\",\"내일의 모험길에도 이 힘찬 발걸음이 당신과 함께할게요.\"],\"statDeltas\":[{\"key\":\"health\",\"label\":\"체력\",\"delta\":4,\"tone\":\"positive\"},{\"key\":\"will\",\"label\":\"의지\",\"delta\":5,\"tone\":\"positive\"},{\"key\":\"emotion\",\"label\":\"감정\",\"delta\":2,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":5,\"tone\":\"fatigue\"}],\"xpGained\":150,\"currencyGained\":170,\"loot\":[{\"key\":\"strengthEmber\",\"name\":\"근력의 불씨\",\"description\":\"거친 숨 속에서도 꺼지지 않은 단련의 증표\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"숨이 턱까지 차올랐을 때 오히려 더 밝게 타오른 불씨예요.\"},{\"key\":\"riverWindAnklet\",\"name\":\"강바람의 발찌\",\"description\":\"달빛 강변을 완주한 자에게만 주어지는 가벼운 발찌\",\"rarity\":\"epic\",\"quantity\":1,\"flavorText\":\"이 발찌를 찬 자의 발걸음엔 강바람의 리듬이 깃든다고 해요.\"},{\"key\":\"victoryFlag\",\"name\":\"작은 승리의 깃발\",\"description\":\"포기하지 않고 결승선을 넘은 하루의 깃발\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"크기는 작아도, 끝까지 버틴 자만이 꽂을 수 있는 깃발이에요.\"}],\"titleBadge\":\"끝까지 완주한 질주의 기사\",\"privacyWarnings\":[],\"shareCardText\":\"퇴근 후 달빛 강변 5km, 숨은 턱까지 찼지만 끝까지 완주! 오늘의 나는 질주의 기사 🏃✨ #하루던전\",\"heroTheme\":\"night\"}",
+    "structured_output": {
+      "title": "달빛 강변을 완주한 질주의 기사",
+      "subtitle": "5km의 강변 코스를 끝까지 달려낸 하루",
+      "narrative": [
+        "성채의 하루 일과를 마치고, 당신은 달빛이 흐르는 강변의 긴 길 위에 섰어요.",
+        "숨이 차올라 심장이 북처럼 울렸지만, 두 다리는 멈추기를 거부했습니다.",
+        "포기하고 싶은 순간마다 한 걸음씩 더 내디뎌, 마침내 5리(里)의 질주를 완주해냈어요.",
+        "오늘의 당신은 스스로의 한계를 조금 더 뒤로 밀어낸 진정한 질주의 기사였습니다.",
+        "내일의 모험길에도 이 힘찬 발걸음이 당신과 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "health",
+          "label": "체력",
+          "delta": 4,
+          "tone": "positive"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 5,
+          "tone": "positive"
+        },
+        {
+          "key": "emotion",
+          "label": "감정",
+          "delta": 2,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 5,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 150,
+      "currencyGained": 170,
+      "loot": [
+        {
+          "key": "strengthEmber",
+          "name": "근력의 불씨",
+          "description": "거친 숨 속에서도 꺼지지 않은 단련의 증표",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "숨이 턱까지 차올랐을 때 오히려 더 밝게 타오른 불씨예요."
+        },
+        {
+          "key": "riverWindAnklet",
+          "name": "강바람의 발찌",
+          "description": "달빛 강변을 완주한 자에게만 주어지는 가벼운 발찌",
+          "rarity": "epic",
+          "quantity": 1,
+          "flavorText": "이 발찌를 찬 자의 발걸음엔 강바람의 리듬이 깃든다고 해요."
+        },
+        {
+          "key": "victoryFlag",
+          "name": "작은 승리의 깃발",
+          "description": "포기하지 않고 결승선을 넘은 하루의 깃발",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "크기는 작아도, 끝까지 버틴 자만이 꽂을 수 있는 깃발이에요."
+        }
+      ],
+      "titleBadge": "끝까지 완주한 질주의 기사",
+      "privacyWarnings": [],
+      "shareCardText": "퇴근 후 달빛 강변 5km, 숨은 턱까지 찼지만 끝까지 완주! 오늘의 나는 질주의 기사 🏃✨ #하루던전",
+      "heroTheme": "night"
+    },
+    "ttft_ms": 2429,
+    "type": "result",
+    "duration_ms": 18772,
+    "uuid": "ea4f1224-b685-4280-aa25-293c98da3030",
+    "ttft_stream_ms": 1626,
+    "time_to_request_ms": 291,
+    "first_content_frame_ms": 1626,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 4,
+      "tone": "positive"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 5,
+      "tone": "positive"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 2,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 5,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 4,
+      "tone": "gain"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 5,
+      "tone": "gain"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 2,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 5,
+      "tone": "effort"
+    }
+  ]
+}

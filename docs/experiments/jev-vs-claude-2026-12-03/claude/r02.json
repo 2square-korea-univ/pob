@@ -1,0 +1,259 @@
+{
+  "record": {
+    "id": "r02",
+    "category": "공부",
+    "rawText": "토익 공부 3시간 했다. 리스닝은 아직도 어렵다",
+    "source": "new",
+    "expected": [
+      "intellect",
+      "will",
+      "fatigue"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n토익 공부 3시간 했다. 리스닝은 아직도 어렵다\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 18841,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 19767,
+    "stop_reason": "tool_use",
+    "session_id": "cbfb0bc8-f270-4708-b346-219b902a112e",
+    "total_cost_usd": 0.041412599999999994,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1105,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1143,
+      "output_tokens_details": {
+        "thinking_tokens": 33
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1105,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1143,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1105,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1105
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1311,
+        "outputTokens": 271,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.0002666,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 249,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1143,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1105,
+        "webSearchRequests": 0,
+        "costUSD": 0.041145999999999995,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 33,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1105,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"지혜의 서고에서 세 시간을 버틴 수험 기사\",\"subtitle\":\"낯선 언어의 메아리와 마주한 하루\",\"narrative\":[\"지혜의 서고에 자리를 잡고, 당신은 세 시간 동안 낡은 고대어 두루마리를 펼쳤어요.\",\"귀를 기울여도 쉬이 열리지 않는 '소리의 문'은 여전히 까다로웠지만, 당신은 등을 돌리지 않았습니다.\",\"어려운 구절 앞에서 물러나지 않은 것, 그 자체가 오늘의 가장 큰 전진이었어요.\",\"들리지 않던 메아리도 매일의 수련 속에서 조금씩 형태를 갖춰갈 거예요.\",\"내일의 서고에서도 당신의 깃펜 곁에 함께 있을게요.\"],\"statDeltas\":[{\"key\":\"intellect\",\"label\":\"지성\",\"delta\":4,\"tone\":\"positive\"},{\"key\":\"will\",\"label\":\"의지\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":1,\"tone\":\"neutral\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":3,\"tone\":\"fatigue\"}],\"xpGained\":120,\"currencyGained\":140,\"loot\":[{\"key\":\"wisdomQuill\",\"name\":\"지혜의 깃펜\",\"description\":\"오래 앉아 수련한 자에게 깃드는 집중의 깃펜\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"세 시간의 고요함이 깃펜 끝에 은은한 빛으로 남았어요.\"},{\"key\":\"echoShell\",\"name\":\"메아리의 소라고둥\",\"description\":\"아직 다 들리지 않는 소리의 문을 두드린 증표\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"귀에 대면 언젠가 또렷해질 먼 언어의 속삭임이 맴돌아요.\"},{\"key\":\"persistenceCandle\",\"name\":\"끈기의 촛불\",\"description\":\"어려움 앞에서도 꺼지지 않은 작은 불빛\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"물러나지 않은 하루마다 심지가 한 뼘씩 자라나요.\"}],\"titleBadge\":\"서고의 메아리에 맞선 자\",\"privacyWarnings\":[],\"shareCardText\":\"지혜의 서고에서 세 시간, 들리지 않는 소리의 문 앞에서도 물러나지 않았어요. 오늘도 한 걸음 전진!\",\"heroTheme\":\"dawn\"}",
+    "structured_output": {
+      "title": "지혜의 서고에서 세 시간을 버틴 수험 기사",
+      "subtitle": "낯선 언어의 메아리와 마주한 하루",
+      "narrative": [
+        "지혜의 서고에 자리를 잡고, 당신은 세 시간 동안 낡은 고대어 두루마리를 펼쳤어요.",
+        "귀를 기울여도 쉬이 열리지 않는 '소리의 문'은 여전히 까다로웠지만, 당신은 등을 돌리지 않았습니다.",
+        "어려운 구절 앞에서 물러나지 않은 것, 그 자체가 오늘의 가장 큰 전진이었어요.",
+        "들리지 않던 메아리도 매일의 수련 속에서 조금씩 형태를 갖춰갈 거예요.",
+        "내일의 서고에서도 당신의 깃펜 곁에 함께 있을게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "intellect",
+          "label": "지성",
+          "delta": 4,
+          "tone": "positive"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 1,
+          "tone": "neutral"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 3,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 120,
+      "currencyGained": 140,
+      "loot": [
+        {
+          "key": "wisdomQuill",
+          "name": "지혜의 깃펜",
+          "description": "오래 앉아 수련한 자에게 깃드는 집중의 깃펜",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "세 시간의 고요함이 깃펜 끝에 은은한 빛으로 남았어요."
+        },
+        {
+          "key": "echoShell",
+          "name": "메아리의 소라고둥",
+          "description": "아직 다 들리지 않는 소리의 문을 두드린 증표",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "귀에 대면 언젠가 또렷해질 먼 언어의 속삭임이 맴돌아요."
+        },
+        {
+          "key": "persistenceCandle",
+          "name": "끈기의 촛불",
+          "description": "어려움 앞에서도 꺼지지 않은 작은 불빛",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "물러나지 않은 하루마다 심지가 한 뼘씩 자라나요."
+        }
+      ],
+      "titleBadge": "서고의 메아리에 맞선 자",
+      "privacyWarnings": [],
+      "shareCardText": "지혜의 서고에서 세 시간, 들리지 않는 소리의 문 앞에서도 물러나지 않았어요. 오늘도 한 걸음 전진!",
+      "heroTheme": "dawn"
+    },
+    "ttft_ms": 2269,
+    "type": "result",
+    "duration_ms": 18207,
+    "uuid": "b38b9f19-f488-4e47-bd2b-34213d8b2f8f",
+    "ttft_stream_ms": 1573,
+    "time_to_request_ms": 274,
+    "first_content_frame_ms": 1573,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "intellect",
+      "label": "지성",
+      "delta": 4,
+      "tone": "positive"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 1,
+      "tone": "neutral"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "intellect",
+      "label": "지성",
+      "delta": 4,
+      "tone": "gain"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 1,
+      "tone": "gentle"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "effort"
+    }
+  ]
+}

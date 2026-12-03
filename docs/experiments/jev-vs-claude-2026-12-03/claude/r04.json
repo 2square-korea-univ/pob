@@ -1,0 +1,250 @@
+{
+  "record": {
+    "id": "r04",
+    "category": "업무(야근)",
+    "rawText": "야근하고 늦게 잤어요",
+    "source": "reused",
+    "expected": [
+      "will",
+      "fatigue"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n야근하고 늦게 잤어요\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 16781,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 17609,
+    "stop_reason": "tool_use",
+    "session_id": "2b0a6f09-d046-430c-b6f8-336810413a16",
+    "total_cost_usd": 0.0403171,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1090,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1105,
+      "output_tokens_details": {
+        "thinking_tokens": 74
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1090,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1105,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1090,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1090
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1296,
+        "outputTokens": 283,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.00027110000000000003,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 263,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1105,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1090,
+        "webSearchRequests": 0,
+        "costUSD": 0.040046,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 74,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1090,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"마감의 언덕에서 늦도록 등불을 지킨 기사\",\"subtitle\":\"깊은 밤까지 자리를 지켜낸 하루\",\"narrative\":[\"모두가 성채를 떠난 뒤에도 당신은 마감의 언덕에 홀로 남아 등불을 밝혔어요.\",\"달이 높이 떠오르는 동안에도 흔들림 없이 맡은 일을 끝까지 붙들었습니다.\",\"늦은 밤에야 달잠의 숲으로 돌아왔지만, 그 발걸음은 결코 가볍지 않았어요.\",\"충분히 애쓴 하루였으니, 오늘만큼은 스스로를 다정하게 토닥여 주세요.\",\"내일의 모험도 당신과 함께할게요.\"],\"statDeltas\":[{\"key\":\"will\",\"label\":\"의지\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":6,\"tone\":\"fatigue\"},{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":-1,\"tone\":\"neutral\"},{\"key\":\"health\",\"label\":\"체력\",\"delta\":-1,\"tone\":\"neutral\"}],\"xpGained\":110,\"currencyGained\":120,\"loot\":[{\"key\":\"lateLantern\",\"name\":\"늦은 밤의 등불\",\"description\":\"모두가 떠난 뒤에도 혼자 밝혀 둔 작고 따뜻한 등불.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"아무도 보지 않을 때에도 당신은 자리를 지켰어요. 이 불빛이 그 증거예요.\"},{\"key\":\"moonBlanket\",\"name\":\"달빛 담요\",\"description\":\"늦게 잠든 밤을 포근히 덮어 주는 담요.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"짧은 잠이라도 깊이 쉬라고, 달이 가만히 덮어 준 담요예요.\"}],\"titleBadge\":\"깊은 밤까지 등불을 지킨 자\",\"privacyWarnings\":[],\"shareCardText\":\"마감의 언덕에서 늦도록 등불을 지킨 기사 — 7일 연속 모험 기록 중! 야근으로 지친 밤도 충분히 애쓴 하루였어요.\",\"heroTheme\":\"night\"}",
+    "structured_output": {
+      "title": "마감의 언덕에서 늦도록 등불을 지킨 기사",
+      "subtitle": "깊은 밤까지 자리를 지켜낸 하루",
+      "narrative": [
+        "모두가 성채를 떠난 뒤에도 당신은 마감의 언덕에 홀로 남아 등불을 밝혔어요.",
+        "달이 높이 떠오르는 동안에도 흔들림 없이 맡은 일을 끝까지 붙들었습니다.",
+        "늦은 밤에야 달잠의 숲으로 돌아왔지만, 그 발걸음은 결코 가볍지 않았어요.",
+        "충분히 애쓴 하루였으니, 오늘만큼은 스스로를 다정하게 토닥여 주세요.",
+        "내일의 모험도 당신과 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 6,
+          "tone": "fatigue"
+        },
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": -1,
+          "tone": "neutral"
+        },
+        {
+          "key": "health",
+          "label": "체력",
+          "delta": -1,
+          "tone": "neutral"
+        }
+      ],
+      "xpGained": 110,
+      "currencyGained": 120,
+      "loot": [
+        {
+          "key": "lateLantern",
+          "name": "늦은 밤의 등불",
+          "description": "모두가 떠난 뒤에도 혼자 밝혀 둔 작고 따뜻한 등불.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "아무도 보지 않을 때에도 당신은 자리를 지켰어요. 이 불빛이 그 증거예요."
+        },
+        {
+          "key": "moonBlanket",
+          "name": "달빛 담요",
+          "description": "늦게 잠든 밤을 포근히 덮어 주는 담요.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "짧은 잠이라도 깊이 쉬라고, 달이 가만히 덮어 준 담요예요."
+        }
+      ],
+      "titleBadge": "깊은 밤까지 등불을 지킨 자",
+      "privacyWarnings": [],
+      "shareCardText": "마감의 언덕에서 늦도록 등불을 지킨 기사 — 7일 연속 모험 기록 중! 야근으로 지친 밤도 충분히 애쓴 하루였어요.",
+      "heroTheme": "night"
+    },
+    "ttft_ms": 2562,
+    "type": "result",
+    "duration_ms": 16205,
+    "uuid": "f33e0721-9374-4f3a-8cbc-ffe7eddc6af5",
+    "ttft_stream_ms": 1528,
+    "time_to_request_ms": 412,
+    "first_content_frame_ms": 1528,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 6,
+      "tone": "fatigue"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": -1,
+      "tone": "neutral"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": -1,
+      "tone": "neutral"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 5,
+      "tone": "effort"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 1,
+      "tone": "gentle"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 1,
+      "tone": "gentle"
+    }
+  ]
+}

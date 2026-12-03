@@ -1,0 +1,919 @@
+{
+  "generatedAt": "2026-12-03T11:20:22.198Z",
+  "jevModel": "typesafe/jev-1.14-20261014",
+  "agreement": {
+    "jevEn~claude": {
+      "at1_5": {
+        "records": 20,
+        "pearson": 0.776,
+        "spearman": 0.724,
+        "meanAbsDiff": 0.72,
+        "meanJaccard": 0.57,
+        "topStatAgreement": "11/20"
+      },
+      "at0_5": {
+        "records": 20,
+        "pearson": 0.776,
+        "spearman": 0.724,
+        "meanAbsDiff": 0.72,
+        "meanJaccard": 0.65,
+        "topStatAgreement": "11/20"
+      }
+    },
+    "jevKo~claude": {
+      "at1_5": {
+        "records": 17,
+        "pearson": 0.762,
+        "spearman": 0.744,
+        "meanAbsDiff": 0.75,
+        "meanJaccard": 0.6,
+        "topStatAgreement": "9/17"
+      },
+      "at0_5": {
+        "records": 17,
+        "pearson": 0.762,
+        "spearman": 0.744,
+        "meanAbsDiff": 0.75,
+        "meanJaccard": 0.68,
+        "topStatAgreement": "9/17"
+      }
+    },
+    "keyword~claude": {
+      "at1_5": {
+        "records": 20,
+        "pearson": 0.49,
+        "spearman": 0.49,
+        "meanAbsDiff": 1.04,
+        "meanJaccard": 0.5,
+        "topStatAgreement": "6/20"
+      },
+      "at0_5": {
+        "records": 20,
+        "pearson": 0.49,
+        "spearman": 0.49,
+        "meanAbsDiff": 1.04,
+        "meanJaccard": 0.5,
+        "topStatAgreement": "6/20"
+      }
+    },
+    "jevEn~keyword": {
+      "at1_5": {
+        "records": 20,
+        "pearson": 0.46,
+        "spearman": 0.496,
+        "meanAbsDiff": 0.89,
+        "meanJaccard": 0.45,
+        "topStatAgreement": "6/20"
+      },
+      "at0_5": {
+        "records": 20,
+        "pearson": 0.46,
+        "spearman": 0.496,
+        "meanAbsDiff": 0.89,
+        "meanJaccard": 0.48,
+        "topStatAgreement": "6/20"
+      }
+    },
+    "jevEn~jevKo": {
+      "at1_5": {
+        "records": 17,
+        "pearson": 0.983,
+        "spearman": 0.978,
+        "meanAbsDiff": 0.14,
+        "meanJaccard": 0.86,
+        "topStatAgreement": "17/17"
+      },
+      "at0_5": {
+        "records": 17,
+        "pearson": 0.983,
+        "spearman": 0.978,
+        "meanAbsDiff": 0.14,
+        "meanJaccard": 0.9,
+        "topStatAgreement": "17/17"
+      }
+    }
+  },
+  "expectedRecall": {
+    "keyword": {
+      "hit": 27,
+      "total": 44,
+      "rate": 0.61,
+      "misses": [
+        "r02:의지",
+        "r05:체력",
+        "r08:사교",
+        "r08:감성",
+        "r09:사교",
+        "r10:체력",
+        "r10:의지",
+        "r11:의지",
+        "r14:사교",
+        "r16:의지",
+        "r17:사교",
+        "r18:체력",
+        "r18:의지",
+        "r18:피로도",
+        "r19:감성",
+        "r19:회복",
+        "r20:행운"
+      ]
+    },
+    "claude": {
+      "hit": 43,
+      "total": 44,
+      "rate": 0.98,
+      "misses": [
+        "r11:감성"
+      ]
+    },
+    "jevEn_at1_5": {
+      "hit": 38,
+      "total": 44,
+      "rate": 0.86,
+      "misses": [
+        "r07:감성",
+        "r09:감성",
+        "r11:회복",
+        "r15:의지",
+        "r19:감성",
+        "r19:회복"
+      ]
+    },
+    "jevEn_at0_5": {
+      "hit": 44,
+      "total": 44,
+      "rate": 1,
+      "misses": []
+    },
+    "jevKo_at1_5": {
+      "hit": 31,
+      "total": 37,
+      "rate": 0.84,
+      "misses": [
+        "r07:감성",
+        "r09:감성",
+        "r10:의지",
+        "r11:회복",
+        "r19:감성",
+        "r19:회복"
+      ]
+    },
+    "jevKo_at0_5": {
+      "hit": 37,
+      "total": 37,
+      "rate": 1,
+      "misses": []
+    }
+  },
+  "latency": {
+    "jevEn": {
+      "n": 20,
+      "p50": 2943,
+      "p95": 5511,
+      "mean": 3263
+    },
+    "jevKo": {
+      "n": 17,
+      "p50": 3268,
+      "p95": 5017,
+      "mean": 3320
+    },
+    "jevAll": {
+      "n": 39,
+      "p50": 2986,
+      "p95": 5755,
+      "mean": 3328
+    },
+    "claudeWall": {
+      "n": 20,
+      "p50": 19536,
+      "p95": 21753,
+      "mean": 19369
+    },
+    "claudeApi": {
+      "n": 20,
+      "p50": 20218,
+      "p95": 22341,
+      "mean": 19909
+    },
+    "keywordMs": 0.066
+  },
+  "cost": {
+    "tregCalls": 39,
+    "tregCallsOk": 39,
+    "tregTotalMicro": 3285,
+    "tregEnMeanMicro": 72.9,
+    "tregKoMeanMicro": 98.9,
+    "claudeCliTotalUsd": 0.891,
+    "claudeCliMeanUsd": 0.045
+  },
+  "confidenceBuckets": [
+    {
+      "range": "0.0–0.5",
+      "questions": 9,
+      "meanAbsDiffVsClaude": 1.26,
+      "bigDisagreement": 1
+    },
+    {
+      "range": "0.5–0.6",
+      "questions": 6,
+      "meanAbsDiffVsClaude": 1.29,
+      "bigDisagreement": 1
+    },
+    {
+      "range": "0.6–0.7",
+      "questions": 19,
+      "meanAbsDiffVsClaude": 0.93,
+      "bigDisagreement": 1
+    },
+    {
+      "range": "0.7–0.8",
+      "questions": 26,
+      "meanAbsDiffVsClaude": 0.97,
+      "bigDisagreement": 2
+    },
+    {
+      "range": "0.8–0.9",
+      "questions": 11,
+      "meanAbsDiffVsClaude": 0.52,
+      "bigDisagreement": 0
+    },
+    {
+      "range": "0.9–1.0",
+      "questions": 89,
+      "meanAbsDiffVsClaude": 0.54,
+      "bigDisagreement": 4
+    }
+  ],
+  "routing": {
+    "en": [
+      {
+        "threshold": 0.4,
+        "minScore": 0.5,
+        "routed": 3,
+        "of": 20,
+        "routedIds": [
+          "r07",
+          "r16",
+          "r19"
+        ],
+        "keptMeanAbsDiff": 0.76,
+        "routedMeanAbsDiff": 0.52
+      },
+      {
+        "threshold": 0.5,
+        "minScore": 0.5,
+        "routed": 7,
+        "of": 20,
+        "routedIds": [
+          "r04",
+          "r07",
+          "r10",
+          "r11",
+          "r16",
+          "r18",
+          "r19"
+        ],
+        "keptMeanAbsDiff": 0.7,
+        "routedMeanAbsDiff": 0.77
+      },
+      {
+        "threshold": 0.6,
+        "minScore": 0.5,
+        "routed": 10,
+        "of": 20,
+        "routedIds": [
+          "r02",
+          "r04",
+          "r07",
+          "r08",
+          "r10",
+          "r11",
+          "r13",
+          "r16",
+          "r18",
+          "r19"
+        ],
+        "keptMeanAbsDiff": 0.7,
+        "routedMeanAbsDiff": 0.74
+      },
+      {
+        "threshold": 0.7,
+        "minScore": 0.5,
+        "routed": 18,
+        "of": 20,
+        "routedIds": [
+          "r01",
+          "r02",
+          "r03",
+          "r04",
+          "r05",
+          "r07",
+          "r08",
+          "r09",
+          "r10",
+          "r11",
+          "r13",
+          "r14",
+          "r15",
+          "r16",
+          "r17",
+          "r18",
+          "r19",
+          "r20"
+        ],
+        "keptMeanAbsDiff": 0.58,
+        "routedMeanAbsDiff": 0.74
+      }
+    ],
+    "ko": [
+      {
+        "threshold": 0.4,
+        "minScore": 0.5,
+        "routed": 4,
+        "of": 17,
+        "routedIds": [
+          "r09",
+          "r13",
+          "r16",
+          "r19"
+        ],
+        "keptMeanAbsDiff": 0.76,
+        "routedMeanAbsDiff": 0.72
+      },
+      {
+        "threshold": 0.5,
+        "minScore": 0.5,
+        "routed": 8,
+        "of": 17,
+        "routedIds": [
+          "r08",
+          "r09",
+          "r10",
+          "r11",
+          "r13",
+          "r16",
+          "r18",
+          "r19"
+        ],
+        "keptMeanAbsDiff": 0.66,
+        "routedMeanAbsDiff": 0.85
+      },
+      {
+        "threshold": 0.6,
+        "minScore": 0.5,
+        "routed": 11,
+        "of": 17,
+        "routedIds": [
+          "r01",
+          "r04",
+          "r07",
+          "r08",
+          "r09",
+          "r10",
+          "r11",
+          "r13",
+          "r16",
+          "r18",
+          "r19"
+        ],
+        "keptMeanAbsDiff": 0.69,
+        "routedMeanAbsDiff": 0.79
+      },
+      {
+        "threshold": 0.7,
+        "minScore": 0.5,
+        "routed": 14,
+        "of": 17,
+        "routedIds": [
+          "r01",
+          "r04",
+          "r05",
+          "r07",
+          "r08",
+          "r09",
+          "r10",
+          "r11",
+          "r13",
+          "r14",
+          "r16",
+          "r18",
+          "r19",
+          "r20"
+        ],
+        "keptMeanAbsDiff": 0.66,
+        "routedMeanAbsDiff": 0.77
+      }
+    ],
+    "enApplied": [
+      {
+        "threshold": 0.3,
+        "minScore": 1.5,
+        "routed": 0,
+        "of": 20,
+        "routedIds": [],
+        "keptMeanAbsDiff": 0.72,
+        "routedMeanAbsDiff": null
+      },
+      {
+        "threshold": 0.4,
+        "minScore": 1.5,
+        "routed": 1,
+        "of": 20,
+        "routedIds": [
+          "r16"
+        ],
+        "keptMeanAbsDiff": 0.74,
+        "routedMeanAbsDiff": 0.32
+      },
+      {
+        "threshold": 0.5,
+        "minScore": 1.5,
+        "routed": 6,
+        "of": 20,
+        "routedIds": [
+          "r04",
+          "r10",
+          "r11",
+          "r16",
+          "r18",
+          "r19"
+        ],
+        "keptMeanAbsDiff": 0.69,
+        "routedMeanAbsDiff": 0.79
+      },
+      {
+        "threshold": 0.6,
+        "minScore": 1.5,
+        "routed": 9,
+        "of": 20,
+        "routedIds": [
+          "r02",
+          "r04",
+          "r08",
+          "r10",
+          "r11",
+          "r13",
+          "r16",
+          "r18",
+          "r19"
+        ],
+        "keptMeanAbsDiff": 0.7,
+        "routedMeanAbsDiff": 0.75
+      }
+    ],
+    "koApplied": [
+      {
+        "threshold": 0.3,
+        "minScore": 1.5,
+        "routed": 1,
+        "of": 17,
+        "routedIds": [
+          "r16"
+        ],
+        "keptMeanAbsDiff": 0.78,
+        "routedMeanAbsDiff": 0.34
+      },
+      {
+        "threshold": 0.4,
+        "minScore": 1.5,
+        "routed": 2,
+        "of": 17,
+        "routedIds": [
+          "r13",
+          "r16"
+        ],
+        "keptMeanAbsDiff": 0.77,
+        "routedMeanAbsDiff": 0.65
+      },
+      {
+        "threshold": 0.5,
+        "minScore": 1.5,
+        "routed": 5,
+        "of": 17,
+        "routedIds": [
+          "r08",
+          "r11",
+          "r13",
+          "r16",
+          "r18"
+        ],
+        "keptMeanAbsDiff": 0.71,
+        "routedMeanAbsDiff": 0.86
+      },
+      {
+        "threshold": 0.6,
+        "minScore": 1.5,
+        "routed": 6,
+        "of": 17,
+        "routedIds": [
+          "r01",
+          "r08",
+          "r11",
+          "r13",
+          "r16",
+          "r18"
+        ],
+        "keptMeanAbsDiff": 0.72,
+        "routedMeanAbsDiff": 0.81
+      }
+    ]
+  },
+  "lowConfidence": [
+    {
+      "id": "r19",
+      "lang": "ko",
+      "stat": "recovery",
+      "score": 1.47,
+      "confidence": 0.05,
+      "claude": 2,
+      "absDiff": 0.53
+    },
+    {
+      "id": "r19",
+      "lang": "en",
+      "stat": "recovery",
+      "score": 1.14,
+      "confidence": 0.22,
+      "claude": 2,
+      "absDiff": 0.86
+    },
+    {
+      "id": "r16",
+      "lang": "ko",
+      "stat": "will",
+      "score": 3.8,
+      "confidence": 0.23,
+      "claude": 4,
+      "absDiff": 0.2
+    },
+    {
+      "id": "r16",
+      "lang": "en",
+      "stat": "will",
+      "score": 3.27,
+      "confidence": 0.31,
+      "claude": 4,
+      "absDiff": 0.73
+    },
+    {
+      "id": "r19",
+      "lang": "ko",
+      "stat": "fatigue",
+      "score": 1.06,
+      "confidence": 0.31,
+      "claude": 3,
+      "absDiff": 1.94
+    },
+    {
+      "id": "r13",
+      "lang": "ko",
+      "stat": "social",
+      "score": 1.82,
+      "confidence": 0.34,
+      "claude": 0,
+      "absDiff": 1.82
+    },
+    {
+      "id": "r16",
+      "lang": "ko",
+      "stat": "emotion",
+      "score": 1.75,
+      "confidence": 0.35,
+      "claude": 1,
+      "absDiff": 0.75
+    },
+    {
+      "id": "r07",
+      "lang": "en",
+      "stat": "recovery",
+      "score": 0.93,
+      "confidence": 0.39,
+      "claude": 2,
+      "absDiff": 1.07
+    },
+    {
+      "id": "r09",
+      "lang": "ko",
+      "stat": "emotion",
+      "score": 0.9,
+      "confidence": 0.39,
+      "claude": 2,
+      "absDiff": 1.1
+    },
+    {
+      "id": "r11",
+      "lang": "en",
+      "stat": "emotion",
+      "score": 4.1,
+      "confidence": 0.4,
+      "claude": 0,
+      "absDiff": 4.1
+    },
+    {
+      "id": "r18",
+      "lang": "en",
+      "stat": "will",
+      "score": 1.77,
+      "confidence": 0.4,
+      "claude": 3,
+      "absDiff": 1.23
+    },
+    {
+      "id": "r18",
+      "lang": "ko",
+      "stat": "will",
+      "score": 1.73,
+      "confidence": 0.4,
+      "claude": 3,
+      "absDiff": 1.27
+    },
+    {
+      "id": "r11",
+      "lang": "ko",
+      "stat": "emotion",
+      "score": 4.12,
+      "confidence": 0.41,
+      "claude": 0,
+      "absDiff": 4.12
+    },
+    {
+      "id": "r10",
+      "lang": "ko",
+      "stat": "social",
+      "score": 1.43,
+      "confidence": 0.42,
+      "claude": 0,
+      "absDiff": 1.43
+    },
+    {
+      "id": "r04",
+      "lang": "en",
+      "stat": "intellect",
+      "score": 1.79,
+      "confidence": 0.43,
+      "claude": 0,
+      "absDiff": 1.79
+    },
+    {
+      "id": "r16",
+      "lang": "ko",
+      "stat": "fatigue",
+      "score": 2.27,
+      "confidence": 0.45,
+      "claude": 3,
+      "absDiff": 0.73
+    },
+    {
+      "id": "r10",
+      "lang": "en",
+      "stat": "will",
+      "score": 1.73,
+      "confidence": 0.47,
+      "claude": 2,
+      "absDiff": 0.27
+    },
+    {
+      "id": "r16",
+      "lang": "en",
+      "stat": "emotion",
+      "score": 1.23,
+      "confidence": 0.47,
+      "claude": 1,
+      "absDiff": 0.23
+    },
+    {
+      "id": "r19",
+      "lang": "en",
+      "stat": "fatigue",
+      "score": 1.93,
+      "confidence": 0.47,
+      "claude": 3,
+      "absDiff": 1.07
+    },
+    {
+      "id": "r08",
+      "lang": "ko",
+      "stat": "emotion",
+      "score": 1.64,
+      "confidence": 0.49,
+      "claude": 4,
+      "absDiff": 2.36
+    },
+    {
+      "id": "r13",
+      "lang": "en",
+      "stat": "social",
+      "score": 1.72,
+      "confidence": 0.51,
+      "claude": 0,
+      "absDiff": 1.72
+    },
+    {
+      "id": "r08",
+      "lang": "en",
+      "stat": "emotion",
+      "score": 2.29,
+      "confidence": 0.52,
+      "claude": 4,
+      "absDiff": 1.71
+    },
+    {
+      "id": "r10",
+      "lang": "en",
+      "stat": "social",
+      "score": 2.51,
+      "confidence": 0.53,
+      "claude": 0,
+      "absDiff": 2.51
+    },
+    {
+      "id": "r16",
+      "lang": "en",
+      "stat": "fatigue",
+      "score": 2.43,
+      "confidence": 0.53,
+      "claude": 3,
+      "absDiff": 0.57
+    },
+    {
+      "id": "r11",
+      "lang": "ko",
+      "stat": "fatigue",
+      "score": 1.68,
+      "confidence": 0.55,
+      "claude": 3,
+      "absDiff": 1.32
+    },
+    {
+      "id": "r01",
+      "lang": "ko",
+      "stat": "emotion",
+      "score": 1.89,
+      "confidence": 0.57,
+      "claude": 2,
+      "absDiff": 0.11
+    },
+    {
+      "id": "r02",
+      "lang": "en",
+      "stat": "will",
+      "score": 2.44,
+      "confidence": 0.57,
+      "claude": 3,
+      "absDiff": 0.56
+    },
+    {
+      "id": "r04",
+      "lang": "en",
+      "stat": "recovery",
+      "score": 0.67,
+      "confidence": 0.57,
+      "claude": 0,
+      "absDiff": 0.67
+    },
+    {
+      "id": "r07",
+      "lang": "ko",
+      "stat": "recovery",
+      "score": 1.04,
+      "confidence": 0.57,
+      "claude": 2,
+      "absDiff": 0.96
+    },
+    {
+      "id": "r04",
+      "lang": "ko",
+      "stat": "intellect",
+      "score": 1.37,
+      "confidence": 0.59,
+      "claude": 0,
+      "absDiff": 1.37
+    },
+    {
+      "id": "r19",
+      "lang": "ko",
+      "stat": "health",
+      "score": 0.96,
+      "confidence": 0.59,
+      "claude": 0,
+      "absDiff": 0.96
+    }
+  ],
+  "enKo": {
+    "records": 17,
+    "meanConfidenceEn": 0.83,
+    "meanConfidenceKo": 0.83,
+    "perStat": [
+      {
+        "stat": "health",
+        "meanAbsDiff": 0.13
+      },
+      {
+        "stat": "intellect",
+        "meanAbsDiff": 0.13
+      },
+      {
+        "stat": "emotion",
+        "meanAbsDiff": 0.18
+      },
+      {
+        "stat": "social",
+        "meanAbsDiff": 0.12
+      },
+      {
+        "stat": "will",
+        "meanAbsDiff": 0.17
+      },
+      {
+        "stat": "recovery",
+        "meanAbsDiff": 0.09
+      },
+      {
+        "stat": "luck",
+        "meanAbsDiff": 0.02
+      },
+      {
+        "stat": "fatigue",
+        "meanAbsDiff": 0.26
+      }
+    ],
+    "bigShifts": [
+      {
+        "id": "r10",
+        "stat": "social",
+        "en": 2.5,
+        "ko": 1.4,
+        "claude": 0
+      }
+    ]
+  },
+  "repeat": [
+    {
+      "id": "r16",
+      "maxScoreDiff": 0.03,
+      "maxConfidenceDiff": 0.04
+    },
+    {
+      "id": "r19",
+      "maxScoreDiff": 0.11,
+      "maxConfidenceDiff": 0.1
+    }
+  ],
+  "claudeAnomalies": [
+    {
+      "id": "r04",
+      "stat": "fatigue",
+      "llmDelta": 6,
+      "storedDelta": 5
+    },
+    {
+      "id": "r04",
+      "stat": "recovery",
+      "llmDelta": -1,
+      "storedDelta": 1
+    },
+    {
+      "id": "r04",
+      "stat": "health",
+      "llmDelta": -1,
+      "storedDelta": 1
+    },
+    {
+      "id": "r05",
+      "stat": "fatigue",
+      "llmDelta": -3,
+      "storedDelta": 1
+    },
+    {
+      "id": "r06",
+      "stat": "recovery",
+      "llmDelta": 6,
+      "storedDelta": 5
+    },
+    {
+      "id": "r06",
+      "stat": "fatigue",
+      "llmDelta": -5,
+      "storedDelta": 1
+    },
+    {
+      "id": "r11",
+      "stat": "emotion",
+      "llmDelta": -2,
+      "storedDelta": 1
+    },
+    {
+      "id": "r12",
+      "stat": "fatigue",
+      "llmDelta": -3,
+      "storedDelta": 1
+    },
+    {
+      "id": "r20",
+      "stat": "luck",
+      "llmDelta": 6,
+      "storedDelta": 5
+    }
+  ]
+}

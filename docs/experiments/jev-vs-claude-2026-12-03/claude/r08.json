@@ -1,0 +1,258 @@
+{
+  "record": {
+    "id": "r08",
+    "category": "가족",
+    "rawText": "엄마 생신이라 오랜만에 온 가족이 모여서 저녁 먹었다",
+    "source": "new",
+    "expected": [
+      "social",
+      "emotion"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n엄마 생신이라 오랜만에 온 가족이 모여서 저녁 먹었다\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 20450,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 20825,
+    "stop_reason": "tool_use",
+    "session_id": "3a8cf5d9-84cf-40a3-8f55-baacf4bafab1",
+    "total_cost_usd": 0.044185600000000005,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1115,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1252,
+      "output_tokens_details": {
+        "thinking_tokens": 150
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1115,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1252,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1115,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1115
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1316,
+        "outputTokens": 166,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.0002146,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 144,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1252,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1115,
+        "webSearchRequests": 0,
+        "costUSD": 0.043971,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 150,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1115,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"모닥불의 광장에 모인 가문의 기사\",\"subtitle\":\"오랜만에 온 가족이 둘러앉은 따뜻한 저녁\",\"narrative\":[\"오랜만에 흩어져 있던 가문의 기사들이 모닥불의 광장으로 하나둘 모여들었어요.\",\"가장 소중한 어른의 탄생을 축하하며, 따뜻한 음식과 웃음이 식탁 위를 가득 채웠습니다.\",\"서로의 안부를 나누는 말들 사이에서 당신의 마음에도 잔잔한 온기가 번졌어요.\",\"함께한다는 것만으로 충분히 빛나는 하루였습니다.\",\"내일의 모험도 이 온기와 함께 당신 곁에 있을게요.\"],\"statDeltas\":[{\"key\":\"emotion\",\"label\":\"감정\",\"delta\":4,\"tone\":\"positive\"},{\"key\":\"social\",\"label\":\"사회성\",\"delta\":5,\"tone\":\"positive\"},{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"health\",\"label\":\"체력\",\"delta\":2,\"tone\":\"neutral\"}],\"xpGained\":130,\"currencyGained\":160,\"loot\":[{\"key\":\"familyHearthFlame\",\"name\":\"가문의 화롯불\",\"description\":\"오랜만에 모인 가족이 피워 올린, 쉽게 꺼지지 않는 따뜻한 불꽃.\",\"rarity\":\"epic\",\"quantity\":1,\"flavorText\":\"떨어져 있어도 서로를 기억하게 해주는 온기가 깃들어 있어요.\"},{\"key\":\"birthdayFeastPlatter\",\"name\":\"축하 연회의 성찬\",\"description\":\"소중한 이의 탄생을 기리며 차려진 풍성한 한 상.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"한 입마다 '함께라서 다행이야'라는 말이 스며 있습니다.\"},{\"key\":\"friendshipShard\",\"name\":\"우정의 조각\",\"description\":\"가까운 이들과 나눈 마음이 영롱하게 굳어진 결정.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"혼자가 아니라는 사실을 조용히 비춰줘요.\"}],\"titleBadge\":\"가족의 화롯불을 지킨 자\",\"privacyWarnings\":[],\"shareCardText\":\"오랜만에 가문의 기사들이 모닥불의 광장에 모였어요. 소중한 어른의 탄생을 축하한, 온기 가득한 하루였습니다. 🔥\",\"heroTheme\":\"sunset\"}",
+    "structured_output": {
+      "title": "모닥불의 광장에 모인 가문의 기사",
+      "subtitle": "오랜만에 온 가족이 둘러앉은 따뜻한 저녁",
+      "narrative": [
+        "오랜만에 흩어져 있던 가문의 기사들이 모닥불의 광장으로 하나둘 모여들었어요.",
+        "가장 소중한 어른의 탄생을 축하하며, 따뜻한 음식과 웃음이 식탁 위를 가득 채웠습니다.",
+        "서로의 안부를 나누는 말들 사이에서 당신의 마음에도 잔잔한 온기가 번졌어요.",
+        "함께한다는 것만으로 충분히 빛나는 하루였습니다.",
+        "내일의 모험도 이 온기와 함께 당신 곁에 있을게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "emotion",
+          "label": "감정",
+          "delta": 4,
+          "tone": "positive"
+        },
+        {
+          "key": "social",
+          "label": "사회성",
+          "delta": 5,
+          "tone": "positive"
+        },
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "health",
+          "label": "체력",
+          "delta": 2,
+          "tone": "neutral"
+        }
+      ],
+      "xpGained": 130,
+      "currencyGained": 160,
+      "loot": [
+        {
+          "key": "familyHearthFlame",
+          "name": "가문의 화롯불",
+          "description": "오랜만에 모인 가족이 피워 올린, 쉽게 꺼지지 않는 따뜻한 불꽃.",
+          "rarity": "epic",
+          "quantity": 1,
+          "flavorText": "떨어져 있어도 서로를 기억하게 해주는 온기가 깃들어 있어요."
+        },
+        {
+          "key": "birthdayFeastPlatter",
+          "name": "축하 연회의 성찬",
+          "description": "소중한 이의 탄생을 기리며 차려진 풍성한 한 상.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "한 입마다 '함께라서 다행이야'라는 말이 스며 있습니다."
+        },
+        {
+          "key": "friendshipShard",
+          "name": "우정의 조각",
+          "description": "가까운 이들과 나눈 마음이 영롱하게 굳어진 결정.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "혼자가 아니라는 사실을 조용히 비춰줘요."
+        }
+      ],
+      "titleBadge": "가족의 화롯불을 지킨 자",
+      "privacyWarnings": [],
+      "shareCardText": "오랜만에 가문의 기사들이 모닥불의 광장에 모였어요. 소중한 어른의 탄생을 축하한, 온기 가득한 하루였습니다. 🔥",
+      "heroTheme": "sunset"
+    },
+    "ttft_ms": 4152,
+    "type": "result",
+    "duration_ms": 19891,
+    "uuid": "de597833-e455-4a64-9f3d-4922c4bc00d1",
+    "ttft_stream_ms": 1426,
+    "time_to_request_ms": 296,
+    "first_content_frame_ms": 1426,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 4,
+      "tone": "positive"
+    },
+    {
+      "key": "social",
+      "label": "사회성",
+      "delta": 5,
+      "tone": "positive"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 2,
+      "tone": "neutral"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 4,
+      "tone": "gain"
+    },
+    {
+      "key": "social",
+      "label": "사회성",
+      "delta": 5,
+      "tone": "gain"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 2,
+      "tone": "gentle"
+    }
+  ]
+}
