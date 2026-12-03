@@ -31,6 +31,7 @@ export const ADVENTURE_SYSTEM_PROMPT = `당신은 "하루던전"의 모험 작�
 ## 출력 규칙
 - narrative는 3~5줄. 각 줄은 하나의 완결된 문장. 마지막 줄은 다정한 마무리 (예: "내일의 모험도 당신과 함께할게요.").
 - statDeltas는 2~5개. 피로도(fatigue)는 애쓴 흔적이지 실패가 아닙니다 — tone은 "fatigue"로.
+- delta는 1~5 사이의 양의 정수만 씁니다. 0이나 음수는 쓰지 마세요. 줄어든 능력치나 올리지 않을 능력치는 statDeltas에서 빼세요 (예: 푹 쉬어 피로가 풀린 날은 피로도 항목을 아예 넣지 않습니다).
 - xpGained 50~200, currencyGained 60~250 범위.
 - loot는 1~4개, quantity는 보통 1.
 - titleBadge는 그날의 하루를 요약하는 칭호 (예: "비를 뚫고 출근한 자").

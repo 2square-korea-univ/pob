@@ -1,0 +1,257 @@
+{
+  "record": {
+    "id": "r12",
+    "category": "아무것도 안 한 날",
+    "rawText": "아무것도 안 했다. 하루 종일 누워서 폰만 봄",
+    "source": "new",
+    "expected": [
+      "recovery"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n아무것도 안 했다. 하루 종일 누워서 폰만 봄\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 21660,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 21407,
+    "stop_reason": "tool_use",
+    "session_id": "5ba2429d-3b69-4c40-822a-36fe88fbeb78",
+    "total_cost_usd": 0.04508600000000001,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1107,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1294,
+      "output_tokens_details": {
+        "thinking_tokens": 134
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1107,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1294,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1107,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1107
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1310,
+        "outputTokens": 28,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.000145,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 0,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1294,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1107,
+        "webSearchRequests": 0,
+        "costUSD": 0.04494100000000001,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 134,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1107,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"달잠의 숲에서 온전히 쉰 탐험가\",\"subtitle\":\"아무것도 하지 않는 것도, 자신을 돌보는 가장 용감한 선택이에요.\",\"narrative\":[\"오늘 당신은 달잠의 숲 깊은 곳, 가장 포근한 이끼 위에 몸을 뉘였어요.\",\"손안의 작은 수정구를 들여다보며 세상의 조각들을 느긋하게 떠다녔습니다.\",\"무언가를 이뤄야 한다는 재촉의 바람도, 오늘만큼은 숲 밖에 두고 왔어요.\",\"7일째 이어진 기록의 불씨는 이렇게 쉬는 날에도 조용히 타오르고 있었습니다.\",\"충분히 쉰 당신, 내일의 모험도 당신과 함께할게요.\"],\"statDeltas\":[{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":5,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":-3,\"tone\":\"positive\"},{\"key\":\"emotion\",\"label\":\"감정\",\"delta\":1,\"tone\":\"neutral\"},{\"key\":\"will\",\"label\":\"의지\",\"delta\":1,\"tone\":\"neutral\"}],\"xpGained\":70,\"currencyGained\":90,\"loot\":[{\"key\":\"moonBlanket\",\"name\":\"달빛 담요\",\"description\":\"온몸을 포근히 감싸 하루의 긴장을 녹여주는 담요예요.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"아무것도 하지 않을 권리를 허락하는, 가장 다정한 장비.\"},{\"key\":\"stillPebble\",\"name\":\"멈춤의 조약돌\",\"description\":\"손에 쥐면 '그래도 괜찮아'라는 속삭임이 들려오는 매끄러운 돌.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"쉼의 숲에서만 주울 수 있는, 잔잔한 안도의 조각이에요.\"},{\"key\":\"driftingCrystal\",\"name\":\"유영의 수정구\",\"description\":\"들여다보면 세상의 소식들이 느릿하게 흘러가는 작은 수정구.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"손안에서 하루를 떠다니게 해준 당신만의 창문이었어요.\"}],\"titleBadge\":\"온전히 쉰 자\",\"privacyWarnings\":[],\"shareCardText\":\"오늘은 달잠의 숲에서 온전히 쉬어간 날. 아무것도 안 한 게 아니라, 나를 충전한 거예요. (7일 연속 기록 중!)\",\"heroTheme\":\"forest\"}",
+    "structured_output": {
+      "title": "달잠의 숲에서 온전히 쉰 탐험가",
+      "subtitle": "아무것도 하지 않는 것도, 자신을 돌보는 가장 용감한 선택이에요.",
+      "narrative": [
+        "오늘 당신은 달잠의 숲 깊은 곳, 가장 포근한 이끼 위에 몸을 뉘였어요.",
+        "손안의 작은 수정구를 들여다보며 세상의 조각들을 느긋하게 떠다녔습니다.",
+        "무언가를 이뤄야 한다는 재촉의 바람도, 오늘만큼은 숲 밖에 두고 왔어요.",
+        "7일째 이어진 기록의 불씨는 이렇게 쉬는 날에도 조용히 타오르고 있었습니다.",
+        "충분히 쉰 당신, 내일의 모험도 당신과 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 5,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": -3,
+          "tone": "positive"
+        },
+        {
+          "key": "emotion",
+          "label": "감정",
+          "delta": 1,
+          "tone": "neutral"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 1,
+          "tone": "neutral"
+        }
+      ],
+      "xpGained": 70,
+      "currencyGained": 90,
+      "loot": [
+        {
+          "key": "moonBlanket",
+          "name": "달빛 담요",
+          "description": "온몸을 포근히 감싸 하루의 긴장을 녹여주는 담요예요.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "아무것도 하지 않을 권리를 허락하는, 가장 다정한 장비."
+        },
+        {
+          "key": "stillPebble",
+          "name": "멈춤의 조약돌",
+          "description": "손에 쥐면 '그래도 괜찮아'라는 속삭임이 들려오는 매끄러운 돌.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "쉼의 숲에서만 주울 수 있는, 잔잔한 안도의 조각이에요."
+        },
+        {
+          "key": "driftingCrystal",
+          "name": "유영의 수정구",
+          "description": "들여다보면 세상의 소식들이 느릿하게 흘러가는 작은 수정구.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "손안에서 하루를 떠다니게 해준 당신만의 창문이었어요."
+        }
+      ],
+      "titleBadge": "온전히 쉰 자",
+      "privacyWarnings": [],
+      "shareCardText": "오늘은 달잠의 숲에서 온전히 쉬어간 날. 아무것도 안 한 게 아니라, 나를 충전한 거예요. (7일 연속 기록 중!)",
+      "heroTheme": "forest"
+    },
+    "ttft_ms": 4050,
+    "type": "result",
+    "duration_ms": 21120,
+    "uuid": "be9cd632-1482-46e2-994c-d4e4e9e589d6",
+    "ttft_stream_ms": 1833,
+    "time_to_request_ms": 410,
+    "first_content_frame_ms": 1833,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 5,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": -3,
+      "tone": "positive"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 1,
+      "tone": "neutral"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 1,
+      "tone": "neutral"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 5,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 1,
+      "tone": "gain"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 1,
+      "tone": "gentle"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 1,
+      "tone": "gentle"
+    }
+  ]
+}

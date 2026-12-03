@@ -1,0 +1,277 @@
+{
+  "record": {
+    "id": "r11",
+    "category": "감정적인 날",
+    "rawText": "면접 떨어졌다는 연락 받고 화장실에서 좀 울었다. 그래도 저녁은 챙겨 먹음",
+    "source": "new",
+    "expected": [
+      "emotion",
+      "will",
+      "recovery"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n면접 떨어졌다는 연락 받고 화장실에서 좀 울었다. 그래도 저녁은 챙겨 먹음\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 21304,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 22243,
+    "stop_reason": "tool_use",
+    "session_id": "f2b77dae-90a4-4102-a4c7-93c0f87d92a1",
+    "total_cost_usd": 0.046473600000000004,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1129,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1336,
+      "output_tokens_details": {
+        "thinking_tokens": 63
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1129,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1336,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1129,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1129
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1331,
+        "outputTokens": 259,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.0002626,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 238,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1336,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1129,
+        "webSearchRequests": 0,
+        "costUSD": 0.046211,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 63,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1129,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"마감의 용에게 한 번 물러난 기사\",\"subtitle\":\"그래도 저녁상을 차려낸, 조용한 회복의 하루\",\"narrative\":[\"오래 준비해온 관문에서, 오늘은 문이 닫혔다는 전갈을 받았어요.\",\"성채의 조용한 구석에서 잠시 눈물을 흘렸지만, 그건 그만큼 진심으로 걸어왔다는 증표였습니다.\",\"무너질 것 같은 순간에도 당신은 스스로를 위한 저녁상을 차려, 모닥불에 작은 온기를 되찾았어요.\",\"오늘의 당신은 실패한 게 아니라, 자신을 돌보는 법을 아는 단단한 모험가였습니다.\",\"이 밤은 쉬어도 괜찮아요. 내일의 모험도 당신과 함께할게요.\"],\"statDeltas\":[{\"key\":\"emotion\",\"label\":\"마음\",\"delta\":-2,\"tone\":\"neutral\"},{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"will\",\"label\":\"의지\",\"delta\":2,\"tone\":\"positive\"},{\"key\":\"health\",\"label\":\"체력\",\"delta\":1,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":3,\"tone\":\"fatigue\"}],\"xpGained\":120,\"currencyGained\":130,\"loot\":[{\"key\":\"gimbapScroll\",\"name\":\"저녁상의 회복 두루마리\",\"description\":\"힘든 날에도 스스로를 먹이는 자에게 주어지는, 따뜻한 온기의 두루마리.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"무너진 날에도 한 끼를 챙긴 당신에게. 이건 생존이 아니라, 자신을 향한 다정함이에요.\"},{\"key\":\"tearPearl\",\"name\":\"마음을 씻어낸 이슬 진주\",\"description\":\"조용히 흘린 눈물이 응어리를 씻어내고 남긴 맑은 진주.\",\"rarity\":\"epic\",\"quantity\":1,\"flavorText\":\"울 수 있다는 건 아직 진심이 살아있다는 뜻. 이 진주는 약함이 아니라 깊이의 증표예요.\"},{\"key\":\"resilienceEmber\",\"name\":\"다시 일어설 불씨\",\"description\":\"한 번 물러난 자리에서도 꺼지지 않고 남은 작은 불씨.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"오늘의 문은 닫혔어도 길은 하나가 아니에요. 이 불씨는 당신이 아직 걷고 있다는 증거랍니다.\"}],\"titleBadge\":\"무너진 날에도 저녁상을 차린 자\",\"privacyWarnings\":[],\"shareCardText\":\"오늘은 관문의 문이 닫힌 날. 잠시 눈물을 흘렸지만, 스스로를 위한 저녁상을 차려낸 조용한 회복의 하루였어요. 회복도 성장입니다. 🌙\",\"heroTheme\":\"night\"}",
+    "structured_output": {
+      "title": "마감의 용에게 한 번 물러난 기사",
+      "subtitle": "그래도 저녁상을 차려낸, 조용한 회복의 하루",
+      "narrative": [
+        "오래 준비해온 관문에서, 오늘은 문이 닫혔다는 전갈을 받았어요.",
+        "성채의 조용한 구석에서 잠시 눈물을 흘렸지만, 그건 그만큼 진심으로 걸어왔다는 증표였습니다.",
+        "무너질 것 같은 순간에도 당신은 스스로를 위한 저녁상을 차려, 모닥불에 작은 온기를 되찾았어요.",
+        "오늘의 당신은 실패한 게 아니라, 자신을 돌보는 법을 아는 단단한 모험가였습니다.",
+        "이 밤은 쉬어도 괜찮아요. 내일의 모험도 당신과 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "emotion",
+          "label": "마음",
+          "delta": -2,
+          "tone": "neutral"
+        },
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 2,
+          "tone": "positive"
+        },
+        {
+          "key": "health",
+          "label": "체력",
+          "delta": 1,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 3,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 120,
+      "currencyGained": 130,
+      "loot": [
+        {
+          "key": "gimbapScroll",
+          "name": "저녁상의 회복 두루마리",
+          "description": "힘든 날에도 스스로를 먹이는 자에게 주어지는, 따뜻한 온기의 두루마리.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "무너진 날에도 한 끼를 챙긴 당신에게. 이건 생존이 아니라, 자신을 향한 다정함이에요."
+        },
+        {
+          "key": "tearPearl",
+          "name": "마음을 씻어낸 이슬 진주",
+          "description": "조용히 흘린 눈물이 응어리를 씻어내고 남긴 맑은 진주.",
+          "rarity": "epic",
+          "quantity": 1,
+          "flavorText": "울 수 있다는 건 아직 진심이 살아있다는 뜻. 이 진주는 약함이 아니라 깊이의 증표예요."
+        },
+        {
+          "key": "resilienceEmber",
+          "name": "다시 일어설 불씨",
+          "description": "한 번 물러난 자리에서도 꺼지지 않고 남은 작은 불씨.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "오늘의 문은 닫혔어도 길은 하나가 아니에요. 이 불씨는 당신이 아직 걷고 있다는 증거랍니다."
+        }
+      ],
+      "titleBadge": "무너진 날에도 저녁상을 차린 자",
+      "privacyWarnings": [],
+      "shareCardText": "오늘은 관문의 문이 닫힌 날. 잠시 눈물을 흘렸지만, 스스로를 위한 저녁상을 차려낸 조용한 회복의 하루였어요. 회복도 성장입니다. 🌙",
+      "heroTheme": "night"
+    },
+    "ttft_ms": 2951,
+    "type": "result",
+    "duration_ms": 20664,
+    "uuid": "44da0578-1e60-430c-9590-5d1404a021c6",
+    "ttft_stream_ms": 1615,
+    "time_to_request_ms": 315,
+    "first_content_frame_ms": 1616,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "emotion",
+      "label": "마음",
+      "delta": -2,
+      "tone": "neutral"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 2,
+      "tone": "positive"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 1,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "emotion",
+      "label": "마음",
+      "delta": 1,
+      "tone": "gentle"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 2,
+      "tone": "gain"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 1,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "effort"
+    }
+  ]
+}

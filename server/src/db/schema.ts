@@ -90,8 +90,14 @@ export const adventures = sqliteTable(
     privacyWarningsJson: text('privacy_warnings_json').notNull().default('[]'),
     shareCardText: text('share_card_text').notNull(),
     heroTheme: text('hero_theme').notNull().default('dawn'),
-    /** 어떤 프로바이더가 생성했는지 (mock | claude) */
+    /** 어떤 프로바이더가 생성했는지 (mock | claude | local) */
     generatedBy: text('generated_by').notNull().default('mock'),
+    /**
+     * 능력치를 누가 정했는지 (StatDecisionRecord): jev인지, 넘겼다면 이유, Jev 점수·확신도·단계확률.
+     * 실제 기록으로 문턱(1.5 / 0.4)을 다시 정할 자료다. 서버 내부용이라 API로 내보내지 않는다.
+     * 이 컬럼이 생기기 전 모험은 null.
+     */
+    statDecisionJson: text('stat_decision_json'),
     isSaved: integer('is_saved', { mode: 'boolean' }).notNull().default(false),
     isShared: integer('is_shared', { mode: 'boolean' }).notNull().default(false),
     createdAt: createdAt(),

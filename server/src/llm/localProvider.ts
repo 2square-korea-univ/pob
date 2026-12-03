@@ -24,7 +24,7 @@ export const LOCAL_JSON_FORMAT_INSTRUCTIONS = `
   "title": "문자열 (모험 제목, 40자 이내)",
   "subtitle": "문자열 (부제)",
   "narrative": ["문장1", "문장2", "문장3"],
-  "statDeltas": [{"key": "health|intellect|emotion|social|will|recovery|luck|fatigue 중 하나", "label": "한국어 스탯 이름", "delta": 1, "tone": "positive|neutral|fatigue 중 하나"}],
+  "statDeltas": [{"key": "health|intellect|emotion|social|will|recovery|luck|fatigue 중 하나", "label": "한국어 스탯 이름", "delta": 2, "tone": "positive|neutral|fatigue 중 하나"}],
   "xpGained": 120,
   "currencyGained": 150,
   "loot": [{"key": "영문 camelCase", "name": "전리품 이름", "description": "설명", "rarity": "common|rare|epic|legendary 중 하나", "quantity": 1, "flavorText": "플레이버 텍스트"}],
@@ -33,6 +33,7 @@ export const LOCAL_JSON_FORMAT_INSTRUCTIONS = `
   "shareCardText": "공유 카드용 요약 문자열",
   "heroTheme": "rain|sunset|forest|night|dawn 중 하나"
 }
+statDeltas의 delta는 1~5 정수만 쓰세요. 0이나 음수는 쓰지 말고, 올리지 않을 능력치는 항목을 빼세요.
 민감정보가 없으면 privacyWarnings는 빈 배열 []로 두세요.
 모든 문자열 값은 한국어(한글)와 기본 문장부호로만 작성하세요. 한자·일본어 가나·중국어 표현을 절대 섞지 마세요 (예: "夕暮れ", "的一部分" 금지).
 JSON 객체 하나만 출력하세요. 마크다운 코드펜스, 설명, 사고 과정을 출력하지 마세요.`;

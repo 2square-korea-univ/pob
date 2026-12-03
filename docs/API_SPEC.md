@@ -63,6 +63,16 @@
 - LLM 호출이 실패해도(`claude`/`local` 공통) `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 자동 폴백해 API 응답 자체는 항상 정상적으로 내려간다.
 - 응답의 `generatedBy`는 선택된 프로바이더 이름(`mock` | `claude` | `local`)이다. 폴백이 발생해도 기본 프로바이더 이름이 유지된다.
 
+### 능력치 결정 (Jev)
+
+- 기록 한 건의 능력치 증감(`statDeltas`)은 TypeSafe의 결정 모델 **Jev**가 정한다(`server/src/llm/jev/`). 제목·서사·칭호·전리품은 위 프로바이더가 그대로 쓴다. 두 호출은 동시에 나간다.
+- 경로는 `JEV_PROVIDER`(`treg` | `openrouter` | `off`, 기본 `treg`)로 고른다. `treg`는 Treg 경유(`TREG_TOKEN`), `openrouter`는 OpenRouter Decisions API 직접 호출(`OPENROUTER_API_KEY`, Treg 수수료가 없어 더 쌈). 고른 경로의 키가 없으면 자동으로 꺼진다. 모델은 `JEV_MODEL`(기본 `typesafe/jev-1.14`). 기록당 비용은 약 $0.0001, 지연은 Treg 경유 p50 약 3초다.
+- 질문은 영어, 기록 원문은 한국어 그대로 `& < >`만 이스케이프해 `<user_log>`에 넣는다. 능력치 8개를 각각 0~5단계 `score` 질문으로 묻는다(문구는 `docs/experiments/jev-vs-claude-2026-12-03.md`의 영어판과 같다).
+- 규칙: 점수 1.5 이상인 능력치만 반올림한 단계(1~5)만큼 올린다. 최대 5개, 2개 미만이면 0.5 이상에서 점수 큰 순서로 채운다. 피로도는 tone `fatigue`(`effort`)다.
+- **넘김(폴백)**: 호출 실패, 10초 초과, 응답 검증 실패(`model`이 `typesafe/jev-`로 시작, 8문항 모두 `score` 답, 점수 0~5, 확신도 0~1), 올릴 능력치(점수 1.5 이상) 중 확신도 0.4 미만이 하나라도 있음, 0.5 이상인 능력치가 하나도 없음 → 프로바이더가 쓴 `statDeltas`를 쓴다(mock이면 키워드 엔진 값).
+- 어느 쪽으로 정했는지와 넘김 이유, Jev 점수·확신도·단계별 확률, 모델, 지연, 비용은 `adventures.stat_decision_json`에 저장한다(서버 내부용, API로 내보내지 않음). 문턱(1.5 / 0.4)을 실제 기록으로 다시 정할 자료다.
+- 프로바이더 값이든 Jev 값이든 서버는 delta 1 미만(0·음수)을 버리고 5 초과는 5로 자른다(`outputToAdventureResult()`). 능력치는 오르기만 한다.
+
 ## 엔드포인트
 
 ### `GET /health`
@@ -160,7 +170,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 동작:
 1. entry 확보(로드 또는 신규 생성) → `detectPrivacyWarnings(rawText)`(서버가 유일한 판정 주체)
-2. `provider.generate(...)` 호출(mock 또는 claude, 아래 "LLM 프로바이더" 섹션 참고)
+2. `provider.generate(...)`(mock / claude / local)와 능력치 결정기(Jev)를 동시에 호출. 능력치는 Jev 값을 쓰고, Jev가 넘기면 프로바이더 값을 쓴다(위 "능력치 결정 (Jev)" 참고)
 3. 출력 검증 후 `adventures` 테이블에 **`isSaved=false, isShared=false`**로 저장 — 아직 확정 안 된 예시 상태
 4. **보상(XP/재화/스탯/인벤토리)은 이 시점에는 적용되지 않는다.** 응답의 `profileDelta`/`inventoryDelta`는 저장/공유 시 반영될 값의 예상치(projection)일 뿐이다.
 
@@ -181,9 +191,11 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
   "profileDelta": { "xpGained": 139, "currencyGained": 160 },
   "inventoryDelta": [{ "itemId": "wet-cloak", "name": "젖은 망토", "quantityAdded": 1 }],
   "privacyWarnings": [],
-  "generatedBy": "mock"
+  "generatedBy": "mock",
+  "statsDecidedBy": "jev"
 }
 ```
+`statsDecidedBy`는 능력치를 Jev가 정했으면 `jev`, 프로바이더 값으로 넘겼으면(Jev 꺼짐 포함) `fallback`이다. 넘김 이유와 점수는 응답에 싣지 않고 서버에만 저장한다.
 
 ### `GET /adventures`
 인증: 필요. 본인 것 중 **`isSaved=true` 또는 `isShared=true`**만 반환(생성만 하고 버려진 임시 결과는 제외). `date desc, createdAt desc` 정렬.

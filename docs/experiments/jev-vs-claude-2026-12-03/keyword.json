@@ -1,0 +1,644 @@
+[
+  {
+    "record": {
+      "id": "r01",
+      "category": "운동",
+      "rawText": "퇴근하고 한강에서 5km 뛰었다. 숨차서 죽는 줄 알았는데 끝까지 완주!",
+      "source": "new",
+      "expected": [
+        "health",
+        "will",
+        "fatigue"
+      ]
+    },
+    "elapsedMs": 0.5760830000000041,
+    "statDeltas": [
+      {
+        "key": "health",
+        "label": "체력",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "will",
+        "label": "의지",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "fatigue",
+        "label": "피로도",
+        "delta": 1,
+        "tone": "effort"
+      }
+    ],
+    "title": "바람의 다리를 건넌 견습 기사"
+  },
+  {
+    "record": {
+      "id": "r02",
+      "category": "공부",
+      "rawText": "토익 공부 3시간 했다. 리스닝은 아직도 어렵다",
+      "source": "new",
+      "expected": [
+        "intellect",
+        "will",
+        "fatigue"
+      ]
+    },
+    "elapsedMs": 0.38758299999999934,
+    "statDeltas": [
+      {
+        "key": "intellect",
+        "label": "지성",
+        "delta": 2,
+        "tone": "gain"
+      },
+      {
+        "key": "fatigue",
+        "label": "피로도",
+        "delta": 1,
+        "tone": "effort"
+      }
+    ],
+    "title": "지혜의 서고를 거닌 서기"
+  },
+  {
+    "record": {
+      "id": "r03",
+      "category": "업무",
+      "rawText": "분기 보고서 마감이라 하루 종일 엑셀만 봤다. 겨우 제출함",
+      "source": "new",
+      "expected": [
+        "intellect",
+        "will",
+        "fatigue"
+      ]
+    },
+    "elapsedMs": 0.040542000000002076,
+    "statDeltas": [
+      {
+        "key": "intellect",
+        "label": "지성",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "will",
+        "label": "의지",
+        "delta": 2,
+        "tone": "gain"
+      },
+      {
+        "key": "fatigue",
+        "label": "피로도",
+        "delta": 4,
+        "tone": "effort"
+      }
+    ],
+    "title": "마감의 언덕을 넘어선 서기"
+  },
+  {
+    "record": {
+      "id": "r04",
+      "category": "업무(야근)",
+      "rawText": "야근하고 늦게 잤어요",
+      "source": "reused",
+      "expected": [
+        "will",
+        "fatigue"
+      ]
+    },
+    "elapsedMs": 0.03379200000000537,
+    "statDeltas": [
+      {
+        "key": "intellect",
+        "label": "지성",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "will",
+        "label": "의지",
+        "delta": 2,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      },
+      {
+        "key": "fatigue",
+        "label": "피로도",
+        "delta": 2,
+        "tone": "effort"
+      }
+    ],
+    "title": "마감의 언덕을 넘어선 서기"
+  },
+  {
+    "record": {
+      "id": "r05",
+      "category": "휴식",
+      "rawText": "오늘은 그냥 푹 쉬고 산책했어요",
+      "source": "reused",
+      "expected": [
+        "recovery",
+        "health"
+      ]
+    },
+    "elapsedMs": 0.017208000000003665,
+    "statDeltas": [
+      {
+        "key": "emotion",
+        "label": "감성",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      }
+    ],
+    "title": "바람의 다리를 건넌 조용한 모험가"
+  },
+  {
+    "record": {
+      "id": "r06",
+      "category": "수면",
+      "rawText": "주말이라 알람 끄고 12시간 잤다",
+      "source": "new",
+      "expected": [
+        "recovery"
+      ]
+    },
+    "elapsedMs": 0.012792000000004577,
+    "statDeltas": [
+      {
+        "key": "emotion",
+        "label": "감성",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      }
+    ],
+    "title": "고요한 초원을 거닌 조용한 모험가"
+  },
+  {
+    "record": {
+      "id": "r07",
+      "category": "친구",
+      "rawText": "친구랑 카페에서 수다 떨었어요",
+      "source": "reused",
+      "expected": [
+        "social",
+        "emotion"
+      ]
+    },
+    "elapsedMs": 0.042084000000002675,
+    "statDeltas": [
+      {
+        "key": "emotion",
+        "label": "감성",
+        "delta": 2,
+        "tone": "gain"
+      },
+      {
+        "key": "social",
+        "label": "사교",
+        "delta": 2,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      }
+    ],
+    "title": "모닥불의 광장을 거닌 길동무"
+  },
+  {
+    "record": {
+      "id": "r08",
+      "category": "가족",
+      "rawText": "엄마 생신이라 오랜만에 온 가족이 모여서 저녁 먹었다",
+      "source": "new",
+      "expected": [
+        "social",
+        "emotion"
+      ]
+    },
+    "elapsedMs": 0.019666999999998325,
+    "statDeltas": [
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      }
+    ],
+    "title": "작은 별의 마을을 지나온 조용한 모험가"
+  },
+  {
+    "record": {
+      "id": "r09",
+      "category": "취미(모임)",
+      "rawText": "보드게임 동호회 정모에 처음 나가서 모르는 사람들이랑 4시간 놀았다",
+      "source": "new",
+      "expected": [
+        "social",
+        "emotion"
+      ]
+    },
+    "elapsedMs": 0.02795799999999815,
+    "statDeltas": [
+      {
+        "key": "emotion",
+        "label": "감성",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      }
+    ],
+    "title": "바람의 다리를 건넌 조용한 모험가"
+  },
+  {
+    "record": {
+      "id": "r10",
+      "category": "취미(대회)",
+      "rawText": "동네 배드민턴 대회 나갔다가 1회전에서 탈락함. 그래도 재밌었다",
+      "source": "new",
+      "expected": [
+        "health",
+        "emotion",
+        "will"
+      ]
+    },
+    "elapsedMs": 0.021416999999999575,
+    "statDeltas": [
+      {
+        "key": "emotion",
+        "label": "감성",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      }
+    ],
+    "title": "작은 별의 마을을 지나온 조용한 모험가"
+  },
+  {
+    "record": {
+      "id": "r11",
+      "category": "감정적인 날",
+      "rawText": "면접 떨어졌다는 연락 받고 화장실에서 좀 울었다. 그래도 저녁은 챙겨 먹음",
+      "source": "new",
+      "expected": [
+        "emotion",
+        "will",
+        "recovery"
+      ]
+    },
+    "elapsedMs": 0.02258399999999483,
+    "statDeltas": [
+      {
+        "key": "emotion",
+        "label": "감성",
+        "delta": 2,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 2,
+        "tone": "gentle"
+      }
+    ],
+    "title": "바람의 다리를 건넌 조용한 모험가"
+  },
+  {
+    "record": {
+      "id": "r12",
+      "category": "아무것도 안 한 날",
+      "rawText": "아무것도 안 했다. 하루 종일 누워서 폰만 봄",
+      "source": "new",
+      "expected": [
+        "recovery"
+      ]
+    },
+    "elapsedMs": 0.012500000000002842,
+    "statDeltas": [
+      {
+        "key": "emotion",
+        "label": "감성",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 2,
+        "tone": "gentle"
+      }
+    ],
+    "title": "달잠의 숲을 거닌 여행자"
+  },
+  {
+    "record": {
+      "id": "r13",
+      "category": "여러 활동(문서 대표 예시)",
+      "rawText": "비 맞으면서 출근하고 회의 3개, 저녁엔 헬스장 갔어요",
+      "source": "reused",
+      "expected": [
+        "health",
+        "will",
+        "fatigue"
+      ]
+    },
+    "elapsedMs": 0.024292000000002645,
+    "statDeltas": [
+      {
+        "key": "health",
+        "label": "체력",
+        "delta": 2,
+        "tone": "gain"
+      },
+      {
+        "key": "will",
+        "label": "의지",
+        "delta": 3,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      },
+      {
+        "key": "fatigue",
+        "label": "피로도",
+        "delta": 4,
+        "tone": "effort"
+      }
+    ],
+    "title": "비의 성채를 통과한 견습 기사"
+  },
+  {
+    "record": {
+      "id": "r14",
+      "category": "여러 활동",
+      "rawText": "아침엔 요가, 오후엔 도서관에서 책 읽고, 저녁엔 동생이랑 떡볶이 먹었다",
+      "source": "new",
+      "expected": [
+        "health",
+        "intellect",
+        "social"
+      ]
+    },
+    "elapsedMs": 0.01445799999999764,
+    "statDeltas": [
+      {
+        "key": "health",
+        "label": "체력",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "intellect",
+        "label": "지성",
+        "delta": 2,
+        "tone": "gain"
+      },
+      {
+        "key": "will",
+        "label": "의지",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      },
+      {
+        "key": "fatigue",
+        "label": "피로도",
+        "delta": 2,
+        "tone": "effort"
+      }
+    ],
+    "title": "단련의 산맥을 오른 수련자"
+  },
+  {
+    "record": {
+      "id": "r15",
+      "category": "아주 짧은 한 줄",
+      "rawText": "출근함",
+      "source": "new",
+      "expected": [
+        "will"
+      ]
+    },
+    "elapsedMs": 0.006374999999998465,
+    "statDeltas": [
+      {
+        "key": "health",
+        "label": "체력",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "will",
+        "label": "의지",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "fatigue",
+        "label": "피로도",
+        "delta": 1,
+        "tone": "effort"
+      }
+    ],
+    "title": "작은 별의 마을을 지나온 견습 기사"
+  },
+  {
+    "record": {
+      "id": "r16",
+      "category": "아주 짧은 한 줄",
+      "rawText": "버텼다.",
+      "source": "new",
+      "expected": [
+        "will"
+      ]
+    },
+    "elapsedMs": 0.007457999999999743,
+    "statDeltas": [
+      {
+        "key": "emotion",
+        "label": "감성",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      }
+    ],
+    "title": "고요한 초원을 거닌 조용한 모험가"
+  },
+  {
+    "record": {
+      "id": "r17",
+      "category": "음성 받아쓰기",
+      "rawText": "오늘아침에 일어나서 출근하는데 지하철이 너무막혀서 지각할뻔햇고 점심은 국밥먹엇고 오후에 팀장님이랑 면담햇는데 생각보다 괜찬았음",
+      "source": "new",
+      "expected": [
+        "will",
+        "social"
+      ]
+    },
+    "elapsedMs": 0.025249999999999773,
+    "statDeltas": [
+      {
+        "key": "health",
+        "label": "체력",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "will",
+        "label": "의지",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      },
+      {
+        "key": "fatigue",
+        "label": "피로도",
+        "delta": 1,
+        "tone": "effort"
+      }
+    ],
+    "title": "바람의 다리를 건넌 견습 기사"
+  },
+  {
+    "record": {
+      "id": "r18",
+      "category": "신조어·줄임말",
+      "rawText": "오운완 하체 조지고 단백질 쉐이크까지 ㄹㅇ 뿌듯",
+      "source": "new",
+      "expected": [
+        "health",
+        "will",
+        "fatigue"
+      ]
+    },
+    "elapsedMs": 0.007625000000004434,
+    "statDeltas": [
+      {
+        "key": "emotion",
+        "label": "감성",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      }
+    ],
+    "title": "바람의 다리를 건넌 조용한 모험가"
+  },
+  {
+    "record": {
+      "id": "r19",
+      "category": "신조어·줄임말",
+      "rawText": "퇴근하고 넷플 정주행하다 새벽 3시 ㅋㅋ 갓생은 내일부터",
+      "source": "new",
+      "expected": [
+        "emotion",
+        "recovery"
+      ]
+    },
+    "elapsedMs": 0.007499999999993179,
+    "statDeltas": [
+      {
+        "key": "health",
+        "label": "체력",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "will",
+        "label": "의지",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "fatigue",
+        "label": "피로도",
+        "delta": 1,
+        "tone": "effort"
+      }
+    ],
+    "title": "고요한 초원을 거닌 견습 기사"
+  },
+  {
+    "record": {
+      "id": "r20",
+      "category": "행운(줄임말)",
+      "rawText": "길 가다 만 원 주움 ㅋㅋ 편의점 복권도 5천 원 당첨",
+      "source": "new",
+      "expected": [
+        "luck",
+        "emotion"
+      ]
+    },
+    "elapsedMs": 0.006667000000007306,
+    "statDeltas": [
+      {
+        "key": "emotion",
+        "label": "감성",
+        "delta": 1,
+        "tone": "gain"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "delta": 1,
+        "tone": "gentle"
+      }
+    ],
+    "title": "작은 별의 마을을 지나온 조용한 모험가"
+  }
+]

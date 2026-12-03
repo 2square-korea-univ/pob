@@ -1,0 +1,258 @@
+{
+  "record": {
+    "id": "r19",
+    "category": "신조어·줄임말",
+    "rawText": "퇴근하고 넷플 정주행하다 새벽 3시 ㅋㅋ 갓생은 내일부터",
+    "source": "new",
+    "expected": [
+      "emotion",
+      "recovery"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n퇴근하고 넷플 정주행하다 새벽 3시 ㅋㅋ 갓생은 내일부터\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 20807,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 21476,
+    "stop_reason": "tool_use",
+    "session_id": "f1872438-385e-489c-9457-7c3b63fccd13",
+    "total_cost_usd": 0.04536450000000001,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1118,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1297,
+      "output_tokens_details": {
+        "thinking_tokens": 56
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1118,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1297,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1118,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1118
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1325,
+        "outputTokens": 212,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.0002385,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 186,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1297,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1118,
+        "webSearchRequests": 0,
+        "costUSD": 0.045126000000000006,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 56,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1118,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"달잠의 숲에서 밤을 누린 음유 탐험가\",\"subtitle\":\"갓생은 내일로 미뤄두어도 괜찮은 밤이었어요\",\"narrative\":[\"성채에서의 하루를 마치고, 당신은 달잠의 숲 가장 포근한 모닥불 곁으로 돌아왔어요.\",\"끝없이 이어지는 '이야기의 수정구'에 빠져 장면과 장면 사이를 건너뛰며 새벽 세 시까지 모험을 즐겼습니다.\",\"'갓생은 내일부터'라는 주문을 걸어두었지만, 사실 오늘의 당신은 아무것도 증명하지 않아도 되는 밤을 스스로에게 선물한 거예요.\",\"쉼도 엄연한 모험이고, 늘어짐 속에도 회복의 마법은 조용히 흐르고 있었어요.\",\"내일의 모험도, 늦잠으로 시작해도 괜찮으니 당신과 함께할게요.\"],\"statDeltas\":[{\"key\":\"emotion\",\"label\":\"감정\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":2,\"tone\":\"positive\"},{\"key\":\"will\",\"label\":\"의지\",\"delta\":1,\"tone\":\"neutral\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":3,\"tone\":\"fatigue\"}],\"xpGained\":80,\"currencyGained\":110,\"loot\":[{\"key\":\"storyOrb\",\"name\":\"이야기의 수정구\",\"description\":\"들여다보면 수많은 모험담이 끝없이 흘러나오는 수정구예요.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"\\\"다음 한 편만 더\\\"라는 속삭임이 새벽까지 이어진답니다.\"},{\"key\":\"moonBlanket\",\"name\":\"달빛 담요\",\"description\":\"밤을 포근하게 감싸주는, 달빛으로 짠 담요입니다.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"늘어진 밤을 죄책감 없이 덮어주는 다정한 온기예요.\"},{\"key\":\"tomorrowVow\",\"name\":\"내일의 서약서\",\"description\":\"'갓생은 내일부터'라고 적힌, 몇 번이고 다시 쓸 수 있는 서약서예요.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"미뤄도 사라지지 않으니 언제든 다시 펼쳐도 괜찮아요.\"}],\"titleBadge\":\"달잠의 숲에서 밤을 누린 자\",\"privacyWarnings\":[],\"shareCardText\":\"퇴근 후 달잠의 숲에서 새벽 3시까지 이야기의 수정구에 빠진 밤. 갓생은 내일부터, 오늘은 쉼이라는 마법을 썼어요. 🌙\",\"heroTheme\":\"night\"}",
+    "structured_output": {
+      "title": "달잠의 숲에서 밤을 누린 음유 탐험가",
+      "subtitle": "갓생은 내일로 미뤄두어도 괜찮은 밤이었어요",
+      "narrative": [
+        "성채에서의 하루를 마치고, 당신은 달잠의 숲 가장 포근한 모닥불 곁으로 돌아왔어요.",
+        "끝없이 이어지는 '이야기의 수정구'에 빠져 장면과 장면 사이를 건너뛰며 새벽 세 시까지 모험을 즐겼습니다.",
+        "'갓생은 내일부터'라는 주문을 걸어두었지만, 사실 오늘의 당신은 아무것도 증명하지 않아도 되는 밤을 스스로에게 선물한 거예요.",
+        "쉼도 엄연한 모험이고, 늘어짐 속에도 회복의 마법은 조용히 흐르고 있었어요.",
+        "내일의 모험도, 늦잠으로 시작해도 괜찮으니 당신과 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "emotion",
+          "label": "감정",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 2,
+          "tone": "positive"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 1,
+          "tone": "neutral"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 3,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 80,
+      "currencyGained": 110,
+      "loot": [
+        {
+          "key": "storyOrb",
+          "name": "이야기의 수정구",
+          "description": "들여다보면 수많은 모험담이 끝없이 흘러나오는 수정구예요.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "\"다음 한 편만 더\"라는 속삭임이 새벽까지 이어진답니다."
+        },
+        {
+          "key": "moonBlanket",
+          "name": "달빛 담요",
+          "description": "밤을 포근하게 감싸주는, 달빛으로 짠 담요입니다.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "늘어진 밤을 죄책감 없이 덮어주는 다정한 온기예요."
+        },
+        {
+          "key": "tomorrowVow",
+          "name": "내일의 서약서",
+          "description": "'갓생은 내일부터'라고 적힌, 몇 번이고 다시 쓸 수 있는 서약서예요.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "미뤄도 사라지지 않으니 언제든 다시 펼쳐도 괜찮아요."
+        }
+      ],
+      "titleBadge": "달잠의 숲에서 밤을 누린 자",
+      "privacyWarnings": [],
+      "shareCardText": "퇴근 후 달잠의 숲에서 새벽 3시까지 이야기의 수정구에 빠진 밤. 갓생은 내일부터, 오늘은 쉼이라는 마법을 썼어요. 🌙",
+      "heroTheme": "night"
+    },
+    "ttft_ms": 2571,
+    "type": "result",
+    "duration_ms": 20219,
+    "uuid": "c2e135b5-cbc1-4af6-ac97-bbdf3f514bc9",
+    "ttft_stream_ms": 1465,
+    "time_to_request_ms": 291,
+    "first_content_frame_ms": 1465,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 2,
+      "tone": "positive"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 1,
+      "tone": "neutral"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 2,
+      "tone": "gain"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 1,
+      "tone": "gentle"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "effort"
+    }
+  ]
+}

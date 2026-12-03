@@ -1,0 +1,258 @@
+{
+  "record": {
+    "id": "r03",
+    "category": "업무",
+    "rawText": "분기 보고서 마감이라 하루 종일 엑셀만 봤다. 겨우 제출함",
+    "source": "new",
+    "expected": [
+      "intellect",
+      "will",
+      "fatigue"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n분기 보고서 마감이라 하루 종일 엑셀만 봤다. 겨우 제출함\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 20569,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 21436,
+    "stop_reason": "tool_use",
+    "session_id": "11ec73fc-de8d-496a-a534-b03b3c0d37d8",
+    "total_cost_usd": 0.0444364,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1116,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1259,
+      "output_tokens_details": {
+        "thinking_tokens": 51
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1116,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1259,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1116,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1116
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1319,
+        "outputTokens": 297,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.0002804,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 274,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1259,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1116,
+        "webSearchRequests": 0,
+        "costUSD": 0.044156,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 51,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1116,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"마감의 용을 길들인 서고의 탐험가\",\"subtitle\":\"숫자의 미로를 하루 종일 걸어 끝내 봉인을 완성한 날\",\"narrative\":[\"분기의 마감이 다가오는 서고에서, 당신은 끝없이 늘어선 숫자의 격자 앞에 홀로 앉았어요.\",\"눈이 흐려질 때까지 셀과 셀 사이를 오가며, 흩어진 수치들을 하나하나 제자리에 묶어냈습니다.\",\"쉽게 꺼지지 않던 마감의 용 앞에서도 당신은 자리를 뜨지 않았고, 마침내 보고서를 봉인해 제출의 문으로 올려 보냈어요.\",\"화려하지 않아도, 끝까지 버텨 끝을 맺은 하루는 그 자체로 훌륭한 승리였습니다.\",\"오늘 고생한 당신의 어깨를 토닥이며, 내일의 모험도 함께할게요.\"],\"statDeltas\":[{\"key\":\"will\",\"label\":\"의지\",\"delta\":4,\"tone\":\"positive\"},{\"key\":\"intellect\",\"label\":\"지력\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":5,\"tone\":\"fatigue\"},{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":1,\"tone\":\"neutral\"}],\"xpGained\":140,\"currencyGained\":160,\"loot\":[{\"key\":\"quarterlySeal\",\"name\":\"분기 봉인의 인장\",\"description\":\"완성된 분기 보고서를 봉인해 제출한 증표입니다.\",\"rarity\":\"epic\",\"quantity\":1,\"flavorText\":\"길고 긴 숫자의 미로 끝에 찍어 올린, 묵직한 마침표.\"},{\"key\":\"wisdomQuill\",\"name\":\"지혜의 깃펜\",\"description\":\"흩어진 수치를 정연하게 엮어낸 집중의 흔적입니다.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"셀과 셀 사이를 오가며 깨어 있던 당신의 눈빛이 깃들었어요.\"},{\"key\":\"coffeeGrail\",\"name\":\"커피의 성배\",\"description\":\"흐려지는 정신을 붙잡아 준 마나의 성배입니다.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"한 모금의 온기가 마감의 긴 밤을 버티게 했습니다.\"}],\"titleBadge\":\"마감의 용을 끝내 봉인한 자\",\"privacyWarnings\":[],\"shareCardText\":\"오늘, 숫자의 미로를 하루 종일 걸어 마감의 용을 끝내 봉인했어요. 화려하지 않아도 끝을 맺은 하루, 그게 승리였습니다. #하루던전 #마감을봉인한자\"}",
+    "structured_output": {
+      "title": "마감의 용을 길들인 서고의 탐험가",
+      "subtitle": "숫자의 미로를 하루 종일 걸어 끝내 봉인을 완성한 날",
+      "narrative": [
+        "분기의 마감이 다가오는 서고에서, 당신은 끝없이 늘어선 숫자의 격자 앞에 홀로 앉았어요.",
+        "눈이 흐려질 때까지 셀과 셀 사이를 오가며, 흩어진 수치들을 하나하나 제자리에 묶어냈습니다.",
+        "쉽게 꺼지지 않던 마감의 용 앞에서도 당신은 자리를 뜨지 않았고, 마침내 보고서를 봉인해 제출의 문으로 올려 보냈어요.",
+        "화려하지 않아도, 끝까지 버텨 끝을 맺은 하루는 그 자체로 훌륭한 승리였습니다.",
+        "오늘 고생한 당신의 어깨를 토닥이며, 내일의 모험도 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 4,
+          "tone": "positive"
+        },
+        {
+          "key": "intellect",
+          "label": "지력",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 5,
+          "tone": "fatigue"
+        },
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 1,
+          "tone": "neutral"
+        }
+      ],
+      "xpGained": 140,
+      "currencyGained": 160,
+      "loot": [
+        {
+          "key": "quarterlySeal",
+          "name": "분기 봉인의 인장",
+          "description": "완성된 분기 보고서를 봉인해 제출한 증표입니다.",
+          "rarity": "epic",
+          "quantity": 1,
+          "flavorText": "길고 긴 숫자의 미로 끝에 찍어 올린, 묵직한 마침표."
+        },
+        {
+          "key": "wisdomQuill",
+          "name": "지혜의 깃펜",
+          "description": "흩어진 수치를 정연하게 엮어낸 집중의 흔적입니다.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "셀과 셀 사이를 오가며 깨어 있던 당신의 눈빛이 깃들었어요."
+        },
+        {
+          "key": "coffeeGrail",
+          "name": "커피의 성배",
+          "description": "흐려지는 정신을 붙잡아 준 마나의 성배입니다.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "한 모금의 온기가 마감의 긴 밤을 버티게 했습니다."
+        }
+      ],
+      "titleBadge": "마감의 용을 끝내 봉인한 자",
+      "privacyWarnings": [],
+      "shareCardText": "오늘, 숫자의 미로를 하루 종일 걸어 마감의 용을 끝내 봉인했어요. 화려하지 않아도 끝을 맺은 하루, 그게 승리였습니다. #하루던전 #마감을봉인한자"
+    },
+    "ttft_ms": 2622,
+    "type": "result",
+    "duration_ms": 20010,
+    "uuid": "b13f225d-03c5-4ffe-a918-fa78be8cf167",
+    "ttft_stream_ms": 1691,
+    "time_to_request_ms": 392,
+    "first_content_frame_ms": 1692,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 4,
+      "tone": "positive"
+    },
+    {
+      "key": "intellect",
+      "label": "지력",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 5,
+      "tone": "fatigue"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 1,
+      "tone": "neutral"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 4,
+      "tone": "gain"
+    },
+    {
+      "key": "intellect",
+      "label": "지력",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 5,
+      "tone": "effort"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 1,
+      "tone": "gentle"
+    }
+  ]
+}
