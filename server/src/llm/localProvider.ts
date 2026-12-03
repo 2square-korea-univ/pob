@@ -1,4 +1,4 @@
-import { ADVENTURE_SYSTEM_PROMPT, buildUserPrompt } from './prompts/adventureGenerationPrompt.js';
+import { ADVENTURE_SYSTEM_PROMPT, LOOT_KEYS, buildUserPrompt } from './prompts/adventureGenerationPrompt.js';
 import {
   AdventureGenerationInput,
   AdventureGenerationOutput,
@@ -27,7 +27,7 @@ export const LOCAL_JSON_FORMAT_INSTRUCTIONS = `
   "statDeltas": [{"key": "health|intellect|emotion|social|will|recovery|luck|fatigue 중 하나", "label": "한국어 스탯 이름", "delta": 2, "tone": "positive|neutral|fatigue 중 하나"}],
   "xpGained": 120,
   "currencyGained": 150,
-  "loot": [{"key": "영문 camelCase", "name": "전리품 이름", "description": "설명", "rarity": "common|rare|epic|legendary 중 하나", "quantity": 1, "flavorText": "플레이버 텍스트"}],
+  "loot": [{"key": "${LOOT_KEYS.join('|')} 중 하나", "name": "전리품 이름", "description": "설명", "rarity": "common|rare|epic|legendary 중 하나", "quantity": 1, "flavorText": "플레이버 텍스트"}],
   "titleBadge": "칭호 문자열",
   "privacyWarnings": [{"type": "종류", "message": "부드러운 안내", "severity": "low|medium 중 하나"}],
   "shareCardText": "공유 카드용 요약 문자열",

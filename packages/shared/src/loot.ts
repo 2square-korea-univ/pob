@@ -130,6 +130,16 @@ export const LOOT_LIBRARY = {
 
 export type LootKey = keyof typeof LOOT_LIBRARY;
 
+/**
+ * key(`wetCloak`)나 id(`wet-cloak`) → 카탈로그 key. 카탈로그 밖이면 null.
+ * AI가 지어낸 key를 걸러내는 문지기다 — 카탈로그 밖 id는 저장 때 외래키에 걸린다.
+ */
+export function findLootKey(keyOrId: string): LootKey | null {
+  if (Object.hasOwn(LOOT_LIBRARY, keyOrId)) return keyOrId as LootKey;
+  const entry = Object.entries(LOOT_LIBRARY).find(([, item]) => item.id === keyOrId);
+  return entry ? (entry[0] as LootKey) : null;
+}
+
 /** 라이브러리에서 복사본을 꺼낸다 (상태 변이 방지). */
 export function makeLoot(key: LootKey, quantity = 1): LootItem {
   return { ...LOOT_LIBRARY[key], quantity };
