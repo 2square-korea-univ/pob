@@ -146,7 +146,7 @@ MVP 프로토타입(1단계, 전부 로컬 목/인메모리)을 실제 백엔드
 ### 수정 내역
 
 - **[major] 프로덕션 부팅 크래시** — `server/src/db/index.ts`의 마이그레이션 폴더 경로가 소스 파일 기준이라 esbuild 번들(`dist/index.js`)에서 깨졌다. 소스 기준 경로가 없으면 `process.cwd()/drizzle`로 폴백하도록 수정. `npm run build && npm run start:prod` 실부팅 + `/health` 응답으로 검증 완료.
-- **익명 계정 기본 이름 실명 제거** — `server/src/auth.ts`가 모든 신규 익명 계정에 실명('이승현')을 부여했고 이 값이 공유 시 `feed_posts.authorName`으로 공개됐다. 기본값을 '모험가'로 교체(실명은 프라이버시 원칙상 공유 콘텐츠에서 제외 대상).
+- **익명 계정 기본 이름 실명 제거** — `server/src/auth.ts`가 모든 신규 익명 계정에 개발자 실명을 부여했고 이 값이 공유 시 `feed_posts.authorName`으로 공개됐다. 기본값을 '모험가'로 교체(실명은 프라이버시 원칙상 공유 콘텐츠에서 제외 대상).
 - **`POST /auth/anonymous` body 생략 허용** — `parseBody`(`server/src/errors.ts`)가 빈 body에서 zod `.default()`가 적용되기 전에 400을 반환하던 문제 수정. 빈 body는 `undefined`로 검증해 스키마 기본값이 동작한다.
 - **프라이버시 감지기 확장** — `packages/shared/src/privacy.ts`에 유선전화(02/0[3-6]x/070)와 카드번호 형태(4-4-4-4, 15~16연속 숫자) 감지 추가. `docs/PRIVACY_AND_SAFETY.md` 감지 표에 "실제 범위" 컬럼을 추가해 MVP 정규식 계층의 한계(실명은 성+호칭 패턴만, 의료는 시설/키워드만)를 정직하게 문서화.
 - **캐릭터/가방 API 연동** — `GET /character`/`GET /inventory`가 데드 코드였고 캐릭터 화면 '최근 해금'이 항상 목 데이터였다. 화면 포커스 시 `refreshCharacter()`/`refreshInventory()`(온라인 전용, 실패 무해)로 서버 값을 반영하고, 해금 카드는 서버 `recentUnlocks` → 보유 칭호 → 목 데이터 순 폴백.
@@ -199,3 +199,21 @@ MVP 프로토타입(1단계, 전부 로컬 목/인메모리)을 실제 백엔드
 | `cd server && npm run build` → `node dist/index.js` (스크래치 DB) | ✅ `JEV_PROVIDER=off` → "능력치 결정: 꺼짐", `treg`+토큰 → "능력치 결정: Jev typesafe/jev-1.14 (Treg 경유…)", 마이그레이션으로 `stat_decision_json` 생성 |
 | `npx tsc --noEmit`, `npm run lint` (루트) | ✅ 통과 |
 | `RUN_LIVE_LLM_TESTS=true npx vitest run tests/jev.live.test.ts` (Treg 실제 호출 3번) | ✅ 대표 예시 → jev "체력+3 지성+2 사교+2 의지+2 피로도+3"(보고서 r13과 같음, 3.96초, 73µ$) / "주말이라 알람 끄고 12시간 잤다" → jev "회복+5"(피로도 0.01, 뒤집힘 없음, 3.29초, 73µ$) / "버텼다." → fallback(low_confidence, 의지 3.39·확신도 0.33, 2.20초, 72µ$). 합계 218µ$ |
+
+## 시안 F 옮기기 통합 (2026-12-04)
+
+화면 전체를 시안 F로 바꿨다: 다섯 탭(오늘·계획·광장·캐릭터·일지), 픽셀 캐릭터 윤슬과 여섯 모습 규칙(`packages/shared/src/heroMood.ts`), 기록 결과의 모습 바뀜 연출과 떨어진 전리품 줍기, 캐릭터 화면 선반 + 가방 시트, 광장(목업 카드 + 내 이야기). 계획·결정·남은 일은 `docs/design/F-port-plan.md` 6장, 시안 비교 이미지는 `docs/design/f-port/final/`.
+
+설계 결정 몇 가지:
+- **스타터 예시 기록은 모습 계산에서 뺀다** — 서버 스타터 팩이 새 계정에 심는 기록에 `activityTags: ['starter']`를 달고(`server/src/game/starter.ts`), `computeHeroMood`가 이 태그를 건너뛴다. 새 계정의 첫 모습이 남의 예시 야근 기록으로 정해지지 않게.
+- **웹 뒤로 가기와 세션 스냅숏** — expo-router(57.0.32)는 첫 방문 기록을 경로 키 없이 남겨, 그 기록으로 돌아오면 루트를 새 키로 다시 세운다(루트 레이아웃·`AppStateProvider`가 내려갔다 올라옴). `AppState`가 모듈 수준 스냅숏으로 상태를 이어 가고, 결과 화면을 고르지 않고 떠난 채로 다시 올라왔으면 나만 보기로 저장한다.
+- **줍기는 연출** — 전리품은 저장할 때 서버가 그대로 가방에 넣는다. 화면의 줍기는 보상을 바꾸지 않는다.
+
+| 확인 | 결과 |
+|------|------|
+| `npx tsc --noEmit`, `npm run lint` (루트) | ✅ 통과 |
+| `cd server && npm run typecheck` | ✅ 통과 |
+| `cd server && npm test` | ✅ 109 통과 + 4 skip(라이브) — 새 테스트: 지쳐 있음 업무 2건 기준, 스타터 기록 제외(단위 + API), 모습 이유 한 줄(`heroMoodText`) |
+| `cd server && npm run smoke` | ✅ 21/21 |
+| Expo web 390×844 @2x (mock 서버, `JEV_PROVIDER=off`) | ✅ 기록 0건 첫 화면, 지쳐 있음 → 개운한 회복, 줍기, 선반·시트, 다섯 탭, 동작 줄이기, 오프라인 뒤로 가기 |
+| iOS 시뮬레이터 (Expo Go 57.0.9, 전용 기기 만들어 쓰고 지움) | ✅ 같은 흐름 녹화 |

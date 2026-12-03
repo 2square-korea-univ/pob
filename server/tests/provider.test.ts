@@ -11,7 +11,7 @@ const CANONICAL_INPUT = {
   activityTags: [],
   date: '2026-07-02',
   locale: 'ko-KR' as const,
-  profile: { displayName: '이승현', level: 12, className: '탐험가', streakDays: 7 },
+  profile: { displayName: '모험가', level: 12, className: '탐험가', streakDays: 7 },
 };
 
 describe('MockAdventureProvider', () => {

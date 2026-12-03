@@ -64,7 +64,7 @@
 9. **서버 스타터 팩**(`server/src/game/starter.ts`): 새 익명 사용자에게 예시 기록 3개를 심어서 온라인 첫 화면이 "푹 쉬는 중"이 아니라 활기(default)로 뜬다. 기록 0개 첫 화면은 임시 DB에서 기록을 지워 확인했다. 첫인상을 푹 쉬는 중으로 하려면 스타터 기록을 빼거나 모습 계산에서 빼야 한다(서버 일이라 손대지 않음).
 10. 이 레인에서 더 안 쓰게 된 옛 것: `src/components/adventure/AdventureHeroCard`, `StatDeltaCard`, `TitleBadge`, `src/components/common/PrimaryButton`, `SectionTitle`(이 브랜치 기준 다른 사용처 없음), `previewLine`·`MOOD_CHIPS`·`EXAMPLE_ENTRY_TEXT`. 정리 단계에서.
 
-## 승현 님이 정할 것
+## 오너이 정할 것
 
 1. **닫기(×)·뒤로·밀어 닫기 = 나만 보기로 저장.** 저장·공유를 고르지 않고 결과를 떠나면 나만 보기로 저장한다(원문 기본 비공개, 한 줄만 써도 보상). 옛 앱은 저장 전 상태로 남아 일지에 경험치 없이 떠 있었다. 대안은 그 옛 동작.
 2. 이유 한 줄 규칙(다른 점 3).
