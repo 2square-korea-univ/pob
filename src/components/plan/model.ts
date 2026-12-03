@@ -1,9 +1,9 @@
 /**
- * 계획 탭 계산 — 목업 칸을 가짜 기록으로 바꿔 윤슬 모습을 미리 본다.
+ * 계획 탭 계산 — 계획 칸을 가짜 기록으로 더해 윤슬 모습을 미리 본다.
  *
- * 기준 기록 = 이번 주 월요일 전의 실제 기록(heroRecords) + 이번 주 목업(지난 요일 + 오늘 실제 줄).
- * 목업 한 주가 이번 주 기록 자리를 대신하므로, 화면에 보이는 칸과 모습 계산에 들어가는 기록이 같다.
- * 계획 API가 생기면 목업 대신 실제 기록을 넣으면 되고, 그때는 "지금 모습"이 앱의 heroMood와 같아진다.
+ * "지금 모습"은 오늘 탭과 같은 앱 heroMood다. 계획 칸을 누를 때만 실제 기록(heroRecords)에
+ * 그 칸까지의 계획을 더해 계산한다. 시간표·지난 요일 칸은 계획 API 전까지 목업이고 화면에만 보인다
+ * (모습 계산에는 넣지 않는다). 지난 칸을 누르면 그 시각까지 남긴 실제 기록으로 계산한다.
  *
  * 모습은 그림과 한 줄만 바꾼다 — 여기서 만든 가짜 기록은 경험치·능력치에 들어가지 않는다.
  */
@@ -32,16 +32,7 @@ import {
 
 // ── 말 ────────────────────────────────────────────────────
 
-export const STAT_LABEL: Record<StatKey, string> = {
-  health: '체력',
-  intellect: '지성',
-  emotion: '감성',
-  social: '사교',
-  will: '의지',
-  recovery: '회복',
-  luck: '행운',
-  fatigue: '피로도',
-};
+export { STAT_LABELS as STAT_LABEL } from '../../../packages/shared/src';
 
 export const WEEKDAY = ['월', '화', '수', '목', '금', '토', '일'] as const;
 export const WEEKDAY_FULL = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'] as const;
@@ -208,28 +199,38 @@ export interface TodayModel {
 
 interface Base {
   today: string;
-  fatigue: number;
-  /** 월요일 전 실제 기록 + 이번 주 지난 요일 목업 */
-  before: HeroRecord[];
+  /** 실제 기록 (앱 heroRecords) */
+  real: readonly HeroRecord[];
+  /** 지금 모습 (앱 heroMood) */
+  now: HeroMoodResult;
   weekStart: string;
   todayIndex: number;
 }
 
-export function makeBase(heroRecords: readonly HeroRecord[], today: string, fatigue: number): Base {
+export function makeBase(heroRecords: readonly HeroRecord[], today: string, now: HeroMoodResult): Base {
   const todayIndex = weekdayIndex(today);
-  const weekStart = shiftIsoDate(today, -todayIndex);
-  const pastWeek = pastDays(todayIndex).map((d) => eveningRecord(d.actual.rawText, shiftIsoDate(weekStart, d.i), 'week'));
-  return {
-    today,
-    fatigue,
-    before: [...heroRecords.filter((r) => r.date < weekStart), ...pastWeek],
-    weekStart,
-    todayIndex,
-  };
+  return { today, real: heroRecords, now, weekStart: shiftIsoDate(today, -todayIndex), todayIndex };
 }
 
-function mood(base: Base, records: HeroRecord[], day: string): HeroMoodResult {
-  return computeHeroMood({ records, today: day, fatigue: base.fatigue });
+function mood(records: readonly HeroRecord[], day: string): HeroMoodResult {
+  return computeHeroMood({ records, today: day });
+}
+
+/** 기록한 시각 (그날 0시부터 분). 읽을 수 없으면 null */
+function minuteOfDay(createdAt?: string): number | null {
+  if (!createdAt) return null;
+  const t = new Date(createdAt);
+  return Number.isNaN(t.getTime()) ? null : t.getHours() * 60 + t.getMinutes();
+}
+
+/** 오늘 이 시각(18시부터 분)까지 남긴 실제 기록 */
+function realUpTo(base: Base, offset: number): HeroRecord[] {
+  const limit = PLAN_DAY_START_MIN + offset;
+  return base.real.filter((r) => {
+    if (r.date !== base.today) return r.date < base.today;
+    const m = minuteOfDay(r.createdAt);
+    return m === null || m <= limit;
+  });
 }
 
 /** 오늘 실제 줄 (답한 칸 포함) */
@@ -243,18 +244,23 @@ function aheadPlans(): PlanSlot[] {
   return TODAY_PLANS.filter((p) => p.start >= NOW_OFFSET);
 }
 
+/** 오늘 남은 계획 칸을 가짜 기록으로 */
+function aheadRecords(today: string, upToStart = Infinity): HeroRecord[] {
+  return aheadPlans()
+    .filter((p) => p.start <= upToStart)
+    .map((p) => blockRecord(p, today, 'plan'));
+}
+
 /** "남은 계획대로면 내일 아침엔 활기예요" */
-function tomorrowForecast(base: Base, actualRecords: HeroRecord[]): HeroMoodResult {
-  const ahead = aheadPlans().map((p) => blockRecord(p, base.today, 'plan'));
-  return mood(base, [...base.before, ...actualRecords, ...ahead], shiftIsoDate(base.today, 1));
+function tomorrowForecast(base: Base): HeroMoodResult {
+  return mood([...base.real, ...aheadRecords(base.today)], shiftIsoDate(base.today, 1));
 }
 
 export function makeToday(base: Base, answer: AnswerKey | null): TodayModel {
   const { today } = base;
   const actuals = todayActuals(answer);
-  const actualRecords = actuals.map((a) => blockRecord(a, today, 'real'));
-  const nowResult = mood(base, [...base.before, ...actualRecords], today);
-  const morning = tomorrowForecast(base, actualRecords);
+  const nowResult = base.now;
+  const morning = tomorrowForecast(base);
 
   const now: Preview = {
     mood: nowResult.mood,
@@ -278,12 +284,11 @@ export function makeToday(base: Base, answer: AnswerKey | null): TodayModel {
     // 끝났는데 아직 답하지 않은 칸 → 지금 모습과 묻는 한 줄
     if (slot.ask && !answer) return { ...now, line: ASK.line };
 
-    // 지난 칸 → 실제로 한 칸이 끝난 시각의 모습
+    // 지난 칸 → 그 칸이 끝난 시각까지 남긴 실제 기록으로 본 모습
     if (ended(slot)) {
       const real = slot.ask ? ANSWERS[answer as AnswerKey].block : actuals.find((a) => a.id === slot.actualId);
-      if (!real) return now;
-      const upTo = actuals.filter((a) => end(a) <= end(real)).map((a) => blockRecord(a, today, 'real'));
-      const result = mood(base, [...base.before, ...upTo], today);
+      if (!real || end(real) >= NOW_OFFSET) return now;
+      const result = mood(realUpTo(base, end(real)), today);
       return {
         mood: result.mood,
         when: end(real) >= NOW_OFFSET ? '지금 모습' : `${clockLabel(end(real))} 모습`,
@@ -292,12 +297,9 @@ export function makeToday(base: Base, answer: AnswerKey | null): TodayModel {
       };
     }
 
-    // 앞으로 할 칸 → 그 칸까지 계획대로 했을 때
-    const upTo = aheadPlans()
-      .filter((p) => p.start <= slot.start)
-      .map((p) => blockRecord(p, today, 'plan'));
+    // 앞으로 할 칸 → 지금까지의 실제 기록 + 그 칸까지 계획대로 했을 때
     const day = slot.nextMorning ? shiftIsoDate(today, 1) : today;
-    const result = mood(base, [...base.before, ...actualRecords, ...upTo], day);
+    const result = mood([...base.real, ...aheadRecords(today, slot.start)], day);
     return {
       mood: result.mood,
       when: slot.nextMorning ? '내일 아침 예상' : `${clockLabel(end(slot))} 예상`,
@@ -360,21 +362,14 @@ function todayHighlight(): DayActual {
   return { act: 'run', name: run.label, icon: run.icon, tone: run.tone === 'muted' ? 'fatigue' : run.tone, rawText: run.rawText };
 }
 
-function weekForecast(
-  base: Base,
-  answer: AnswerKey | null,
-  picks: Partial<Record<number, ActKey>>,
-): HeroMoodResult {
+/** 이번 주 예상 = 실제 기록 + 오늘 남은 계획 + 남은 요일 저녁 고른 것 (지금 모습 규칙 그대로) */
+function weekForecast(base: Base, picks: Partial<Record<number, ActKey>>): HeroMoodResult {
   const lastDay = shiftIsoDate(base.weekStart, 6);
-  const todayRecords = [
-    ...todayActuals(answer).map((a) => blockRecord(a, base.today, 'real')),
-    ...aheadPlans().map((p) => blockRecord(p, base.today, 'plan')),
-  ];
-  const aheadRecords = [];
+  const evenings: HeroRecord[] = [];
   for (let i = base.todayIndex + 1; i < 7; i++) {
-    aheadRecords.push(eveningRecord(ACTS[pickFor(picks, i)].rawText, shiftIsoDate(base.weekStart, i), 'pick'));
+    evenings.push(eveningRecord(ACTS[pickFor(picks, i)].rawText, shiftIsoDate(base.weekStart, i), 'pick'));
   }
-  return mood(base, [...base.before, ...todayRecords, ...aheadRecords], lastDay);
+  return mood([...base.real, ...aheadRecords(base.today), ...evenings], lastDay);
 }
 
 /** 남은 저녁의 능력치 변화 합: 오른 것 큰 순서로 셋 + 피로도 (시안 gains()) */
@@ -396,7 +391,6 @@ function weekGains(ahead: number[], picks: Partial<Record<number, ActKey>>): Wee
 /** 예상 모습이 지쳐 있음·찌뿌둥·든든이면 한 칸만 바꾸는 제안 — 바꿔서 모습이 나아질 때만 */
 function weekTip(
   base: Base,
-  answer: AnswerKey | null,
   picks: Partial<Record<number, ActKey>>,
   ahead: number[],
   forecast: HeroMood,
@@ -412,7 +406,7 @@ function weekTip(
     if (free !== undefined) tip = { label: `${WEEKDAY_FULL[free]}에 걷기 넣기`, day: free, act: 'walk' };
   }
   if (!tip) return null;
-  const after = weekForecast(base, answer, { ...picks, [tip.day]: tip.act }).mood;
+  const after = weekForecast(base, { ...picks, [tip.day]: tip.act }).mood;
   return after === forecast ? null : tip;
 }
 
@@ -430,12 +424,7 @@ function weekRetro(base: Base, nowMood: HeroMood): string {
   return `${head}오늘 ${euro(today.name)} ${TODAY_SAY[nowMood]}!${tail}`;
 }
 
-export function makeWeek(
-  base: Base,
-  answer: AnswerKey | null,
-  picks: Partial<Record<number, ActKey>>,
-  nowMood: HeroMood,
-): WeekModel {
+export function makeWeek(base: Base, picks: Partial<Record<number, ActKey>>, nowMood: HeroMood): WeekModel {
   const past = pastDays(base.todayIndex);
   const days: WeekDay[] = WEEK_PLAN.map((_, i) => {
     const date = shiftIsoDate(base.weekStart, i);
@@ -465,7 +454,7 @@ export function makeWeek(
   });
 
   const ahead = days.filter((d) => d.state === 'ahead').map((d) => d.index);
-  const forecast = weekForecast(base, answer, picks);
+  const forecast = weekForecast(base, picks);
   const lastName = WEEKDAY_FULL[6];
   return {
     weekStart: base.weekStart,
@@ -474,7 +463,7 @@ export function makeWeek(
     forecast,
     line: `이대로면 ${lastName} 밤엔 ${FORECAST[forecast.mood]}`,
     gains: weekGains(ahead, picks),
-    tip: weekTip(base, answer, picks, ahead, forecast.mood),
+    tip: weekTip(base, picks, ahead, forecast.mood),
     retro: weekRetro(base, nowMood),
   };
 }

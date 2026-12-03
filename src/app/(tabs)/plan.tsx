@@ -10,14 +10,16 @@ import { PlanHero } from '@/components/plan/PlanHero';
 import { AskCard, RetroCard, Timeline } from '@/components/plan/TodayPlan';
 import { ActPicker, WeekCard } from '@/components/plan/WeekPlan';
 import { ACTS, ActKey, AnswerKey, ANSWERS, ASK, PLAN_NOW_MIN, PlanSlot, usePlanState, WEEK_COPY } from '@/data/planMock';
+import { computeHeroMood } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { fColors, fSpace, fType } from '@/theme/f';
 import { todayIso } from '@/utils/date';
 
 /**
  * 계획 탭 — 시안 F planner.html(오늘) / planner-week.html(이번 주).
- * 위쪽 윤슬이 고정되고, 계획 칸을 누르면 그 계획을 가짜 기록으로 더해 계산한 모습으로 미리 바뀐다.
- * 계획 API가 없어 시간표·저녁 칸은 목업(src/data/planMock.ts)이고 상태는 이 화면 안에만 있다.
+ * 위쪽 윤슬이 고정되고, 지금 모습은 오늘 탭과 같다(앱 heroMood). 계획 칸을 누르면 그 계획을
+ * 가짜 기록으로 더해 계산한 모습으로 미리 바뀐다. 계획 API가 없어 시간표·저녁 칸은 목업
+ * (src/data/planMock.ts)이고 상태는 이 화면 안에만 있다. 이번 주 예상도 지금 모습 규칙 그대로다.
  * 묻기 카드에 답해도 실제 기록(generateAdventure)은 만들지 않는다.
  *
  * 개발 때만: /plan?scope=week 로 이번 주를, &date=2026-12-03 으로 기준 날짜를 고를 수 있다 (시안 비교 스크린샷용).
@@ -26,17 +28,18 @@ export default function PlanScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ scope?: string; date?: string }>();
-  const { heroRecords, profile, showToast } = useAppState();
+  const { heroRecords, heroMood, showToast } = useAppState();
   const [state, dispatch] = usePlanState(params.scope === 'week' ? 'week' : 'today');
 
   const today = __DEV__ && params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : todayIso();
-  const fatigue = profile.stats.find((s) => s.key === 'fatigue')?.value ?? 0;
-  const base = useMemo(() => makeBase(heroRecords, today, fatigue), [heroRecords, today, fatigue]);
-  const day = useMemo(() => makeToday(base, state.answer), [base, state.answer]);
-  const week = useMemo(
-    () => makeWeek(base, state.answer, state.picks, day.now.mood),
-    [base, state.answer, state.picks, day.now.mood],
+  // 지금 모습은 오늘 탭과 같은 heroMood. 개발용 ?date=로 날짜를 바꾸면 그날 기준으로 다시 계산한다
+  const now = useMemo(
+    () => (today === todayIso() ? heroMood : computeHeroMood({ records: heroRecords, today })),
+    [heroMood, heroRecords, today],
   );
+  const base = useMemo(() => makeBase(heroRecords, today, now), [heroRecords, today, now]);
+  const day = useMemo(() => makeToday(base, state.answer), [base, state.answer]);
+  const week = useMemo(() => makeWeek(base, state.picks, day.now.mood), [base, state.picks, day.now.mood]);
 
   // ── 윤슬이 하는 말 ──
   const [say, setSay] = useState<{ text: string; key: number } | null>(null);
@@ -93,7 +96,7 @@ export default function PlanScreen() {
   // ── 이번 주 ──
   const selectedDay = state.day ?? week.ahead[0] ?? null;
   const pick = (d: number, act: ActKey) => {
-    const next = makeWeek(base, state.answer, { ...state.picks, [d]: act }, day.now.mood).forecast.mood;
+    const next = makeWeek(base, { ...state.picks, [d]: act }, day.now.mood).forecast.mood;
     dispatch({ type: 'pick', day: d, act });
     speak(next !== week.forecast.mood ? TURN_SAY[next] : ACTS[act].say);
   };
