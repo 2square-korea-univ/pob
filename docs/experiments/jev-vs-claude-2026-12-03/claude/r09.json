@@ -1,0 +1,258 @@
+{
+  "record": {
+    "id": "r09",
+    "category": "취미(모임)",
+    "rawText": "보드게임 동호회 정모에 처음 나가서 모르는 사람들이랑 4시간 놀았다",
+    "source": "new",
+    "expected": [
+      "social",
+      "emotion"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n보드게임 동호회 정모에 처음 나가서 모르는 사람들이랑 4시간 놀았다\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 20416,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 20648,
+    "stop_reason": "tool_use",
+    "session_id": "a7ebd6b8-c9e4-4bff-a17d-74b45ba2ac01",
+    "total_cost_usd": 0.044644199999999995,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1123,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1267,
+      "output_tokens_details": {
+        "thinking_tokens": 105
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1123,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1267,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1123,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1123
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1322,
+        "outputTokens": 172,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.00021820000000000002,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 145,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1267,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1123,
+        "webSearchRequests": 0,
+        "costUSD": 0.04442599999999999,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 105,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1123,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"낯선 원탁에 처음 앉은 모험가\",\"subtitle\":\"모닥불의 광장, 처음 만난 동료들과의 네 시간\",\"narrative\":[\"처음 보는 길드의 문을 두드리는 건 생각보다 큰 용기가 필요했지만, 당신은 결국 그 문턱을 넘었어요.\",\"낯선 얼굴들로 둘러싸인 원탁에서 주사위와 카드가 오가는 네 시간을, 당신은 끝까지 함께했습니다.\",\"이름도 모르던 이들과 웃고 고민하는 사이, 모닥불의 광장은 조금씩 따뜻해졌어요.\",\"새로운 인연을 향해 먼저 손을 내민 오늘의 당신은 생각보다 훨씬 용감했답니다.\",\"내일의 모험도, 이 새로운 동료들과 함께 이어질 거예요.\"],\"statDeltas\":[{\"key\":\"social\",\"label\":\"사교\",\"delta\":5,\"tone\":\"positive\"},{\"key\":\"will\",\"label\":\"의지\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"emotion\",\"label\":\"감정\",\"delta\":2,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":3,\"tone\":\"fatigue\"}],\"xpGained\":150,\"currencyGained\":180,\"loot\":[{\"key\":\"friendshipShard\",\"name\":\"우정의 조각\",\"description\":\"처음 만난 동료와 나눈 웃음에서 피어난 작은 빛\",\"rarity\":\"rare\",\"quantity\":3,\"flavorText\":\"낯선 이가 동료가 되는 순간, 이 조각들이 반짝였어요.\"},{\"key\":\"diceOfFate\",\"name\":\"인연의 주사위\",\"description\":\"굴릴 때마다 새로운 만남을 불러오는 상아빛 주사위\",\"rarity\":\"epic\",\"quantity\":1,\"flavorText\":\"어떤 눈이 나와도, 그날의 당신은 이미 승리한 셈이에요.\"},{\"key\":\"braveStepMedal\",\"name\":\"첫걸음의 작은 훈장\",\"description\":\"낯선 문을 먼저 두드린 자에게만 주어지는 증표\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"가장 어려운 건 언제나 첫 번째 문턱이었죠.\"}],\"titleBadge\":\"낯선 원탁에 용기 내어 앉은 자\",\"privacyWarnings\":[],\"shareCardText\":\"처음 가본 길드의 원탁에서 낯선 동료들과 네 시간! 용기 내어 내민 첫걸음 🎲 #하루던전 #인연의주사위\",\"heroTheme\":\"sunset\"}",
+    "structured_output": {
+      "title": "낯선 원탁에 처음 앉은 모험가",
+      "subtitle": "모닥불의 광장, 처음 만난 동료들과의 네 시간",
+      "narrative": [
+        "처음 보는 길드의 문을 두드리는 건 생각보다 큰 용기가 필요했지만, 당신은 결국 그 문턱을 넘었어요.",
+        "낯선 얼굴들로 둘러싸인 원탁에서 주사위와 카드가 오가는 네 시간을, 당신은 끝까지 함께했습니다.",
+        "이름도 모르던 이들과 웃고 고민하는 사이, 모닥불의 광장은 조금씩 따뜻해졌어요.",
+        "새로운 인연을 향해 먼저 손을 내민 오늘의 당신은 생각보다 훨씬 용감했답니다.",
+        "내일의 모험도, 이 새로운 동료들과 함께 이어질 거예요."
+      ],
+      "statDeltas": [
+        {
+          "key": "social",
+          "label": "사교",
+          "delta": 5,
+          "tone": "positive"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "emotion",
+          "label": "감정",
+          "delta": 2,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 3,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 150,
+      "currencyGained": 180,
+      "loot": [
+        {
+          "key": "friendshipShard",
+          "name": "우정의 조각",
+          "description": "처음 만난 동료와 나눈 웃음에서 피어난 작은 빛",
+          "rarity": "rare",
+          "quantity": 3,
+          "flavorText": "낯선 이가 동료가 되는 순간, 이 조각들이 반짝였어요."
+        },
+        {
+          "key": "diceOfFate",
+          "name": "인연의 주사위",
+          "description": "굴릴 때마다 새로운 만남을 불러오는 상아빛 주사위",
+          "rarity": "epic",
+          "quantity": 1,
+          "flavorText": "어떤 눈이 나와도, 그날의 당신은 이미 승리한 셈이에요."
+        },
+        {
+          "key": "braveStepMedal",
+          "name": "첫걸음의 작은 훈장",
+          "description": "낯선 문을 먼저 두드린 자에게만 주어지는 증표",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "가장 어려운 건 언제나 첫 번째 문턱이었죠."
+        }
+      ],
+      "titleBadge": "낯선 원탁에 용기 내어 앉은 자",
+      "privacyWarnings": [],
+      "shareCardText": "처음 가본 길드의 원탁에서 낯선 동료들과 네 시간! 용기 내어 내민 첫걸음 🎲 #하루던전 #인연의주사위",
+      "heroTheme": "sunset"
+    },
+    "ttft_ms": 3742,
+    "type": "result",
+    "duration_ms": 19809,
+    "uuid": "43c68874-59d2-4676-97fd-150d7d7b9db3",
+    "ttft_stream_ms": 1716,
+    "time_to_request_ms": 431,
+    "first_content_frame_ms": 1716,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "social",
+      "label": "사교",
+      "delta": 5,
+      "tone": "positive"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 2,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "social",
+      "label": "사교",
+      "delta": 5,
+      "tone": "gain"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 2,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "effort"
+    }
+  ]
+}

@@ -1,0 +1,284 @@
+import { z } from 'zod';
+
+import type { StatKey } from '../../../../packages/shared/src/index.js';
+import { STAT_LABELS } from '../../../../packages/shared/src/index.js';
+import type { AdventureGenerationInput, AdventureGenerationOutput } from '../provider.js';
+import type { JevClient, JevRoute } from './client.js';
+import { buildJevRequest, JEV_QUESTIONS_VERSION, JEV_STAT_KEYS } from './questions.js';
+
+/**
+ * 능력치 결정기 — 기록 한 건의 능력치 증감을 정한다.
+ *
+ * 제목·서사·칭호·전리품은 기존 프로바이더(claude / local / mock)가 쓰고, 능력치만 여기서 정한다.
+ * decide()는 절대 던지지 않는다. Jev로 못 정하면 statDeltas: null과 넘김 이유를 돌려주고,
+ * 호출하는 쪽은 프로바이더가 쓴 statDeltas를 쓴다 (mock이면 키워드 엔진 값).
+ */
+
+type OutputStatDelta = AdventureGenerationOutput['statDeltas'][number];
+
+/**
+ * 2026-12-03 실험 7절의 규칙. 실제 기록이 쌓이면 저장된 점수·확신도로 다시 정할 값이라
+ * 결정 기록마다 함께 남긴다.
+ * - applyMin: 이 점수 이상인 능력치만 올린다 (반올림하면 2단계 이상)
+ * - fillMin: 올린 능력치가 minStats개보다 적으면 이 점수 이상에서 큰 순서로 채운다
+ * - minConfidence: 올릴 능력치(applyMin 이상) 중 확신도가 이 값 미만인 것이 하나라도 있으면 넘긴다
+ */
+export const JEV_RULE = {
+  applyMin: 1.5,
+  fillMin: 0.5,
+  minConfidence: 0.4,
+  minStats: 2,
+  maxStats: 5,
+} as const;
+
+export const JEV_TIMEOUT_MS = 10_000;
+
+export type StatFallbackReason =
+  | 'disabled'
+  | 'call_failed'
+  | 'timeout'
+  | 'invalid_response'
+  | 'low_confidence'
+  | 'no_stats';
+
+export interface JevStatScore {
+  /** 단계 0~5의 기대값 (단계별 확률을 곱해 더한 값) */
+  score: number;
+  /** "몇 단계인지"에 대한 확신. 올릴지 말지에 대한 확신이 아니다 */
+  confidence: number;
+  /** 단계 0~5의 확률 */
+  probabilities: number[];
+}
+
+/** adventures.stat_decision_json에 저장하는 결정 기록 */
+export interface StatDecisionRecord {
+  decidedBy: 'jev' | 'fallback';
+  fallbackReason?: StatFallbackReason;
+  route?: JevRoute;
+  /** 응답이 검증되면 응답의 실제 모델(예: typesafe/jev-1.14-20261014), 아니면 요청한 모델 */
+  model?: string;
+  questions?: string;
+  rule?: typeof JEV_RULE;
+  latencyMs?: number;
+  costMicro?: number | null;
+  scores?: Record<StatKey, JevStatScore>;
+  /** low_confidence일 때 문턱에 걸린 능력치 */
+  lowConfidence?: StatKey[];
+  /** 짧은 원인. 응답 본문은 기록 원문을 되울릴 수 있어 넣지 않는다 */
+  error?: string;
+}
+
+export interface StatDecision {
+  /** null이면 프로바이더의 statDeltas를 쓴다 */
+  statDeltas: OutputStatDelta[] | null;
+  record: StatDecisionRecord;
+}
+
+export interface StatDecider {
+  decide(input: AdventureGenerationInput): Promise<StatDecision>;
+}
+
+/** Jev를 쓰지 않는 결정기 (JEV_PROVIDER=off, 키 없음, 테스트 기본값) */
+export class DisabledStatDecider implements StatDecider {
+  async decide(): Promise<StatDecision> {
+    return { statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: 'disabled' } };
+  }
+}
+
+// ── 응답 검증 ─────────────────────────────────────────────────
+
+const scoreAnswerSchema = z.object({
+  type: z.literal('score'),
+  score: z.number().min(0).max(5),
+  confidence: z.number().min(0).max(1),
+  probabilities: z.record(z.string(), z.number()).optional(),
+});
+
+const jevResponseSchema = z.object({
+  model: z.string().startsWith('typesafe/jev-'),
+  answers: z.object(
+    Object.fromEntries(JEV_STAT_KEYS.map((k) => [k, scoreAnswerSchema])) as Record<
+      StatKey,
+      typeof scoreAnswerSchema
+    >,
+  ),
+  usage: z.object({ cost: z.number().optional() }).optional(),
+});
+
+export interface ParsedJevResponse {
+  model: string;
+  scores: Record<StatKey, JevStatScore>;
+  costUsd: number | null;
+}
+
+/** 응답 검증: model이 typesafe/jev-로 시작, 8문항 모두 score 답, 점수 0~5. 실패하면 ZodError를 던진다 */
+export function parseJevResponse(raw: unknown): ParsedJevResponse {
+  const parsed = jevResponseSchema.parse(raw);
+  const scores = Object.fromEntries(
+    JEV_STAT_KEYS.map((k) => {
+      const a = parsed.answers[k];
+      const probabilities = [0, 1, 2, 3, 4, 5].map((stage) => a.probabilities?.[String(stage)] ?? 0);
+      return [k, { score: a.score, confidence: a.confidence, probabilities }];
+    }),
+  ) as Record<StatKey, JevStatScore>;
+  return { model: parsed.model, scores, costUsd: parsed.usage?.cost ?? null };
+}
+
+// ── 점수 → statDeltas ────────────────────────────────────────
+
+/** 올릴 능력치(applyMin 이상) 중 확신도가 minConfidence 미만인 것 */
+export function lowConfidenceStats(scores: Record<StatKey, JevStatScore>): StatKey[] {
+  return JEV_STAT_KEYS.filter(
+    (k) => scores[k].score >= JEV_RULE.applyMin && scores[k].confidence < JEV_RULE.minConfidence,
+  );
+}
+
+const TONE: Partial<Record<StatKey, OutputStatDelta['tone']>> = {
+  fatigue: 'fatigue', // 애쓴 흔적이지 실패가 아니다
+  recovery: 'neutral', // 키워드 엔진과 같은 잔잔한 회복 톤
+};
+
+/**
+ * 점수 1.5 이상을 반올림한 단계(1~5)만큼 올리고 최대 5개. 2개가 안 되면 0.5 이상에서 큰 순서로 채운다.
+ * 결과는 능력치 표준 순서(피로도가 마지막)로 둔다. 실험 analyze.ts의 jevToAppDeltas와 같은 규칙이다.
+ */
+export function scoresToStatDeltas(scores: Record<StatKey, JevStatScore>): OutputStatDelta[] {
+  // 안정 정렬: 점수가 같으면 표준 순서가 앞선 능력치가 먼저
+  const byScore = [...JEV_STAT_KEYS].sort((a, b) => scores[b].score - scores[a].score);
+  const picked = byScore.filter((k) => scores[k].score >= JEV_RULE.applyMin).slice(0, JEV_RULE.maxStats);
+  for (const k of byScore) {
+    if (picked.length >= JEV_RULE.minStats) break;
+    if (!picked.includes(k) && scores[k].score >= JEV_RULE.fillMin) picked.push(k);
+  }
+  return JEV_STAT_KEYS.filter((k) => picked.includes(k)).map((k) => ({
+    key: k,
+    label: STAT_LABELS[k],
+    delta: Math.min(5, Math.max(1, Math.round(scores[k].score))),
+    tone: TONE[k] ?? 'positive',
+  }));
+}
+
+// ── 결정기 ───────────────────────────────────────────────────
+
+class JevTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`Jev 응답이 ${ms}ms 안에 오지 않음`);
+  }
+}
+
+/** fetch가 signal을 무시하더라도 제한 시간에 끊는다 */
+async function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new JevTimeoutError(ms);
+      controller.abort(err);
+      reject(err);
+    }, ms);
+  });
+  try {
+    return await Promise.race([run(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof z.ZodError) {
+    return err.issues
+      .slice(0, 3)
+      .map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`)
+      .join('; ');
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+export interface JevStatDeciderOptions {
+  client: JevClient;
+  model: string;
+  timeoutMs?: number;
+  /** 넘김 로그. 테스트에서 조용히 하려고 주입한다 */
+  log?: (message: string) => void;
+}
+
+export class JevStatDecider implements StatDecider {
+  private client: JevClient;
+  private model: string;
+  private timeoutMs: number;
+  private log: (message: string) => void;
+
+  constructor(options: JevStatDeciderOptions) {
+    this.client = options.client;
+    this.model = options.model;
+    this.timeoutMs = options.timeoutMs ?? JEV_TIMEOUT_MS;
+    this.log = options.log ?? ((m) => console.warn(m));
+  }
+
+  async decide(input: AdventureGenerationInput): Promise<StatDecision> {
+    const base: StatDecisionRecord = {
+      decidedBy: 'fallback',
+      route: this.client.route,
+      model: this.model,
+      questions: JEV_QUESTIONS_VERSION,
+      rule: JEV_RULE,
+    };
+    const body = buildJevRequest(input, this.model);
+    const started = performance.now();
+    const elapsed = () => Math.round(performance.now() - started);
+
+    let http;
+    try {
+      http = await withTimeout(this.timeoutMs, (signal) => this.client.call(body, signal));
+    } catch (err) {
+      const reason = err instanceof JevTimeoutError ? 'timeout' : 'call_failed';
+      return this.fallback(reason, { ...base, latencyMs: elapsed(), error: errorMessage(err) });
+    }
+    const latencyMs = elapsed();
+    if (http.status < 200 || http.status >= 300) {
+      return this.fallback('call_failed', {
+        ...base,
+        latencyMs,
+        costMicro: http.costMicro,
+        error: `HTTP ${http.status}`,
+      });
+    }
+
+    let parsed: ParsedJevResponse;
+    try {
+      parsed = parseJevResponse(JSON.parse(http.text));
+    } catch (err) {
+      return this.fallback('invalid_response', {
+        ...base,
+        latencyMs,
+        costMicro: http.costMicro,
+        error: err instanceof SyntaxError ? '응답이 JSON이 아님' : errorMessage(err),
+      });
+    }
+
+    const record: StatDecisionRecord = {
+      ...base,
+      model: parsed.model,
+      latencyMs,
+      costMicro: http.costMicro ?? (parsed.costUsd !== null ? Math.round(parsed.costUsd * 1e6) : null),
+      scores: parsed.scores,
+    };
+    const low = lowConfidenceStats(parsed.scores);
+    if (low.length > 0) {
+      return this.fallback('low_confidence', { ...record, lowConfidence: low });
+    }
+    const statDeltas = scoresToStatDeltas(parsed.scores);
+    if (statDeltas.length === 0) {
+      // 모든 능력치가 0.5 미만. "기록한 것 자체를 보상한다" 원칙상 빈 결과는 두지 않는다
+      return this.fallback('no_stats', record);
+    }
+    return { statDeltas, record: { ...record, decidedBy: 'jev' } };
+  }
+
+  private fallback(reason: StatFallbackReason, record: StatDecisionRecord): StatDecision {
+    this.log(
+      `[jev] 능력치 결정 넘김 → 프로바이더 statDeltas: ${reason}${record.error ? ` (${record.error})` : ''}`,
+    );
+    return { statDeltas: null, record: { ...record, decidedBy: 'fallback', fallbackReason: reason } };
+  }
+}

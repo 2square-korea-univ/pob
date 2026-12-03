@@ -139,12 +139,17 @@ export function outputToAdventureResult(params: {
   date: string;
 }): AdventureResult {
   const { output, id, entryId, date } = params;
-  const statDeltas: StatDelta[] = output.statDeltas.slice(0, 6).map((d) => ({
-    key: d.key,
-    label: d.label,
-    delta: clampInt(d.delta, 1, 5),
-    tone: TONE_TO_SHARED[d.tone],
-  }));
+  // 능력치는 오르기만 한다. 1 미만(0·음수)을 1로 끌어올리면 "피로가 풀렸다(−5)"가
+  // "피로도 +1"로 뒤집히므로, 클램프 전에 버린다.
+  const statDeltas: StatDelta[] = output.statDeltas
+    .filter((d) => d.delta >= 1)
+    .slice(0, 6)
+    .map((d) => ({
+      key: d.key,
+      label: d.label,
+      delta: clampInt(d.delta, 1, 5),
+      tone: TONE_TO_SHARED[d.tone],
+    }));
   return {
     id,
     entryId,

@@ -55,9 +55,11 @@ npm run db:migrate / db:seed / db:backup
 
 `LLM_PROVIDER=local`은 로컬 OpenAI 호환 서버(mlx-lm/llama.cpp/LM Studio 등, 기본 `http://localhost:8766/v1`, `LOCAL_LLM_*` env)를 호출한다 — API 키 불필요, 과금 없음. `server/src/llm/localProvider.ts` 참고: `response_format: json_object` + 프롬프트 형식 지시 + `normalizeLocalOutput()`(enum 이탈·문자열 숫자 복구) + zod 검증으로 소형 모델의 출력 흔들림에 대응한다. 로컬 라이브 테스트는 `RUN_LOCAL_LLM_TESTS=true npm test`로만 실행된다(기본 skip, 로컬 서버 필요, 과금 없음).
 
-**라이브 LLM 테스트 금지 규칙**: `RUN_LIVE_LLM_TESTS`는 기본 `false`다. 일반 `npm test`는 mock 프로바이더만 사용하며 절대 과금하지 않는다. 이 값을 임의로 `true`로 바꾸거나 실제 `ANTHROPIC_API_KEY`로 테스트를 돌리지 말 것 — 사용자가 명시적으로 요청했을 때만 예외로 한다.
+**능력치 결정은 Jev**: 기록 한 건의 능력치 증감(`statDeltas`)은 TypeSafe의 결정 모델 Jev가 정한다(`server/src/llm/jev/`, 2026-12-03 결정, 그림자 운영 없이 바로 적용). 제목·서사·칭호·전리품은 위 프로바이더가 쓰고, 두 호출은 동시에 나간다. 경로는 `JEV_PROVIDER=treg|openrouter|off`(기본 `treg`, `TREG_TOKEN`/`OPENROUTER_API_KEY` 없으면 자동 꺼짐). 호출 실패·10초 초과·응답 검증 실패·확신도 0.4 미만이면 프로바이더의 statDeltas로 넘기고, 결정 내역(점수·확신도·넘김 이유)은 `adventures.stat_decision_json`에 저장한다. 질문 문구(`server/src/llm/jev/questions.ts`)를 바꾸면 `docs/experiments/jev-vs-claude-2026-12-03.md`의 실험을 다시 돌려 문턱(1.5 / 0.4)을 확인할 것.
 
-**왜 서버가 LLM 키를 소유하는가**: `ANTHROPIC_API_KEY`가 클라이언트 번들(`EXPO_PUBLIC_*`)에 들어가면 누구나 추출해 과금을 유발할 수 있으므로, 키는 항상 서버 환경변수에만 존재하고 모바일은 서버 API만 호출한다.
+**라이브 LLM 테스트 금지 규칙**: `RUN_LIVE_LLM_TESTS`는 기본 `false`다. 일반 `npm test`는 mock 프로바이더만 사용하며 절대 과금하지 않는다. 이 값을 임의로 `true`로 바꾸거나 실제 `ANTHROPIC_API_KEY`·`TREG_TOKEN`으로 테스트를 돌리지 말 것 — 사용자가 명시적으로 요청했을 때만 예외로 한다.
+
+**왜 서버가 LLM 키를 소유하는가**: `ANTHROPIC_API_KEY`(그리고 `TREG_TOKEN`·`OPENROUTER_API_KEY`)가 클라이언트 번들(`EXPO_PUBLIC_*`)에 들어가면 누구나 추출해 과금을 유발할 수 있으므로, 키는 항상 서버 환경변수에만 존재하고 모바일은 서버 API만 호출한다.
 
 ## 프라이버시 강제 (Enforcement)
 

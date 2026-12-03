@@ -1,0 +1,259 @@
+{
+  "record": {
+    "id": "r18",
+    "category": "신조어·줄임말",
+    "rawText": "오운완 하체 조지고 단백질 쉐이크까지 ㄹㅇ 뿌듯",
+    "source": "new",
+    "expected": [
+      "health",
+      "will",
+      "fatigue"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n오운완 하체 조지고 단백질 쉐이크까지 ㄹㅇ 뿌듯\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 19739,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 20357,
+    "stop_reason": "tool_use",
+    "session_id": "caa42c57-7925-4d0d-9533-fa55db46b527",
+    "total_cost_usd": 0.044022000000000006,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1114,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1244,
+      "output_tokens_details": {
+        "thinking_tokens": 119
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1114,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1244,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1114,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1114
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1320,
+        "outputTokens": 258,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.000261,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 229,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1244,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1114,
+        "webSearchRequests": 0,
+        "costUSD": 0.04376100000000001,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 119,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1114,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"단련의 산맥을 오른 하체의 기사\",\"subtitle\":\"7일째, 멈추지 않는 발걸음\",\"narrative\":[\"오늘 당신은 단련의 산맥으로 향해 두 다리에 묵직한 돌을 짊어졌어요.\",\"숨이 턱까지 차오르는 순간에도 한 걸음 더, 또 한 걸음 더 산을 올랐습니다.\",\"정상에 도달한 뒤에는 근력의 성배에 담긴 단백질의 영약을 들이켜 몸을 달랬어요.\",\"'ㄹㅇ 뿌듯'이라는 작은 승리의 깃발이 당신의 마음에 조용히 꽂혔습니다.\",\"오늘의 단단함이 내일의 당신을 지켜줄 거예요.\"],\"statDeltas\":[{\"key\":\"health\",\"label\":\"체력\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"will\",\"label\":\"의지\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":2,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":4,\"tone\":\"fatigue\"}],\"xpGained\":140,\"currencyGained\":160,\"loot\":[{\"key\":\"strengthEmber\",\"name\":\"근력의 불씨\",\"description\":\"단련의 산맥에서 피워 올린 뜨거운 불씨.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"하체를 '조지고' 남은 열기가 작은 불씨가 되어 손끝에 머뭅니다.\"},{\"key\":\"proteinElixir\",\"name\":\"단백질의 영약\",\"description\":\"단련 직후 몸을 다시 세워주는 회복의 영약.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"근력의 성배에 가득 담긴, 내일을 위한 한 모금.\"},{\"key\":\"victoryFlag\",\"name\":\"작은 승리의 깃발\",\"description\":\"뿌듯함이 응결되어 만들어진 깃발.\",\"rarity\":\"epic\",\"quantity\":1,\"flavorText\":\"크진 않지만 분명히 꽂힌, 오늘의 자부심.\"}],\"titleBadge\":\"단련의 산맥을 정복한 자\",\"privacyWarnings\":[],\"shareCardText\":\"7일 연속 기록 중! 오늘은 단련의 산맥을 올라 근력의 불씨와 작은 승리의 깃발을 얻었어요. ㄹㅇ 뿌듯한 하체의 날 💪🔥\",\"heroTheme\":\"night\"}",
+    "structured_output": {
+      "title": "단련의 산맥을 오른 하체의 기사",
+      "subtitle": "7일째, 멈추지 않는 발걸음",
+      "narrative": [
+        "오늘 당신은 단련의 산맥으로 향해 두 다리에 묵직한 돌을 짊어졌어요.",
+        "숨이 턱까지 차오르는 순간에도 한 걸음 더, 또 한 걸음 더 산을 올랐습니다.",
+        "정상에 도달한 뒤에는 근력의 성배에 담긴 단백질의 영약을 들이켜 몸을 달랬어요.",
+        "'ㄹㅇ 뿌듯'이라는 작은 승리의 깃발이 당신의 마음에 조용히 꽂혔습니다.",
+        "오늘의 단단함이 내일의 당신을 지켜줄 거예요."
+      ],
+      "statDeltas": [
+        {
+          "key": "health",
+          "label": "체력",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 2,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 4,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 140,
+      "currencyGained": 160,
+      "loot": [
+        {
+          "key": "strengthEmber",
+          "name": "근력의 불씨",
+          "description": "단련의 산맥에서 피워 올린 뜨거운 불씨.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "하체를 '조지고' 남은 열기가 작은 불씨가 되어 손끝에 머뭅니다."
+        },
+        {
+          "key": "proteinElixir",
+          "name": "단백질의 영약",
+          "description": "단련 직후 몸을 다시 세워주는 회복의 영약.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "근력의 성배에 가득 담긴, 내일을 위한 한 모금."
+        },
+        {
+          "key": "victoryFlag",
+          "name": "작은 승리의 깃발",
+          "description": "뿌듯함이 응결되어 만들어진 깃발.",
+          "rarity": "epic",
+          "quantity": 1,
+          "flavorText": "크진 않지만 분명히 꽂힌, 오늘의 자부심."
+        }
+      ],
+      "titleBadge": "단련의 산맥을 정복한 자",
+      "privacyWarnings": [],
+      "shareCardText": "7일 연속 기록 중! 오늘은 단련의 산맥을 올라 근력의 불씨와 작은 승리의 깃발을 얻었어요. ㄹㅇ 뿌듯한 하체의 날 💪🔥",
+      "heroTheme": "night"
+    },
+    "ttft_ms": 3311,
+    "type": "result",
+    "duration_ms": 19171,
+    "uuid": "04104407-986b-4787-8d32-e55ac989a103",
+    "ttft_stream_ms": 1626,
+    "time_to_request_ms": 399,
+    "first_content_frame_ms": 1626,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 2,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 4,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 2,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 4,
+      "tone": "effort"
+    }
+  ]
+}

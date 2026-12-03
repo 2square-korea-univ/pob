@@ -1,0 +1,285 @@
+{
+  "record": {
+    "id": "r14",
+    "category": "여러 활동",
+    "rawText": "아침엔 요가, 오후엔 도서관에서 책 읽고, 저녁엔 동생이랑 떡볶이 먹었다",
+    "source": "new",
+    "expected": [
+      "health",
+      "intellect",
+      "social"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n아침엔 요가, 오후엔 도서관에서 책 읽고, 저녁엔 동생이랑 떡볶이 먹었다\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 21281,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 21987,
+    "stop_reason": "tool_use",
+    "session_id": "1574746a-82d3-4160-a93f-34fbcedd1424",
+    "total_cost_usd": 0.0484797,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1126,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1418,
+      "output_tokens_details": {
+        "thinking_tokens": 73
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1126,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1418,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1126,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1126
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1332,
+        "outputTokens": 231,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.00024870000000000003,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 204,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1418,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1126,
+        "webSearchRequests": 0,
+        "costUSD": 0.048231,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 73,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1126,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"달잠의 숲에서 숨을 고른 탐험가\",\"subtitle\":\"서두르지 않아도 충분했던 하루\",\"narrative\":[\"아침 햇살 속에서 몸을 천천히 늘리며, 흐트러졌던 숨을 고요히 가다듬었어요.\",\"오후엔 지혜의 서고에 들러 책장을 넘기며, 세상의 작은 지혜들을 마음에 담았습니다.\",\"저녁 모닥불의 광장에서는 가까운 동료와 함께 붉은 떡볶이의 성찬을 나누었어요.\",\"애쓰지 않고도 스스로를 돌본 오늘, 당신은 7일째 변함없이 길을 이어갔습니다.\",\"이렇게 다정한 하루의 모험도 당신과 함께할게요.\"],\"statDeltas\":[{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":4,\"tone\":\"positive\"},{\"key\":\"health\",\"label\":\"체력\",\"delta\":2,\"tone\":\"positive\"},{\"key\":\"intellect\",\"label\":\"지성\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"social\",\"label\":\"유대\",\"delta\":2,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":1,\"tone\":\"fatigue\"}],\"xpGained\":120,\"currencyGained\":140,\"loot\":[{\"key\":\"dawnStretchSigil\",\"name\":\"새벽 스트레칭의 인장\",\"description\":\"굳은 몸과 마음을 부드럽게 풀어주는 빛의 문양.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"천천히 늘린 만큼, 오늘의 숨결이 길어졌어요.\"},{\"key\":\"wisdomQuill\",\"name\":\"지혜의 깃펜\",\"description\":\"서고에서 읽은 문장들이 깃든 깃펜.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"한 장 한 장 넘긴 페이지가 당신 안에 조용히 쌓였습니다.\"},{\"key\":\"spicyFeastScroll\",\"name\":\"붉은 성찬의 두루마리\",\"description\":\"함께 나눌수록 더 따뜻해지는 매콤한 회복의 두루마리.\",\"rarity\":\"epic\",\"quantity\":1,\"flavorText\":\"동료와 나눈 한 그릇은 혼자일 때보다 두 배로 든든했어요.\"},{\"key\":\"friendshipShard\",\"name\":\"우정의 조각\",\"description\":\"가까운 이와 보낸 시간에서 피어난 작은 빛 조각.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"곁에 있어 준 사람이 있다는 건, 그 자체로 전리품이에요.\"}],\"titleBadge\":\"서두르지 않고 스스로를 돌본 자\",\"privacyWarnings\":[],\"shareCardText\":\"달잠의 숲에서 숨을 고른 하루 — 아침엔 몸을 풀고, 오후엔 서고에서 지혜를 담고, 저녁엔 동료와 붉은 성찬을 나눴어요. 회복도 훌륭한 성장입니다. (7일 연속 기록 중)\",\"heroTheme\":\"forest\"}",
+    "structured_output": {
+      "title": "달잠의 숲에서 숨을 고른 탐험가",
+      "subtitle": "서두르지 않아도 충분했던 하루",
+      "narrative": [
+        "아침 햇살 속에서 몸을 천천히 늘리며, 흐트러졌던 숨을 고요히 가다듬었어요.",
+        "오후엔 지혜의 서고에 들러 책장을 넘기며, 세상의 작은 지혜들을 마음에 담았습니다.",
+        "저녁 모닥불의 광장에서는 가까운 동료와 함께 붉은 떡볶이의 성찬을 나누었어요.",
+        "애쓰지 않고도 스스로를 돌본 오늘, 당신은 7일째 변함없이 길을 이어갔습니다.",
+        "이렇게 다정한 하루의 모험도 당신과 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 4,
+          "tone": "positive"
+        },
+        {
+          "key": "health",
+          "label": "체력",
+          "delta": 2,
+          "tone": "positive"
+        },
+        {
+          "key": "intellect",
+          "label": "지성",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "social",
+          "label": "유대",
+          "delta": 2,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 1,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 120,
+      "currencyGained": 140,
+      "loot": [
+        {
+          "key": "dawnStretchSigil",
+          "name": "새벽 스트레칭의 인장",
+          "description": "굳은 몸과 마음을 부드럽게 풀어주는 빛의 문양.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "천천히 늘린 만큼, 오늘의 숨결이 길어졌어요."
+        },
+        {
+          "key": "wisdomQuill",
+          "name": "지혜의 깃펜",
+          "description": "서고에서 읽은 문장들이 깃든 깃펜.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "한 장 한 장 넘긴 페이지가 당신 안에 조용히 쌓였습니다."
+        },
+        {
+          "key": "spicyFeastScroll",
+          "name": "붉은 성찬의 두루마리",
+          "description": "함께 나눌수록 더 따뜻해지는 매콤한 회복의 두루마리.",
+          "rarity": "epic",
+          "quantity": 1,
+          "flavorText": "동료와 나눈 한 그릇은 혼자일 때보다 두 배로 든든했어요."
+        },
+        {
+          "key": "friendshipShard",
+          "name": "우정의 조각",
+          "description": "가까운 이와 보낸 시간에서 피어난 작은 빛 조각.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "곁에 있어 준 사람이 있다는 건, 그 자체로 전리품이에요."
+        }
+      ],
+      "titleBadge": "서두르지 않고 스스로를 돌본 자",
+      "privacyWarnings": [],
+      "shareCardText": "달잠의 숲에서 숨을 고른 하루 — 아침엔 몸을 풀고, 오후엔 서고에서 지혜를 담고, 저녁엔 동료와 붉은 성찬을 나눴어요. 회복도 훌륭한 성장입니다. (7일 연속 기록 중)",
+      "heroTheme": "forest"
+    },
+    "ttft_ms": 2521,
+    "type": "result",
+    "duration_ms": 20659,
+    "uuid": "3b925097-ba4f-419c-8432-42a0ecae62a7",
+    "ttft_stream_ms": 1399,
+    "time_to_request_ms": 275,
+    "first_content_frame_ms": 1399,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 4,
+      "tone": "positive"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 2,
+      "tone": "positive"
+    },
+    {
+      "key": "intellect",
+      "label": "지성",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "social",
+      "label": "유대",
+      "delta": 2,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 1,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 4,
+      "tone": "gain"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 2,
+      "tone": "gain"
+    },
+    {
+      "key": "intellect",
+      "label": "지성",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "social",
+      "label": "유대",
+      "delta": 2,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 1,
+      "tone": "effort"
+    }
+  ]
+}

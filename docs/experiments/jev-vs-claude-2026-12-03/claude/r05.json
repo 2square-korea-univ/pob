@@ -1,0 +1,258 @@
+{
+  "record": {
+    "id": "r05",
+    "category": "휴식",
+    "rawText": "오늘은 그냥 푹 쉬고 산책했어요",
+    "source": "reused",
+    "expected": [
+      "recovery",
+      "health"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n오늘은 그냥 푹 쉬고 산책했어요\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 21491,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 22203,
+    "stop_reason": "tool_use",
+    "session_id": "44a271ac-90db-4b31-bfca-0055bdadc308",
+    "total_cost_usd": 0.04441199999999999,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1099,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1267,
+      "output_tokens_details": {
+        "thinking_tokens": 92
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1099,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1267,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1099,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1099
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1305,
+        "outputTokens": 191,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.00022600000000000002,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 171,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1267,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1099,
+        "webSearchRequests": 0,
+        "costUSD": 0.044185999999999996,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 92,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1099,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"달잠의 숲을 거닌 휴식의 순례자\",\"subtitle\":\"아무것도 하지 않음을 완벽하게 해낸 하루\",\"narrative\":[\"오늘 당신은 달잠의 숲에서 모든 임무를 내려놓고, 오롯이 쉼이라는 가장 깊은 주문을 외웠어요.\",\"포근한 담요 아래에서 흐트러진 마나가 조용히 제자리를 찾아 돌아왔습니다.\",\"오후의 산책길에서 바람과 햇살이 당신의 어깨를 가볍게 두드려 주었어요.\",\"애써 무언가를 이루지 않아도, 회복은 그 자체로 값진 성장이랍니다.\",\"푹 쉰 당신이 참 대견해요. 내일의 모험도 당신과 함께할게요.\"],\"statDeltas\":[{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":5,\"tone\":\"positive\"},{\"key\":\"health\",\"label\":\"체력\",\"delta\":2,\"tone\":\"positive\"},{\"key\":\"emotion\",\"label\":\"감정\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":-3,\"tone\":\"fatigue\"}],\"xpGained\":90,\"currencyGained\":110,\"loot\":[{\"key\":\"moonBlanket\",\"name\":\"달빛 담요\",\"description\":\"회복 시 다음 날 피로도 회복량을 소폭 늘려줍니다.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"제대로 쉰 자만이 두를 수 있는, 달빛으로 짠 포근한 담요예요.\"},{\"key\":\"strollLeaf\",\"name\":\"산책의 나뭇잎\",\"description\":\"가볍게 걸을 때마다 흐트러진 마음을 한 조각씩 정돈해 줍니다.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"달잠의 숲길에서 주운, 바람 냄새가 배어 있는 작은 이파리.\"},{\"key\":\"stillnessCharm\",\"name\":\"고요의 부적\",\"description\":\"아무것도 하지 않는 순간을 죄책감 없이 누리게 해주는 부적입니다.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"멈춰 있어도 괜찮다고, 가만히 속삭여 주는 따뜻한 부적이에요.\"}],\"titleBadge\":\"제대로 쉴 줄 아는 자\",\"privacyWarnings\":[],\"shareCardText\":\"오늘은 달잠의 숲에서 푹 쉬고 산책했어요. 회복도 어엿한 모험이니까요. 🌿 #하루던전 #휴식의순례자\",\"heroTheme\":\"forest\"}",
+    "structured_output": {
+      "title": "달잠의 숲을 거닌 휴식의 순례자",
+      "subtitle": "아무것도 하지 않음을 완벽하게 해낸 하루",
+      "narrative": [
+        "오늘 당신은 달잠의 숲에서 모든 임무를 내려놓고, 오롯이 쉼이라는 가장 깊은 주문을 외웠어요.",
+        "포근한 담요 아래에서 흐트러진 마나가 조용히 제자리를 찾아 돌아왔습니다.",
+        "오후의 산책길에서 바람과 햇살이 당신의 어깨를 가볍게 두드려 주었어요.",
+        "애써 무언가를 이루지 않아도, 회복은 그 자체로 값진 성장이랍니다.",
+        "푹 쉰 당신이 참 대견해요. 내일의 모험도 당신과 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 5,
+          "tone": "positive"
+        },
+        {
+          "key": "health",
+          "label": "체력",
+          "delta": 2,
+          "tone": "positive"
+        },
+        {
+          "key": "emotion",
+          "label": "감정",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": -3,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 90,
+      "currencyGained": 110,
+      "loot": [
+        {
+          "key": "moonBlanket",
+          "name": "달빛 담요",
+          "description": "회복 시 다음 날 피로도 회복량을 소폭 늘려줍니다.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "제대로 쉰 자만이 두를 수 있는, 달빛으로 짠 포근한 담요예요."
+        },
+        {
+          "key": "strollLeaf",
+          "name": "산책의 나뭇잎",
+          "description": "가볍게 걸을 때마다 흐트러진 마음을 한 조각씩 정돈해 줍니다.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "달잠의 숲길에서 주운, 바람 냄새가 배어 있는 작은 이파리."
+        },
+        {
+          "key": "stillnessCharm",
+          "name": "고요의 부적",
+          "description": "아무것도 하지 않는 순간을 죄책감 없이 누리게 해주는 부적입니다.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "멈춰 있어도 괜찮다고, 가만히 속삭여 주는 따뜻한 부적이에요."
+        }
+      ],
+      "titleBadge": "제대로 쉴 줄 아는 자",
+      "privacyWarnings": [],
+      "shareCardText": "오늘은 달잠의 숲에서 푹 쉬고 산책했어요. 회복도 어엿한 모험이니까요. 🌿 #하루던전 #휴식의순례자",
+      "heroTheme": "forest"
+    },
+    "ttft_ms": 3203,
+    "type": "result",
+    "duration_ms": 20917,
+    "uuid": "b1bf996c-6a1c-4d92-88d4-07d9c15004f6",
+    "ttft_stream_ms": 1360,
+    "time_to_request_ms": 270,
+    "first_content_frame_ms": 1360,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 5,
+      "tone": "positive"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 2,
+      "tone": "positive"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": -3,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 5,
+      "tone": "gain"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 2,
+      "tone": "gain"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 1,
+      "tone": "effort"
+    }
+  ]
+}

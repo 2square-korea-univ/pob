@@ -4,9 +4,10 @@ import { z } from 'zod';
 /**
  * 환경변수 검증.
  * - 기본값은 전부 "과금 없는 로컬 데모"를 향한다: mock 프로바이더, 로컬 SQLite.
- * - ANTHROPIC_API_KEY는 서버에만 존재한다. 클라이언트로 내려보내는 코드는 금지.
+ *   능력치 결정(Jev)은 기본 경로가 treg지만 TREG_TOKEN이 있을 때만 켜지므로, 키 없는 환경은 과금이 없다.
+ * - ANTHROPIC_API_KEY·TREG_TOKEN·OPENROUTER_API_KEY는 서버에만 존재한다. 클라이언트로 내려보내는 코드는 금지.
  */
-const envSchema = z.object({
+export const envSchema = z.object({
   LLM_PROVIDER: z.enum(['mock', 'claude', 'local']).default('mock'),
   ANTHROPIC_API_KEY: z.string().optional(),
   ANTHROPIC_MODEL: z.string().default('claude-opus-4-8'),
@@ -15,6 +16,15 @@ const envSchema = z.object({
   LOCAL_LLM_BASE_URL: z.string().default('http://localhost:8766/v1'),
   LOCAL_LLM_MODEL: z.string().default(''),
   LOCAL_LLM_TIMEOUT_MS: z.coerce.number().default(120_000),
+  // 능력치 결정(Jev). 고른 경로의 키가 있어야 켜지고, 없으면 프로바이더 statDeltas를 쓴다.
+  // 빈 값(JEV_PROVIDER=)은 기본값으로 본다 — .env에 빈 줄이 있어도 부팅이 죽지 않게.
+  JEV_PROVIDER: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.enum(['treg', 'openrouter', 'off']).default('treg'),
+  ),
+  JEV_MODEL: z.string().default(''),
+  TREG_TOKEN: z.string().optional(),
+  OPENROUTER_API_KEY: z.string().optional(),
   RUN_LIVE_LLM_TESTS: z
     .string()
     .default('false')

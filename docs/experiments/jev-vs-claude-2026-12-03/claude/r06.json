@@ -1,0 +1,257 @@
+{
+  "record": {
+    "id": "r06",
+    "category": "수면",
+    "rawText": "주말이라 알람 끄고 12시간 잤다",
+    "source": "new",
+    "expected": [
+      "recovery"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n주말이라 알람 끄고 12시간 잤다\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 17846,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 18490,
+    "stop_reason": "tool_use",
+    "session_id": "3841c49a-518c-4083-86d0-5499052e5e63",
+    "total_cost_usd": 0.0415587,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1095,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1154,
+      "output_tokens_details": {
+        "thinking_tokens": 47
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1095,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1154,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1095,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1095
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1302,
+        "outputTokens": 215,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.00023769999999999998,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 193,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1154,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1095,
+        "webSearchRequests": 0,
+        "costUSD": 0.041321,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 47,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1095,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"달잠의 숲에서 긴 잠에 든 탐험가\",\"subtitle\":\"알람의 사슬을 끊고 온전히 쉰 하루\",\"narrative\":[\"주말의 문턱에서 당신은 요란한 알람의 사슬을 조용히 풀어 내려놓았어요.\",\"달잠의 숲 가장 깊고 포근한 이끼 위에서, 열두 시간의 깊은 잠에 몸을 맡겼습니다.\",\"누구도 깨우지 않는 고요 속에서 흐트러진 기운이 천천히 제자리를 찾아갔어요.\",\"서두르지 않아도 괜찮은 하루, 회복도 분명한 성장입니다.\",\"충분히 쉰 당신과 함께 내일의 모험을 또 떠날게요.\"],\"statDeltas\":[{\"key\":\"recovery\",\"label\":\"회복\",\"delta\":6,\"tone\":\"positive\"},{\"key\":\"health\",\"label\":\"체력\",\"delta\":4,\"tone\":\"positive\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":-5,\"tone\":\"fatigue\"},{\"key\":\"will\",\"label\":\"의지\",\"delta\":2,\"tone\":\"neutral\"}],\"xpGained\":90,\"currencyGained\":110,\"loot\":[{\"key\":\"moonBlanket\",\"name\":\"달빛 담요\",\"description\":\"덮는 순간 모든 소음이 멀어지는 포근한 담요.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"열두 시간의 잠을 지켜 준 달잠의 숲의 선물이에요.\"},{\"key\":\"silentAlarmSeal\",\"name\":\"침묵의 알람 봉인석\",\"description\":\"울리려던 알람을 부드럽게 잠재우는 작은 봉인석.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"오늘만큼은 아무도 당신을 재촉하지 못했답니다.\"},{\"key\":\"dreamDewdrop\",\"name\":\"꿈의 이슬방울\",\"description\":\"깊은 잠의 끝자락에 맺히는 맑은 이슬.\",\"rarity\":\"epic\",\"quantity\":1,\"flavorText\":\"충분히 쉰 자에게만 맺히는 귀한 회복의 결정이에요.\"}],\"titleBadge\":\"알람을 끄고 온전히 쉰 자\",\"privacyWarnings\":[],\"shareCardText\":\"달잠의 숲에서 열두 시간의 깊은 잠에 들었어요. 회복도 분명한 성장입니다. 🌙\",\"heroTheme\":\"night\"}",
+    "structured_output": {
+      "title": "달잠의 숲에서 긴 잠에 든 탐험가",
+      "subtitle": "알람의 사슬을 끊고 온전히 쉰 하루",
+      "narrative": [
+        "주말의 문턱에서 당신은 요란한 알람의 사슬을 조용히 풀어 내려놓았어요.",
+        "달잠의 숲 가장 깊고 포근한 이끼 위에서, 열두 시간의 깊은 잠에 몸을 맡겼습니다.",
+        "누구도 깨우지 않는 고요 속에서 흐트러진 기운이 천천히 제자리를 찾아갔어요.",
+        "서두르지 않아도 괜찮은 하루, 회복도 분명한 성장입니다.",
+        "충분히 쉰 당신과 함께 내일의 모험을 또 떠날게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "recovery",
+          "label": "회복",
+          "delta": 6,
+          "tone": "positive"
+        },
+        {
+          "key": "health",
+          "label": "체력",
+          "delta": 4,
+          "tone": "positive"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": -5,
+          "tone": "fatigue"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 2,
+          "tone": "neutral"
+        }
+      ],
+      "xpGained": 90,
+      "currencyGained": 110,
+      "loot": [
+        {
+          "key": "moonBlanket",
+          "name": "달빛 담요",
+          "description": "덮는 순간 모든 소음이 멀어지는 포근한 담요.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "열두 시간의 잠을 지켜 준 달잠의 숲의 선물이에요."
+        },
+        {
+          "key": "silentAlarmSeal",
+          "name": "침묵의 알람 봉인석",
+          "description": "울리려던 알람을 부드럽게 잠재우는 작은 봉인석.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "오늘만큼은 아무도 당신을 재촉하지 못했답니다."
+        },
+        {
+          "key": "dreamDewdrop",
+          "name": "꿈의 이슬방울",
+          "description": "깊은 잠의 끝자락에 맺히는 맑은 이슬.",
+          "rarity": "epic",
+          "quantity": 1,
+          "flavorText": "충분히 쉰 자에게만 맺히는 귀한 회복의 결정이에요."
+        }
+      ],
+      "titleBadge": "알람을 끄고 온전히 쉰 자",
+      "privacyWarnings": [],
+      "shareCardText": "달잠의 숲에서 열두 시간의 깊은 잠에 들었어요. 회복도 분명한 성장입니다. 🌙",
+      "heroTheme": "night"
+    },
+    "ttft_ms": 2001,
+    "type": "result",
+    "duration_ms": 17209,
+    "uuid": "56c5c0fe-db86-4197-8fee-70d62400d45d",
+    "ttft_stream_ms": 1161,
+    "time_to_request_ms": 316,
+    "first_content_frame_ms": 1162,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 6,
+      "tone": "positive"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 4,
+      "tone": "positive"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": -5,
+      "tone": "fatigue"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 2,
+      "tone": "neutral"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "recovery",
+      "label": "회복",
+      "delta": 5,
+      "tone": "gain"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 4,
+      "tone": "gain"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 1,
+      "tone": "effort"
+    },
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 2,
+      "tone": "gentle"
+    }
+  ]
+}

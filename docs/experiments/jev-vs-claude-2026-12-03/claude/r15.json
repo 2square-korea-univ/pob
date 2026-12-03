@@ -1,0 +1,249 @@
+{
+  "record": {
+    "id": "r15",
+    "category": "아주 짧은 한 줄",
+    "rawText": "출근함",
+    "source": "new",
+    "expected": [
+      "will"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n출근함\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 16056,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 15606,
+    "stop_reason": "tool_use",
+    "session_id": "890c10ee-a23b-45f0-b13f-177bd62ee59d",
+    "total_cost_usd": 0.0377551,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1082,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1011,
+      "output_tokens_details": {
+        "thinking_tokens": 35
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1082,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1011,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1082,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1082
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1286,
+        "outputTokens": 21,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.00013910000000000002,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 0,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1011,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1082,
+        "webSearchRequests": 0,
+        "costUSD": 0.037616,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 35,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1082,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"성채로 향한 발걸음\",\"subtitle\":\"조용히 문을 지나간 7일차 탐험가\",\"narrative\":[\"오늘, 당신은 아침의 안개를 헤치고 성채로 향하는 여정에 올랐어요.\",\"'출근함'이라는 짧은 한 줄 속에는 사실 무거운 몸을 일으켜 길을 나선 작은 용기가 담겨 있답니다.\",\"화려한 승전보는 없었지만, 제자리를 지켜낸 하루만으로도 충분히 단단한 걸음이었어요.\",\"벌써 7일째, 당신은 조용히 자신의 길을 이어가고 있습니다.\",\"내일의 모험도 당신과 함께할게요.\"],\"statDeltas\":[{\"key\":\"will\",\"label\":\"의지\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"health\",\"label\":\"체력\",\"delta\":1,\"tone\":\"positive\"},{\"key\":\"social\",\"label\":\"사회성\",\"delta\":1,\"tone\":\"neutral\"},{\"key\":\"fatigue\",\"label\":\"피로도\",\"delta\":3,\"tone\":\"fatigue\"}],\"xpGained\":80,\"currencyGained\":90,\"loot\":[{\"key\":\"wetCloak\",\"name\":\"출근길의 망토\",\"description\":\"아침의 공기를 두르고 성채까지 함께한 든든한 망토.\",\"rarity\":\"common\",\"quantity\":1,\"flavorText\":\"무거운 아침에도 어깨를 감싸주던 조용한 동반자.\"},{\"key\":\"steadyStepCharm\",\"name\":\"꾸준함의 발자국 부적\",\"description\":\"7일 연속 길을 나선 이에게만 새겨지는 작은 표식.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"거창하지 않아도, 매일의 한 걸음이 길을 만듭니다.\"}],\"titleBadge\":\"오늘도 길을 나선 자\",\"privacyWarnings\":[],\"shareCardText\":\"오늘, 안개를 헤치고 성채로 향했어요. 7일째 이어진 조용한 걸음 — 제자리를 지켜낸 것만으로 충분한 하루.\",\"heroTheme\":\"dawn\"}",
+    "structured_output": {
+      "title": "성채로 향한 발걸음",
+      "subtitle": "조용히 문을 지나간 7일차 탐험가",
+      "narrative": [
+        "오늘, 당신은 아침의 안개를 헤치고 성채로 향하는 여정에 올랐어요.",
+        "'출근함'이라는 짧은 한 줄 속에는 사실 무거운 몸을 일으켜 길을 나선 작은 용기가 담겨 있답니다.",
+        "화려한 승전보는 없었지만, 제자리를 지켜낸 하루만으로도 충분히 단단한 걸음이었어요.",
+        "벌써 7일째, 당신은 조용히 자신의 길을 이어가고 있습니다.",
+        "내일의 모험도 당신과 함께할게요."
+      ],
+      "statDeltas": [
+        {
+          "key": "will",
+          "label": "의지",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "health",
+          "label": "체력",
+          "delta": 1,
+          "tone": "positive"
+        },
+        {
+          "key": "social",
+          "label": "사회성",
+          "delta": 1,
+          "tone": "neutral"
+        },
+        {
+          "key": "fatigue",
+          "label": "피로도",
+          "delta": 3,
+          "tone": "fatigue"
+        }
+      ],
+      "xpGained": 80,
+      "currencyGained": 90,
+      "loot": [
+        {
+          "key": "wetCloak",
+          "name": "출근길의 망토",
+          "description": "아침의 공기를 두르고 성채까지 함께한 든든한 망토.",
+          "rarity": "common",
+          "quantity": 1,
+          "flavorText": "무거운 아침에도 어깨를 감싸주던 조용한 동반자."
+        },
+        {
+          "key": "steadyStepCharm",
+          "name": "꾸준함의 발자국 부적",
+          "description": "7일 연속 길을 나선 이에게만 새겨지는 작은 표식.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "거창하지 않아도, 매일의 한 걸음이 길을 만듭니다."
+        }
+      ],
+      "titleBadge": "오늘도 길을 나선 자",
+      "privacyWarnings": [],
+      "shareCardText": "오늘, 안개를 헤치고 성채로 향했어요. 7일째 이어진 조용한 걸음 — 제자리를 지켜낸 것만으로 충분한 하루.",
+      "heroTheme": "dawn"
+    },
+    "ttft_ms": 2268,
+    "type": "result",
+    "duration_ms": 15333,
+    "uuid": "e8b3da25-a860-4a31-9fc2-f53bdd36ab66",
+    "ttft_stream_ms": 1551,
+    "time_to_request_ms": 438,
+    "first_content_frame_ms": 1551,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 1,
+      "tone": "positive"
+    },
+    {
+      "key": "social",
+      "label": "사회성",
+      "delta": 1,
+      "tone": "neutral"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "fatigue"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "will",
+      "label": "의지",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "health",
+      "label": "체력",
+      "delta": 1,
+      "tone": "gain"
+    },
+    {
+      "key": "social",
+      "label": "사회성",
+      "delta": 1,
+      "tone": "gentle"
+    },
+    {
+      "key": "fatigue",
+      "label": "피로도",
+      "delta": 3,
+      "tone": "effort"
+    }
+  ]
+}

@@ -1,0 +1,232 @@
+{
+  "record": {
+    "id": "r20",
+    "category": "행운(줄임말)",
+    "rawText": "길 가다 만 원 주움 ㅋㅋ 편의점 복권도 5천 원 당첨",
+    "source": "new",
+    "expected": [
+      "luck",
+      "emotion"
+    ]
+  },
+  "model": "claude-opus-4-8",
+  "effort": "high",
+  "userPrompt": "모험가 정보: Lv.12 탐험가 \"모험가\", 7일 연속 기록 중\n날짜: 2026-12-03\n무드 태그: (없음)\n활동 태그: (없음)\n\n<user_log>\n길 가다 만 원 주움 ㅋㅋ 편의점 복권도 5천 원 당첨\n</user_log>\n\n위 하루 기록을 하루던전의 모험담으로 변환해 JSON으로 응답하세요.",
+  "wallMs": 16335,
+  "exitCode": 0,
+  "stderr": "",
+  "cli": {
+    "duration_api_ms": 17261,
+    "stop_reason": "tool_use",
+    "session_id": "c3f45b9a-5b7b-42ed-98d1-c78c265f5a01",
+    "total_cost_usd": 0.03801,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 1119,
+      "cache_read_input_tokens": 3022,
+      "output_tokens": 1002,
+      "output_tokens_details": {
+        "thinking_tokens": 17
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 1119,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 1002,
+          "cache_read_input_tokens": 3022,
+          "cache_creation_input_tokens": 1119,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 1119
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1320,
+        "outputTokens": 234,
+        "cacheReadInputTokens": 0,
+        "cacheCreationInputTokens": 0,
+        "webSearchRequests": 0,
+        "costUSD": 0.000249,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 207,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-haiku-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      },
+      "claude-opus-4-8": {
+        "inputTokens": 2,
+        "outputTokens": 1002,
+        "cacheReadInputTokens": 3022,
+        "cacheCreationInputTokens": 1119,
+        "webSearchRequests": 0,
+        "costUSD": 0.037761,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 64000,
+        "thinkingTokens": 17,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 1119,
+        "canonicalModel": "claude-opus-4-8",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "subagent_stats": {
+      "spawned": 0,
+      "requested": {
+        "background": 0,
+        "foreground": 0,
+        "unset": 0
+      },
+      "started_in_background": 0,
+      "max_depth": 0,
+      "spawned_by_subagents": 0,
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+        "parent": 0,
+        "user": 0,
+        "system": 0
+      },
+      "refused": {
+        "depth_limit": 0,
+        "concurrency_limit": 0,
+        "budget": 0
+      },
+      "by_type": {}
+    },
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 2,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "{\"title\":\"행운의 바람이 머문 떠돌이 탐험가\",\"subtitle\":\"돌길 위에서 운명의 미소를 주운 하루\",\"narrative\":[\"모닥불의 광장으로 향하던 돌길 위에서, 바람에 실려온 작은 금화 주머니가 당신의 발 앞에 떨어졌어요.\",\"뜻밖의 행운에 웃음이 새어나왔지만, 당신은 그 반짝임을 가볍게 주워 올렸습니다.\",\"마법 상점에서 뽑은 운명의 제비가 또 한 번 금빛으로 빛나며 작은 축복을 더해주었어요.\",\"애쓰지 않은 날에도 행운은 당신을 알아보고 찾아온답니다.\",\"내일의 모험에도 이 반짝임이 함께하길 바라요.\"],\"statDeltas\":[{\"key\":\"luck\",\"label\":\"행운\",\"delta\":6,\"tone\":\"positive\"},{\"key\":\"emotion\",\"label\":\"감정\",\"delta\":3,\"tone\":\"positive\"},{\"key\":\"social\",\"label\":\"사회성\",\"delta\":1,\"tone\":\"neutral\"}],\"xpGained\":90,\"currencyGained\":230,\"loot\":[{\"key\":\"windfallPouch\",\"name\":\"바람이 남긴 금화 주머니\",\"description\":\"길 위에서 주운 뜻밖의 행운이 담긴 작은 주머니예요.\",\"rarity\":\"rare\",\"quantity\":1,\"flavorText\":\"누군가 흘린 행운이 당신에게 닿았어요. 가볍게 받아도 괜찮아요.\"},{\"key\":\"fortuneTicket\",\"name\":\"운명의 제비\",\"description\":\"금빛으로 빛나는 당첨의 증표입니다.\",\"rarity\":\"epic\",\"quantity\":1,\"flavorText\":\"운명의 여신이 살짝 눈을 찡긋한 흔적이랍니다.\"}],\"titleBadge\":\"행운이 먼저 찾아온 자\",\"privacyWarnings\":[],\"shareCardText\":\"오늘은 행운의 바람이 머문 날! 돌길 위의 금화 주머니와 금빛 운명의 제비를 손에 넣었어요. ✨\",\"heroTheme\":\"sunset\"}",
+    "structured_output": {
+      "title": "행운의 바람이 머문 떠돌이 탐험가",
+      "subtitle": "돌길 위에서 운명의 미소를 주운 하루",
+      "narrative": [
+        "모닥불의 광장으로 향하던 돌길 위에서, 바람에 실려온 작은 금화 주머니가 당신의 발 앞에 떨어졌어요.",
+        "뜻밖의 행운에 웃음이 새어나왔지만, 당신은 그 반짝임을 가볍게 주워 올렸습니다.",
+        "마법 상점에서 뽑은 운명의 제비가 또 한 번 금빛으로 빛나며 작은 축복을 더해주었어요.",
+        "애쓰지 않은 날에도 행운은 당신을 알아보고 찾아온답니다.",
+        "내일의 모험에도 이 반짝임이 함께하길 바라요."
+      ],
+      "statDeltas": [
+        {
+          "key": "luck",
+          "label": "행운",
+          "delta": 6,
+          "tone": "positive"
+        },
+        {
+          "key": "emotion",
+          "label": "감정",
+          "delta": 3,
+          "tone": "positive"
+        },
+        {
+          "key": "social",
+          "label": "사회성",
+          "delta": 1,
+          "tone": "neutral"
+        }
+      ],
+      "xpGained": 90,
+      "currencyGained": 230,
+      "loot": [
+        {
+          "key": "windfallPouch",
+          "name": "바람이 남긴 금화 주머니",
+          "description": "길 위에서 주운 뜻밖의 행운이 담긴 작은 주머니예요.",
+          "rarity": "rare",
+          "quantity": 1,
+          "flavorText": "누군가 흘린 행운이 당신에게 닿았어요. 가볍게 받아도 괜찮아요."
+        },
+        {
+          "key": "fortuneTicket",
+          "name": "운명의 제비",
+          "description": "금빛으로 빛나는 당첨의 증표입니다.",
+          "rarity": "epic",
+          "quantity": 1,
+          "flavorText": "운명의 여신이 살짝 눈을 찡긋한 흔적이랍니다."
+        }
+      ],
+      "titleBadge": "행운이 먼저 찾아온 자",
+      "privacyWarnings": [],
+      "shareCardText": "오늘은 행운의 바람이 머문 날! 돌길 위의 금화 주머니와 금빛 운명의 제비를 손에 넣었어요. ✨",
+      "heroTheme": "sunset"
+    },
+    "ttft_ms": 2047,
+    "type": "result",
+    "duration_ms": 15754,
+    "uuid": "e0828a22-8470-434e-abb2-6a7676f38168",
+    "ttft_stream_ms": 1539,
+    "time_to_request_ms": 268,
+    "first_content_frame_ms": 1539,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "schemaValid": true,
+  "schemaError": null,
+  "rawStatDeltas": [
+    {
+      "key": "luck",
+      "label": "행운",
+      "delta": 6,
+      "tone": "positive"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 3,
+      "tone": "positive"
+    },
+    {
+      "key": "social",
+      "label": "사회성",
+      "delta": 1,
+      "tone": "neutral"
+    }
+  ],
+  "appStatDeltas": [
+    {
+      "key": "luck",
+      "label": "행운",
+      "delta": 5,
+      "tone": "gain"
+    },
+    {
+      "key": "emotion",
+      "label": "감정",
+      "delta": 3,
+      "tone": "gain"
+    },
+    {
+      "key": "social",
+      "label": "사회성",
+      "delta": 1,
+      "tone": "gentle"
+    }
+  ]
+}
