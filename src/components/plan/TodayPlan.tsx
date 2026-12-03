@@ -151,7 +151,7 @@ export function Timeline({ model, pressed, answered, onPress }: TimelineProps) {
       </View>
       <View style={styles.grid}>
         {Array.from({ length: PLAN_HOURS }, (_, h) => (
-          <View key={h} pointerEvents="none" style={[styles.hourLine, { top: h * HOUR }]}>
+          <View key={h} style={[styles.hourLine, { top: h * HOUR }]}>
             <Text style={[fType.micro, styles.hourText]}>{`${18 + h}시`}</Text>
           </View>
         ))}
@@ -187,7 +187,7 @@ export function Timeline({ model, pressed, answered, onPress }: TimelineProps) {
             </View>
           ) : null}
         </View>
-        <View pointerEvents="none" style={[styles.now, { top: top(nowOffset) }]}>
+        <View style={[styles.now, { top: top(nowOffset) }]}>
           <View style={styles.nowTag}>
             <Text style={styles.nowText}>{clockDigits(PLAN_DAY_START_MIN + nowOffset)}</Text>
           </View>
@@ -389,6 +389,7 @@ const styles = StyleSheet.create({
     height: HOUR * PLAN_HOURS,
   },
   hourLine: {
+    pointerEvents: 'none',
     position: 'absolute',
     left: 0,
     right: 0,
@@ -446,6 +447,7 @@ const styles = StyleSheet.create({
     color: fColors.muted,
   },
   now: {
+    pointerEvents: 'none',
     position: 'absolute',
     left: 0,
     right: 0,

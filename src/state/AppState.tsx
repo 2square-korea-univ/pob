@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { Platform } from 'react-native';
 
 import { api, ApiError, clearToken, EntryResponse } from '@/api/client';
 import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
@@ -104,21 +105,50 @@ interface AppState {
 
 const AppStateContext = createContext<AppState | null>(null);
 
+type RetryJob = { adventureId: string; action: 'save' | 'share' };
+
+/**
+ * 세션 스냅숏 — 같은 JS 세션 안에서 Provider가 다시 올라오면 이 상태로 이어 간다.
+ * 웹에서 결과 화면에서 브라우저 뒤로 가기를 누르면, expo-router가 첫 방문 때 남긴 기록(경로 키가 없는 상태)으로
+ * 루트를 다시 세워(resetRoot) 루트 레이아웃과 이 Provider가 통째로 내려갔다 올라온다. 그때 오프라인 기록과
+ * 방금 바뀐 모습을 잃지 않게 붙잡아 둔다. 앱을 새로 열면 비어 있다.
+ */
+interface SessionSnapshot {
+  mode: ConnectionMode;
+  profile: UserProfile;
+  adventures: AdventureResult[];
+  feedPosts: FeedPost[];
+  pendingAdventure: AdventureResult | null;
+  heroRecords: HeroRecord[];
+  heroRecordsStatus: HeroRecordsStatus;
+  lastMoodChange: MoodChange | null;
+  freshLootIds: string[];
+  pendingSource: 'server' | 'local';
+  retryQueue: RetryJob[];
+  entryCounter: number;
+}
+let session: SessionSnapshot | null = null;
+
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
-  const [mode, setMode] = useState<ConnectionMode>('connecting');
-  const [profile, setProfile] = useState<UserProfile>(INITIAL_PROFILE);
-  const [adventures, setAdventures] = useState<AdventureResult[]>([]);
+  const [restored] = useState(() => session);
+  const [mode, setMode] = useState<ConnectionMode>(restored?.mode ?? 'connecting');
+  const [profile, setProfile] = useState<UserProfile>(restored?.profile ?? INITIAL_PROFILE);
+  const [adventures, setAdventures] = useState<AdventureResult[]>(restored?.adventures ?? []);
   /** 광장 이야기 (서버가 sanitize한 요약). 광장은 이 중 내 것(isMine)만 보여 준다 */
-  const [feedPosts, setFeedPosts] = useState<FeedPost[]>([]);
-  const [pendingAdventure, setPendingAdventure] = useState<AdventureResult | null>(null);
+  const [feedPosts, setFeedPosts] = useState<FeedPost[]>(restored?.feedPosts ?? []);
+  const [pendingAdventure, setPendingAdventure] = useState<AdventureResult | null>(
+    restored?.pendingAdventure ?? null,
+  );
   const [recentUnlocks, setRecentUnlocks] = useState<{ name: string; effect: string }[] | null>(
     null,
   );
   const [toast, setToast] = useState<string | null>(null);
-  const [heroRecords, setHeroRecords] = useState<HeroRecord[]>([]);
-  const [heroRecordsStatus, setHeroRecordsStatus] = useState<HeroRecordsStatus>('loading');
-  const [lastMoodChange, setLastMoodChange] = useState<MoodChange | null>(null);
-  const [freshLootIds, setFreshLootIds] = useState<string[]>([]);
+  const [heroRecords, setHeroRecords] = useState<HeroRecord[]>(restored?.heroRecords ?? []);
+  const [heroRecordsStatus, setHeroRecordsStatus] = useState<HeroRecordsStatus>(
+    restored?.heroRecordsStatus ?? 'loading',
+  );
+  const [lastMoodChange, setLastMoodChange] = useState<MoodChange | null>(restored?.lastMoodChange ?? null);
+  const [freshLootIds, setFreshLootIds] = useState<string[]>(restored?.freshLootIds ?? []);
   /** 저장·공유로 가방에 들어간 전리품을 "새로 들어옴"으로 */
   const markFresh = useCallback((result: AdventureResult) => {
     const ids = result.loot.map((l) => l.id);
@@ -129,15 +159,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   // 피로도는 서버 프로필에 생길 때까지 모습 계산에 넘기지 않는다 (피로도 조건 꺼 둠)
   const heroMood = useMemo(() => computeHeroMood({ records: heroRecords, today: todayIso() }), [heroRecords]);
 
-  const entryCounter = useRef(0);
+  const entryCounter = useRef(restored?.entryCounter ?? 0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** pending 결과의 출처 — 서버 생성이면 save/share도 서버로 보낸다 */
-  const pendingSource = useRef<'server' | 'local'>('local');
+  const pendingSource = useRef<'server' | 'local'>(restored?.pendingSource ?? 'local');
   /**
    * 세션 내 저장/공유 재시도 큐 — save/share가 서버에 닿지 못했을 때 여기 쌓인다.
    * 한계: 앱을 재시작하면 큐가 사라진다(영속화하지 않음). 서버 save/share는 멱등이라 재시도는 안전하다.
    */
-  const retryQueue = useRef<{ adventureId: string; action: 'save' | 'share' }[]>([]);
+  const retryQueue = useRef<RetryJob[]>(restored?.retryQueue ?? []);
 
   const showToast = useCallback((message: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -151,7 +181,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // ── 부트스트랩: 익명 세션 → 서버 데이터 로드, 실패 시 오프라인 목 모드 ──
+  //    스냅숏으로 다시 올라왔으면 이미 받은 상태로 이어 간다 (연결 중이었으면 다시 연결한다)
+  const resumed = restored !== null && restored.mode !== 'connecting';
   useEffect(() => {
+    if (resumed) return;
     let cancelled = false;
     (async () => {
       try {
@@ -185,12 +218,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [showToast]);
+  }, [resumed, showToast]);
 
   /** 큐에 쌓인 save/share를 순서대로 재시도 — 성공하면 제거, 실패하면 큐에 남긴다 */
   const flushRetryQueue = useCallback(async () => {
     if (retryQueue.current.length === 0) return;
-    const remaining: { adventureId: string; action: 'save' | 'share' }[] = [];
+    const remaining: RetryJob[] = [];
     for (const job of retryQueue.current) {
       try {
         if (job.action === 'save') {
@@ -390,6 +423,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast, enqueueRetry, markFresh],
   );
 
+  // 결과 화면에서 고르지 않고 떠나는 길에 Provider가 다시 올라왔으면(위 세션 스냅숏), 결과 화면의
+  // beforeRemove 저장이 불리지 않는다. 지금 그 결과 화면이 아니면 기본값대로 나만 보기로 저장한다.
+  const restoredPendingId = restored?.pendingAdventure?.id;
+  // 다시 세워진 화면들이 자리 잡은 뒤에 본다.
+  const leaveSaved = useRef(false);
+  useEffect(() => {
+    if (!restoredPendingId || leaveSaved.current || Platform.OS !== 'web') return;
+    const timer = setTimeout(() => {
+      leaveSaved.current = true;
+      if (!window.location.pathname.includes(restoredPendingId)) savePrivate(restoredPendingId);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [restoredPendingId, savePrivate]);
+
   const shareToPlaza = useCallback(
     (id: string) => {
       const result =
@@ -492,6 +539,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       // 실패해도 치명적이지 않다 — 화면은 기존 상태를 유지
     }
   }, [mode]);
+
+  // 렌더할 때마다 세션 스냅숏을 고친다 (위 SessionSnapshot)
+  useEffect(() => {
+    session = {
+      mode,
+      profile,
+      adventures,
+      feedPosts,
+      pendingAdventure,
+      heroRecords,
+      heroRecordsStatus,
+      lastMoodChange,
+      freshLootIds,
+      pendingSource: pendingSource.current,
+      retryQueue: retryQueue.current,
+      entryCounter: entryCounter.current,
+    };
+  });
 
   const value = useMemo<AppState>(
     () => ({

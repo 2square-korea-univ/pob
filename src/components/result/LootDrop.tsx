@@ -138,8 +138,7 @@ function DropItem({
   const pick = () => {
     if (picked) return;
     setPicked(true);
-    const particle = drop.kind === 'loot' ? objectParticle(drop.name) : '을';
-    onPick(`${drop.name}${particle} 주웠어요`);
+    onPick(`${drop.name}${objectParticle(drop.name)} 주웠어요`);
     if (!run) {
       setGone(true);
       return;

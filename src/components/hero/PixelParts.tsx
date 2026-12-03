@@ -91,11 +91,22 @@ export function MoodTag({ mood, regular, style }: { mood: HeroMood; regular?: bo
  * 기록 옆 모습 이름표 (시안 character.css .was, journal.css .tag): 픽셀 글꼴, 네모 모서리.
  * now(오늘 기록이 남긴 모습)만 연두·굵게 — 연두는 오늘 것에만 쓴다. 나머지는 회색·보통 굵기.
  */
-export function MoodBadge({ mood, now, style }: { mood: HeroMood; now?: boolean; style?: StyleProp<ViewStyle> }) {
+export function MoodBadge({
+  mood,
+  now,
+  label,
+  style,
+}: {
+  mood: HeroMood;
+  now?: boolean;
+  /** 모습 이름 대신 쓸 말 (일지의 "예시 기록") */
+  label?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
   return (
     <View style={[styles.badge, now && styles.badgeNow, style]}>
       <Text style={[styles.badgeText, now && styles.badgeNowText]} numberOfLines={1}>
-        {HERO_MOOD_COPY[mood].name}
+        {label ?? HERO_MOOD_COPY[mood].name}
       </Text>
     </View>
   );

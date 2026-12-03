@@ -68,7 +68,7 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
       <Text style={[fType.caption, today && styles.todayText]}>{WEEKDAY[day.index]}</Text>
       <Text style={[fType.figure, styles.date]}>{Number(day.date.slice(8))}</Text>
       <View style={styles.slotWrap}>
-        {today ? <View pointerEvents="none" style={styles.todayRing} /> : null}
+        {today ? <View style={styles.todayRing} /> : null}
         {ahead ? (
           <Animated.View style={[styles.slotFill, popStyle]}>
             <Pressable
@@ -189,6 +189,7 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.96 }],
   },
   todayRing: {
+    pointerEvents: 'none',
     position: 'absolute',
     top: -4,
     left: -4,

@@ -82,7 +82,7 @@ const ACTIVITIES: ActivityDef[] = [
   {
     id: 'workout',
     label: '운동',
-    keywords: ['헬스', '운동', '요가', '러닝', '달리기', '수영', '등산', '필라테스'],
+    keywords: ['헬스', '운동', '요가', '러닝', '달리기', '뛰었', '달렸', '조깅', '수영', '등산', '필라테스'],
     chipIds: ['workout'],
     place: { name: '단련의 산맥', verb: '오른', priority: 6, heroTheme: 'sunset' },
     actor: { name: '수련자', priority: 6 },

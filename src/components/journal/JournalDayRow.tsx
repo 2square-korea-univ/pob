@@ -26,7 +26,8 @@ export function JournalDayRow({
   first: boolean;
   onOpen: (adventureId: string) => void;
 }) {
-  const { record, mood, adventure, pendingId, isToday } = row;
+  const { record, adventure, pendingId, isToday, example } = row;
+  const mood = example ? 'lively' : row.mood;
   const when = formatRecordWhen(record, today);
   const text = record.rawText?.trim() || '한 줄 기록';
   const shared = adventure?.visibility === 'shared';
@@ -40,7 +41,7 @@ export function JournalDayRow({
         <Text style={fType.micro}>{when}</Text>
         <Text style={[styles.wrote, isToday && styles.wroteNow]}>{quote(text)}</Text>
         <View style={styles.came}>
-          <MoodBadge mood={mood} now={isToday} />
+          <MoodBadge mood={mood} now={isToday && !example} label={example ? '예시 기록' : undefined} />
           {adventure ? (
             <Text style={styles.xp}>
               <Text style={[fType.figure, styles.xpFig]}>+{adventure.xpGained}</Text> XP
@@ -55,7 +56,7 @@ export function JournalDayRow({
     </>
   );
 
-  const a11y = `${when}, ${quote(text)}, ${HERO_MOOD_COPY[mood].name}${adventure ? `, 경험치 ${adventure.xpGained}` : ''}, ${visLabel}`;
+  const a11y = `${when}, ${quote(text)}, ${example ? '예시 기록' : HERO_MOOD_COPY[mood].name}${adventure ? `, 경험치 ${adventure.xpGained}` : ''}, ${visLabel}`;
 
   if (openId) {
     return (

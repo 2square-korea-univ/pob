@@ -10,6 +10,7 @@ import {
   HERO_MOOD_RULES,
   HeroMood,
   HeroRecord,
+  isStarterRecord,
 } from '@/services/heroMood';
 import type { AdventureResult } from '@/types';
 import { parseIsoDateLocal } from '@/utils/date';
@@ -18,6 +19,8 @@ export interface JournalRow {
   record: HeroRecord;
   /** 이 기록까지로 계산한 그날의 모습 */
   mood: HeroMood;
+  /** 새 계정에 심어 둔 예시 기록 — 모습 계산에서 빠지므로 모습 대신 "예시 기록"으로 보인다 */
+  example: boolean;
   /** 저장·공유된 모험 (경험치·공개 범위가 여기서 온다) */
   adventure?: AdventureResult;
   /** 만들었지만 아직 저장하지 않은 모험 */
@@ -106,6 +109,7 @@ export function buildJournal({
     rows.push({
       record,
       mood,
+      example: isStarterRecord(record),
       adventure,
       pendingId: !adventure && pending?.entryId === record.id ? pending.id : undefined,
       isToday,

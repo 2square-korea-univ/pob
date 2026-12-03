@@ -6,12 +6,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppState } from '@/state/AppState';
 import { fColors, fLayout, fRadius, fSpace, fType } from '@/theme/f';
 
-/** 탭바 위로 띄우는 거리 */
-const LIFT = fLayout.tabBar + fSpace.sm;
+/** 오늘 화면 입력줄·결과 화면 버튼 줄의 높이 — 토스트가 이 줄을 가리지 않게 그 위에 띄운다 */
+const ACTION_ROW = 52;
+const LIFT = fLayout.tabBar + ACTION_ROW + fSpace.sm;
 
 /**
  * 전역 토스트 — 저장·공유 같은 짧은 안내. 시안 F 톤: 잉크 알약, 이모지 없이.
- * 화면 위쪽 제목·윤슬 말풍선을 가리지 않게 아래, 탭바 바로 위에 뜬다.
+ * 화면 위쪽 제목·윤슬 말풍선을 가리지 않게 아래, 탭바와 입력줄 위에 뜬다.
  */
 export function Toast() {
   const { toast } = useAppState();
