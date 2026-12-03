@@ -21,12 +21,20 @@ interface SkillBasisProps {
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
 /**
- * 작은 글씨 카드 (시안 .small): 숙련도 줄 + Jev 판단 근거.
- * 판단 근거는 지금은 보낸 원문 + 능력치 변화(statDeltas) 요약이다. 문구별 밑줄은 Jev가 문구↔능력치를 돌려줄 때.
+ * 작은 글씨 카드 (시안 .small): 숙련도 줄 + 판단 근거.
+ * 판단 근거는 이름표 없이 보낸 원문 인용 → 오른 능력치 요약 두 줄이다(무엇을 써서 무엇이 올랐는지).
+ * 능력치는 서버의 Jev가 정하지만 그 이름은 화면에 쓰지 않는다. 문구별 밑줄은 Jev가 문구↔능력치를 돌려줄 때.
  */
 export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run }: SkillBasisProps) {
   // 피로도는 위 칩에 있다 — 근거 줄은 무엇이 올랐는지만 (시안과 같음)
   const took = deltas.filter((d) => d.key !== 'fatigue');
+  const quote = sentText ? `“${sentText}”` : subtitle;
+  const tookWords = [
+    ...took.map((d) => `${d.label} ${sign(d.delta)}`),
+    ...(skill ? [`${skill.skill.name} ${sign(skill.gain)}`] : []),
+  ];
+  // 이름표가 없으니 화면 읽기에는 한 문장으로 묶어 읽힌다
+  const basisLabel = `보낸 한 줄 ${quote}${tookWords.length > 0 ? `, 오른 것 ${tookWords.join(', ')}` : ''}`;
 
   return (
     <View style={styles.card}>
@@ -54,13 +62,8 @@ export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run 
         </View>
       ) : null}
 
-      <View style={[styles.basis, skill ? styles.basisRule : null]}>
-        <Text style={fType.caption}>Jev 판단 근거</Text>
-        {sentText ? (
-          <Text style={styles.quote}>{`“${sentText}”`}</Text>
-        ) : (
-          <Text style={styles.quote}>{subtitle}</Text>
-        )}
+      <View style={[styles.basis, skill ? styles.basisRule : null]} accessible accessibilityLabel={basisLabel}>
+        <Text style={styles.quote}>{quote}</Text>
         {took.length > 0 || skill ? (
           <View style={styles.took}>
             <View style={styles.tookChev}>
