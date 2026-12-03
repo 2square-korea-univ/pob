@@ -1,0 +1,1 @@
+ALTER TABLE `adventures` ADD `stat_decision_json` text;

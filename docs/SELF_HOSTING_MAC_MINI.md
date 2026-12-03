@@ -33,7 +33,10 @@ cp .env.example .env
 | `LOCAL_LLM_MODEL` | 비워두면(기본) 로컬 서버 `GET /v1/models`의 첫 모델을 자동 사용 |
 | `LOCAL_LLM_TIMEOUT_MS` | 로컬 LLM 호출 타임아웃. 기본 `120000`(2분) — 느린 로컬 모델 고려 |
 | `ANTHROPIC_MODEL` | `LLM_PROVIDER=claude`일 때만 사용하는 모델명. 기본값 `claude-opus-4-8`. 값만 바꾸면 재빌드 없이 적용되며 서버 재시작만 필요하다 (`server/src/env.ts`) |
-| `RUN_LIVE_LLM_TESTS` | 기본 `false`. 라이브 LLM 테스트를 의도적으로 돌릴 때만 `true` |
+| `JEV_PROVIDER` | 능력치 결정(Jev) 경로. `treg`(기본, `TREG_TOKEN` 필요), `openrouter`(`OPENROUTER_API_KEY` 필요, Treg 수수료 없음), `off`. 고른 경로의 키가 없으면 자동으로 꺼지고 `LLM_PROVIDER`가 쓴 능력치를 쓴다. 부팅 로그의 `능력치 결정:` 줄로 상태를 확인한다 |
+| `JEV_MODEL` | 비워두면 `typesafe/jev-1.14`. 바꾸면 `docs/experiments/jev-vs-claude-2026-12-03.md`의 실험을 다시 돌려 문턱을 확인할 것 |
+| `TREG_TOKEN` / `OPENROUTER_API_KEY` | Jev 호출 키. 기록당 약 $0.0001. **서버에만** 존재해야 한다 |
+| `RUN_LIVE_LLM_TESTS` | 기본 `false`. 라이브 LLM 테스트를 의도적으로 돌릴 때만 `true` (Jev 실제 호출 테스트도 이때만 돈다) |
 | `JWT_SECRET` | 프로덕션에서는 반드시 무작위 값으로 교체. **프로덕션(`NODE_ENV=production`)에서 기본값(`dev-secret-change-me`)을 그대로 두면 서버가 기동 즉시 `process.exit(1)`로 종료된다** — 데모용 안전장치가 아니라 하드 실패다 |
 | `DATABASE_URL` | 기본 `file:./data/haru-dungeon.sqlite` |
 | `PORT` | 기본 `8787` |
@@ -192,7 +195,7 @@ ingress:
 - [ ] `.env`의 `JWT_SECRET`을 기본값(`dev-secret-change-me`)에서 `openssl rand -hex 32`로 교체했는가? (프로덕션에서 기본값이면 서버가 부팅 즉시 `process.exit(1)`로 종료된다: `server/src/env.ts`)
 - [ ] `CORS_ORIGIN`을 실제 클라이언트 오리진(터널 도메인 등)으로 제한했는가? (`*`는 개발 전용, 프로덕션에서 `*`면 경고 로그 출력)
 - [ ] `.env`가 git에 커밋되지 않았는가? (`server/.env.example`만 커밋 대상)
-- [ ] `ANTHROPIC_API_KEY`가 서버 `.env`에만 있고, 모바일 앱의 `EXPO_PUBLIC_*` 변수나 클라이언트 번들에는 절대 없는가? (`src/api/client.ts` 주석 참고: "비밀키는 여기에 절대 넣지 않는다")
+- [ ] `ANTHROPIC_API_KEY`·`TREG_TOKEN`·`OPENROUTER_API_KEY`가 서버 `.env`에만 있고, 모바일 앱의 `EXPO_PUBLIC_*` 변수나 클라이언트 번들에는 절대 없는가? (`src/api/client.ts` 주석 참고: "비밀키는 여기에 절대 넣지 않는다")
 - [ ] `npm run db:backup`이 주기적으로 실행되고 오프사이트(rclone/iCloud)에도 복사되고 있는가?
 - [ ] Cloudflare Tunnel 등 외부 노출 경로를 신뢰할 수 있는 서비스로만 열었는가? (임의 ngrok 공개 링크 등 장기 방치 금지)
 - [ ] 레이트 리밋(`server/src/middleware/rateLimit.ts`, 기본 인메모리)과 요청 본문 64KB 상한(`server/src/app.ts`)이 활성화된 채로 배포됐는가? (테스트/스모크 외 프로덕션에서는 절대 끄지 않는다)

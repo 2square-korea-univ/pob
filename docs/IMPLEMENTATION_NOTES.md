@@ -169,3 +169,33 @@ MVP 프로토타입(1단계, 전부 로컬 목/인메모리)을 실제 백엔드
 | `npx tsc --noEmit` (루트) | ✅ 통과 |
 | `npm run lint` (루트) | ✅ 통과 |
 | `db:migrate` + `db:seed` (스크래치 DB) → 서버 기동 → `/health`/`/auth/anonymous`/`/feed` | ✅ 전부 정상 |
+
+## 능력치 결정을 Jev로 (2026-12-03)
+
+승현 님 결정: 기록 한 건의 능력치 증감을 TypeSafe의 결정 모델 **Jev**로 정한다. 그림자 운영 없이 바로 바꾼다. 제목·서사·칭호·전리품은 지금처럼 `LLM_PROVIDER`(claude / local / mock)가 쓴다. 근거는 `docs/experiments/jev-vs-claude-2026-12-03.md`(특히 6·7절).
+
+### 먼저 고친 것: 음수 delta가 +1로 뒤집히던 문제
+
+`outputToAdventureResult()`의 `clampInt(delta, 1, 5)`가 음수·0을 +1로 끌어올려, Claude가 낸 "12시간 잠 → 피로도 −5"가 **피로도 +1**로, "운 날 감성 −2"가 **감성 +1**로 저장됐다. 1 미만은 클램프 전에 버리고, Claude·로컬 프롬프트에 "delta는 1~5 양의 정수만, 줄어든 능력치는 빼라"를 적었다. 이 수정은 Jev가 넘긴 경우(프로바이더 값을 쓸 때)에도 그대로 적용된다.
+
+### 설계 결정
+
+- **결정기는 프로바이더와 따로 둔다** (`server/src/llm/jev/`). `createApp`에 `statDecider`를 주입하고, `/adventures/generate`가 `provider.generate()`와 `statDecider.decide()`를 `Promise.all`로 동시에 부른다. Claude 서사(약 20초) 동안 Jev(약 3초)가 끝나므로 claude 경로는 지연이 늘지 않는다. mock·local 경로는 Jev 시간만큼(p50 약 3초, 최대 10초) 늘어난다. `decide()`는 던지지 않고, 못 정하면 `statDeltas: null`을 돌려준다.
+- **넘길 때 Claude를 따로 부르지 않는다.** 실험 7절은 "Claude로 넘긴다"였지만, 이번 결정은 "그 기록을 쓴 프로바이더의 statDeltas를 쓴다"이다. mock이면 키워드 엔진 값, claude면 같은 호출에서 이미 나온 값이라 호출이 늘지 않는다.
+- **질문은 실험 영어판과 바이트 단위로 같다** (`questions.ts`, `JEV_QUESTIONS_VERSION = 'en-2026-12-03'`). 실험 때와 달리 무드·활동 태그가 있으면 `<mood_tags>`/`<activity_tags>`에 이스케이프해 넣는다(없으면 실험과 같은 `(none)`).
+- **규칙** (`decider.ts`의 `JEV_RULE`): 점수 1.5 이상만 반영, 증가량은 반올림한 단계(1~5), 최대 5개, 2개 미만이면 0.5 이상에서 큰 순서로 채움, 피로도 tone `fatigue`·회복 tone `neutral`(키워드 엔진과 같음)·나머지 `positive`, 결과는 능력치 표준 순서. 실험 `analyze.ts`의 `jevToAppDeltas`와 같은 규칙이다.
+- **넘김 이유**: `call_failed`(네트워크 오류·HTTP 오류), `timeout`(10초), `invalid_response`(JSON 아님, `model`이 `typesafe/jev-`로 시작하지 않음, 8문항 중 빠짐·refusal, 점수 0~5 밖, 확신도 0~1 밖), `low_confidence`(점수 1.5 이상 중 확신도 0.4 미만), `no_stats`(0.5 이상이 하나도 없음 — "기록한 것 자체를 보상한다" 원칙상 빈 결과를 두지 않으려고 추가), `disabled`(꺼짐).
+- **결정 기록 저장**: `adventures.stat_decision_json`(마이그레이션 `0002`, nullable — 이전 모험은 null). `decidedBy`, `fallbackReason`, `route`, 응답 `model`, `questions`, `rule`, `latencyMs`, `costMicro`, 능력치별 `score`·`confidence`·`probabilities[6]`, `lowConfidence`, 짧은 `error`. 단계별 확률까지 남기는 이유: 확신도는 "몇 단계인지"에 대한 확신이라(실험 5절), 나중에 "2단계 이상일 확률" 같은 다른 기준을 계산하려면 확률이 필요하다. 응답 본문은 원문을 되울릴 수 있어 오류 메시지에 넣지 않는다. API 응답에는 `statsDecidedBy`(`jev` | `fallback`)만 싣는다.
+- **경로 설정** `JEV_PROVIDER=treg|openrouter|off`(기본 `treg`). 고른 경로의 키(`TREG_TOKEN` / `OPENROUTER_API_KEY`)가 없으면 자동으로 꺼진다 — 키 없는 개발 환경·테스트는 과금이 없다. 빈 값(`JEV_PROVIDER=`)은 기본값으로 본다. Treg는 `POST https://treg.to/call/openrouter.ai-judge.decide`에 `X-Treg-Token`, 본문 해시 `Idempotency-Key`(재시도 이중 과금 방지), `X-Treg-Route-Max-Cost: 0.001`을 붙이고 비용은 `X-Treg-Cost-Micro` 헤더에서 읽는다. OpenRouter 직접은 `POST https://openrouter.ai/api/alpha/decisions`(Decisions API)에 `Authorization: Bearer`로 같은 본문을 보내고 비용은 `usage.cost`에서 읽는다 — 구현과 가짜 응답 테스트만 했고 실제 키로는 아직 부르지 않았다.
+- **테스트 기본값은 꺼짐**: `createApp`에 `statDecider`를 넘기지 않으면 `DisabledStatDecider`. 스모크(`npm run smoke`)는 `JEV_PROVIDER=off`로 고정하고 토큰 env를 지운다.
+
+### 검증 결과
+
+| 명령 | 결과 |
+| --- | --- |
+| `cd server && npm run typecheck` | ✅ 통과 |
+| `cd server && npm test` | ✅ 71 통과 + 라이브 4 skip — 신규 `tests/jev.test.ts` 29개(네트워크 없음, 과금 없음): 요청 본문이 실험 영어판과 바이트 단위로 같음, 실험에서 받은 실제 응답 20건의 규칙 결과가 보고서 2절 표와 모두 같음, 확신도 넘김은 r16 하나(보고서 7절), 정상·확신도 낮음·시간 초과·HTTP/네트워크 실패·검증 실패 7종·no_stats·비용 기록, 두 경로의 주소·헤더, 설정, API 경로(Jev 값 저장, 넘김 시 키워드 엔진 값, 음수 delta 버림) |
+| `cd server && npm run smoke` | ✅ 21/21 |
+| `cd server && npm run build` → `node dist/index.js` (스크래치 DB) | ✅ `JEV_PROVIDER=off` → "능력치 결정: 꺼짐", `treg`+토큰 → "능력치 결정: Jev typesafe/jev-1.14 (Treg 경유…)", 마이그레이션으로 `stat_decision_json` 생성 |
+| `npx tsc --noEmit`, `npm run lint` (루트) | ✅ 통과 |
+| `RUN_LIVE_LLM_TESTS=true npx vitest run tests/jev.live.test.ts` (Treg 실제 호출 3번) | ✅ 대표 예시 → jev "체력+3 지성+2 사교+2 의지+2 피로도+3"(보고서 r13과 같음, 3.96초, 73µ$) / "주말이라 알람 끄고 12시간 잤다" → jev "회복+5"(피로도 0.01, 뒤집힘 없음, 3.29초, 73µ$) / "버텼다." → fallback(low_confidence, 의지 3.39·확신도 0.33, 2.20초, 72µ$). 합계 218µ$ |

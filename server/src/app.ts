@@ -28,7 +28,8 @@ import {
 } from './game/serialize.js';
 import { applyAdventureRewards } from './game/rewards.js';
 import { createStarterData } from './game/starter.js';
-import type { AdventureGenerationProvider } from './llm/provider.js';
+import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
+import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
 import { outputToAdventureResult } from './llm/provider.js';
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
@@ -61,6 +62,8 @@ export interface AppDeps {
   jwtSecret: string;
   corsOrigin: string;
   provider: AdventureGenerationProvider;
+  /** 능력치 결정기 (Jev). 생략하면 꺼진 결정기 — 프로바이더가 쓴 statDeltas를 그대로 쓴다 */
+  statDecider?: StatDecider;
   quiet?: boolean;
   /** false로 넘기면 레이트리밋을 완전히 비활성화한다 (기본은 DEFAULT_RATE_LIMITS 사용). */
   rateLimits?: false | Partial<Record<RateLimitBucket, RateLimitRule>>;
@@ -77,6 +80,7 @@ export function createApp({
   jwtSecret,
   corsOrigin,
   provider,
+  statDecider = new DisabledStatDecider(),
   quiet,
   rateLimits,
   trustProxy = false,
@@ -302,10 +306,11 @@ export function createApp({
     // 2) 생성 전 프라이버시 감지 (서버가 단일 진실 공급원)
     const privacyWarnings = detectPrivacyWarnings(entryRow.rawText);
 
-    // 3) 프로바이더 호출 (mock 기본 / claude는 env로만 활성화)
+    // 3) 프로바이더(제목·서사·칭호·전리품)와 능력치 결정기(Jev)를 함께 부른다.
+    //    서로 기다리지 않게 동시에 돌리고, decide()는 던지지 않는다.
     const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
-    const output = await provider.generate({
+    const generationInput: AdventureGenerationInput = {
       rawText: entryRow.rawText,
       moodTags: JSON.parse(entryRow.moodTagsJson),
       activityTags: JSON.parse(entryRow.activityTagsJson),
@@ -317,12 +322,17 @@ export function createApp({
         className: profile?.className ?? '탐험가',
         streakDays: profile?.streakDays ?? 0,
       },
-    });
+    };
+    const [output, statDecision] = await Promise.all([
+      provider.generate(generationInput),
+      statDecider.decide(generationInput),
+    ]);
 
     // 4) 검증된 출력 → 도메인 타입 → 저장 (아직 미저장 상태: isSaved=false)
+    //    Jev가 정하지 못했으면 프로바이더의 statDeltas를 쓴다 (mock이면 키워드 엔진 값)
     const adventureId = crypto.randomUUID();
     const adventure = outputToAdventureResult({
-      output,
+      output: { ...output, statDeltas: statDecision.statDeltas ?? output.statDeltas },
       id: adventureId,
       entryId: entryRow.id,
       date: entryRow.date,
@@ -347,6 +357,7 @@ export function createApp({
       shareCardText: adventure.shareCardText,
       heroTheme: adventure.heroTheme,
       generatedBy: provider.name,
+      statDecisionJson: JSON.stringify(statDecision.record),
       isSaved: false,
       isShared: false,
       createdAt: now,
@@ -365,6 +376,7 @@ export function createApp({
         })),
         privacyWarnings,
         generatedBy: provider.name,
+        statsDecidedBy: statDecision.record.decidedBy,
       },
       201,
     );

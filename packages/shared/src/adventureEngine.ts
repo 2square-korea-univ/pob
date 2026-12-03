@@ -211,7 +211,7 @@ export function inferMood(rawText: string, moodTags: string[]): MoodHint {
 
 // ── 보상 계산 ────────────────────────────────────────────────
 
-const STAT_LABELS: Record<StatKey, string> = {
+export const STAT_LABELS: Record<StatKey, string> = {
   health: '체력',
   intellect: '지성',
   emotion: '감성',

@@ -15,6 +15,13 @@
       "when": 1783179569144,
       "tag": "0001_slim_pride",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796308320726,
+      "tag": "0002_glossy_silhouette",
+      "breakpoints": true
     }
   ]
 }

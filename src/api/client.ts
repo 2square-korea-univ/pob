@@ -105,6 +105,8 @@ export interface GenerateResponse {
   inventoryDelta: { itemId: string; name: string; quantityAdded: number }[];
   privacyWarnings: PrivacyWarning[];
   generatedBy: 'mock' | 'claude' | 'local';
+  /** 능력치를 Jev가 정했는지, generatedBy 프로바이더 값으로 넘겼는지 (서버 진단용, 화면에는 쓰지 않음) */
+  statsDecidedBy?: 'jev' | 'fallback';
 }
 
 export interface CharacterResponse {
