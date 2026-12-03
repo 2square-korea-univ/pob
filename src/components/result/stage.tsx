@@ -8,6 +8,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { FLICK_LEAD_MS } from '@/components/hero/motion';
 import { fColors, fMotion, fRadius } from '@/theme/f';
 
 /**
@@ -16,6 +17,7 @@ import { fColors, fMotion, fRadius } from '@/theme/f';
  *
  * 판타지 번역(STORY)이 처음부터 와 있으면(mock·넘김) 번역 장면이 먼저 나오고 모습이 그 뒤에 바뀐다(swapAfterStory).
  * 번역이 아직이면 모습은 SWAP_AT에 먼저 바뀌고, 번역은 도착하는 대로 장면을 연다.
+ * 능력치가 아직이면 모습은 능력치가 올 때까지 옛 모습으로 기다린다(moodSwapAt).
  */
 export const SWAP_AT = 1500;
 /** 모습이 그대로일 때 — 보낸 한 줄이 윤슬에게 닿는 즈음부터 올라온다 */
@@ -43,9 +45,20 @@ export const STORY = {
 
 /** 번역이 처음부터 와 있을 때 모습이 바뀌는 순간 — 번역 장면이 끝난 뒤 */
 export const SWAP_AFTER_STORY = STORY.at + STORY.decodeAfter + STORY.done + 100;
+/**
+ * 모습이 바뀌는 순간(화면을 연 때부터 ms). 윤슬 그림·모습 칩·모습 한 줄이 이 순간에 함께 바뀐다.
+ * 능력치가 늦게 오면(OpenAI 결정기, 약 3초) 그때까지 셋 다 옛 모습으로 기다리고, 온 뒤 윤슬이 깜박이는 동안
+ * (FLICK_LEAD_MS) 지나 바뀐다 — 얻은 것(능력치)이 늘 바뀐 모습 뒤에 올라오게.
+ * statsArrived: 능력치가 도착한 때 (처음부터 와 있었으면 0)
+ */
+export function moodSwapAt(base: number, statsArrived: number): number {
+  return Math.max(base, statsArrived + FLICK_LEAD_MS);
+}
+
 export const AFTER = {
-  moodWasOut: 0,
-  moodNow: 220,
+  /** 옛 모습 줄은 윤슬이 깜박이는 동안 사라져, 바뀌는 순간 새 줄이 그 자리에 올라온다 */
+  moodWasOut: -fMotion.short,
+  moodNow: 0,
   gains: 500,
   gainStep: 50,
   ring: 500,
