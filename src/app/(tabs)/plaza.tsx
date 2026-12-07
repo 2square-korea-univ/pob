@@ -192,7 +192,15 @@ export default function PlazaScreen() {
     router.setParams({ view: next });
   };
 
-  const write = () => router.push('/plaza/write');
+  // 튜토리얼 "광장 둘러보기": 글 하나 열기. 글 올리기도 둘러본 것으로 친다 — 광장에 글이 하나도 없을 때도 마칠 수 있게
+  const write = () => {
+    tutorial.complete('plaza');
+    router.push('/plaza/write');
+  };
+  const addHobby = () => {
+    tutorial.complete('plaza');
+    setHobbyOpen(true);
+  };
 
   return (
     <Page>
@@ -233,7 +241,7 @@ export default function PlazaScreen() {
 
         {view === 'loading' ? <PlazaLoading /> : null}
         {view === 'empty' || (view === 'full' && rows.length === 0) ? (
-          <PlazaEmpty areaName={areaName} onAddHobby={() => setHobbyOpen(true)} onWrite={me?.suspended ? undefined : write} />
+          <PlazaEmpty areaName={areaName} onAddHobby={addHobby} onWrite={me?.suspended ? undefined : write} />
         ) : null}
         {view === 'error' ? <PlazaError onRetry={reload} /> : null}
         {view === 'full' && rows.length > 0 ? (

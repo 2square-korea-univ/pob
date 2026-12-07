@@ -42,13 +42,20 @@
 | `generate` | `POST /adventures/generate`, `POST /me/plans/:id/check` (같은 버킷) | 1분당 8회 | userId(인증 후) |
 | `reaction` | `POST /feed/:postId/reactions` | 1분당 60회 | userId |
 | `comment` | `POST /feed/:postId/comments` | 1분당 20회 | userId |
+| `plaza-post` | `POST /plaza/posts` | 10분당 5회 | userId |
+| `plaza-photo` | `POST /plaza/photos` | 10분당 20회 | userId |
+| `plaza-report` | `POST /plaza/posts/:id/report` | 1시간당 20회 | userId |
+| `plaza-block` | `POST /plaza/posts/:id/block` | 1시간당 20회 | userId |
+| `plaza-contact` | `POST /plaza/posts/:id/contact` | 1분당 30회 | userId |
+
+광장 글은 이와 별개로 하루 개수 제한이 있다(가입 7일 안 3개, 그 뒤 10개 — 429 `daily_limit`, DB 기준이라 재시작해도 그대로).
 
 제한 초과 시 응답 429:
 ```json
 { "error": { "code": "rate_limited", "message": "모험이 너무 빨라요! 잠시 숨을 고르고 다시 시도해 주세요 🌙" } }
 ```
 
-요청 본문 크기 제한: `Content-Length`가 64KB(65536바이트)를 초과하면 라우트 진입 전에 413으로 즉시 거부한다.
+요청 본문 크기 제한: `Content-Length`가 64KB(65536바이트)를 초과하면 라우트 진입 전에 413으로 즉시 거부한다. 사진 올리기(`POST /plaza/photos`)만 base64로 3MB 사진이 들어갈 만큼(약 4MB)까지 받는다.
 ```json
 { "error": { "code": "payload_too_large", "message": "요청이 너무 커요. 조금 줄여서 다시 보내 주세요." } }
 ```
@@ -466,6 +473,58 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 인증: 필요.
 
 응답 200: `{ "areas": WorldArea[] }`
+
+### 광장 사용자 글 (`/plaza/*`)
+
+사용자가 직접 올리는 모임·대회·중고·과외 글(설계 `docs/PRODUCT_SPEC.md` 6.4, 안전 `docs/PRIVACY_AND_SAFETY.md` 7절, 타입 `packages/shared/src/plaza.ts`). 사진 받기(`GET /plaza/photos/:id`)만 빼고 모두 인증이 필요하다. 글·광고 응답에는 연락 방법이 없다.
+
+`PlazaPost`:
+```json
+{
+  "id": "…", "kind": "meetup", "hobbyId": "running", "region": "서울 마포구",
+  "title": "토요일 아침 한강 러닝", "body": "…",
+  "photos": [{ "id": "…", "path": "/plaza/photos/…", "width": 960, "height": 630 }],
+  "detail": { "kind": "meetup", "startsAt": "2026-12-19T07:30", "online": false },
+  "state": "open", "author": { "name": "모험가", "isMine": false },
+  "createdAt": "…", "updatedAt": "…"
+}
+```
+`detail`은 종류마다 다르다: 모임·대회 `{ startsAt, online }`(그 동네 시각 `YYYY-MM-DDTHH:mm`), 중고 `{ price }`(0이면 나눔), 과외 `{ subject, online, price | null }`. `state`는 `open`·`closed`(마감·판매 완료)·`reviewing`(신고로 숨겨져 운영자 검토 중, 쓴 사람에게만 보임).
+
+| 메서드 · 경로 | 하는 일 |
+| --- | --- |
+| `GET /plaza/me` | `{ me: { region, hobbies, recordHobbies, suspended } }` — `recordHobbies`는 내 기록(예시 기록 빼고)에서 찾은 취미, 많은 순 |
+| `PUT /plaza/me` | `{ region?: "서울 마포구", hobbies?: HobbyId[] }` — 동네(시·도 + 시·군·구, 목록 밖은 400)·관심 취미 |
+| `GET /plaza/feed` | `{ me, posts: PlazaPost[], ad: PlazaAd \| null }` — 내 동네 → 같은 시·도 → 그 밖, 칸마다 내 취미 먼저, 그다음 새 글. 닫힌 글·지난 모임·숨긴 글·정지된 사람 글·차단(서로)·내가 신고한 글은 빠진다. 100개까지 |
+| `GET /plaza/posts/mine` | 내 글 전부(검토 중 포함, 지운 글 제외) |
+| `GET /plaza/posts/:id` | 글 하나. 남의 글은 보이는 글만(숨김·차단·정지면 404) |
+| `POST /plaza/posts` | `{ hobbyId, region, title, body, contact, photoIds, detail, adultConfirmed }` → 201 `{ post, privacyWarnings }` |
+| `PUT /plaza/posts/:id` | 같은 몸체로 고치기(내 글만). 닫힌 글 409 `closed`, 검토 중 409 `reviewing`, 종류 바꾸기 400 `kind_changed` |
+| `POST /plaza/posts/:id/close` | 마감·판매 완료(되풀이해도 같음) |
+| `POST /plaza/posts/:id/contact` | `{ contact }` — 보이는 글만, 닫힌 글 409. 내 글도 받을 수 있다(고치기용) |
+| `POST /plaza/posts/:id/report` | `{ reason: spam\|scam\|banned\|abuse\|minor\|privacy\|other }` — 내 글 400 `own_post`. 서로 다른 3명이면 숨김 |
+| `POST /plaza/posts/:id/block` | 쓴 사람 차단(서로 안 보임). 나 자신 400 |
+| `GET /plaza/blocks` · `DELETE /plaza/blocks/:id` | 차단 목록(`{ blocks: [{ id, createdAt }] }`, 이름 없음) · 풀기 |
+| `POST /plaza/photos` | `{ data: base64 }` (JPEG·PNG, 3MB까지) → 201 `{ photo }`. 서버가 EXIF·GPS·주석을 지우고 저장. 413 `photo_too_large`, 400 `invalid_photo` |
+| `GET /plaza/photos/:id` | 사진 바이트 — 보이는 글에 붙은 것만(인증 없이, 추측할 수 없는 id로) |
+
+글쓰기 오류 코드(400): `region_required`(만나서 하는 글에 동네 없음), `adult_required`(과외 성인 확인), `invalid_time`·`past_time`, `contact_in_text`(본문에 전화번호·계좌·오픈채팅 — 연락 칸으로), `banned_item`, `banned_word`, `invalid_photos`. 403 `suspended`(정지된 사람), 429 `daily_limit`.
+
+`PlazaAd`(운영자가 넣는 광고 칸 `plaza_ads`): `{ id, advertiser, brandMark, title, meta, why, whyDetail, cta, url }`. 기간 안의 켜진 광고 가운데 내 취미와 맞는 것을 먼저 고른다. 광고를 누르거나 사도 보상은 그대로다.
+
+### 운영자 검수 (`/admin/plaza/*`)
+
+`Authorization: Bearer $ADMIN_TOKEN`(24자 이상). `ADMIN_TOKEN`이 없으면 경로 전체가 404, 틀리면 401. 화면은 아직 없고 `cd server && npm run plaza:admin -- <명령>`으로 쓴다(`PLAZA_API_URL`, 기본 `http://localhost:$PORT`).
+
+| 메서드 · 경로 | 스크립트 | 하는 일 |
+| --- | --- | --- |
+| `GET /admin/plaza/queue` | `queue` | 숨겨진 글(신고·운영자) — 연락 방법·쓴 사람 id·신고 내역 포함 |
+| `GET /admin/plaza/posts/:id` | `show <id>` | 글 하나(지운 글도) |
+| `POST /admin/plaza/posts/:id/hide` | `hide <id>` | 숨기기 |
+| `POST /admin/plaza/posts/:id/restore` | `restore <id>` | 되살리기 — 쌓인 신고를 풀어 같은 신고로 다시 숨겨지지 않게 |
+| `DELETE /admin/plaza/posts/:id` | `delete <id>` | 지우기(사진 파일도) |
+| `POST /admin/plaza/users/:userId/suspend` | `suspend <userId> [일수] [이유]` | `{ days = 7, reason }` 정지 — 글쓰기·고치기 403, 그 사람 글은 남에게 안 보임 |
+| `POST /admin/plaza/users/:userId/unsuspend` | `unsuspend <userId>` | 정지 풀기 |
 
 ## curl 예시
 
