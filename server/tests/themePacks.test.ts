@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CURRENCY_KEYS,
   type DailyEntry,
+  findPrivacyMatches,
   generateAdventureFromEntry,
   HERO_MOODS,
   LOOT_SLOTS,
@@ -18,6 +19,7 @@ import {
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { buildThemeBlock } from '../src/llm/openai/translationPrompt.js';
 import { THEME_PROMPTS } from '../src/llm/prompts/themes/index.js';
+import { alphaAt, isIntegerGrid, isNearestUpscale, readRgbaPng } from './helpers/png.js';
 
 /**
  * 묶음 검사 (framework 2.7) — 테마 묶음을 새로 넣으면 이 파일이 그 묶음을 자동으로 훑는다.
@@ -46,7 +48,7 @@ function strings(value: unknown, at = ''): [string, string][] {
 const BANNED: Record<string, readonly string[]> = {
   진단: ['우울', '무기력증', '번아웃', '불안장애', '공황', '조울', '진단', '정신병', '트라우마'],
   비교·서열: ['등급', 'S급', 'A급', 'B급', 'C급', 'D급', 'E급', 'F급', '일류', '이류', '삼류', '순위', '랭킹', '서열', '꼴찌', '상위', '하위'],
-  다침·깎임: ['내상', '부상', '패배', '강등', '사망', '감점', '벌점', '페널티', '레벨이 낮', '레벨 다운'],
+  다침·깎임: ['내상', '부상', '패배', '강등', '사망', '감점', '벌점', '페널티', '디버프', '레벨이 낮', '레벨 다운'],
   벌주는_피로: ['게으', '나태', '한심', '무능', '낙오', '실패자', '생산성이 부족', '쓸모없'],
 };
 
@@ -206,5 +208,49 @@ describe.each(PACKS)('묶음 검사: %s', (id, pack) => {
       });
       expect(keys(x), rawText).toEqual(keys(y));
     }
+  });
+});
+
+describe.each(PACKS)('묶음 검사 (픽셀·파일 이름·개인정보·장면 재료): %s', (id, pack) => {
+  const dir = path.join(ASSETS, id);
+
+  it.each(HERO_MOODS)('윤슬 %s: 모서리 투명, @3x는 @2x를 최근접으로 키운 그림', (mood) => {
+    const x2 = readRgbaPng(path.join(dir, 'hero', `${mood}@2x.png`));
+    const x3 = readRgbaPng(path.join(dir, 'hero', `${mood}@3x.png`));
+    expect(alphaAt(x2, 0, 0)).toBe(0);
+    expect(alphaAt(x2, 639, 0)).toBe(0);
+    expect(isNearestUpscale(x2, x3)).toBe(true);
+  });
+
+  it('전리품·재화: 네 모서리 투명, 64칸 격자 ×4 (4×4 칸마다 같은 색)', () => {
+    const files = [
+      ...LOOT_SLOTS.map((slot) => path.join(dir, 'loot', `${slot}.png`)),
+      ...CURRENCY_KEYS.map((key) => path.join(dir, 'currency', `${key}.png`)),
+    ];
+    const bad = files.filter((file) => {
+      const img = readRgbaPng(file);
+      const corners = [[0, 0], [255, 0], [0, 255], [255, 255]].every(([x, y]) => alphaAt(img, x, y) === 0);
+      return !corners || !isIntegerGrid(img, 4);
+    });
+    expect(bad.map((f) => path.relative(ASSETS, f))).toEqual([]);
+  });
+
+  it('그림 파일 이름이 칸 id·모습 id와 정확히 같다 (남는 파일 없음)', () => {
+    const names = (folder: string) => readdirSync(path.join(dir, folder)).filter((f) => f.endsWith('.png')).sort();
+    expect(names('loot')).toEqual(LOOT_SLOTS.map((s) => `${s}.png`).sort());
+    expect(names('currency')).toEqual(CURRENCY_KEYS.map((k) => `${k}.png`).sort());
+    expect(names('hero')).toEqual(HERO_MOODS.flatMap((m) => [`${m}@2x.png`, `${m}@3x.png`]).sort());
+  });
+
+  it('광장 카드에 실릴 수 있는 글(전리품·칭호·엔진 문장)에 개인정보 패턴이 없다', () => {
+    const shared = strings({ loot: pack.loot, titles: pack.titles, engine: pack.engine });
+    const hits = shared.flatMap(([at, text]) => findPrivacyMatches(text).map((m) => `${at}: ${m.kind} "${m.text}"`));
+    expect(hits).toEqual([]);
+  });
+
+  it('장면 재료는 24개 이상이고 겹치지 않는다 (같은 기록도 다른 장면이 나오게)', () => {
+    const { props } = THEME_PROMPTS[id]!;
+    expect(props.length).toBeGreaterThanOrEqual(24);
+    expect(new Set(props).size).toBe(props.length);
   });
 });

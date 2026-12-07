@@ -1,4 +1,5 @@
 import type { AdventureResult, LootItem, StatKey } from '../types';
+import { HUNTER_THEME } from './hunter';
 import { NORMAL_THEME } from './normal';
 import {
   isLootSlot,
@@ -17,6 +18,7 @@ import { DEFAULT_THEME_ID, ThemeId, ThemeText } from './types';
  */
 export const THEME_TEXTS: Readonly<Partial<Record<ThemeId, ThemeText>>> = {
   normal: NORMAL_THEME,
+  hunter: HUNTER_THEME,
 };
 
 /** 테마 id → 글. 모르는 id·아직 묶음이 없는 id는 노말 */
@@ -103,4 +105,4 @@ export function legacyLootSlot(name: string): LootSlot | null {
   return NORMAL_LOOT_SLOT.get(name) ?? null;
 }
 
-export { NORMAL_THEME };
+export { HUNTER_THEME, NORMAL_THEME };
