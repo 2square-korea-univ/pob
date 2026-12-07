@@ -370,6 +370,8 @@ describe('광장 API', () => {
     expect((await t.call(viewer.token, 'GET', `/plaza/posts/${post.id}`)).status).toBe(404);
     // 쓴 사람에게는 "검토 중"으로 보인다
     expect((await t.call(author.token, 'GET', '/plaza/posts/mine')).json.posts[0].state).toBe('reviewing');
+    const editWhileReviewing = await t.call(author.token, 'PUT', `/plaza/posts/${post.id}`, draft({ title: '고친 제목' }));
+    expect(editWhileReviewing.json.error.code).toBe('reviewing');
 
     expect((await t.call(null, 'GET', '/admin/plaza/queue')).status).toBe(401);
     expect((await t.call('wrong-token-wrong-token-wrong', 'GET', '/admin/plaza/queue')).status).toBe(401);

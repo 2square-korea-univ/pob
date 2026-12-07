@@ -76,14 +76,10 @@ export function MeetupCard({ post, me, onOpen }: { post: PlazaPost; me: PlazaMe;
           <Text style={styles.footText} numberOfLines={1}>
             {post.author.isMine ? '내가 올린 글' : authorLabel(post)}
           </Text>
-          <FButton
-            size="sm"
-            label="같이 하기"
-            tone="line"
-            onPress={onOpen}
-            accessibilityLabel={`${post.title}, 자세히 보고 연락하기`}
-            style={styles.cardBtn}
-          />
+          <View style={styles.more} importantForAccessibility="no-hide-descendants">
+            <Text style={styles.moreText}>자세히 보기</Text>
+            <LineIcon name="chev" size={16} color={fColors.ink} />
+          </View>
         </View>
       </View>
     </Pressable>
@@ -322,6 +318,16 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   cardBtn: {
     flexShrink: 0,
+  },
+  more: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    flexShrink: 0,
+  },
+  moreText: {
+    ...fType.labelBold,
+    color: fColors.ink,
   },
   tags: {
     flexDirection: 'row',

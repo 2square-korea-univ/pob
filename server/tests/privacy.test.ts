@@ -15,6 +15,15 @@ describe('detectPrivacyWarnings (서버 강제용 공용 감지기)', () => {
     expect(kinds).toContain('financial');
   });
 
+  it('"~로 + 숫자" 뒤에 시간·거리 단위가 오면 주소로 보지 않는다', () => {
+    for (const text of ['버스로 20분 걸려서 도착', '자전거로 10km 달렸다', '화상으로 30분씩 영어로 말해 봐요', '영어로 3회 연습']) {
+      expect(detectPrivacyWarnings(text).map((w) => w.kind), text).not.toContain('address');
+    }
+    for (const text of ['망원로 12 앞에서 만나요', '세종대로 110번길 5', '강남대로 123 갔다가']) {
+      expect(detectPrivacyWarnings(text).map((w) => w.kind), text).toContain('address');
+    }
+  });
+
   it('평범한 기록에는 경고를 만들지 않는다', () => {
     expect(detectPrivacyWarnings('오늘은 그냥 푹 쉬고 산책했어요')).toEqual([]);
   });

@@ -527,6 +527,8 @@ export function createPlazaRoutes({ db, auth, rateLimited, byUserOrIp, adminToke
       return errorResponse(c, 403, 'suspended', '운영 정책에 따라 지금은 광장 글을 고칠 수 없어요.');
     }
     if (row.closedAt) return errorResponse(c, 409, 'closed', '닫은 글은 고칠 수 없어요.');
+    // 운영자가 신고된 그대로를 보도록, 검토가 끝날 때까지는 고치지 못한다
+    if (row.moderation === 'hidden') return errorResponse(c, 409, 'reviewing', '운영자가 살펴보는 동안은 고칠 수 없어요.');
     if (draft.detail.kind !== row.kind) return errorResponse(c, 400, 'kind_changed', '글 종류는 바꿀 수 없어요.');
     const rule = draftRuleError(draft);
     if (rule) return errorResponse(c, 400, rule.code, rule.message);

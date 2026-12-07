@@ -10,12 +10,13 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { plazaApi } from '@/api/plaza';
 import { Page } from '@/components/common/Page';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
-import { SceneStatusBar } from '@/components/hero';
+import { sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
 import { KindChips } from '@/components/plaza/KindChips';
 import { AdCard, ListingPair, MeetupCard, RaceCard } from '@/components/plaza/PlazaCards';
 import { PlazaHeader } from '@/components/plaza/PlazaHeader';
@@ -124,6 +125,10 @@ export default function PlazaScreen() {
   // ── 화면 가운데를 지나는 카드 찾기 ──
   const { height: windowH } = useWindowDimensions();
   const headerH = useRef(0);
+  // 장면 띠는 제목 줄보다 길어 목록 맨 위를 덮는다 — 처음 자리에서는 띠 아래부터 보이게 그만큼 띄운다
+  const insets = useSafeAreaInsets();
+  const banded = useBanded();
+  const [bandOverlap, setBandOverlap] = useState(0);
   const feedY = useRef(0);
   const rowLayout = useRef(new Map<string, { y: number; h: number }>());
 
@@ -200,12 +205,13 @@ export default function PlazaScreen() {
         onLocation={() => setRegionOpen(true)}
         onLayout={(e) => {
           headerH.current = e.nativeEvent.layout.height;
+          setBandOverlap(Math.max(0, sceneBandHeight(insets.top) - e.nativeEvent.layout.height));
         }}
         onDevCycle={__DEV__ ? cycleView : undefined}
       />
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, banded && { paddingTop: bandOverlap }]}
         onScroll={onScroll}
         scrollEventThrottle={32}
       >

@@ -120,20 +120,21 @@ export function checkForm(form: WriteForm): FormCheck {
   const problems = plazaProblems(form.kind, texts);
   const warnings = plazaPrivacyWarnings([form.title, form.body]);
   const detail = detailOf(form);
+  // 화면 차례(취미 → 제목 → 날짜·가격·과목 → 동네 → 본문 → 연락 → 성인 확인)대로 첫 빈칸을 알려 준다
   const missing = !form.hobbyId
     ? '취미를 골라 주세요'
     : form.title.trim().length < 2
-      ? '제목을 두 글자 넘게 적어 주세요'
-      : !form.body.trim()
-        ? '본문을 한 줄 적어 주세요'
-        : typeof detail === 'string'
-          ? detail
-          : !form.region && !(form.kind !== 'used' && form.online)
-            ? '동네를 골라 주세요 (온라인이면 없어도 돼요)'
-            : form.kind === 'lesson' && !form.adult
-              ? '성인 확인에 체크해 주세요'
-              : form.contact.trim().length < 2
-                ? '연락 방법을 적어 주세요'
+      ? '제목을 두 글자 이상 적어 주세요'
+      : typeof detail === 'string'
+        ? detail
+        : !form.region && !(form.kind !== 'used' && form.online)
+          ? '동네를 골라 주세요 (온라인이면 없어도 돼요)'
+          : !form.body.trim()
+            ? '본문을 한 줄 적어 주세요'
+            : form.contact.trim().length < 2
+              ? '연락 방법을 적어 주세요'
+              : form.kind === 'lesson' && !form.adult
+                ? '성인 확인에 체크해 주세요'
                 : null;
   if (missing || typeof detail === 'string' || !form.hobbyId) return { draft: null, missing, problems, warnings };
   return {

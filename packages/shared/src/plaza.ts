@@ -323,8 +323,18 @@ export function plazaProblemMessage(problem: PlazaProblem): string {
  * 올려도 되지만 한 번 더 보면 좋은 것 (주소·회사·학교·이름·건강) — 기존 감지기 그대로, 막지 않는다.
  * 전화·계좌는 plazaProblems가 맡고, 금액("5만원")은 중고 가격이라 여기서 빼 둔다.
  */
+/** 광장 글에서 보는 말 — 기록 화면의 "모험의 무대" 같은 말 대신 광장 글에 맞게 */
+const PLAZA_PRIVACY_MESSAGE: Partial<Record<PrivacyWarning['kind'], string>> = {
+  address: '집 주소처럼 보이는 표현이 있어요. 광장에는 시·구까지만 적고, 정확한 장소는 연락해서 정해요.',
+  organization: '회사나 학교 이름이 보여요. 꼭 필요하지 않다면 빼도 좋아요.',
+  name: '다른 사람 이름일 수 있는 표현이 있어요. 그 사람이 괜찮다고 할 때만 적어요.',
+  medical: '건강과 관련된 내용이 있어요. 원하는 만큼만 적어요.',
+};
+
 export function plazaPrivacyWarnings(texts: readonly string[]): PrivacyWarning[] {
-  return detectPrivacyWarnings(texts.join('\n')).filter((w) => w.kind !== 'phone' && w.kind !== 'financial');
+  return detectPrivacyWarnings(texts.join('\n'))
+    .filter((w) => w.kind !== 'phone' && w.kind !== 'financial')
+    .map((w) => ({ ...w, message: PLAZA_PRIVACY_MESSAGE[w.kind] ?? w.message }));
 }
 
 // ── 신고 ──
