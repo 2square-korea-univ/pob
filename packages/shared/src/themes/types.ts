@@ -1,5 +1,6 @@
 import type { MoodTone } from '../adventureEngine';
 import type { HeroMood } from '../heroMood';
+import type { QuestSlot } from '../quests';
 import type { StatKey } from '../types';
 import type {
   ActivityId,
@@ -69,6 +70,20 @@ export interface ThemeText {
    * 한 줄은 장면(바깥·안 × 아침·낮·저녁·밤) 위에 뜨므로 장소와 때를 말하지 않는다 (GAME_SYSTEM 17절)
    */
   mood: Record<HeroMood, { line: string; hi: string; alt: string }>;
+  /**
+   * 퀘스트 (GAME_SYSTEM 19절). 결 이름·까닭 한 줄·숫자는 모든 테마가 같고, 부르는 말과 칸 글만 테마다.
+   * 한 줄(line)은 현실에서 무엇을 하면 되는지 알아보게 쓴다 — 퀘스트는 권유라 "꼭"·"실패" 같은 말은 쓰지 않는다
+   */
+  quests: {
+    /** 퀘스트를 부르는 말 ('의뢰') — 오늘 탭 알약 */
+    word: string;
+    /** 시트 제목 ('이번 주 의뢰') */
+    board: string;
+    /** 달성 칩 ('의뢰 완수') */
+    done: string;
+    /** 칸마다 이름(12자 이하)·한 줄(32자 이하) */
+    slots: Record<QuestSlot, { name: string; line: string }>;
+  };
   /** 오프라인·mock 서사 문장표. 어느 활동이 잡히는지, 무엇을 주는지는 엔진에 고정이다 */
   engine: {
     /** 활동의 무대 (제목 앞머리) */
