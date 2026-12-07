@@ -44,6 +44,12 @@ export const PLAN_ACT_HOBBY: Readonly<Partial<Record<PlanActKey, HobbyId>>> = {
   cook: 'cooking',
 };
 
+/** 이 계획 활동이 기르는 숙련도의 지금 레벨 — 계획 활동 고르기에 "러닝 Lv 3". 그 숙련도가 없으면 null */
+export function planActSkillLevel(act: PlanActKey, skills: readonly Pick<Skill, 'hobbyId' | 'level'>[]): number | null {
+  const hobby = PLAN_ACT_HOBBY[act];
+  return (hobby && skills.find((s) => s.hobbyId === hobby)?.level) || null;
+}
+
 // ── 기록 한 건 ─────────────────────────────────────────────────
 
 /** 기록 한 건이 기른 숙련도 (adventure.skillGains) */

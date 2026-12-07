@@ -10,6 +10,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LineIcon } from '@/components/f/LineIcon';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
+import { useAppState } from '@/state/AppState';
 import { useAppTheme } from '@/theme/ThemeContext';
 import {
   getThemeText,
@@ -61,6 +62,9 @@ export function QuestCard({
   const done = quest.status === 'completed';
   const currency = theme.words.currency.stardust;
   const otherTheme = quest.themeId !== app.id ? `${theme.name} 테마로 받은 ${theme.quests.word}` : null;
+  // 숙련도에서 이어진 넓히기면 그 취미의 지금 레벨로 까닭을 말한다 ("러닝 Lv 3에서 이어지는 길이에요")
+  const { skills } = useAppState();
+  const basisLevel = quest.basisSkill ? skills.find((s) => s.hobbyId === quest.basisSkill)?.level : undefined;
 
   const status = done ? `${theme.quests.done}` : quest.target > 1 ? `${quest.progress}/${quest.target}` : null;
   /** 계획 자리: 넣을 수 있다 / 이미 넣었다 / 없음 (달성했거나 첫걸음처럼 아무 기록으로 끝나는 것) */
@@ -160,7 +164,7 @@ export function QuestCard({
         </View>
         <Text style={fType.section}>{name}</Text>
         <Text style={styles.line}>{line}</Text>
-        <Text style={fType.caption}>{questReason(quest)}</Text>
+        <Text style={fType.caption}>{questReason(quest, basisLevel)}</Text>
         <Text style={styles.bonus}>{bonusLine(quest, currency)}</Text>
         {plannedLine ? (
           <View style={styles.planned}>

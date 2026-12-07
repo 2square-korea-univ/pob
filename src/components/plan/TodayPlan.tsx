@@ -12,7 +12,8 @@ import type { HeroMood } from '@/services/heroMood';
 import type { AdventureResult } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
-import { josa, PLAN_TITLE_MAX, type NewPlan, type Plan, type PlanActKey, type QuestTouch } from '../../../packages/shared/src';
+import { josa, PLAN_TITLE_MAX, planActSkillLevel, type NewPlan, type Plan, type PlanActKey, type QuestTouch } from '../../../packages/shared/src';
+import { useAppState } from '@/state/AppState';
 
 import { ActualBlock, clockDigits, clockLabel, durationLabel, Lane, PlanSlot, TimeBlock, TodayModel } from './model';
 import { HeroFace, IconTile, SecHead, toneInk, toneWash, Unfold, useGainLabel } from './parts';
@@ -484,6 +485,8 @@ export function AddPlanCard({
   const { fColors } = useF();
   const [act, setAct] = useState<PlanActKey>('run');
   const [title, setTitle] = useState(ACTS.run.name);
+  // 활동이 기르는 숙련도가 있으면 칩에 지금 레벨 ("러닝 Lv 3")
+  const { skills } = useAppState();
   const [edited, setEdited] = useState(false);
   const [time, setTime] = useState(() => ({ start: nextHalfHour(nowMin, 30), dur: 30 }));
   const { start, dur } = time;
@@ -501,16 +504,19 @@ export function AddPlanCard({
         <SecHead title="계획 더하기" sub="오늘" />
         <Text style={styles.label}>무엇을 할까요?</Text>
         <View style={styles.pills}>
-          {TODAY_ACT_ORDER.map((key) => (
-            <Pill
-              key={key}
-              label={ACTS[key].name}
-              icon={ACTS[key].icon}
-              color={toneInk(fColors, ACTS[key].tone, 70)}
-              on={key === act}
-              onPress={() => chooseAct(key)}
-            />
-          ))}
+          {TODAY_ACT_ORDER.map((key) => {
+            const level = planActSkillLevel(key, skills);
+            return (
+              <Pill
+                key={key}
+                label={level ? `${ACTS[key].name} Lv ${level}` : ACTS[key].name}
+                icon={ACTS[key].icon}
+                color={toneInk(fColors, ACTS[key].tone, 70)}
+                on={key === act}
+                onPress={() => chooseAct(key)}
+              />
+            );
+          })}
         </View>
         <Text style={styles.label}>이름</Text>
         <Field

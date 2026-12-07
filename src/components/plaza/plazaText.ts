@@ -10,6 +10,7 @@ import {
   type PlazaKind,
   type PlazaMe,
   type PlazaPost,
+  type Skill,
   hobbyOf,
   isOnline,
   plazaNearness,
@@ -54,15 +55,24 @@ export function plazaOpeningLine(heroMood: HeroMoodResult): string {
 
 const names = (ids: readonly HobbyId[]) => ids.map((id) => hobbyOf(id).name).join(', ');
 
+/** "러닝 Lv 8" — 내 숙련도의 레벨을 붙인다 (이 기기에 그 숙련도가 아직 없으면 "러닝 기록") */
+const skillNames = (ids: readonly HobbyId[], skills: readonly Pick<Skill, 'hobbyId' | 'level'>[]) =>
+  ids
+    .map((id) => {
+      const level = skills.find((s) => s.hobbyId === id)?.level;
+      return level ? `${hobbyOf(id).name} Lv ${level}` : `${hobbyOf(id).name} 기록`;
+    })
+    .join(', ');
+
 /**
- * "러닝, 통기타 기록에 맞춰 골랐어요" — 서버가 차례를 정할 때 쓴 취미 그대로 (기록에서 찾은 것 → 내가 더한 것).
- * 숙련도 레벨은 아직 판정이 없어(캐릭터 화면도 목업) 지어내지 않는다.
+ * "러닝 Lv 8, 통기타 Lv 3에 맞춰 골랐어요" — 서버가 차례를 정할 때 쓴 취미 그대로 (내 숙련도 → 내가 더한 것).
+ * 레벨은 내 숙련도(기록에서 자란 것)라 소유자 화면에만 보인다. 광장 글·광고에는 취미 이름만 간다.
  */
-export function plazaBasisLine(me: PlazaMe): string | null {
+export function plazaBasisLine(me: PlazaMe, skills: readonly Pick<Skill, 'hobbyId' | 'level'>[] = []): string | null {
   const record = me.recordHobbies.slice(0, 3);
   const added = me.hobbies.filter((h) => !record.includes(h)).slice(0, 3);
-  if (record.length > 0 && added.length > 0) return `${names(record)} 기록과 관심 취미 ${names(added)}에 맞춰 골랐어요`;
-  if (record.length > 0) return `${names(record)} 기록에 맞춰 골랐어요`;
+  if (record.length > 0 && added.length > 0) return `${skillNames(record, skills)}, 관심 취미 ${names(added)}에 맞춰 골랐어요`;
+  if (record.length > 0) return `${skillNames(record, skills)}에 맞춰 골랐어요`;
   if (added.length > 0) return `관심 취미 ${names(added)}에 맞춰 골랐어요`;
   return me.region ? `${regionName(me.region)} 근처 소식부터 보여 줘요` : null;
 }

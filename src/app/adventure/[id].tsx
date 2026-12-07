@@ -16,7 +16,6 @@ import { PrivacyNote } from '@/components/result/PrivacyNote';
 import { QuestChips } from '@/components/quest/QuestChips';
 import { SentLine } from '@/components/result/SentLine';
 import { SkillBasis } from '@/components/result/SkillBasis';
-import { skillForLine } from '@/components/result/skillMock';
 import { AFTER, LAND_AT, moodSwapAt, Rise, STORY, SWAP_AFTER_STORY, SWAP_AT } from '@/components/result/stage';
 import { StoryScene } from '@/components/result/StoryScene';
 import { LineIcon } from '@/components/f/LineIcon';
@@ -27,7 +26,7 @@ import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { RecordTheme, useAppTheme, useRecordTheme } from '@/theme/ThemeContext';
-import { adventureBadge, questBonusOf, titleKeyOf } from '../../../packages/shared/src';
+import { adventureBadge, questBonusOf, skillGainView, titleKeyOf } from '../../../packages/shared/src';
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
@@ -240,7 +239,8 @@ export default function AdventureResultScreen() {
       ? Math.min(1, (profile.xp + (isPending ? adventure.xpGained + questBonus.xp : 0)) / profile.nextLevelXp)
       : 0;
 
-  const skill = skillForLine(sentText);
+  // 이 기록이 기른 숙련도 — 서버가 기록을 만들 때 정한 값(그때의 레벨)
+  const skills = (adventure.skillGains ?? []).map(skillGainView);
   const gains = [
     { key: 'xp', label: `+${adventure.xpGained} XP`, xp: true as const },
     // 피로도는 기록으로 계산하는 수라(캐릭터 화면) 엔진의 애쓴 흔적 칩(+1·+2)은 띄우지 않는다 — 두 수가 엇갈리지 않게
@@ -420,7 +420,7 @@ export default function AdventureResultScreen() {
 
                   <Rise delay={delay + AFTER.small - AFTER.gains} run={scene.run} style={styles.small}>
                     <SkillBasis
-                      skill={skill}
+                      skills={skills}
                       sentText={sentText}
                       subtitle={adventure.subtitle}
                       deltas={adventure.statDeltas}

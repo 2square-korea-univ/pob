@@ -22,7 +22,6 @@ import { StatsCard } from '@/components/sheet/StatsCard';
 import { WhyCard } from '@/components/sheet/WhyCard';
 import { useWardrobeGate } from '@/components/wardrobe/useWardrobeGate';
 import { WardrobeSheet } from '@/components/wardrobe/WardrobeSheet';
-import { SKILLS } from '@/data/fMock';
 import { moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { usePlans } from '@/state/Plans';
@@ -62,6 +61,7 @@ export default function CharacterScreen() {
     heroMood,
     heroRecordsStatus,
     fatigue,
+    skills,
     freshLootIds,
     clearFreshLoot,
     refreshCharacter,
@@ -199,7 +199,7 @@ export default function CharacterScreen() {
 
         <StatsCard stats={stats} gains={gains} fatigue={fatigue} />
 
-        <SkillsCard skills={SKILLS} />
+        <SkillsCard skills={skills} />
 
         {/* "나중에"로 접은 튜토리얼을 여기서도 다시 편다 */}
         {tutorial.ready && tutorial.folded && !tutorial.completed ? (

@@ -158,7 +158,7 @@ export function HobbySheet({
     >
       <Text style={styles.note}>
         {record.length > 0
-          ? `기록에서 찾은 ${record.map((h) => hobbyOf(h).name).join(', ')} 소식은 늘 먼저 보여 줘요. 더 보고 싶은 취미를 골라요.`
+          ? `기록에서 자란 ${record.map((h) => hobbyOf(h).name).join(', ')} 소식은 늘 먼저 보여 줘요. 더 보고 싶은 취미를 골라요.`
           : '기록이 쌓이면 취미도 함께 찾아요. 지금 보고 싶은 취미를 골라요.'}
       </Text>
       <ChoiceWrap>
