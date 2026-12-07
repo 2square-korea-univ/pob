@@ -113,6 +113,8 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 
 `profile.themeId`는 지금 테마(`normal`·`hunter`·`murim`, 기본 `normal`)다. `profile.titleKeys`는 모은 칭호 키(칭호 칸 id, 칸에 맞추지 못한 옛 칭호는 문장 그대로)이고, `profile.titles`는 그 키를 프로필 테마 문구로 바꾼 것(옛 앱 호환)이다. `profile.ownedThemeIds`는 갈아입을 수 있는 테마(노말 + `theme_entitlements`)다.
 
+`profile.fatigue`는 피로도 0~100 정수다. 저장하지 않고, 요청 때마다 최근 10일 기록(스타터 예시 기록 제외)과 지금 시각으로 계산한다(`packages/shared/src/fatigue.ts`, `docs/GAME_SYSTEM.md` 19절). 능력치(`profile.stats`, 일곱 개)와 따로이고 보상에 들어가지 않는다. 앱은 같은 함수로 기기에서 다시 계산한다.
+
 `profile.tutorial`은 튜토리얼 진행 `{ steps: { [단계]: ISO 시각 }, completedAt: string | null, unlockSeenAt: string | null }`이다. 단계는 `record`·`result`·`plan`·`plaza`·`journal`·`shelf`(`docs/GAME_SYSTEM.md` 16절). `completedAt`이 있으면 무료 테마가 `theme_entitlements`에 들어가 있다.
 
 ### `POST /me/tutorial`
@@ -352,6 +354,8 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 **튜토리얼 첫 기록 (2026-12-07)**: 아직 튜토리얼 `record`를 끝내지 않은 사용자의 내 한 줄(예시 기록 제외)이면 `adventure.loot`가 비지 않는다 — 프로바이더·키워드 엔진이 고른 전리품이 없으면 `done` 칸 하나를 더한다. 번역이 뒤에 채워 전리품을 다시 골라도 같다. 보상 수치는 그대로다(`docs/GAME_SYSTEM.md` 16절).
 
 **퀘스트 (2026-12-08)**: 서버가 기록을 받을 때 그 사람의 진행 중 퀘스트에 맞춰 보고(하루에 한 번까지 센다), 이 기록이 움직인 퀘스트를 `adventure.quests`에 싣는다 — `[{ "questId", "slot", "themeId", "progress", "target", "completed", "bonus": { "xp", "stardust" } }]`(움직인 것이 없으면 칸이 없다). `early`면 능력치가 뒤이어 온 때 한 번 더 맞춰 보고, 더해진 것은 `GET /adventures/:id/wait`의 `adventure.quests`로 받는다(거두지 않는다). 달성 보너스는 저장·공유 때 기록 보상과 함께 들어간다.
+
+**회복 드랍 (2026-12-08)**: 이 기록까지 센 피로도(`profile.fatigue`와 같은 계산, 기준일은 요청의 `date`)가 60 이상이면 0.15~0.3 확률로 `adventure.loot`에 회복 칸(`rest`) 하나가 더해지고(없고 네 개 미만일 때), 잠·쉼·몸풀기가 든 기록(일·야근·밤샘·잠 설침이 섞이지 않은)이나 `recorded` 칭호면 `titleSlot`이 `rest`가 된다. 주사위는 entry id 해시라 `early`의 늦게 오는 이야기에도 같다. 첫 기록 전리품 보장 뒤에 얹고, 경험치·별가루·능력치는 그대로다(`docs/GAME_SYSTEM.md` 19절).
 
 ### `GET /adventures/:id/wait?pending=stats,story&timeoutMs=20000`
 인증: 필요. 타인 소유면 404. 긴 기다림(long-poll): `pending`에 적은 부분 중 하나라도 끝나면, 또는 `timeoutMs`(0~30000, 기본 20000)가 지나면 그때의 모험을 준다. 앱이 아직이라고 아는 부분이 이미 끝났으면 바로 준다. 앱은 돌아온 `adventure.pending`이 빌 때까지 다시 부른다.

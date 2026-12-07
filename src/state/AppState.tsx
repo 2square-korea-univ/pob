@@ -7,17 +7,21 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
+import { AppState as RNAppState, Platform } from 'react-native';
 
 import { api, ApiError, clearToken, EntryResponse } from '@/api/client';
 import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
 import {
+  computeFatigue,
   computeHeroMood,
   computeHeroMoodChange,
+  hasRecoveryDrop,
   HeroMood,
   HeroMoodResult,
   HeroRecord,
+  recoveryRoll,
+  withRecoveryDrop,
 } from '@/services/heroMood';
 import { sanitizeForSharing } from '@/services/privacy';
 import { AdventureResult, DailyEntry, FeedPost, ThemeId, UserProfile } from '@/types';
@@ -83,6 +87,13 @@ interface AppState {
   heroRecordsStatus: HeroRecordsStatus;
   /** 지금 윤슬 모습 — 그림과 제안만 바꾼다. 경험치·능력치와는 무관. */
   heroMood: HeroMoodResult;
+  /** heroMood를 잰 시각 (밀리초) — 다른 화면이 모습을 다시 셀 때 같은 시각을 쓴다 (피로도가 시간에 따라 내려간다) */
+  moodNow: number;
+  /**
+   * 지금 피로도 0~100. 모습과 같은 기록·시각으로 이 기기에서 계산한 값(heroMood.facts.fatigue)이고,
+   * 기록 목록을 못 받았으면 서버 프로필 값, 그것도 없으면(연결 중) null
+   */
+  fatigue: number | null;
   /** 마지막으로 만든 기록의 모습 바뀜 (기록 결과 화면이 adventureId로 맞춰 본다) */
   lastMoodChange: MoodChange | null;
   /** 가방에 막 들어온 전리품 id — 캐릭터 선반·가방에 표시하고, 가방을 열면 지운다 */
@@ -122,6 +133,9 @@ interface AppState {
 }
 
 const AppStateContext = createContext<AppState | null>(null);
+
+/** 화면이 떠 있는 동안 모습(피로도)을 다시 재는 간격 */
+const MOOD_CLOCK_MS = 30 * 60 * 1000;
 
 type RetryJob = { adventureId: string; action: 'save' | 'share' };
 
@@ -212,8 +226,23 @@ export function AppStateProvider({
     [markFresh],
   );
 
-  // 피로도는 서버 프로필에 생길 때까지 모습 계산에 넘기지 않는다 (피로도 조건 꺼 둠)
-  const heroMood = useMemo(() => computeHeroMood({ records: heroRecords, today: todayIso() }), [heroRecords]);
+  // 피로도는 시간이 지나면 내려가서, 모습은 지금 시각으로 잰다. 기록이 바뀌거나 앱으로 돌아오거나 30분마다 다시 잰다
+  const [moodNow, setMoodNow] = useState(() => Date.now());
+  const tickMood = useCallback(() => setMoodNow(Date.now()), []);
+  useEffect(() => {
+    const timer = setInterval(tickMood, MOOD_CLOCK_MS);
+    const sub = RNAppState.addEventListener('change', (state) => {
+      if (state === 'active') tickMood();
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [tickMood]);
+  const heroMood = useMemo(
+    () => computeHeroMood({ records: heroRecords, today: todayIso(), now: moodNow }),
+    [heroRecords, moodNow],
+  );
 
   const entryCounter = useRef(restored?.entryCounter ?? 0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -258,6 +287,7 @@ export function AppStateProvider({
           // 연결 중에 서버로 만든 기록이 있으면 그대로 둔다 (응답이 그 전 시점일 수 있다)
           setHeroRecords((prev) => mergeRecords(entryRes.entries.map(entryToRecord), prev));
           setHeroRecordsStatus('ready');
+          tickMood();
         } else {
           setHeroRecordsStatus('error');
         }
@@ -268,13 +298,14 @@ export function AppStateProvider({
         setAdventures((prev) => [...prev, ...seedAdventures(todayIso())]);
         setHeroRecords((prev) => mergeRecords(seedHeroRecords(todayIso()), prev));
         setHeroRecordsStatus('demo');
+        tickMood();
         showToast('서버와 연결하지 못했어요. 오프라인으로 계속해요');
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [resumed, showToast, setProfile]);
+  }, [resumed, showToast, setProfile, tickMood]);
 
   /** 갈아입은 테마를 서버에 보낸다. 닿지 못하면 pendingTheme에 남겨 다음에 다시 보낸다 */
   const sendTheme = useCallback(async (): Promise<'sent' | 'rejected' | 'unreached'> => {
@@ -335,12 +366,13 @@ export function AppStateProvider({
       if (entryRes) {
         setHeroRecords(entryRes.entries.map(entryToRecord));
         setHeroRecordsStatus('ready');
+        tickMood();
       }
     } catch {
       // 새로고침 실패는 치명적이지 않다 — 화면의 낙관적 상태 유지
     }
     await flushRetryQueue();
-  }, [flushRetryQueue, setProfile]);
+  }, [flushRetryQueue, setProfile, tickMood]);
 
   // ── 서버가 뒤이어 채우는 능력치·판타지 번역 받기 ─────────────────
   /** 지금 받고 있는 모험 id — 같은 모험을 두 번 따라가지 않게 */
@@ -424,10 +456,20 @@ export function AppStateProvider({
         createdAt: new Date().toISOString(),
       };
       const theme = getThemeText(profile.themeId);
-      const result = generateAdventureFromEntry(entry, profile, theme);
-      return firstRecord ? { ...result, loot: withFirstRecordLoot(result.loot, theme) } : result;
+      const generated = generateAdventureFromEntry(entry, profile, theme);
+      const result = firstRecord ? { ...generated, loot: withFirstRecordLoot(generated.loot, theme) } : generated;
+      // 서버와 같게: 이 기록까지 센 피로도가 높으면 회복 드랍이 조금 더 잘 나온다 (기록 id 주사위)
+      const record: HeroRecord = {
+        id: entry.id,
+        date: entry.date,
+        createdAt: entry.createdAt,
+        rawText,
+        tags: moodTagIds,
+      };
+      const fatigue = computeFatigue({ records: [...heroRecords, record], today: entry.date, now: Date.now() });
+      return hasRecoveryDrop(fatigue, recoveryRoll(entry.id)) ? withRecoveryDrop(result, theme, record) : result;
     },
-    [profile],
+    [profile, heroRecords],
   );
 
   /** 새 기록을 모습 계산에 더하고, 모습이 어떻게 바뀌는지 남긴다 */
@@ -440,11 +482,14 @@ export function AppStateProvider({
         rawText,
         tags: moodTagIds,
       };
+      // 바뀜 연출과 지금 모습이 같은 시각으로 잰 값이 되게 시각도 함께 넘긴다
+      const now = Date.now();
       const change = computeHeroMoodChange(
-        { records: heroRecords.filter((r) => r.id !== record.id), today: todayIso() },
+        { records: heroRecords.filter((r) => r.id !== record.id), today: todayIso(), now },
         record,
       );
       setLastMoodChange({ adventureId: result.id, from: change.from.mood, to: change.to.mood });
+      setMoodNow(now);
       setHeroRecords((prev) => [...prev.filter((r) => r.id !== record.id), record]);
     },
     [heroRecords],
@@ -720,6 +765,13 @@ export function AppStateProvider({
     }
   }, [mode, setProfile]);
 
+  const fatigue =
+    heroRecordsStatus === 'ready' || heroRecordsStatus === 'demo'
+      ? heroMood.facts.fatigue
+      : mode === 'online'
+        ? profile.fatigue
+        : null;
+
   // 렌더할 때마다 세션 스냅숏을 고친다 (위 SessionSnapshot)
   useEffect(() => {
     session = {
@@ -751,6 +803,8 @@ export function AppStateProvider({
       heroRecords,
       heroRecordsStatus,
       heroMood,
+      moodNow,
+      fatigue,
       lastMoodChange,
       freshLootIds,
       clearFreshLoot,
@@ -777,6 +831,8 @@ export function AppStateProvider({
       heroRecords,
       heroRecordsStatus,
       heroMood,
+      moodNow,
+      fatigue,
       lastMoodChange,
       freshLootIds,
       clearFreshLoot,

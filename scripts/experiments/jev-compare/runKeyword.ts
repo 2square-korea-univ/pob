@@ -20,6 +20,7 @@ const profile: UserProfile = {
   stardust: 0,
   memoryStones: 0,
   stats: [],
+  fatigue: 0,
   titles: [],
   titleKeys: [],
   themeId: 'normal',

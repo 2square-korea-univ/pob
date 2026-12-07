@@ -5,11 +5,13 @@
  * 카피 톤: 사실만 담담히. 진단·비교·낙인 없이, 지친 모습도 "돌아오는 길"과 함께.
  */
 import {
+  classifyRecord,
   HERO_MOOD_RULES,
   HeroMood,
   HeroMoodResult,
   HeroRecord,
 } from '@/services/heroMood';
+import { josa } from '../../../packages/shared/src';
 import { parseIsoDateLocal } from '@/utils/date';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
@@ -107,7 +109,7 @@ function summarize(result: HeroMoodResult): string {
         ? `야근을 ${countWord(n)} 번 기록했어요`
         : `일한 기록이 ${countWord(n)} 번 이어졌어요`;
     case 'high-fatigue':
-      return '많이 움직인 날이 이어졌어요';
+      return n > 0 ? `애쓴 기록이 ${countWord(n)} 번 이어졌어요` : '애쓴 날이 이어졌어요';
     case 'hearty':
       return `든든하게 먹은 날이 ${daysWord(evidenceDays(result.evidence))} 이어졌어요`;
     case 'no-exercise':
@@ -115,7 +117,9 @@ function summarize(result: HeroMoodResult): string {
     case 'steady-active':
       return `최근 일주일 운동을 ${countWord(result.facts.exercise7)} 번 기록했어요`;
     case 'recover':
-      return `오늘 운동을 ${countWord(n)} 번 기록했어요`;
+      return result.evidence.some((e) => !classifyRecord(e).kinds.includes('exercise'))
+        ? '오늘 쉬어 가는 기록을 남겼어요'
+        : `오늘 운동을 ${countWord(n)} 번 기록했어요`;
     case 'away':
       return result.facts.daysSinceLast !== null ? `${result.facts.daysSinceLast}일 동안 푹 쉬었어요` : '한동안 푹 쉬었어요';
     case 'no-records':
@@ -189,16 +193,22 @@ export function quote(text: string): string {
   return `“${text}”`;
 }
 
-/** 여섯 모습이 언제 되는지 — 숫자는 HERO_MOOD_RULES에서만 가져온다. 겹치면 위에서부터. */
-export function moodConditions(): { mood: HeroMood; when: string }[] {
+/**
+ * 여섯 모습이 언제 되는지 — 숫자는 HERO_MOOD_RULES에서만 가져온다. 겹치면 위에서부터.
+ * fatigueName은 그 테마의 피로도 이름 (노말 '피로도', 하루강호 '노고').
+ */
+export function moodConditions(fatigueName = '피로도'): { mood: HeroMood; when: string }[] {
   const r = HERO_MOOD_RULES;
+  const fatigueIs = josa(fatigueName, '이', '가');
   return [
     { mood: 'rest', when: `아직 기록이 없거나, 마지막 기록 뒤 ${r.awayAfterDays}일 넘게 지났을 때` },
-    { mood: 'recover', when: '지쳐 있음·찌뿌둥·든든하고 느긋일 때 오늘 운동을 기록하면, 그날 하루' },
+    {
+      mood: 'recover',
+      when: '지쳐 있음·찌뿌둥·든든하고 느긋일 때 오늘 운동하거나, 지쳐 있을 때 푹 자거나 쉬면, 그날 하루',
+    },
     {
       mood: 'tired',
-      // 피로도 조건(70 이상)은 서버 프로필에 피로도가 생길 때까지 꺼 두어 여기에도 적지 않는다
-      when: `최근 ${r.workWindowDays}일 기록 중 일한 기록이 ${r.tiredWorkMin}번 이상이고 절반을 넘을 때`,
+      when: `최근 ${r.workWindowDays}일 기록 중 일한 기록이 ${r.tiredWorkMin}번 이상이고 절반을 넘거나, ${fatigueIs} ${r.tiredFatigue} 이상일 때`,
     },
     { mood: 'full', when: `최근 ${r.heartyWindowDays}일 모두 든든하게 먹었다고 썼을 때` },
     {
@@ -207,7 +217,7 @@ export function moodConditions(): { mood: HeroMood; when: string }[] {
     },
     {
       mood: 'lively',
-      when: `꾸준히 기록하며 일주일에 운동을 ${r.livelyExercise}번 이상 했을 때, 그리고 위에 걸리지 않는 평소`,
+      when: `꾸준히 기록하며 일주일에 운동을 ${r.livelyExercise}번 이상 했고 ${fatigueIs} ${r.livelyFatigueBelow} 아래일 때, 그리고 위에 걸리지 않는 평소`,
     },
   ];
 }

@@ -59,6 +59,7 @@ export default function CharacterScreen() {
     adventures,
     heroMood,
     heroRecordsStatus,
+    fatigue,
     freshLootIds,
     clearFreshLoot,
     refreshCharacter,
@@ -103,7 +104,6 @@ export default function CharacterScreen() {
   });
   const stageHeight = sceneStage ?? STAGE_HEIGHT;
   const stats = profile.stats.filter((s) => s.key !== 'fatigue');
-  const fatigue = profile.stats.find((s) => s.key === 'fatigue')?.value ?? null;
 
   return (
     <Page>

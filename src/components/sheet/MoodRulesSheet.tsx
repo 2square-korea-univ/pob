@@ -7,6 +7,8 @@ import { Hero, MoodBadge } from '@/components/hero';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
+import { useTheme } from '@/theme/ThemeContext';
+import { josa } from '../../../packages/shared/src';
 
 import { moodConditions } from './recordText';
 
@@ -21,6 +23,7 @@ export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   const insets = useSafeAreaInsets();
+  const fatigueName = useTheme().text.stats.fatigue;
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.root}>
@@ -38,10 +41,11 @@ export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose
             여섯 가지 모습과 바뀌는 조건
           </Text>
           <Text style={styles.lede}>
-            모습은 윤슬의 그림과 한 줄 제안만 바꿔요. 경험치와 능력치는 그대로예요. 겹치면 위에 있는 모습이 먼저예요.
+            모습은 윤슬의 그림과 한 줄 제안만 바꿔요. 경험치와 능력치는 그대로예요. 겹치면 위에 있는 모습이 먼저예요.{' '}
+            {josa(fatigueName, '은', '는')} 애쓴 기록에 오르고, 자거나 쉬거나 시간이 지나면 내려가요.
           </Text>
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
-            {moodConditions().map(({ mood, when }) => (
+            {moodConditions(fatigueName).map(({ mood, when }) => (
               <View
                 key={mood}
                 style={styles.item}

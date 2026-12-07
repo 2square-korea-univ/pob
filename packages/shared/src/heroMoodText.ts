@@ -1,4 +1,5 @@
-import { HERO_MOOD_COPY, HeroMoodResult } from './heroMood';
+import { sleptIn } from './fatigue';
+import { classifyRecord, HERO_MOOD_COPY, HeroMoodResult } from './heroMood';
 
 /**
  * 모습 태그 옆 이유 한 줄 — 오늘 화면과 캐릭터 화면이 같이 쓴다.
@@ -51,16 +52,29 @@ export function exercisePhrase(text: string): string {
 }
 
 /**
+ * 쉰 기록 한 줄 → 짧은 이름: "낮잠", "푹 잔", "푹 쉰" ("오늘 푹 잔 덕분이에요").
+ * 원문을 옮기지 않고 무엇으로 쉬었는지만 말한다.
+ */
+export function restPhrase(text: string): string {
+  if (/낮잠/.test(text)) return '낮잠';
+  if (sleptIn(text)) return '푹 잔'; // "못 잤다"·밤샘은 잔 것이 아니다 (피로도와 같은 판정)
+  return '푹 쉰';
+}
+
+/**
  * 모습 태그 옆 한 줄.
- * - 꾸준히 움직여서 활기(steady-active), 오늘 운동으로 개운한 회복(recover): 가장 최근 근거 기록으로
- *   "어제 걸은 20분 덕분이에요" / "오늘 한강 5km 덕분이에요".
+ * - 꾸준히 움직여서 활기(steady-active), 오늘 운동이나 쉼으로 개운한 회복(recover): 가장 최근 근거 기록으로
+ *   "어제 걸은 20분 덕분이에요" / "오늘 한강 5km 덕분이에요" / "오늘 푹 잔 덕분이에요".
  * - 그 밖의 모습(푹 쉬는 중·지쳐 있음·찌뿌둥·든든하고 느긋, 근거 없는 활기): 돌아오는 길(wayBack).
- *   지친 까닭(야근 등)을 짚지 않고 돌아오는 길만 보여 준다.
+ *   지친 까닭(야근·피로도 등)을 짚지 않고 돌아오는 길만 보여 준다.
  */
 export function moodReasonLine(result: HeroMoodResult, today: string): string {
   const copy = HERO_MOOD_COPY[result.mood];
   if (result.rule !== 'steady-active' && result.rule !== 'recover') return copy.wayBack;
   const latest = result.evidence[0];
   if (!latest) return copy.wayBack;
-  return `${relativeDayWord(latest.date, today)} ${exercisePhrase(latest.rawText ?? '')} 덕분이에요`;
+  const text = latest.rawText ?? '';
+  const kinds = (latest.signals ?? classifyRecord(latest)).kinds;
+  const phrase = kinds.includes('exercise') ? exercisePhrase(text) : restPhrase(text);
+  return `${relativeDayWord(latest.date, today)} ${phrase} 덕분이에요`;
 }

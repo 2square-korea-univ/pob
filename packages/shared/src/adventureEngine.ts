@@ -179,11 +179,17 @@ const ACTIVITIES: ActivityDef[] = [
   },
 ];
 
+/** 그 활동의 반대 뜻 표현("못 잤다", "쉬고 싶다")을 지운 원문 — 피로도가 잠·쉼을 엔진과 같은 기준으로 보게 */
+export function activityText(id: ActivityId, rawText: string): string {
+  const def = ACTIVITIES.find((a) => a.id === id);
+  return (def?.negations ?? []).reduce((t, re) => t.replace(re, ' '), rawText);
+}
+
 /** 원문 + 선택 칩에서 활동 힌트를 추출한다. */
 export function extractActivities(rawText: string, tags: string[]): ActivityHint[] {
   const hints: ActivityHint[] = [];
   for (const def of ACTIVITIES) {
-    const text = (def.negations ?? []).reduce((t, re) => t.replace(re, ' '), rawText);
+    const text = activityText(def.id, rawText);
     // 키워드의 공백은 의도적 — '비 '는 '준비'·'비빔' 같은 오탐을 막는다. trim하지 말 것.
     const keyword = def.keywords.find((k) => text.includes(k));
     const chip = def.chipIds?.find((c) => tags.includes(c));

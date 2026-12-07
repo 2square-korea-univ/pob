@@ -7,6 +7,7 @@ import { dayNumber, formatDayShort } from '@/components/sheet/recordText';
 import {
   classifyRecord,
   computeHeroMood,
+  FATIGUE_RULES,
   HERO_MOOD_RULES,
   HeroMood,
   HeroRecord,
@@ -70,8 +71,9 @@ function weekTitle(weeksAgo: number, mondayIso: string): string {
   return `${formatDayShort(mondayIso)} 주`;
 }
 
-/** 규칙이 보는 가장 긴 창 (7일) — 그보다 오래된 기록은 그날 모습에 영향이 없다 */
+/** 규칙이 보는 가장 긴 창 (피로도 10일) — 그보다 오래된 기록은 그날 모습에 영향이 없다 */
 const LOOKBACK_DAYS = Math.max(
+  FATIGUE_RULES.windowDays,
   HERO_MOOD_RULES.steadyWindowDays,
   HERO_MOOD_RULES.workWindowDays,
   HERO_MOOD_RULES.heartyWindowDays,
@@ -103,7 +105,7 @@ export function buildJournal({
     const day = dayNumber(record.date);
     while (dayNumber(sorted[start].date) < day - LOOKBACK_DAYS) start += 1;
     const isToday = record.date === today;
-    // 피로도는 서버 프로필에 생길 때까지 모습 계산에 넣지 않는다
+    // 그 기록 직후의 모습 — 피로도도 그 기록을 쓴 시각으로 잰다 (now를 넘기지 않으면 마지막 기록 직후)
     const mood = computeHeroMood({ records: sorted.slice(start, i + 1), today: record.date }).mood;
     const adventure = byEntry.get(record.id);
     rows.push({

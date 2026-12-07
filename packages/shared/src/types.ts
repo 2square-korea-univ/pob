@@ -94,7 +94,13 @@ export interface UserProfile {
   nextLevelXp: number;
   stardust: number; // 별가루 (재화)
   memoryStones: number; // 기억석 (재화)
+  /** 능력치 일곱 개 (피로도는 아래 fatigue — 저장하지 않고 기록으로 계산한다) */
   stats: Stat[];
+  /**
+   * 피로도 0~100 — 최근 기록과 지금 시각으로 서버가 계산한 값 (fatigue.ts, 저장하지 않는다).
+   * 애쓴 흔적일 뿐이라 경험치·능력치·별가루를 깎지 않는다. 높으면 회복 드랍(회복 칸 전리품·칭호)이 조금 더 잘 나온다
+   */
+  fatigue: number;
   /** 모은 칭호 (최근순). 칸 id거나, 칸에 맞추지 못한 옛 칭호 문장 그대로. titleText()로 그린다 */
   titleKeys: TitleKey[];
   /** titleKeys를 프로필 테마 문구로 바꾼 것 (옛 앱 호환) */
