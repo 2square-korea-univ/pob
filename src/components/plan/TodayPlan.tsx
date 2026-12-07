@@ -1,102 +1,149 @@
 /**
- * 계획 — 오늘 (시안 F planner.html): 끝난 칸 묻기 카드, 계획과 실제 시간표, 오늘 돌아보기.
+ * 계획 — 오늘 (시안 F planner.html): 끝난 계획 묻기 카드, 계획과 실제 시간표, 계획 더하기, 오늘 돌아보기.
  */
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { FButton, FCard, GainChip } from '@/components/f';
-import {
-  ALT_CHOICES,
-  ANSWER_XP,
-  ANSWERS,
-  ASK,
-  AnswerKey,
-  PLAN_DAY_START_MIN,
-  PLAN_HOURS,
-  PlanSlot,
-  TimeBlock,
-} from '@/data/planMock';
+import { LineIcon } from '@/components/f/LineIcon';
+import { ACTS, ASK_COPY, DURATIONS, PlanIconName, TODAY_ACT_ORDER } from '@/data/planActs';
 import type { HeroMood } from '@/services/heroMood';
+import type { AdventureResult } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
+import { josa, PLAN_TITLE_MAX, type NewPlan, type Plan, type PlanActKey } from '../../../packages/shared/src';
 
-import { clockDigits, clockLabel, durationLabel, TodayModel } from './model';
-import { LineIcon } from '@/components/f/LineIcon';
+import { ActualBlock, clockDigits, clockLabel, durationLabel, Lane, PlanSlot, TimeBlock, TodayModel } from './model';
 import { HeroFace, IconTile, SecHead, toneInk, toneWash, Unfold, useGainLabel } from './parts';
 
 // ── 묻기 카드 ───────────────────────────────────────────────
 
-interface AskProps {
-  answer: AnswerKey | null;
-  altOpen: boolean;
-  onAnswer: (key: AnswerKey) => void;
-  onToggleAlt: () => void;
-  onUndo: () => void;
-  onWrite: () => void;
+/** "21시부터 30분 계획" / "어제 저녁 계획" */
+function askSub(plan: Plan, today: string): string {
+  const day = plan.date === today ? '' : '어제 ';
+  const when = plan.part === 'evening' ? `${day}저녁 계획` : `${day}${clockLabel(plan.startMin)}부터 ${durationLabel(plan.endMin - plan.startMin)} 계획`;
+  return `${when}, 어떻게 보냈어요?`;
 }
 
-export function AskCard({ answer, altOpen, onAnswer, onToggleAlt, onUndo, onWrite }: AskProps) {
+interface AskProps {
+  plan: Plan;
+  today: string;
+  altOpen: boolean;
+  busy: boolean;
+  /** 하나 더 물을 계획이 있으면 그 수 */
+  more: number;
+  onAnswer: (result: 'kept' | 'skipped') => void;
+  onChanged: (text: string) => void;
+  onToggleAlt: () => void;
+}
+
+export function AskCard({ plan, today, altOpen, busy, more, onAnswer, onChanged, onToggleAlt }: AskProps) {
   const styles = useFStyles(makeStyles);
-  const { fColors, fType } = useF();
-  const gainLabel = useGainLabel();
-  if (answer) {
-    const a = ANSWERS[answer];
-    return (
-      <FCard style={styles.doneCard}>
-        <View style={styles.done} accessibilityLiveRegion="polite">
-          <View style={styles.doneLine}>
-            <LineIcon name="check" color={fColors.focus} />
-            <Text style={fType.bodyBold}>{a.done}</Text>
-          </View>
-          <View style={styles.doneFoot}>
-            <View style={styles.gainsRow}>
-              <GainChip label={gainLabel(a.gain.value, a.gain.stat)} stat={a.gain.stat} />
-              <GainChip label={gainLabel(ANSWER_XP)} xp />
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="되돌리기"
-              accessibilityHint="답하기 전으로 돌아가요"
-              onPress={onUndo}
-              style={styles.link}
-            >
-              <Text style={styles.linkText}>되돌리기</Text>
-            </Pressable>
-          </View>
-        </View>
-      </FCard>
-    );
-  }
+  const { fColors } = useF();
+  const [text, setText] = useState('');
+  const act = ACTS[plan.act];
+  const line = text.trim();
+  const title = `${plan.title} 시간이 끝났어요`;
 
   return (
     <FCard>
-      <View>
-        <View style={styles.askHead}>
-          <IconTile icon="music" tone="emotion" />
-          <View style={styles.flex}>
-            <Text style={styles.askTitle} accessibilityRole="header">
-              {ASK.title}
-            </Text>
-            <Text style={styles.askSub}>{ASK.sub}</Text>
+      <View style={styles.askHead}>
+        <IconTile icon={act.icon} tone={act.tone} />
+        <View style={styles.flex}>
+          <Text style={styles.askTitle} accessibilityRole="header">
+            {title}
+          </Text>
+          <Text style={styles.askSub}>{askSub(plan, today)}</Text>
+        </View>
+      </View>
+      <View style={styles.askBtns} accessibilityLabel={title}>
+        <FButton size="md" label="그대로 했어" tone="ink" disabled={busy} onPress={() => onAnswer('kept')} style={styles.flex} />
+        <FButton size="md" tone="line" label="바꿔서 했어" disabled={busy} expanded={altOpen} onPress={onToggleAlt} style={styles.flex} />
+        <FButton size="md" tone="line" label="못 했어" disabled={busy} onPress={() => onAnswer('skipped')} style={styles.flex} />
+      </View>
+      {altOpen ? (
+        <View style={styles.alt}>
+          <Text style={styles.altQ}>{ASK_COPY.altQ}</Text>
+          <View style={styles.pills}>
+            {ASK_COPY.altChoices.map((c) => (
+              <Pill key={c.label} label={c.label} icon={c.icon} color={toneInk(fColors, c.tone, 70)} onPress={() => setText(c.text)} hint="한 줄 칸에 채워요" />
+            ))}
+          </View>
+          <View style={styles.altRow}>
+            <Field
+              value={text}
+              onChangeText={setText}
+              placeholder={ASK_COPY.altPlaceholder}
+              accessibilityLabel="대신 한 일 한 줄"
+              onSubmitEditing={() => line && !busy && onChanged(line)}
+              style={styles.flex}
+            />
+            <FButton
+              size="sm"
+              tone="ink"
+              label="남기기"
+              disabled={!line || busy}
+              onPress={() => onChanged(line)}
+              accessibilityHint="이 한 줄로 기록을 남겨요"
+            />
           </View>
         </View>
-        <View style={styles.askBtns} accessibilityLabel={ASK.title}>
-          <FButton size="md" label="그대로 했어" tone="ink" onPress={() => onAnswer('kept')} style={styles.flex} />
-          <FButton size="md" tone="line" label="바꿔서 했어" expanded={altOpen} onPress={onToggleAlt} style={styles.flex} />
-          <FButton size="md" tone="line" label="못 했어" onPress={() => onAnswer('skipped')} style={styles.flex} />
+      ) : null}
+      {busy ? (
+        <View style={styles.busy}>
+          <ActivityIndicator color={fColors.ink2} />
+          <Text style={styles.hintText}>기록으로 옮기는 중이에요</Text>
         </View>
-        {altOpen ? (
-          <View style={styles.alt}>
-            <Text style={styles.altQ}>대신 무엇을 했어요?</Text>
-            <View style={styles.pills}>
-              {ALT_CHOICES.map((c) => (
-                <Pill key={c.key} label={c.label} icon={c.icon} color={toneInk(fColors, c.tone, 70)} onPress={() => onAnswer(c.key)} />
-              ))}
-              <Pill label="직접 쓰기" icon="pen" color={toneInk(fColors, 'muted', 70)} onPress={onWrite} hint="오늘 탭에서 한 줄로 써요" />
+      ) : (
+        <Text style={styles.hint}>{more > 0 ? `${ASK_COPY.hint} 물어볼 계획이 ${more}개 더 있어요.` : ASK_COPY.hint}</Text>
+      )}
+    </FCard>
+  );
+}
+
+/** 방금 답한 것 (시안 "기록했어요" 줄) */
+export type LastAnswer =
+  | { kind: 'generated'; plan: Plan; line: string; adventure: AdventureResult }
+  | { kind: 'linked'; plan: Plan }
+  | { kind: 'skipped'; plan: Plan }
+  | { kind: 'queued'; plan: Plan; result: 'kept' | 'changed' };
+
+export function DoneCard({ answer, onUndo }: { answer: LastAnswer; onUndo?: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
+  const gainLabel = useGainLabel();
+  const text =
+    answer.kind === 'generated'
+      ? `${josa(answer.line, '을', '를')} 기록으로 남겼어요`
+      : answer.kind === 'linked'
+        ? `${josa(answer.plan.title, '은', '는')} 이미 남긴 기록에 함께 담았어요`
+        : answer.kind === 'skipped'
+          ? `${answer.plan.title} 시간은 쉰 시간으로 남겼어요`
+          : '연결되면 기록으로 남길게요';
+  const top =
+    answer.kind === 'generated'
+      ? [...answer.adventure.statDeltas].filter((d) => d.key !== 'fatigue' && d.delta > 0).sort((a, b) => b.delta - a.delta)[0]
+      : undefined;
+  return (
+    <FCard style={styles.doneCard}>
+      <View style={styles.done} accessibilityLiveRegion="polite">
+        <View style={styles.doneLine}>
+          <LineIcon name={answer.kind === 'queued' ? 'clock' : 'check'} color={fColors.focus} />
+          <Text style={[fType.bodyBold, styles.flex]}>{text}</Text>
+        </View>
+        {answer.kind === 'generated' || onUndo ? (
+          <View style={styles.doneFoot}>
+            <View style={styles.gainsRow}>
+              {top ? <GainChip label={gainLabel(top.delta, top.key)} stat={top.key} /> : null}
+              {answer.kind === 'generated' && answer.adventure.xpGained > 0 ? <GainChip label={gainLabel(answer.adventure.xpGained)} xp /> : null}
             </View>
+            {onUndo ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="되돌리기" accessibilityHint="답하기 전으로 돌아가요" onPress={onUndo} style={styles.link}>
+                <Text style={styles.linkText}>되돌리기</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
-        <Text style={styles.hint}>{ASK.hint}</Text>
       </View>
     </FCard>
   );
@@ -108,12 +155,14 @@ function Pill({
   color,
   onPress,
   hint,
+  on,
 }: {
   label: string;
-  icon: React.ComponentProps<typeof LineIcon>['name'];
-  color: string;
+  icon?: PlanIconName;
+  color?: string;
   onPress: () => void;
   hint?: string;
+  on?: boolean;
 }) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
@@ -122,13 +171,38 @@ function Pill({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}
+      accessibilityState={on === undefined ? undefined : { selected: on }}
       hitSlop={{ top: 2, bottom: 2 }}
       onPress={onPress}
-      style={({ pressed }) => [styles.pill, pressed && styles.pillPressed]}
+      style={({ pressed }) => [styles.pill, on && styles.pillOn, pressed && styles.pillPressed]}
     >
-      <LineIcon name={icon} size={16} color={color} />
-      <Text style={fType.label}>{label}</Text>
+      {icon ? <LineIcon name={icon} size={16} color={color} /> : null}
+      <Text style={on ? fType.labelBold : fType.label}>{label}</Text>
     </Pressable>
+  );
+}
+
+/** 한 줄 입력칸 (카드 위) */
+function Field({
+  style,
+  ...props
+}: React.ComponentProps<typeof TextInput> & { style?: React.ComponentProps<typeof View>['style'] }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={[styles.field, focused && styles.fieldOn, style]}>
+      <TextInput
+        {...props}
+        placeholderTextColor={fColors.muted}
+        maxLength={props.maxLength ?? 200}
+        returnKeyType="done"
+        autoComplete="off"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={styles.input}
+      />
+    </View>
   );
 }
 
@@ -136,94 +210,137 @@ function Pill({
 
 /** 1시간 칸 높이 (planner.css --hour) — 30분이 25로 그려진다 */
 const HOUR = 56;
-const top = (min: number) => (min * HOUR) / 60;
 
 interface TimelineProps {
   model: TodayModel;
   pressed: string | null;
-  answered: boolean;
   onPress: (slot: PlanSlot) => void;
+  onAdd: () => void;
+  onRemove: (slot: PlanSlot) => void;
+  adding: boolean;
 }
 
-export function Timeline({ model, pressed, answered, onPress }: TimelineProps) {
+export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding }: TimelineProps) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
-  const nowOffset = model.nowOffset;
+  const top = (min: number) => ((min - model.dayStart) * HOUR) / 60;
+  // 겹친 칸은 나란히 (cols칸 중 col번째)
+  const box = (b: TimeBlock & Lane) => ({
+    top: top(b.start) + 1,
+    height: Math.max(20, (b.dur * HOUR) / 60 - 3),
+    ...(b.cols > 1 && { left: `${(100 * b.col) / b.cols}%` as const, right: undefined, width: `${100 / b.cols - 1}%` as const }),
+  });
+  const chosen = model.slots.find((s) => s.id === pressed && s.plan.status === 'planned');
+  const showNow = model.nowMin >= model.dayStart && model.nowMin <= model.dayStart + model.hours * 60;
+
   return (
     <FCard>
-      <SecHead title="계획과 실제" sub="계획 칸을 눌러 미리 보기" />
-      <View style={styles.cols} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <View style={styles.hourCol} />
-        <Text style={[fType.caption, styles.flex]}>계획</Text>
-        <Text style={[fType.caption, styles.flex]}>실제</Text>
-      </View>
-      <View style={styles.grid}>
-        {Array.from({ length: PLAN_HOURS }, (_, h) => (
-          <View key={h} style={[styles.hourLine, { top: h * HOUR }]}>
-            <Text style={[fType.micro, styles.hourText]}>{`${18 + h}시`}</Text>
-          </View>
-        ))}
-        <View style={styles.hourCol} />
-        <View style={styles.lane} accessibilityLabel="계획">
-          {model.plans.map((slot) => (
-            <PlanBlock
-              key={slot.id}
-              slot={slot}
-              on={pressed === slot.id}
-              note={slot.ask ? (answered ? '답했어요' : '아직 답하지 않았어요') : slot.note}
-              onPress={() => onPress(slot)}
-            />
-          ))}
+      <SecHead title="계획과 실제" sub={model.slots.length ? '계획 칸을 눌러 미리 보기' : undefined} />
+      {model.empty ? (
+        <View style={styles.empty}>
+          <Text style={fType.body}>오늘 계획이 아직 없어요.</Text>
+          <Text style={styles.hintText}>한 칸 넣으면 윤슬이 그 뒤 모습을 미리 보여 줘요.</Text>
         </View>
-        <View style={styles.lane} accessibilityLabel="실제로 한 일">
-          {model.actuals.map((b) =>
-            b.id === 'answer' ? (
-              <Unfold key={b.id} style={[styles.blkBox, blockBox(b)]}>
-                <RealBlock block={b} fill />
-              </Unfold>
-            ) : (
-              <View key={b.id} style={[styles.blkBox, blockBox(b)]}>
-                <RealBlock block={b} fill />
+      ) : (
+        <>
+          <View style={styles.cols} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <View style={styles.hourCol} />
+            <Text style={[fType.caption, styles.flex]}>계획</Text>
+            <Text style={[fType.caption, styles.flex]}>실제</Text>
+          </View>
+          <View style={[styles.grid, { height: HOUR * model.hours }]}>
+            {Array.from({ length: model.hours }, (_, h) => (
+              <View key={h} style={[styles.hourLine, { top: h * HOUR }]}>
+                <Text style={[fType.micro, styles.hourText]}>{`${model.dayStart / 60 + h}시`}</Text>
               </View>
-            ),
-          )}
-          {model.wait ? (
-            <View style={[styles.blkBox, blockBox(model.wait)]}>
-              <View style={[styles.blk, styles.wait]}>
-                <Text style={[styles.blkText, styles.waitText]}>{model.wait.label}</Text>
-              </View>
+            ))}
+            <View style={styles.hourCol} />
+            <View style={styles.lane} accessibilityLabel="계획">
+              {model.slots.map((slot) => (
+                <PlanBlock key={slot.id} slot={slot} box={box(slot)} on={pressed === slot.id} onPress={() => onPress(slot)} />
+              ))}
             </View>
-          ) : null}
-        </View>
-        <View style={[styles.now, { top: top(nowOffset) }]}>
-          <View style={styles.nowTag}>
-            <Text style={styles.nowText}>{clockDigits(PLAN_DAY_START_MIN + nowOffset)}</Text>
+            <View style={styles.lane} accessibilityLabel="실제로 한 일">
+              {model.actuals.map((b) =>
+                b.kind === 'wait' ? (
+                  <View key={b.id} style={[styles.blkBox, box(b)]}>
+                    <View style={[styles.blk, styles.wait]} accessibilityLabel={`${clockLabel(b.start)}, 아직 답하지 않았어요`}>
+                      <Text style={[styles.blkText, styles.waitText]}>{b.label}</Text>
+                    </View>
+                  </View>
+                ) : (
+                  <Unfold key={b.id} style={[styles.blkBox, box(b)]}>
+                    <RealBlock block={b} />
+                  </Unfold>
+                ),
+              )}
+            </View>
+            {showNow ? (
+              <View style={[styles.now, { top: top(model.nowMin) }]}>
+                <View style={styles.nowTag}>
+                  <Text style={styles.nowText}>{clockDigits(model.nowMin)}</Text>
+                </View>
+              </View>
+            ) : null}
           </View>
+        </>
+      )}
+      {chosen ? (
+        <View style={styles.chosen}>
+          <Text style={[fType.label, styles.flex]} numberOfLines={1}>
+            {`${chosen.label} · ${clockDigits(chosen.start)}–${clockDigits(chosen.start + chosen.dur)}`}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${chosen.label} 계획 지우기`}
+            onPress={() => onRemove(chosen)}
+            style={styles.link}
+          >
+            <Text style={styles.linkText}>지우기</Text>
+          </Pressable>
         </View>
-      </View>
+      ) : null}
+      {adding ? null : (
+        <FButton
+          size="md"
+          tone="line"
+          textSize={15}
+          label="계획 더하기"
+          icon={<LineIcon name="plus" size={18} />}
+          onPress={onAdd}
+          style={styles.addBtn}
+          accessibilityHint="오늘 할 일을 시간표에 넣어요"
+        />
+      )}
     </FCard>
   );
 }
 
-function blockBox(b: TimeBlock) {
-  return { top: top(b.start) + 1, height: top(b.dur) - 3 };
-}
-
-function PlanBlock({ slot, on, note, onPress }: { slot: PlanSlot; on: boolean; note?: string; onPress: () => void }) {
+function PlanBlock({ slot, box, on, onPress }: { slot: PlanSlot; box: object; on: boolean; onPress: () => void }) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
-  const label = `계획 ${clockLabel(slot.start)} ${slot.label}${slot.nextMorning ? '' : ` ${durationLabel(slot.dur)}`}${note ? `, ${note}` : ''}`;
+  const status =
+    slot.plan.status === 'kept'
+      ? '그대로 했어요'
+      : slot.plan.status === 'changed'
+        ? '바꿔서 했어요'
+        : slot.plan.status === 'skipped'
+          ? '쉰 시간으로 남았어요'
+          : slot.ask
+            ? '아직 답하지 않았어요'
+            : '';
+  const label = `계획 ${clockLabel(slot.start)} ${slot.label} ${durationLabel(slot.dur)}${status ? `, ${status}` : ''}${slot.unsent ? ', 연결되면 보내요' : ''}`;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       accessibilityLabel={label}
       accessibilityHint={on ? '다시 누르면 지금 모습으로 돌아와요' : '누르면 이 계획 뒤 윤슬 모습을 미리 봐요'}
-      hitSlop={{ top: 10, bottom: 10 }}
+      hitSlop={{ top: 4, bottom: 4 }}
       onPress={onPress}
       style={({ pressed }) => [
         styles.blkBox,
-        blockBox(slot),
+        box,
         styles.blk,
         on
           ? { borderWidth: 2, borderStyle: 'solid', borderColor: fColors.ink, backgroundColor: toneWash(fColors, slot.tone, 16) }
@@ -232,15 +349,17 @@ function PlanBlock({ slot, on, note, onPress }: { slot: PlanSlot; on: boolean; n
         pressed && styles.blkPressed,
       ]}
     >
-      <LineIcon name={slot.icon} size={14} color={toneInk(fColors, slot.tone, 72)} />
+      {/* 나란히 놓인 좁은 칸은 그림을 빼서 글자 자리를 넓힌다 */}
+      {slot.cols > 1 ? null : <LineIcon name={slot.icon} size={14} color={toneInk(fColors, slot.tone, 72)} />}
       <Text numberOfLines={1} style={[styles.blkText, on ? styles.blkTextOn : styles.blkTextPlan]}>
         {slot.label}
       </Text>
+      {slot.unsent ? <LineIcon name="clock" size={12} color={fColors.muted} /> : null}
     </Pressable>
   );
 }
 
-function RealBlock({ block, fill }: { block: TimeBlock; fill?: boolean }) {
+function RealBlock({ block }: { block: ActualBlock }) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
   return (
@@ -248,15 +367,153 @@ function RealBlock({ block, fill }: { block: TimeBlock; fill?: boolean }) {
       accessibilityLabel={`실제 ${clockLabel(block.start)}부터 ${durationLabel(block.dur)}, ${block.label}`}
       style={[
         styles.blk,
-        fill && styles.fill,
+        styles.fill,
         { borderWidth: 1, borderColor: toneWash(fColors, block.tone, 45), backgroundColor: toneWash(fColors, block.tone, 22) },
       ]}
     >
-      <LineIcon name={block.icon} size={14} color={toneInk(fColors, block.tone, 72)} />
+      {block.cols > 1 ? null : <LineIcon name={block.icon} size={14} color={toneInk(fColors, block.tone, 72)} />}
       <Text numberOfLines={1} style={styles.blkText}>
         {block.label}
       </Text>
     </View>
+  );
+}
+
+// ── 계획 더하기 ─────────────────────────────────────────────
+
+/** 지금 다음 30분 칸 (끝이 자정을 넘지 않게) */
+function nextHalfHour(nowMin: number, dur: number): number {
+  return Math.min(Math.ceil((nowMin + 1) / 30) * 30, 24 * 60 - dur);
+}
+
+export function AddPlanCard({
+  today,
+  nowMin,
+  onSave,
+  onClose,
+}: {
+  today: string;
+  nowMin: number;
+  onSave: (plan: Omit<NewPlan, 'id'>) => void;
+  onClose: () => void;
+}) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
+  const [act, setAct] = useState<PlanActKey>('run');
+  const [title, setTitle] = useState(ACTS.run.name);
+  const [edited, setEdited] = useState(false);
+  const [dur, setDur] = useState<number>(30);
+  const [start, setStart] = useState(() => nextHalfHour(nowMin, 30));
+  const name = title.trim();
+  const fits = start + dur <= 24 * 60;
+
+  const chooseAct = (key: PlanActKey) => {
+    setAct(key);
+    if (!edited) setTitle(ACTS[key].name);
+  };
+  const move = (by: number) => setStart((s) => Math.max(0, Math.min(24 * 60 - dur, s + by)));
+  const chooseDur = (d: number) => {
+    setDur(d);
+    setStart((s) => Math.min(s, 24 * 60 - d));
+  };
+
+  return (
+    <Unfold>
+      <FCard>
+        <SecHead title="계획 더하기" sub="오늘" />
+        <Text style={styles.label}>무엇을 할까요?</Text>
+        <View style={styles.pills}>
+          {TODAY_ACT_ORDER.map((key) => (
+            <Pill
+              key={key}
+              label={ACTS[key].name}
+              icon={ACTS[key].icon}
+              color={toneInk(fColors, ACTS[key].tone, 70)}
+              on={key === act}
+              onPress={() => chooseAct(key)}
+            />
+          ))}
+        </View>
+        <Text style={styles.label}>이름</Text>
+        <Field
+          value={title}
+          onChangeText={(t) => {
+            setTitle(t);
+            setEdited(true);
+          }}
+          placeholder={ACTS[act].name}
+          maxLength={PLAN_TITLE_MAX}
+          accessibilityLabel="계획 이름"
+        />
+        <View style={styles.timeRow}>
+          <Text style={[styles.label, styles.timeLabel]}>시작</Text>
+          <Step label="30분 앞으로" glyph="−" onPress={() => move(-30)} />
+          <Text style={[fType.figure, styles.clock]} accessibilityLabel={`시작 ${clockLabel(start)}`}>
+            {clockDigits(start)}
+          </Text>
+          <Step label="30분 뒤로" glyph="+" onPress={() => move(30)} />
+        </View>
+        <Text style={styles.label}>얼마나</Text>
+        <View style={styles.pills}>
+          {DURATIONS.map((d) => (
+            <Pill key={d} label={durationLabel(d)} on={d === dur} onPress={() => chooseDur(d)} />
+          ))}
+        </View>
+        <View style={styles.addRow}>
+          <FButton size="md" tone="line" label="닫기" onPress={onClose} style={styles.flex} />
+          <FButton
+            size="md"
+            tone="ink"
+            label="계획 넣기"
+            disabled={!name || !fits}
+            onPress={() => onSave({ date: today, startMin: start, endMin: start + dur, part: null, act, title: name })}
+            style={styles.flex}
+            accessibilityHint={`${clockLabel(start)}부터 ${durationLabel(dur)} 계획을 저장해요`}
+          />
+        </View>
+      </FCard>
+    </Unfold>
+  );
+}
+
+function Step({ label, glyph, onPress }: { label: string; glyph: string; onPress: () => void }) {
+  const styles = useFStyles(makeStyles);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={4}
+      onPress={onPress}
+      style={({ pressed }) => [styles.step, pressed && styles.pillPressed]}
+    >
+      <Text style={styles.stepText}>{glyph}</Text>
+    </Pressable>
+  );
+}
+
+// ── 불러오는 중 · 못 불러옴 · 오프라인 ─────────────────────────────
+
+export function PlanStateCard({ state, onRetry }: { state: 'loading' | 'error'; onRetry: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
+  if (state === 'loading') {
+    return (
+      <FCard>
+        <View style={styles.busy} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={fColors.ink2} />
+          <Text style={fType.body}>계획을 불러오는 중이에요</Text>
+        </View>
+      </FCard>
+    );
+  }
+  return (
+    <FCard>
+      <Text style={fType.bodyBold} accessibilityLiveRegion="polite">
+        계획을 불러오지 못했어요
+      </Text>
+      <Text style={styles.hintText}>잠시 뒤에 다시 불러올게요. 지금 넣는 계획은 기기에 두었다가 보내요.</Text>
+      <FButton size="md" tone="line" label="다시 불러오기" onPress={onRetry} style={styles.addBtn} />
+    </FCard>
   );
 }
 
@@ -300,6 +557,7 @@ export function RetroCard({
 const NOW_TAG_TEXT = 11;
 const NOW_TAG_LINE = 20;
 const BLOCK_RADIUS = 9;
+const FIELD_H = 44;
 
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   flex: {
@@ -364,10 +622,16 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     ...fType.label,
     color: fColors.ink2,
   },
+  altRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.xs,
+  },
   pills: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: fSpace.xs,
+    flexShrink: 1,
   },
   pill: {
     flexDirection: 'row',
@@ -380,14 +644,107 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     borderColor: fColors.rule,
     backgroundColor: fColors.card,
   },
+  pillOn: {
+    borderWidth: 2,
+    borderColor: fColors.ink,
+    paddingHorizontal: fSpace.sm - 1,
+  },
   pillPressed: {
     backgroundColor: fColors.track,
     borderColor: fColors.muted,
     transform: [{ translateY: 1 }],
   },
+  field: {
+    height: FIELD_H,
+    justifyContent: 'center',
+    borderRadius: fRadius.chip + 4,
+    borderWidth: 1,
+    borderColor: fColors.muted,
+    backgroundColor: fColors.card,
+  },
+  fieldOn: {
+    borderWidth: 2,
+    borderColor: fColors.focus,
+  },
+  input: {
+    flex: 1,
+    paddingHorizontal: fSpace.sm,
+    fontFamily: fFonts.body,
+    fontSize: 16,
+    color: fColors.ink,
+    ...Platform.select({ web: { outlineStyle: 'solid' as const, outlineWidth: 0 }, default: {} }),
+  },
   hint: {
     ...fType.caption,
     marginTop: fSpace.sm,
+  },
+  hintText: {
+    ...fType.caption,
+    color: fColors.ink2,
+  },
+  busy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.xs,
+    marginTop: fSpace.sm,
+  },
+  empty: {
+    gap: fSpace['2xs'],
+    paddingVertical: fSpace.xs,
+  },
+  label: {
+    ...fType.label,
+    color: fColors.ink2,
+    marginTop: fSpace.sm,
+    marginBottom: fSpace['2xs'],
+  },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.xs,
+    marginTop: fSpace.xs,
+  },
+  timeLabel: {
+    width: 36,
+    marginTop: 0,
+    marginBottom: 0,
+  },
+  clock: {
+    minWidth: 64,
+    textAlign: 'center',
+  },
+  step: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: fColors.rule,
+    backgroundColor: fColors.card,
+  },
+  stepText: {
+    fontFamily: fFonts.bold,
+    fontSize: 20,
+    lineHeight: 22,
+    color: fColors.ink,
+  },
+  addRow: {
+    flexDirection: 'row',
+    gap: fSpace.xs,
+    marginTop: fSpace.md,
+  },
+  addBtn: {
+    marginTop: fSpace.sm,
+  },
+  chosen: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.sm,
+    marginTop: fSpace.xs,
+    paddingTop: fSpace['2xs'],
+    borderTopWidth: 1,
+    borderTopColor: fColors.rule,
   },
   cols: {
     flexDirection: 'row',
@@ -400,7 +757,6 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   grid: {
     flexDirection: 'row',
     gap: fSpace.xs,
-    height: HOUR * PLAN_HOURS,
   },
   hourLine: {
     pointerEvents: 'none',
@@ -492,3 +848,4 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     marginTop: fSpace.md,
   },
 });
+

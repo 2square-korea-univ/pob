@@ -1,5 +1,5 @@
 /**
- * 계획 — 계획 탭의 한 칸 (docs/GAME_SYSTEM.md 19절, 계약은 docs/API_SPEC.md "계획").
+ * 계획 — 계획 탭의 한 칸 (docs/GAME_SYSTEM.md 20절, 계약은 docs/API_SPEC.md "계획").
  *
  * 서버(저장·"그대로 했어" 기록·같은 활동 찾기)와 앱(시간표·모습 미리보기)이 같은 활동 표와 규칙을 쓴다.
  * 시각은 그날 0시부터 분(기기 시각)이다 — 서버는 사용자 시간대를 모르므로 끝났는지는 앱이 정한다.
@@ -168,4 +168,129 @@ export function isValidPlanTime(startMin: number, endMin: number): boolean {
     endMin <= DAY_MINUTES &&
     endMin - startMin >= PLAN_MIN_MINUTES
   );
+}
+
+// ── 다시 보내기 대기열 (오프라인) ─────────────────────────────────
+//
+// 서버에 닿지 못한 계획 저장·바꾸기·지우기·묻기 답을 기기에 쌓아 두었다가 다시 보낸다 — 튜토리얼 대기열(tutorial.ts)과 같다:
+// 표시마다 그때의 계정을 적고, 그 계정으로 로그인해 있을 때만 보낸다. 계정이 생기기 전에 한 것은 처음 닿는 계정이 받는다.
+// 새 계획 id는 앱이 정하므로 다시 보내도 한 칸이고, 묻기 답은 서버가 planned에서 한 번만 바꾸므로 기록·보상도 한 번이다.
+
+/** 계획에서 고칠 수 있는 것 (PATCH /me/plans/:id) */
+export type PlanPatch = Partial<Pick<Plan, 'date' | 'startMin' | 'endMin' | 'part' | 'act' | 'title' | 'questId'>> & {
+  /** "못 했어" 되돌리기 */
+  status?: 'planned';
+};
+
+/** 새 계획 (POST /me/plans) — id는 앱이 정한다 */
+export type NewPlan = Pick<Plan, 'id' | 'date' | 'startMin' | 'endMin' | 'part' | 'act' | 'title'>;
+
+export type PlanOp =
+  | { kind: 'create'; plan: NewPlan }
+  | { kind: 'update'; id: string; patch: PlanPatch }
+  | { kind: 'delete'; id: string }
+  | { kind: 'check'; id: string; result: PlanCheckResult; text?: string };
+
+export interface PendingPlanOp {
+  account: string | null;
+  op: PlanOp;
+}
+
+function opPlanId(op: PlanOp): string {
+  return op.kind === 'create' ? op.plan.id : op.id;
+}
+
+/**
+ * 대기열 끝에 하나 더한다. 아직 보내지 않은 새 계획은 고친 것을 합치고, 지우면 둘 다 뺀다 (서버는 몰라도 된다).
+ * 고치기끼리도 합친다. 묻기 답은 합치지 않는다.
+ */
+export function queuePlanOp(queue: readonly PendingPlanOp[], account: string | null, op: PlanOp): PendingPlanOp[] {
+  const id = opPlanId(op);
+  const mine = (p: PendingPlanOp) => p.account === account && opPlanId(p.op) === id;
+  const created = queue.find((p) => mine(p) && p.op.kind === 'create');
+  const touched = queue.some((p) => mine(p) && p.op.kind === 'check');
+  if (created && !touched && op.kind === 'delete') return queue.filter((p) => !mine(p));
+  if (created && !touched && op.kind === 'update' && created.op.kind === 'create') {
+    const { status: _status, ...patch } = op.patch;
+    const merged: PendingPlanOp = { account, op: { kind: 'create', plan: { ...created.op.plan, ...patch } } };
+    return queue.map((p) => (p === created ? merged : p));
+  }
+  const last = queue[queue.length - 1];
+  if (op.kind === 'update' && last && mine(last) && last.op.kind === 'update') {
+    return [...queue.slice(0, -1), { account, op: { kind: 'update', id, patch: { ...last.op.patch, ...op.patch } } }];
+  }
+  return [...queue, { account, op }];
+}
+
+/** 이 계정으로 보낼(이 계정 화면에 얹을) 것 — 그 계정이 한 것과 계정이 생기기 전에 한 것. 차례는 그대로 */
+export function pendingPlanOpsFor(queue: readonly PendingPlanOp[], account: string | null): PendingPlanOp[] {
+  return queue.filter((p) => p.account === null || p.account === account);
+}
+
+/** 서버 목록에 아직 못 보낸 것을 얹는다 (화면이 바로 바뀌게). at은 새 계획·답의 시각 */
+export function applyPlanOps(plans: readonly Plan[], ops: readonly PlanOp[], at: string): Plan[] {
+  let list = [...plans];
+  for (const op of ops) {
+    if (op.kind === 'create') {
+      if (list.some((p) => p.id === op.plan.id)) continue;
+      list.push({ ...op.plan, status: 'planned', entryId: null, questId: null, checkedAt: null, createdAt: at, updatedAt: at });
+    } else if (op.kind === 'delete') {
+      list = list.filter((p) => p.id !== op.id);
+    } else if (op.kind === 'update') {
+      list = list.map((p) =>
+        p.id === op.id
+          ? {
+              ...p,
+              ...op.patch,
+              status: op.patch.status === 'planned' && p.status === 'skipped' ? 'planned' : p.status,
+              checkedAt: op.patch.status === 'planned' && p.status === 'skipped' ? null : p.checkedAt,
+              updatedAt: at,
+            }
+          : p,
+      );
+    } else {
+      list = list.map((p) => (p.id === op.id && p.status === 'planned' ? { ...p, status: op.result, checkedAt: at, updatedAt: at } : p));
+    }
+  }
+  return list.sort((a, b) => (a.date === b.date ? a.startMin - b.startMin : a.date < b.date ? -1 : 1));
+}
+
+function parseOp(value: unknown): PlanOp | null {
+  const op = value as Partial<Record<string, unknown>> | null;
+  if (!op || typeof op !== 'object') return null;
+  if (op.kind === 'create') {
+    const plan = op.plan as Partial<NewPlan> | undefined;
+    if (
+      plan &&
+      typeof plan.id === 'string' &&
+      typeof plan.date === 'string' &&
+      typeof plan.title === 'string' &&
+      isPlanActKey(plan.act) &&
+      typeof plan.startMin === 'number' &&
+      typeof plan.endMin === 'number'
+    ) {
+      const part = (PLAN_PARTS as readonly unknown[]).includes(plan.part) ? (plan.part as PlanPart) : null;
+      return { kind: 'create', plan: { id: plan.id, date: plan.date, title: plan.title, act: plan.act, startMin: plan.startMin, endMin: plan.endMin, part } };
+    }
+    return null;
+  }
+  if (typeof op.id !== 'string') return null;
+  if (op.kind === 'delete') return { kind: 'delete', id: op.id };
+  if (op.kind === 'update' && op.patch && typeof op.patch === 'object') return { kind: 'update', id: op.id, patch: op.patch as PlanPatch };
+  if (op.kind === 'check' && (PLAN_CHECK_RESULTS as readonly unknown[]).includes(op.result)) {
+    return { kind: 'check', id: op.id, result: op.result as PlanCheckResult, ...(typeof op.text === 'string' ? { text: op.text } : {}) };
+  }
+  return null;
+}
+
+/** 기기에 적어 둔 대기열을 읽는다. 모르는 것은 버린다 */
+export function parsePendingPlanOps(value: unknown): PendingPlanOp[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): PendingPlanOp[] => {
+    const owned = item as { account?: unknown; op?: unknown } | null;
+    const op = owned && typeof owned === 'object' ? parseOp(owned.op) : null;
+    if (!op) return [];
+    const account = typeof owned!.account === 'string' && owned!.account ? owned!.account : null;
+    return [{ account, op }];
+  });
 }

@@ -7,10 +7,15 @@ import { adventures, entries } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import {
+  applyPlanOps,
   isPlanEnded,
+  parsePendingPlanOps,
+  pendingPlanOpsFor,
   planActsOfText,
   planRecordLine,
   plansToAsk,
+  queuePlanOp,
+  type NewPlan,
   type Plan,
 } from '../../packages/shared/src/index.js';
 
@@ -306,5 +311,71 @@ describe('끝난 계획 묻기 (POST /me/plans/:id/check)', () => {
     const body = (await (await call(app, headers, 'POST', `/me/plans/${plan.id}/check`, { result: 'kept' })).json()) as any;
     expect((await call(app, headers, 'DELETE', `/me/plans/${plan.id}`)).status).toBe(200);
     expect(db.select().from(entries).where(eq(entries.id, body.plan.entryId)).get()).toBeTruthy();
+  });
+});
+
+describe('다시 보내기 대기열 (공용)', () => {
+  const draft: NewPlan = { id: 'p1', date: DAY, startMin: 1260, endMin: 1290, part: null, act: 'guitar', title: '기타 연습' };
+
+  it('아직 못 보낸 새 계획은 고친 것을 합치고, 지우면 서버에 아무것도 보내지 않는다', () => {
+    let q = queuePlanOp([], 'u1', { kind: 'create', plan: draft });
+    q = queuePlanOp(q, 'u1', { kind: 'update', id: 'p1', patch: { title: '통기타' } });
+    expect(q).toEqual([{ account: 'u1', op: { kind: 'create', plan: { ...draft, title: '통기타' } } }]);
+    expect(queuePlanOp(q, 'u1', { kind: 'delete', id: 'p1' })).toEqual([]);
+  });
+
+  it('답한 새 계획은 지워도 답과 지우기를 차례로 보낸다 (기록은 남는다)', () => {
+    let q = queuePlanOp([], 'u1', { kind: 'create', plan: draft });
+    q = queuePlanOp(q, 'u1', { kind: 'check', id: 'p1', result: 'kept' });
+    q = queuePlanOp(q, 'u1', { kind: 'delete', id: 'p1' });
+    expect(q.map((p) => p.op.kind)).toEqual(['create', 'check', 'delete']);
+  });
+
+  it('계정별로 — 다른 계정 것은 보내지 않고, 계정이 생기기 전 것은 처음 닿는 계정이 받는다', () => {
+    let q = queuePlanOp([], null, { kind: 'create', plan: draft });
+    q = queuePlanOp(q, 'u2', { kind: 'delete', id: 'other' });
+    q = queuePlanOp(q, 'u1', { kind: 'check', id: 'p1', result: 'skipped' });
+    expect(pendingPlanOpsFor(q, 'u1').map((p) => p.op.kind)).toEqual(['create', 'check']);
+    expect(pendingPlanOpsFor(q, 'u2').map((p) => p.op.kind)).toEqual(['create', 'delete']);
+  });
+
+  it('서버 목록에 못 보낸 것을 얹는다 — 새 칸, 답, 되돌리기, 지우기', () => {
+    const at = '2026-12-08T12:00:00.000Z';
+    const server: Plan[] = [
+      { ...draft, id: 's1', status: 'skipped', entryId: null, questId: null, checkedAt: at, createdAt: at, updatedAt: at },
+      { ...draft, id: 's2', startMin: 600, endMin: 660, status: 'planned', entryId: null, questId: null, checkedAt: null, createdAt: at, updatedAt: at },
+    ];
+    const list = applyPlanOps(
+      server,
+      [
+        { kind: 'create', plan: { ...draft, startMin: 420, endMin: 480 } },
+        { kind: 'update', id: 's1', patch: { status: 'planned' } },
+        { kind: 'check', id: 's2', result: 'kept' },
+      ],
+      at,
+    );
+    expect(list.map((p) => [p.id, p.status])).toEqual([
+      ['p1', 'planned'],
+      ['s2', 'kept'],
+      ['s1', 'planned'],
+    ]);
+    expect(applyPlanOps(list, [{ kind: 'delete', id: 's2' }], at).map((p) => p.id)).toEqual(['p1', 's1']);
+  });
+
+  it('기기에 적힌 대기열을 읽을 때 모르는 것은 버린다', () => {
+    const stored = JSON.parse(
+      JSON.stringify([
+        { account: 'u1', op: { kind: 'create', plan: draft } },
+        { account: '', op: { kind: 'check', id: 'p1', result: 'kept' } },
+        { account: 'u1', op: { kind: 'check', id: 'p1', result: 'maybe' } },
+        { account: 'u1', op: { kind: 'dance', id: 'p1' } },
+        'garbage',
+      ]),
+    );
+    expect(parsePendingPlanOps(stored)).toEqual([
+      { account: 'u1', op: { kind: 'create', plan: draft } },
+      { account: null, op: { kind: 'check', id: 'p1', result: 'kept' } },
+    ]);
+    expect(parsePendingPlanOps(null)).toEqual([]);
   });
 });

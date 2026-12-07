@@ -287,7 +287,7 @@ export default function AdventureResultScreen() {
             <SceneBand height={sceneBandHeight(insets.top)} top={-paddingTop} bleed={fSpace.md} />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="닫고 오늘로 돌아가기"
+              accessibilityLabel="닫고 돌아가기"
               onPress={close}
               style={({ pressed }) => [styles.close, banded && styles.closeGlass, pressed && styles.closePressed]}
             >

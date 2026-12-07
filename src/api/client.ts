@@ -12,7 +12,16 @@ import {
   UserProfile,
   WorldArea,
 } from '@/types';
-import type { QuestBoard, QuestBonus, TutorialMark, TutorialState } from '../../packages/shared/src';
+import type {
+  NewPlan,
+  Plan,
+  PlanCheckResult,
+  PlanPatch,
+  QuestBoard,
+  QuestBonus,
+  TutorialMark,
+  TutorialState,
+} from '../../packages/shared/src';
 
 /**
  * 하루던전 API 클라이언트.
@@ -154,6 +163,19 @@ export interface EntryResponse {
   moodTags: string[];
   activityTags: string[];
   createdAt: string;
+}
+
+/** POST /me/plans/:id/check — 묻기 답 (docs/API_SPEC.md "계획") */
+export interface PlanCheckResponse {
+  plan: Plan;
+  /** 이미 답한 계획이었다 (다시 보낸 답) — 기록을 새로 만들지 않았다 */
+  alreadyChecked?: boolean;
+  /** 같은 날 같은 활동 기록에 이어 붙였다 — 새 기록·보상 없음 */
+  linked?: boolean;
+  /** 새로 남긴 기록의 결과 (보통 기록 흐름) */
+  generated?: GenerateResponse;
+  /** autoSave로 바로 저장했을 때의 보상 */
+  saved?: { adventure: AdventureResult; profileDelta: ProfileDelta | null };
 }
 
 export interface CharacterResponse {
@@ -298,6 +320,36 @@ export const api = {
   /** 숨기기 — 그 자리는 내일 채워진다 */
   hideQuest(id: string) {
     return request<QuestBoard>(`/me/quests/${encodeURIComponent(id)}/hide`, { method: 'POST' });
+  },
+
+  /** 계획 (from·to 포함, yyyy-mm-dd) */
+  listPlans(from: string, to: string) {
+    return request<{ plans: Plan[] }>(`/me/plans?from=${from}&to=${to}`);
+  },
+
+  /** 새 계획 — id는 앱이 정한다 (다시 보내도 한 칸) */
+  createPlan(plan: NewPlan) {
+    return request<{ plan: Plan }>('/me/plans', { method: 'POST', body: plan });
+  },
+
+  updatePlan(id: string, patch: PlanPatch) {
+    return request<{ plan: Plan }>(`/me/plans/${id}`, { method: 'PATCH', body: patch });
+  },
+
+  deletePlan(id: string) {
+    return request<{ ok: true }>(`/me/plans/${id}`, { method: 'DELETE' });
+  },
+
+  /**
+   * 끝난 계획 묻기 답. 그대로 했어·바꿔서 했어는 기록을 만든다(보통 기록 흐름).
+   * early: 결과 화면을 띄울 때, autoSave: 대기열에서 다시 보낼 때 (바로 나만 보기로 저장)
+   */
+  checkPlan(id: string, body: { result: PlanCheckResult; text?: string; early?: boolean; autoSave?: boolean }) {
+    return request<PlanCheckResponse>(`/me/plans/${id}/check`, {
+      method: 'POST',
+      body,
+      timeoutMs: GENERATE_TIMEOUT_MS, // 기록을 만들 수 있다 — 모험 생성과 같다
+    });
   },
 
   inventory() {

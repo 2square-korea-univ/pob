@@ -398,6 +398,14 @@ export function checkContrast(p: FPalette): ContrastResult[] {
     const glyph = contrastRatio(icon, tile);
     results.push({ fg: `아이콘(${stat})`, bg: `타일(${stat})`, min: CONTRAST_MUTED, where: '계획 활동 아이콘', ratio: glyph, ok: glyph >= CONTRAST_MUTED });
   }
+  // 흐린 회색 칸 — 식사·그 밖 계획, 못 했어의 "쉰 시간", 계획과 상관없는 기록 (src/components/plan/parts.tsx toneColor 'muted')
+  {
+    const slot = toneWashOf(p, p.muted, TONE_TILE.slotWash);
+    const text = contrastRatio(p.ink, slot);
+    results.push({ fg: 'ink', bg: '계획 칸(흐림)', min: CONTRAST_TEXT, where: '쉰 시간·식사 칸 글', ratio: text, ok: text >= CONTRAST_TEXT });
+    const glyph = contrastRatio(toneInkOf(p, p.muted, TONE_TILE.icon), toneWashOf(p, p.muted, TONE_TILE.tileWash));
+    results.push({ fg: '아이콘(흐림)', bg: '타일(흐림)', min: CONTRAST_MUTED, where: '쉰 시간·식사 아이콘', ratio: glyph, ok: glyph >= CONTRAST_MUTED });
+  }
   if (p.mode === 'night') {
     const [low, high] = NIGHT_HALO_RANGE;
     const bright = contrastRatio(nightHalo({ haloA: BRIGHTEST_HALO, haloB: BRIGHTEST_HALO }, p.paper).haloA, p.paper);

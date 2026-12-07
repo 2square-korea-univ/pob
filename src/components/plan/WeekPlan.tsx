@@ -1,13 +1,14 @@
 /**
  * 계획 — 이번 주 (시안 F planner-week.html): 요일 저녁 칸, 활동 고르기 8개.
- * 돌아보기 카드와 "이 계획으로 정하기"는 화면(plan.tsx)이 붙인다.
+ * 고르면 바로 저녁 계획으로 저장된다 (usePlans). 돌아보기 카드는 화면(plan.tsx)이 붙인다.
  */
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { FCard } from '@/components/f';
-import { ACT_ORDER, ACTS, ActKey, WEEK_COPY } from '@/data/planMock';
+import { ACTS, WEEK_ACT_ORDER, WEEK_COPY } from '@/data/planActs';
+import type { PlanActKey } from '../../../packages/shared/src';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 
@@ -67,7 +68,7 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
   const popStyle = usePop(popKey);
   const today = day.state === 'today';
   const ahead = day.state === 'ahead';
-  const icon = <LineIcon name={day.icon} size={22} color={toneInk(fColors, day.tone, 72)} />;
+  const icon = <LineIcon name={day.icon} size={day.open ? 18 : 22} color={day.open ? fColors.muted : toneInk(fColors, day.tone, 72)} />;
 
   return (
     <View style={styles.day}>
@@ -80,7 +81,7 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
-              accessibilityLabel={day.label}
+              accessibilityLabel={day.unsent ? `${day.label}, 연결되면 보내요` : day.label}
               accessibilityHint="누르면 이 저녁에 할 일을 골라요"
               hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
               onPress={onPress}
@@ -88,7 +89,9 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
                 styles.slot,
                 on
                   ? { borderWidth: 2, borderStyle: 'solid', borderColor: fColors.ink, backgroundColor: toneWash(fColors, day.tone, 16) }
-                  : { borderWidth: 1.5, borderStyle: 'dashed', borderColor: toneWash(fColors, day.tone, 70), backgroundColor: fColors.card },
+                  : day.open
+                    ? { borderWidth: 1.5, borderStyle: 'dashed', borderColor: fColors.muted, backgroundColor: fColors.paper }
+                    : { borderWidth: 1.5, borderStyle: 'dashed', borderColor: toneWash(fColors, day.tone, 70), backgroundColor: fColors.card },
                 pressed && !on && { backgroundColor: toneWash(fColors, day.tone, 10) },
                 pressed && styles.slotPressed,
               ]}
@@ -107,7 +110,7 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
           </View>
         )}
       </View>
-      <Text numberOfLines={1} style={[styles.mark, day.state === 'past' && styles.markPast]}>
+      <Text numberOfLines={1} style={[styles.mark, (day.state === 'past' || day.open) && styles.markPast]}>
         {day.mark}
       </Text>
     </View>
@@ -116,11 +119,23 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
 
 // ── 활동 고르기 ─────────────────────────────────────────────
 
-export function ActPicker({ day, current, onPick }: { day: number; current: ActKey; onPick: (act: ActKey) => void }) {
+export function ActPicker({
+  day,
+  current,
+  onPick,
+  onClear,
+}: {
+  day: number;
+  current: PlanActKey | null;
+  onPick: (act: PlanActKey) => void;
+  /** 그 저녁 계획 지우기 (고른 것이 있을 때만) */
+  onClear?: () => void;
+}) {
   const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   const statNames = useTheme().text.stats;
-  const rows: ActKey[][] = [];
-  for (let i = 0; i < ACT_ORDER.length; i += 2) rows.push(ACT_ORDER.slice(i, i + 2));
+  const rows: PlanActKey[][] = [];
+  for (let i = 0; i < WEEK_ACT_ORDER.length; i += 2) rows.push(WEEK_ACT_ORDER.slice(i, i + 2));
   return (
     <FCard>
       <SecHead title={`${WEEKDAY_FULL[day]} 저녁에 무엇을 할까요?`} />
@@ -130,14 +145,14 @@ export function ActPicker({ day, current, onPick }: { day: number; current: ActK
             {row.map((key) => {
               const act = ACTS[key];
               const on = key === current;
-              const sign = act.hint.value > 0 ? '+' : '';
-              const hint = `${statNames[act.hint.stat]} ${sign}${act.hint.value}`;
+              const sign = act.hint && act.hint.value > 0 ? '+' : '';
+              const hint = act.hint ? `${statNames[act.hint.stat]} ${sign}${act.hint.value}` : '';
               return (
                 <Pressable
                   key={key}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${act.name}, ${hint}`}
+                  accessibilityLabel={hint ? `${act.name}, ${hint}` : act.name}
                   onPress={() => onPick(key)}
                   style={({ pressed }) => [styles.act, pressed && styles.actPressed, on && styles.actOn]}
                 >
@@ -152,6 +167,17 @@ export function ActPicker({ day, current, onPick }: { day: number; current: ActK
           </View>
         ))}
       </View>
+      {onClear ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${WEEKDAY_FULL[day]} 저녁 ${WEEK_COPY.clear}`}
+          accessibilityHint="이 저녁 계획을 지워요"
+          onPress={onClear}
+          style={styles.clear}
+        >
+          <Text style={[fType.label, styles.clearText]}>{WEEK_COPY.clear}</Text>
+        </Pressable>
+      ) : null}
     </FCard>
   );
 }
@@ -290,5 +316,16 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   actHintOn: {
     color: fColors.ink2,
+  },
+  clear: {
+    alignSelf: 'flex-end',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: fSpace['2xs'],
+    marginTop: fSpace['2xs'],
+  },
+  clearText: {
+    color: fColors.ink2,
+    textDecorationLine: 'underline',
   },
 });
