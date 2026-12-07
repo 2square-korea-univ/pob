@@ -1,4 +1,6 @@
 import { oklch } from '../fColor';
+import type { SceneInfo } from '../../../packages/shared/src';
+import { LOOT_FOOT_CELLS } from './lootFeet';
 import type { ThemeLook } from './types';
 
 /**
@@ -46,4 +48,18 @@ export const MURIM_LOOK: ThemeLook = {
   },
   // 먹 산수 원판 (운무 낀 산과 해). 반투명이라 어느 무대 빛 위에도 얹힌다
   backdrop: require('../../../assets/themes/murim/backdrop.png'),
+  lootFootCells: LOOT_FOOT_CELLS.murim!,
+  scenes: {
+    art: {
+      outdoor: {
+        day: require('../../../assets/themes/murim/scenes/outdoor-day.webp'),
+        night: require('../../../assets/themes/murim/scenes/outdoor-night.webp'),
+      },
+      indoor: {
+        day: require('../../../assets/themes/murim/scenes/indoor-day.webp'),
+        night: require('../../../assets/themes/murim/scenes/indoor-night.webp'),
+      },
+    },
+    info: require('../../../assets/themes/murim/scenes/scene.json') as SceneInfo,
+  },
 };

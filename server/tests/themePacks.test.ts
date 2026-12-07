@@ -10,6 +10,10 @@ import {
   generateAdventureFromEntry,
   HERO_MOODS,
   LOOT_SLOTS,
+  SCENE_LIGHTS,
+  SCENE_PLACES,
+  SCENE_PROP_COUNT,
+  type SceneInfo,
   THEME_IDS,
   THEME_TEXTS,
   type ThemeId,
@@ -19,7 +23,8 @@ import {
 import { bannedWordsIn } from '../src/llm/bannedWords.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { buildThemeBlock, THEME_PROMPTS } from '../src/llm/prompts/themes/index.js';
-import { alphaAt, isIntegerGrid, isNearestUpscale, readRgbaPng } from './helpers/png.js';
+import { LOOT_FOOT_CELLS } from '../../src/theme/packs/lootFeet.js';
+import { alphaAt, isIntegerGrid, isNearestUpscale, readRgbaPng, webpSize } from './helpers/png.js';
 
 /**
  * 묶음 검사 (framework 2.7) — 테마 묶음을 새로 넣으면 이 파일이 그 묶음을 자동으로 훑는다.
@@ -240,3 +245,87 @@ describe.each(PACKS)('묶음 검사 (픽셀·파일 이름·개인정보·장면
     expect(new Set(props).size).toBe(props.length);
   });
 });
+
+/** 장면이 있는 테마 (assets/themes/<테마>/scenes). 지금은 셋 다 — 장면이 없는 테마는 앱이 둥근 무대로 그린다 */
+const SCENE_THEMES = PACKS.map(([id]) => id).filter((id) => existsSync(path.join(ASSETS, id, 'scenes')));
+
+/** '#rrggbb'의 상대 밝기 (0 검정 – 1 흰색, sRGB) */
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+describe('장면 등록', () => {
+  it('지금 테마 셋은 모두 장면이 있다', () => {
+    expect(SCENE_THEMES.sort()).toEqual(['hunter', 'murim', 'normal']);
+  });
+});
+
+describe.each(SCENE_THEMES)('장면 검사: %s', (id) => {
+  const dir = path.join(ASSETS, id, 'scenes');
+  const info = JSON.parse(readFileSync(path.join(dir, 'scene.json'), 'utf8')) as SceneInfo;
+
+  it('장소 둘 × 낮·밤 그림: @2x 780×1040, @3x 1170×1560 WebP, 남는 파일 없음', () => {
+    const expected: string[] = ['scene.json'];
+    for (const place of SCENE_PLACES) {
+      for (const light of SCENE_LIGHTS) {
+        expect(webpSize(path.join(dir, `${place}-${light}@2x.webp`)), `${place}-${light}@2x`).toEqual({ width: 780, height: 1040 });
+        expect(webpSize(path.join(dir, `${place}-${light}@3x.webp`)), `${place}-${light}@3x`).toEqual({ width: 1170, height: 1560 });
+        expected.push(`${place}-${light}@2x.webp`, `${place}-${light}@3x.webp`);
+      }
+    }
+    expect(readdirSync(dir).sort()).toEqual(expected.sort());
+  });
+
+  it(`scene.json: 장소마다 이름, 전리품 자리 ${SCENE_PROP_COUNT}개(그림 안 0–1, 배율 0.5·1), 낮·밤 끝 색`, () => {
+    expect(Object.keys(info).sort()).toEqual([...SCENE_PLACES].sort());
+    for (const place of SCENE_PLACES) {
+      const spot = info[place];
+      expect(spot.name.trim(), `${place}.name`).not.toBe('');
+      expect(spot.props, `${place}.props`).toHaveLength(SCENE_PROP_COUNT);
+      for (const [i, prop] of spot.props.entries()) {
+        const where = `${place}.props[${i}]`;
+        expect(prop.x, where).toBeGreaterThanOrEqual(0);
+        expect(prop.x, where).toBeLessThanOrEqual(1);
+        expect(prop.y, where).toBeGreaterThanOrEqual(0);
+        expect(prop.y, where).toBeLessThanOrEqual(1);
+        expect([0.5, 1], where).toContain(prop.scale);
+      }
+      expect(spot.fade, `${place}.fade`).toMatch(/^#[0-9a-f]{6}$/);
+      expect(spot.fadeNight, `${place}.fadeNight`).toMatch(/^#[0-9a-f]{6}$/);
+    }
+  });
+
+  it('밤 그림은 정말 어둡다 (밤 끝 색 밝기 0.1 아래), 낮 끝 색은 밝다', () => {
+    for (const place of SCENE_PLACES) {
+      expect(luminance(info[place].fadeNight), `${place}.fadeNight ${info[place].fadeNight}`).toBeLessThan(0.1);
+      expect(luminance(info[place].fade), `${place}.fade ${info[place].fade}`).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('전리품 자리는 윤슬이 서는 가운데 폭 40%·발 줄 근처를 피한다', () => {
+    for (const place of SCENE_PLACES) {
+      for (const [i, prop] of info[place].props.entries()) {
+        const inCenter = prop.x > 0.3 && prop.x < 0.7;
+        expect(inCenter && prop.y > 0.45, `${place}.props[${i}] (${prop.x}, ${prop.y})`).toBe(false);
+      }
+    }
+  });
+});
+
+describe.each(PACKS)('전리품 바닥 표: %s', (id) => {
+  it('lootFeet.ts의 아래 빈 줄 수가 그림과 같다 (장면 소품을 보이는 바닥에 맞춘다)', () => {
+    const table = LOOT_FOOT_CELLS[id];
+    expect(table, `${id} 표`).toBeDefined();
+    for (const slot of LOOT_SLOTS) {
+      const img = readRgbaPng(path.join(ASSETS, id, 'loot', `${slot}.png`));
+      let bottom = img.height - 1;
+      while (bottom > 0 && [...Array(img.width).keys()].every((x) => alphaAt(img, x, bottom) === 0)) bottom--;
+      expect(table![slot], `${id}/${slot}`).toBe((img.height - 1 - bottom) / 4);
+    }
+  });
+});
+

@@ -1,4 +1,5 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useIsFocused, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { recentLoot } from '@/components/bag/bagData';
 import { BagSheet } from '@/components/bag/BagSheet';
 import { LootShelf } from '@/components/bag/LootShelf';
-import { Hero, MoodTag } from '@/components/hero';
+import { Hero, MoodTag, useHeroScene } from '@/components/hero';
 import { LevelCard } from '@/components/sheet/LevelCard';
 import { MoodRulesSheet } from '@/components/sheet/MoodRulesSheet';
 import { moodTrail } from '@/components/sheet/recordText';
@@ -30,6 +31,11 @@ import { todayIso } from '@/utils/date';
 
 /** 선반에 놓는 최근 전리품 수 */
 const SHELF_SIZE = 5;
+
+/** 장면이 없는 테마의 무대 높이 (시안 F 캐릭터) */
+const STAGE_HEIGHT = 360;
+/** 캐릭터 머리말 높이 (SheetTop minHeight) — 장면 무대 높이를 잴 때 */
+const SHEET_TOP_HEIGHT = 52;
 
 /** 캐릭터 이름 — 시안 F의 주인공. 사용자 이름(profile.name)은 여기 쓰지 않는다. */
 const HERO_NAME = '윤슬';
@@ -75,6 +81,17 @@ export default function CharacterScreen() {
   const gains = useMemo(() => weekStatGains(adventures, today), [adventures, today]);
   const xpToday = useMemo(() => todayXp(adventures, today), [adventures, today]);
   const shelf = useMemo(() => recentLoot(adventures, profile.inventory, SHELF_SIZE), [adventures, profile.inventory]);
+  // 살아 있는 장면: 윤슬 무대가 화면 위쪽을 장면으로 채우고, 장면 속 전리품은 아래 선반의 앞 셋과 같다
+  const [stageY, setStageY] = useState<number | null>(null);
+  const nominalTop = insets.top + SHEET_TOP_HEIGHT + fSpace.sm;
+  const { scene, stageHeight: sceneStage, time } = useHeroScene({
+    mood,
+    waiting,
+    reachTop: stageY ?? nominalTop,
+    nominalTop,
+  });
+  const stageHeight = sceneStage ?? STAGE_HEIGHT;
+  const focused = useIsFocused();
   const stats = profile.stats.filter((s) => s.key !== 'fatigue');
   const fatigue = profile.stats.find((s) => s.key === 'fatigue')?.value ?? null;
 
@@ -84,31 +101,36 @@ export default function CharacterScreen() {
         contentContainerStyle={[styles.content, { paddingTop: insets.top }]}
         showsVerticalScrollIndicator={false}
       >
-        <SheetTop
-          name={HERO_NAME}
-          level={profile.level}
-          className={classNameFor(text, profile.level)}
-          title={profile.titleKeys[0] === undefined ? undefined : titleText(profile.titleKeys[0], text)}
-          onTitlePress={() =>
-            showToast(
-              `대표 ${text.words.title} 바꾸기는 곧 열려요. 모은 ${josa(text.words.title, '은', '는')} ${text.words.bag}에 있어요.`,
-            )
-          }
-          wardrobeLocked={!wardrobe.open}
-          onWardrobe={() => {
-            setWardrobeOpen(true);
-            if (wardrobe.showUnlock) wardrobe.seeUnlock();
-          }}
-        />
+        {/* 머리말은 무대 위로 올라온 장면보다 위 층 */}
+        <View style={styles.overScene}>
+          <SheetTop
+            onScene={!!scene}
+            name={HERO_NAME}
+            level={profile.level}
+            className={classNameFor(text, profile.level)}
+            title={profile.titleKeys[0] === undefined ? undefined : titleText(profile.titleKeys[0], text)}
+            onTitlePress={() =>
+              showToast(
+                `대표 ${text.words.title} 바꾸기는 곧 열려요. 모은 ${josa(text.words.title, '은', '는')} ${text.words.bag}에 있어요.`,
+              )
+            }
+            wardrobeLocked={!wardrobe.open}
+            onWardrobe={() => {
+              setWardrobeOpen(true);
+              if (wardrobe.showUnlock) wardrobe.seeUnlock();
+            }}
+          />
+        </View>
 
-        <View>
-          {waiting ? (
-            <View style={[styles.bleed, { height: 360 }]} />
+        <View onLayout={(e) => setStageY(e.nativeEvent.layout.y)}>
+          {waiting && !scene ? (
+            <View style={[styles.bleed, { height: stageHeight }]} />
           ) : (
             <Hero
               mood={mood}
-              stageHeight={360}
+              stageHeight={stageHeight}
               say={tutorial.hint('shelf') ? { text: TUTORIAL_SAY.shelf, key: 1 } : null}
+              scene={scene}
               style={styles.bleed}
             />
           )}
@@ -176,6 +198,8 @@ export default function CharacterScreen() {
         memoryStones={profile.memoryStones}
         freshIds={freshLootIds}
       />
+      {/* 밤 장면은 맨 위가 어두워서 상태 막대 글자를 밝게 */}
+      {focused && scene && time === 'night' ? <StatusBar style="light" /> : null}
     </View>
   );
 }
@@ -189,6 +213,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: fSpace.md,
     paddingBottom: fSpace.lg,
     gap: fSpace.sm,
+  },
+  overScene: {
+    zIndex: 1,
   },
   // 무대는 화면 폭 꽉 채움 (시안 .stage margin-inline: -16px)
   bleed: {

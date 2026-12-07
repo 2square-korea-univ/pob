@@ -3,6 +3,9 @@ import React, { createContext, useContext, useEffect, useMemo } from 'react';
 
 import { isThemeId, type ThemeId } from '../../packages/shared/src';
 import { getThemePack, type ThemePack } from './packs';
+import { preloadScenes } from './sceneArt';
+import { sceneTimeNow } from './sceneClock';
+import { sceneLightOf } from '../../packages/shared/src';
 
 /**
  * 테마 — 저장은 키로, 이름·그림은 그릴 때 여기서 찾는다.
@@ -33,12 +36,13 @@ const DEFAULT_PACK = getThemePack(null);
 const AppThemeContext = createContext<ThemePack>(DEFAULT_PACK);
 const ScopeThemeContext = createContext<ThemePack>(DEFAULT_PACK);
 
-/** 지금 테마(프로필 themeId) → 화면 전체. 바뀔 때마다 기기에 적는다 */
+/** 지금 테마(프로필 themeId) → 화면 전체. 바뀔 때마다 기기에 적고, 그 테마 장면을 풀어 둔다 */
 export function ThemeProvider({ themeId, children }: { themeId: string | null | undefined; children: React.ReactNode }) {
   const pack = getThemePack(themeId);
   useEffect(() => {
     AsyncStorage.setItem(LAST_THEME_KEY, pack.id).catch(() => {});
-  }, [pack.id]);
+    void preloadScenes(pack.look, sceneLightOf(sceneTimeNow()));
+  }, [pack]);
   return (
     <AppThemeContext.Provider value={pack}>
       <ScopeThemeContext.Provider value={pack}>{children}</ScopeThemeContext.Provider>
