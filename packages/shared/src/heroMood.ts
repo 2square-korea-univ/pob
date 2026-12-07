@@ -1,5 +1,5 @@
 import { extractActivities } from './adventureEngine';
-import { computeFatigue, fatigueClock, fatigueEffect, type FatigueClock } from './fatigue';
+import { computeFatigue, fatigueClock, fatigueEffect, isRestRecovery, type FatigueClock } from './fatigue';
 import { isStarterRecord } from './starterRecord';
 
 export { isStarterRecord, STARTER_RECORD_TAG } from './starterRecord';
@@ -259,9 +259,12 @@ function evaluate(items: Classified[], ctx: Context): HeroMoodResult {
 
   // 개운한 회복: 오늘 돌아오는 길을 걸었고, 그 전 모습이
   // - 지쳐 있음·찌뿌둥·든든하고 느긋인데 오늘 운동했거나
-  // - 지쳐 있음인데 오늘 자거나 쉬었다 (일한 기록에 붙은 잠 — "야근하고 바로 잤다" — 은 세지 않는다)
+  // - 지쳐 있음인데 오늘 자거나 쉬었다 (일·야근·밤샘·잠 설침이 섞인 기록 — "야근하고 바로 잤다",
+  //   "한숨도 못 자고 누워 있었다" — 은 세지 않는다. 모습은 돌아왔는데 피로도는 오르는 일이 없게)
   const moved = items.filter((i) => i.ago === 0 && has(i, 'exercise'));
-  const rested = items.filter((i) => i.ago === 0 && has(i, 'rest') && !has(i, 'work') && !moved.includes(i));
+  const rested = items.filter(
+    (i) => i.ago === 0 && has(i, 'rest') && !has(i, 'work') && isRestRecovery(i.record) && !moved.includes(i),
+  );
   if (moved.length + rested.length > 0) {
     const before = computeHeroMood({
       records: items.filter((i) => !moved.includes(i) && !rested.includes(i)).map((i) => i.record),

@@ -66,10 +66,12 @@ const OVERTIME = /야근|잔업|당직|특근|(?:새벽|밤늦게|늦게)까지 
 const WORK = /업무|마감|프로젝트|일이 많|일했|근무|보고서|일하고|일하느라/;
 const ALL_NIGHTER = /밤샜|밤새|밤샘|밤을 ?새|철야|날밤|한숨도 못/;
 const SHORT_SLEEP =
-  /못 ?잤|잠을 ?(?:설쳤|설치|못)|잠 ?못 ?(?:잤|잠|들|자)|잠이 ?안 ?(?:와|왔|옴|오)|늦게 ?잤|새벽에 ?잤|새벽 ?\d ?시(?:에|쯤|넘어|가 넘어)? ?(?:잤|잠들)/;
+  /못 ?잤|못 ?자(?:고|서|는)|잠을 ?(?:설쳤|설치|못)|잠 ?못 ?(?:잤|잠|들|자)|잠이 ?안 ?(?:와|왔|옴|오)|늦게 ?잤|새벽에 ?잤|새벽 ?\d ?시(?:에|쯤|넘어|가 넘어)? ?(?:잤|잠들)/;
 const MEETING = /회의|미팅|발표|면접/;
 const STUDY = /공부|강의|과제|시험|스터디|자격증|인강/;
 const WORN = /피곤|지쳤|지친|지쳐|녹초|기진|고단|힘들|뻗었|진이 ?빠|기운이 ?없|방전/;
+/** "안 피곤했다", "힘들지 않았다", "덜 지쳤다" — 지침의 반대 뜻은 지우고 본다 */
+const WORN_NOT = /(?:안|덜)\s*(?:피곤|힘들|지치|지쳤|지쳐|지친|고단)|(?:피곤하|힘들|지치|고단하)지\s*(?:않|안)/g;
 const HARD_EXERCISE =
   /마라톤|하프 ?코스|풀코스|철인|등산|산행|크로스핏|인터벌|하체|빡세|빡센|빡쎄|빡시|(?:[2-9]|두|세|네)\s*시간\s*(?:동안\s*)?(?:운동|뛰|달리|등산|헬스|수영|자전거|라이딩)/;
 const EXERCISE =
@@ -122,19 +124,42 @@ export function fatigueEffect(record: HeroRecord): FatigueEffect {
       (MEETING.test(text) ? L.meeting : 0) +
       (STUDY.test(text) ? L.study : 0) +
       (commute ? L.commute : 0) +
-      (WORN.test(text) ? L.worn : 0),
+      (WORN.test(text.replace(WORN_NOT, ' ')) ? L.worn : 0),
   );
 
   const restText = activityText('rest', text);
-  const slept = !allNighter && !shortSleep && SLEEP.test(restText.replace(NAP, ' '));
-  const relief = slept ? R.sleep : REST.test(restText) ? R.rest : CARE.test(text) ? R.care : 1;
+  const relief = sleptIn(text) ? R.sleep : REST.test(restText) ? R.rest : CARE.test(text) ? R.care : 1;
   return { load, relief, light: lightOnly ? FATIGUE_RULES.light : 0 };
 }
 
-/** 잠·쉼·돌봄·몸풀기가 든 기록인지 (회복 칭호를 줄 수 있는 기록) */
+/** 밤잠을 잤다는 기록인지 — 반대 뜻("못 잤다")·밤샘·잠 설침은 아니다. 낮잠은 따로 */
+export function sleptIn(text: string): boolean {
+  if (ALL_NIGHTER.test(text) || SHORT_SLEEP.test(text)) return false;
+  return SLEEP.test(activityText('rest', text).replace(NAP, ' '));
+}
+
+/**
+ * 일·야근·밤샘·잠 설침이 든 기록 — 쉼이 섞여도("야근하고 바로 잤다", "못 자고 누워 있었다")
+ * 돌아오는 길로 세지 않고, 회복 칭호도 주지 않는다. 모습 규칙(개운한 회복)과 회복 칭호가 같은 판정을 쓴다.
+ */
+function strained(text: string): boolean {
+  return OVERTIME.test(text) || WORK.test(text) || ALL_NIGHTER.test(text) || SHORT_SLEEP.test(text);
+}
+
+/** 잠·쉼·돌봄·몸풀기가 든 기록인지 (회복 칭호를 줄 수 있는 기록). 일·야근·밤샘·잠 설침이 섞이면 아니다 */
 export function isRestfulRecord(record: HeroRecord): boolean {
+  if (record.rawText && strained(record.rawText)) return false;
   const effect = fatigueEffect(record);
   return effect.relief < 1 || effect.light > 0;
+}
+
+/**
+ * 자거나 쉬어서 지쳐 있음에서 돌아오는 기록인지 — 잠·쉼·돌봄이 피로도를 실제로 내리는 기록.
+ * 일·야근·밤샘·잠 설침이 섞이면 아니다 (모습이 "돌아왔다"는데 피로도는 오르는 일이 없게).
+ */
+export function isRestRecovery(record: HeroRecord): boolean {
+  if (record.rawText && strained(record.rawText)) return false;
+  return fatigueEffect(record).relief < 1;
 }
 
 // ── 시각 ────────────────────────────────────────────────────
@@ -265,7 +290,7 @@ export function hasRecoveryDrop(fatigue: number, roll: number): boolean {
  * 회복 드랍을 결과에 얹는다. 보상(경험치·별가루·능력치)은 건드리지 않는다.
  * - 전리품: 회복 칸 하나를 더한다 (이미 있거나 네 개가 차 있으면 그대로). 칸 안의 것만 — 지어내지 않는다.
  * - 칭호: 잠·쉼·몸풀기가 든 기록이나 뚜렷한 활동이 없는 기록('recorded')이면 회복 칭호로.
- *   야근한 날을 "푹 잔 날"로 부르지 않으려고 그 밖의 기록은 칭호를 바꾸지 않는다.
+ *   야근한 날을 "푹 잔 날"로 부르지 않으려고 그 밖의 기록(일·야근이 섞인 잠 포함)은 칭호를 바꾸지 않는다.
  */
 export function withRecoveryDrop<T extends Pick<AdventureResult, 'loot' | 'titleSlot' | 'titleBadge'>>(
   result: T,

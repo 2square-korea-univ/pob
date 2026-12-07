@@ -1,3 +1,4 @@
+import { sleptIn } from './fatigue';
 import { classifyRecord, HERO_MOOD_COPY, HeroMoodResult } from './heroMood';
 
 /**
@@ -56,7 +57,7 @@ export function exercisePhrase(text: string): string {
  */
 export function restPhrase(text: string): string {
   if (/낮잠/.test(text)) return '낮잠';
-  if (/잤|자고|꿀잠|숙면|늦잠|잠들/.test(text)) return '푹 잔';
+  if (sleptIn(text)) return '푹 잔'; // "못 잤다"·밤샘은 잔 것이 아니다 (피로도와 같은 판정)
   return '푹 쉰';
 }
 

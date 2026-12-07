@@ -20,6 +20,7 @@ import {
   moodReasonLine,
   recoveryDropChance,
   recoveryRoll,
+  restPhrase,
   themedLoot,
   withFirstRecordLoot,
   withRecoveryDrop,
@@ -74,10 +75,17 @@ describe('fatigueEffect (기록 하나가 하는 일)', () => {
   });
 
   it('못 잔 잠은 쉼이 아니라 애쓴 몫이다 (엔진의 반대 뜻 규칙과 같게)', () => {
-    for (const text of ['못 잤다', '잠을 설쳤다', '새벽 3시에 잤다', '쉬고 싶다']) {
+    for (const text of ['못 잤다', '잠을 설쳤다', '새벽 3시에 잤다', '쉬고 싶다', '못 자고 출근']) {
       expect(fatigueEffect(rec('2026-12-01', '09:00', text)).relief, text).toBe(1);
     }
     expect(fatigueEffect(rec('2026-12-01', '09:00', '못 잤다')).load).toBe(FATIGUE_RULES.load.shortSleep);
+  });
+
+  it('지침의 반대 뜻("안 피곤했다", "힘들지 않았다")은 애쓴 몫이 아니다', () => {
+    for (const text of ['하나도 안 피곤했다', '생각보다 힘들지 않았다', '어제보다 덜 지쳤다']) {
+      expect(fatigueEffect(rec('2026-12-01', '21:00', text)).load, text).toBe(0);
+    }
+    expect(fatigueEffect(rec('2026-12-01', '21:00', '오늘 너무 피곤했다')).load).toBe(FATIGUE_RULES.load.worn);
   });
 
   it('아무 일도 아닌 기록은 아무것도 하지 않는다', () => {
@@ -256,6 +264,18 @@ describe('윤슬 모습과 피로도 (HERO_MOOD_RULES)', () => {
     expect(r.mood).toBe('tired');
   });
 
+  it('못 잔 기록은 쉬었다고 써도 돌아오는 길이 아니다 — 모습은 돌아왔는데 피로도는 오르는 일이 없게', () => {
+    for (const text of ['한숨도 못 잤다 그래도 쉬었다', '못 자고 뒹굴었다', '잠을 못 잤지만 누워서 쉬었다']) {
+      const r = moodAt([...OVERTIME, rec('2026-12-04', '09:00', text)], '2026-12-04', '09:05');
+      expect(r.mood, text).toBe('tired');
+    }
+    // 이유 줄도 못 잔 기록을 "푹 잔"으로 부르지 않는다
+    expect(restPhrase('못 자고 누워서 쉬었다')).toBe('푹 쉰');
+    expect(restPhrase('한숨도 못 잤다 그래도 쉬었다')).toBe('푹 쉰');
+    expect(restPhrase('12시간 푹 잤다')).toBe('푹 잔');
+    expect(restPhrase('소파에서 낮잠')).toBe('낮잠');
+  });
+
   it('활기는 피로도 60 미만일 때만 — 꾸준히 운동해도 애쓴 날이 겹치면 평소 활기(default)', () => {
     const active = [
       rec('2026-11-30', '20:00', '5km 뛰었다'),
@@ -338,6 +358,18 @@ describe('회복 드랍 (피로도가 높을 때 회복 칸 전리품·칭호)',
       expect(withRecoveryDrop({ ...result, titleSlot: 'recorded', titleBadge: t.titles.recorded }, t, plain).titleSlot).toBe(
         RECOVERY_TITLE_SLOT,
       );
+    }
+  });
+
+  it('일·야근·밤샘이 섞인 잠·쉼은 칭호를 바꾸지 않는다 — 야근한 날을 "푹 잔 날"로 부르지 않게', () => {
+    const t = getThemeText('normal');
+    const result = { loot: [] as ReturnType<typeof themedLoot>[], titleSlot: 'commute' as const, titleBadge: t.titles.commute };
+    for (const text of ['야근하고 바로 잤다', '잠깐 쉬고 다시 야근', '야근 후 반신욕', '한숨도 못 자고 누워 있었다']) {
+      const r = rec('2026-12-03', '23:00', text);
+      expect(isRestfulRecord(r), text).toBe(false);
+      expect(withRecoveryDrop(result, t, r), text).toMatchObject({ titleSlot: 'commute' });
+      // 전리품은 그대로 얹는다
+      expect(withRecoveryDrop(result, t, r).loot.map((l) => l.id), text).toEqual([RECOVERY_LOOT_SLOT]);
     }
   });
 
