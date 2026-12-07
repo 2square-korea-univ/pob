@@ -15,7 +15,6 @@ import { DayColumn } from '@/components/plan/WeekPlan';
 import type { PlanScope } from '@/data/planActs';
 import { useAppState } from '@/state/AppState';
 import { usePlans } from '@/state/Plans';
-import { useTutorial } from '@/state/Tutorial';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { todayIso } from '@/utils/date';
@@ -33,7 +32,6 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
   const { fType } = useF();
   const { heroRecords, heroMood } = useAppState();
   const plans = usePlans();
-  const tutorial = useTutorial();
   const theme = getThemeText(quest.themeId);
   const { name } = questText(quest.slot, theme);
   const shape = questPlanOf(quest.slot);
@@ -80,7 +78,6 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
         ? { date: week.days[day].date, ...PLAN_PART_TIMES.evening, part: 'evening', act: shape.act, title: shape.title, questId: quest.id }
         : { date: today, startMin: time.start, endMin: time.start + time.dur, part: null, act: shape.act, title: shape.title, questId: quest.id },
     );
-    tutorial.complete('plan');
     onSaved(plan);
   };
 
