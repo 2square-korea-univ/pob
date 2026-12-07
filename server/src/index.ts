@@ -30,6 +30,8 @@ const app = createApp({
   provider: getAdventureProvider(),
   statDecider: getStatDecider().decider,
   trustProxy: env.TRUST_PROXY,
+  adminToken: env.ADMIN_TOKEN,
+  plazaPhotoDir: env.PLAZA_PHOTO_DIR,
 });
 
 serve({ fetch: app.fetch, port: env.PORT }, (info) => {
