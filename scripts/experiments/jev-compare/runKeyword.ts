@@ -26,6 +26,7 @@ const profile: UserProfile = {
   inventory: [],
   worldAreas: [],
   tutorial: EMPTY_TUTORIAL,
+  ownedThemeIds: ['normal'],
 };
 
 const results = RECORDS.map((record) => {
