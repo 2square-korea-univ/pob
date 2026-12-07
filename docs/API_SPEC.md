@@ -122,6 +122,15 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 
 `profile.fatigue`는 피로도 0~100 정수다. 저장하지 않고, 요청 때마다 최근 10일 기록(스타터 예시 기록 제외)과 지금 시각으로 계산한다(`packages/shared/src/fatigue.ts`, `docs/GAME_SYSTEM.md` 19절). 능력치(`profile.stats`, 일곱 개)와 따로이고 보상에 들어가지 않는다. 앱은 같은 함수로 기기에서 다시 계산한다.
 
+`profile.skills`는 숙련도 — 저장한 기록에서 자란 취미별 레벨이다(많이 자란 순, `docs/GAME_SYSTEM.md` 21절). 저장하지 않고 요청 때마다 저장한 기록의 `skillGains`를 더해 센다(`packages/shared/src/skills.ts` `skillBook`). 숙련도가 없으면 빈 배열.
+```json
+[{ "hobbyId": "running", "name": "러닝", "xp": 80, "level": 2, "levelXp": 20, "nextLevelXp": 90,
+   "weekXp": 80, "todayXp": 40, "leveledUpToday": true, "lastOn": "2026-12-08" }]
+```
+- `hobbyId`는 취미 사전 id(`packages/shared/src/hobbies.ts`, 23개 — 광장 취미 태그와 같다), `name`은 모든 테마가 같은 취미 이름이다. 테마가 바꾸는 것은 앱이 붙이는 부르는 말(`숙련도`·`스킬`·`수련`)뿐이다.
+- `levelXp`/`nextLevelXp`는 지금 레벨 안에서 모은 숙련 경험치와 다음 레벨까지 그 레벨에 드는 값이다. `weekXp`는 최근 7일(오늘 포함, 서버 날짜), 0이면 앱이 "쉬는 중"으로 보인다. 레벨은 깎이지 않는다.
+- 원문은 담지 않는다 — 취미 id와 숫자만. 앱은 같은 함수로 일지 기록(`GET /adventures`)에서 센다.
+
 `profile.tutorial`은 튜토리얼 진행 `{ steps: { [단계]: ISO 시각 }, completedAt: string | null, unlockSeenAt: string | null }`이다. 단계는 `record`·`result`·`plan`·`plaza`·`journal`·`shelf`(`docs/GAME_SYSTEM.md` 16절). `completedAt`이 있으면 무료 테마가 `theme_entitlements`에 들어가 있다.
 
 ### `POST /me/tutorial`
@@ -178,6 +187,7 @@ zod: `z.object({ themeId: z.string().max(40) })`
       "id": "uuid", "slot": "again-move", "kind": "continue", "themeId": "normal",
       "status": "active", "progress": 0, "target": 1, "basis": "move",
       "bonus": { "xp": 20, "stardust": 30 },
+      "basisSkill": null,
       "issuedOn": "2026-12-08", "endsOn": "2026-12-14", "completedAt": null
     }
   ],
@@ -189,6 +199,7 @@ zod: `z.object({ themeId: z.string().max(40) })`
 - 튜토리얼 전이면 `{ "quests": [], "swapAvailable": false, "locked": "tutorial" }` — 판을 만들지 않는다.
 - `quests`에는 진행 중(`active`)과 오늘 달성한 것(`completed`)만 있다. 기간이 지난 것·바꾼 것·숨긴 것은 내려가지 않는다.
 - 이름·한 줄 설명은 내려가지 않는다. 앱이 `slot`과 `themeId`(받은 때의 테마)로 테마 글에서 찾는다. 원문은 담지 않는다.
+- `basisSkill`(2026-12-08): 넓히기를 그 사람의 숙련도에서 골랐으면 그 취미 id(`running` 등), 아니면 `null`. 앱이 까닭 한 줄을 "러닝 Lv 3에서 이어지는 길이에요"로 그린다(레벨은 앱의 숙련도에서).
 
 ### `POST /me/quests/:id/swap`
 인증: 필요. "다른 걸로" — 하루에 한 번(퀘스트 셋을 통틀어). 그 퀘스트를 닫고 같은 결의 다른 퀘스트를 바로 그 자리에 준다. 응답 200: `QuestBoard`.
@@ -362,6 +373,8 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 **퀘스트 (2026-12-08)**: 서버가 기록을 받을 때 그 사람의 진행 중 퀘스트에 맞춰 보고(하루에 한 번까지 센다), 이 기록이 움직인 퀘스트를 `adventure.quests`에 싣는다 — `[{ "questId", "slot", "themeId", "progress", "target", "completed", "bonus": { "xp", "stardust" } }]`(움직인 것이 없으면 칸이 없다). `early`면 능력치가 뒤이어 온 때 한 번 더 맞춰 보고, 더해진 것은 `GET /adventures/:id/wait`의 `adventure.quests`로 받는다(거두지 않는다). 달성 보너스는 저장·공유 때 기록 보상과 함께 들어간다.
 
+**숙련도 (2026-12-08)**: `adventure.skillGains`는 이 기록이 기른 숙련도다 — `[{ "hobbyId": "running", "xp": 40, "totalXp": 80 }]`. 원문에서 취미 사전으로 찾고(번역·능력치 결정기와 상관없이, LLM 없음), 기록을 만들 때 한 번 정해 `adventures.skill_gains_json`에 남긴다 — `early`여도 첫 응답에 실린다. `xp`는 이 기록이 더한 숙련 경험치(같은 날 같은 취미의 둘째는 절반, 셋째부터는 0.2배), `totalXp`는 이 기록까지 그 취미에 모은 값(이미 저장한 기록 + 이 기록)이라 앱이 그때의 레벨·레벨 업·처음 자란 취미를 그린다. 취미가 없는 기록(출근·야근·잠·식사·청소)은 `[]`이고 능력치만 오른다. 한 기록이 기르는 취미는 원문에 나온 차례로 둘까지. 숙련도에는 저장할 때만 들어간다(`profile.skills`는 저장한 기록만 센다). 예시 기록은 `[]`. 숙련도가 생기기 전 기록은 서버가 시작할 때(또는 `npm run skills:backfill`) 저장한 차례로 채운다.
+
 **회복 드랍 (2026-12-08)**: 이 기록까지 센 피로도(`profile.fatigue`와 같은 계산, 기준일은 요청의 `date`)가 60 이상이면 0.15~0.3 확률로 `adventure.loot`에 회복 칸(`rest`) 하나가 더해지고(없고 네 개 미만일 때), 잠·쉼·몸풀기가 든 기록(일·야근·밤샘·잠 설침이 섞이지 않은)이나 `recorded` 칭호면 `titleSlot`이 `rest`가 된다. 주사위는 entry id 해시라 `early`의 늦게 오는 이야기에도 같다. 첫 기록 전리품 보장 뒤에 얹고, 경험치·별가루·능력치는 그대로다(`docs/GAME_SYSTEM.md` 19절).
 
 ### `GET /adventures/:id/wait?pending=stats,story&timeoutMs=20000`
@@ -493,7 +506,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 | 메서드 · 경로 | 하는 일 |
 | --- | --- |
-| `GET /plaza/me` | `{ me: { region, hobbies, recordHobbies, suspended } }` — `recordHobbies`는 내 기록(예시 기록 빼고)에서 찾은 취미, 많은 순 |
+| `GET /plaza/me` | `{ me: { region, hobbies, recordHobbies, suspended } }` — `recordHobbies`는 내 숙련도의 취미(저장한 기록에서 자란 것, 많이 자란 순 — `profile.skills` 차례). 레벨은 앱이 숙련도에서 붙인다 |
 | `PUT /plaza/me` | `{ region?: "서울 마포구", hobbies?: HobbyId[] }` — 동네(시·도 + 시·군·구, 목록 밖은 400)·관심 취미 |
 | `GET /plaza/feed` | `{ me, posts: PlazaPost[], ad: PlazaAd \| null }` — 내 동네 → 같은 시·도 → 그 밖, 칸마다 내 취미 먼저, 그다음 새 글. 닫힌 글·지난 모임·숨긴 글·정지된 사람 글·차단(서로)·내가 신고한 글은 빠진다. 100개까지 |
 | `GET /plaza/posts/mine` | 내 글 전부(검토 중 포함, 지운 글 제외) |

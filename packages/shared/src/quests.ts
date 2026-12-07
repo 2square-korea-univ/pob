@@ -1,4 +1,5 @@
 import { extractActivities } from './adventureEngine';
+import { type HobbyId, hobbyOf } from './hobbies';
 import { classifyRecord } from './heroMood';
 import type { PlanActKey } from './plan';
 import type { ThemeId, ThemeText } from './themes/types';
@@ -265,6 +266,8 @@ export interface Quest {
   target: number;
   /** 이어 가기·넓히기를 준 까닭 (그 사람이 해 온 일). 첫걸음·돌보기는 null */
   basis: QuestSignal | null;
+  /** 넓히기를 그 사람의 숙련도에서 골랐으면 그 취미 — 까닭 한 줄이 "러닝 Lv 3에서 이어지는 길"이 된다 */
+  basisSkill: HobbyId | null;
   bonus: QuestBonus;
   /** 받은 날·마지막 날 (yyyy-mm-dd, 마지막 날 포함 7일) */
   issuedOn: string;
@@ -327,11 +330,16 @@ const BASIS_PHRASE: Readonly<Record<QuestSignal, string>> = {
  * 왜 이 퀘스트인지 한 줄 — 모든 테마가 같다. 소유자 화면에서만 쓴다.
  * 돌보기는 몰린 까닭(업무 등)을 짚지 않고 돌아오는 길로만 말한다 (모습 이유와 같은 원칙).
  */
-export function questReason(quest: Pick<Quest, 'kind' | 'basis'>): string {
+export function questReason(quest: Pick<Quest, 'kind' | 'basis'> & Partial<Pick<Quest, 'basisSkill'>>, skillLevel?: number): string {
   switch (quest.kind) {
     case 'continue':
       return quest.basis ? `요즘 ${BASIS_PHRASE[quest.basis]} 기록이 이어지고 있어요` : '한 번 더면 충분해요';
     case 'widen':
+      // 숙련도에서 고른 넓히기는 그 취미와 지금 레벨로 (레벨을 모르면 이름만)
+      if (quest.basisSkill) {
+        const name = hobbyOf(quest.basisSkill).name;
+        return skillLevel ? `${name} Lv ${skillLevel}에서 이어지는 길이에요` : `${name} 기록에서 이어지는 길이에요`;
+      }
       return quest.basis ? `${BASIS_PHRASE[quest.basis]} 기록에서 이어지는 길이에요` : '해 보던 일의 옆길이에요';
     case 'care':
       return '쉬어 가는 것도 한 걸음이에요';

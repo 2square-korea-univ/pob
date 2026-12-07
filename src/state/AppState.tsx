@@ -26,7 +26,16 @@ import {
 import { sanitizeForSharing } from '@/services/privacy';
 import { AdventureResult, DailyEntry, FeedPost, ThemeId, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
-import { getThemeText, isLootSlot, titleKeyOf, titleText, withFirstRecordLoot } from '../../packages/shared/src';
+import {
+  getThemeText,
+  isLootSlot,
+  type Skill,
+  skillBook,
+  skillGainsFor,
+  titleKeyOf,
+  titleText,
+  withFirstRecordLoot,
+} from '../../packages/shared/src';
 
 /**
  * 전역 상태 — 서버 연동 + 오프라인 폴백.
@@ -94,6 +103,11 @@ interface AppState {
    * 기록 목록을 못 받았으면 서버 프로필 값, 그것도 없으면(연결 중) null
    */
   fatigue: number | null;
+  /**
+   * 숙련도 — 일지 기록(저장한 기록)의 숙련 경험치를 서버와 같은 함수(skillBook)로 센 값. 많이 자란 순.
+   * 저장하면 바로 늘고, 서버에 닿지 못해도 이 기기에서 같은 사전으로 만든 기록으로 센다 (GAME_SYSTEM 21절)
+   */
+  skills: Skill[];
   /** 마지막으로 만든 기록의 모습 바뀜 (기록 결과 화면이 adventureId로 맞춰 본다) */
   lastMoodChange: MoodChange | null;
   /** 가방에 막 들어온 전리품 id — 캐릭터 선반·가방에 표시하고, 가방을 열면 지운다 */
@@ -457,7 +471,13 @@ export function AppStateProvider({
       };
       const theme = getThemeText(profile.themeId);
       const generated = generateAdventureFromEntry(entry, profile, theme);
-      const result = firstRecord ? { ...generated, loot: withFirstRecordLoot(generated.loot, theme) } : generated;
+      // 숙련도는 서버와 같은 사전·규칙으로 — 이 기기의 일지 기록 위에 쌓는다
+      const skillGains = skillGainsFor({ rawText, tags: moodTagIds, date: entry.date }, adventures);
+      const result = {
+        ...generated,
+        skillGains,
+        ...(firstRecord ? { loot: withFirstRecordLoot(generated.loot, theme) } : {}),
+      };
       // 서버와 같게: 이 기록까지 센 피로도가 높으면 회복 드랍이 조금 더 잘 나온다 (기록 id 주사위)
       const record: HeroRecord = {
         id: entry.id,
@@ -469,7 +489,7 @@ export function AppStateProvider({
       const fatigue = computeFatigue({ records: [...heroRecords, record], today: entry.date, now: Date.now() });
       return hasRecoveryDrop(fatigue, recoveryRoll(entry.id)) ? withRecoveryDrop(result, theme, record) : result;
     },
-    [profile, heroRecords],
+    [profile, heroRecords, adventures],
   );
 
   /** 새 기록을 모습 계산에 더하고, 모습이 어떻게 바뀌는지 남긴다 */
@@ -765,6 +785,9 @@ export function AppStateProvider({
     }
   }, [mode, setProfile]);
 
+  // 이번 주·오늘 숫자가 날짜를 따라가게 모습 시계(30분마다, 앱으로 돌아올 때)에 맞춰 다시 센다
+  const skills = useMemo(() => skillBook(adventures, todayIso()), [adventures, moodNow]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const fatigue =
     heroRecordsStatus === 'ready' || heroRecordsStatus === 'demo'
       ? heroMood.facts.fatigue
@@ -805,6 +828,7 @@ export function AppStateProvider({
       heroMood,
       moodNow,
       fatigue,
+      skills,
       lastMoodChange,
       freshLootIds,
       clearFreshLoot,
@@ -833,6 +857,7 @@ export function AppStateProvider({
       heroMood,
       moodNow,
       fatigue,
+      skills,
       lastMoodChange,
       freshLootIds,
       clearFreshLoot,

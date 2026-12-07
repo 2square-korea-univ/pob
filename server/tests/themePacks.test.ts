@@ -122,6 +122,9 @@ describe.each(PACKS)('묶음 검사: %s', (id, pack) => {
     for (const mood of HERO_MOODS) expect(pack.mood[mood].line.trim(), `mood.${mood}`).not.toBe('');
     expect(pack.words.className.length).toBeGreaterThan(0);
     expect(pack.words.className[0].fromLevel).toBe(1);
+    // 숙련도 부르는 말 — "러닝 숙련도 Lv 3" 한 줄과 표 제목에 들어가야 한다
+    expect(pack.words.skill.trim(), 'words.skill').not.toBe('');
+    expect(pack.words.skill.length, 'words.skill').toBeLessThanOrEqual(4);
   });
 
   it('금지어가 없다 (진단·비교·서열·다침·벌주는 피로)', () => {

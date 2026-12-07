@@ -8,7 +8,8 @@ import Animated from 'react-native-reanimated';
 
 import { FCard } from '@/components/f';
 import { ACTS, WEEK_ACT_ORDER, WEEK_COPY } from '@/data/planActs';
-import type { PlanActKey } from '../../../packages/shared/src';
+import { planActSkillLevel, type PlanActKey } from '../../../packages/shared/src';
+import { useAppState } from '@/state/AppState';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 
@@ -169,7 +170,10 @@ export function ActPicker({
 }) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
-  const statNames = useTheme().text.stats;
+  const { text } = useTheme();
+  const statNames = text.stats;
+  // 그 활동이 기르는 숙련도가 있으면 이름 옆에 지금 레벨 ("러닝 Lv 3")
+  const { skills } = useAppState();
   const rows: PlanActKey[][] = [];
   for (let i = 0; i < WEEK_ACT_ORDER.length; i += 2) rows.push(WEEK_ACT_ORDER.slice(i, i + 2));
   return (
@@ -183,18 +187,23 @@ export function ActPicker({
               const on = key === current;
               const sign = act.hint && act.hint.value > 0 ? '+' : '';
               const hint = act.hint ? `${statNames[act.hint.stat]} ${sign}${act.hint.value}` : '';
+              const level = planActSkillLevel(key, skills);
+              const label = [act.name, level ? `${text.words.skill} 레벨 ${level}` : '', hint].filter(Boolean).join(', ');
               return (
                 <Pressable
                   key={key}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={hint ? `${act.name}, ${hint}` : act.name}
+                  accessibilityLabel={label}
                   onPress={() => onPick(key)}
                   style={({ pressed }) => [styles.act, pressed && styles.actPressed, on && styles.actOn]}
                 >
                   <IconTile icon={act.icon} tone={act.tone} size={36} radius={10} />
                   <View style={styles.actText}>
-                    <Text style={styles.actName}>{act.name}</Text>
+                    <Text style={styles.actName} numberOfLines={1}>
+                      {act.name}
+                      {level ? <Text style={[fType.figure, styles.actLv]}> Lv {level}</Text> : null}
+                    </Text>
                     <Text style={[styles.actHint, on && styles.actHintOn]}>{hint}</Text>
                   </View>
                 </Pressable>
@@ -353,6 +362,10 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     fontSize: 15,
     lineHeight: 19,
     color: fColors.ink,
+  },
+  actLv: {
+    fontSize: 13,
+    color: fColors.ink2,
   },
   actHint: {
     ...fType.micro,

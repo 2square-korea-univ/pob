@@ -288,6 +288,26 @@ async function main() {
       assert('광장 글은 경험치를 주지 않는다', (await authed('/me')).body.profile.xp === xpBefore);
     }
 
+    // 13) 숙련도 — 취미 기록은 숙련도를 기르고, 일상 기록은 기르지 않는다. 원문은 실리지 않는다
+    {
+      const run = await authed('/adventures/generate', {
+        method: 'POST',
+        body: JSON.stringify({ rawText: '스모크 강변 5km 뛰었다', early: true }),
+      });
+      const gains = run.body.adventure?.skillGains ?? [];
+      assert('기록 생성 — skillGains에 러닝', gains.some((g: any) => g.hobbyId === 'running' && g.xp > 0));
+      await authed(`/adventures/${run.body.adventure?.id}/save`, { method: 'POST' });
+      const daily = await authed('/adventures/generate', { method: 'POST', body: JSON.stringify({ rawText: '출근하고 회의' }) });
+      const me = await authed('/me');
+      const skills = me.body.profile.skills ?? [];
+      assert(
+        'GET /me — profile.skills에 러닝, 일상 기록은 숙련도 없음, 원문 없음',
+        skills.some((s: any) => s.hobbyId === 'running' && s.level >= 1) &&
+          (daily.body.adventure?.skillGains ?? []).length === 0 &&
+          !JSON.stringify(skills).includes('스모크'),
+      );
+    }
+
     console.log('\n스모크 테스트 요약:');
     for (const r of results) {
       console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}`);

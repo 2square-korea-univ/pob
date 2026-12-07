@@ -4,6 +4,7 @@
  *
  * 글을 올리거나 연락하는 것은 보상(경험치·능력치·전리품)이 아니다 — 도배를 부르지 않게. 모임에 다녀와 기록하면 보통 기록 보상을 받는다.
  */
+import { type HobbyId, hobbyOf, isHobbyId } from './hobbies';
 import { findPrivacyMatches, detectPrivacyWarnings } from './privacy';
 import type { LootSlot } from './themes/slots';
 import type { PrivacyWarning } from './types';
@@ -33,60 +34,8 @@ export function plazaCloseLabel(kind: PlazaKind): string {
 }
 
 // ── 취미 ──
-
-/**
- * 취미 태그. 이름은 숙련도의 활동 이름과 같다(러닝·통기타·요리·영어 회화 …).
- * match는 내 기록에서 이 취미를 찾는 낱말 — 서버가 소유자 기록 안에서만 쓰고 원문을 내보내지 않는다.
- * art는 사진 없는 글에 그릴 테마 전리품 그림 칸.
- */
-export interface Hobby {
-  id: string;
-  name: string;
-  match: RegExp;
-  art: LootSlot;
-}
-
-export const HOBBIES = [
-  { id: 'running', name: '러닝', match: /뛰었|뛰고|달렸|달리기|러닝|조깅|마라톤|\d+(?:\.\d+)?\s*(?:km|킬로)/, art: 'workout' },
-  { id: 'walking', name: '걷기·등산', match: /산책|걸었|걷기|둘레길|등산|트레킹|하이킹/, art: 'workout' },
-  { id: 'cycling', name: '자전거', match: /자전거|라이딩|따릉이/, art: 'workout' },
-  { id: 'swimming', name: '수영', match: /수영/, art: 'workout' },
-  { id: 'fitness', name: '헬스', match: /헬스|웨이트|스쿼트|데드리프트/, art: 'workout' },
-  { id: 'yoga', name: '요가·필라테스', match: /요가|필라테스|스트레칭/, art: 'rest' },
-  { id: 'climbing', name: '클라이밍', match: /클라이밍|볼더링/, art: 'workout' },
-  { id: 'racket', name: '라켓 운동', match: /배드민턴|테니스|탁구|스쿼시/, art: 'workout' },
-  { id: 'dance', name: '춤', match: /댄스|춤\s?연습|발레|스윙/, art: 'workout' },
-  { id: 'guitar', name: '통기타', match: /통기타|기타\s?(?:연습|치|쳤|레슨|줄|코드)|우쿨렐레/, art: 'rest' },
-  { id: 'piano', name: '피아노', match: /피아노|건반/, art: 'rest' },
-  { id: 'singing', name: '노래', match: /노래\s?연습|보컬|합창|노래방/, art: 'friend' },
-  { id: 'drawing', name: '그림', match: /그림|드로잉|스케치|수채화/, art: 'done' },
-  { id: 'photo', name: '사진', match: /사진\s?찍|출사|필름\s?카메라/, art: 'done' },
-  { id: 'cooking', name: '요리', match: /요리|레시피|만들어\s?먹|해\s?먹|베이킹|빵\s?굽/, art: 'meal' },
-  { id: 'coffee', name: '커피', match: /핸드드립|원두|커피\s?(?:내리|공부)|카페\s?투어/, art: 'cafe' },
-  { id: 'reading', name: '독서', match: /독서|책\s?읽|북클럽/, art: 'study' },
-  { id: 'english', name: '영어 회화', match: /영어|회화/, art: 'study' },
-  { id: 'language', name: '외국어', match: /일본어|중국어|스페인어|프랑스어|독일어/, art: 'study' },
-  { id: 'boardgame', name: '보드게임', match: /보드게임/, art: 'friend' },
-  { id: 'plants', name: '식물', match: /식물|화분|가드닝|텃밭/, art: 'tidy' },
-  { id: 'crafts', name: '뜨개·공예', match: /뜨개|코바늘|자수|공예/, art: 'tidy' },
-] as const satisfies readonly Hobby[];
-
-export type HobbyId = (typeof HOBBIES)[number]['id'];
-
-const HOBBY_BY_ID = new Map<string, Hobby>(HOBBIES.map((h) => [h.id, h]));
-
-export function isHobbyId(value: unknown): value is HobbyId {
-  return typeof value === 'string' && HOBBY_BY_ID.has(value);
-}
-
-export function hobbyOf(id: HobbyId): Hobby {
-  return HOBBY_BY_ID.get(id)!;
-}
-
-/** 글 한 줄에 든 취미 (기록 → 내 취미) */
-export function hobbiesInText(text: string): HobbyId[] {
-  return HOBBIES.filter((h) => h.match.test(text)).map((h) => h.id);
-}
+// 취미 사전은 숙련도와 같다 (hobbies.ts) — 글의 취미 태그, 관심 취미, 광고 칸이 같은 id를 쓴다.
+export * from './hobbies';
 
 /** 사진 없는 글의 그림: 종류보다 취미가 먼저 */
 const KIND_ART: Record<PlazaKind, LootSlot> = {
@@ -97,7 +46,7 @@ const KIND_ART: Record<PlazaKind, LootSlot> = {
 };
 
 export function plazaArt(kind: PlazaKind, hobbyId: HobbyId): LootSlot {
-  return HOBBY_BY_ID.get(hobbyId)?.art ?? KIND_ART[kind];
+  return isHobbyId(hobbyId) ? hobbyOf(hobbyId).art : KIND_ART[kind];
 }
 
 // ── 글 모양 ──
@@ -198,7 +147,7 @@ export interface PlazaMe {
   region: RegionKey | null;
   /** 내가 더한 취미 */
   hobbies: HobbyId[];
-  /** 내 기록에서 찾은 취미 (많이 나온 순) */
+  /** 내 숙련도의 취미 — 기록에서 자란 것 (많이 자란 순, skills.ts skillBook 차례). 레벨은 앱이 숙련도에서 붙인다 */
   recordHobbies: HobbyId[];
   suspended: boolean;
 }

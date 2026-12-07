@@ -125,6 +125,12 @@ export const adventures = sqliteTable(
      * 퀘스트가 생기기 전 기록은 '[]'
      */
     questsJson: text('quests_json').notNull().default('[]'),
+    /**
+     * 이 기록이 기른 숙련도 SkillGain[] (취미 id·숙련 경험치·그때까지의 합, GAME_SYSTEM 21절). 만들 때 한 번 정한다.
+     * 사용자의 숙련도는 저장한 기록의 이 값을 더해 센다 (따로 저장하지 않는다). 원문은 담지 않는다.
+     * null이면 숙련도가 생기기 전 기록이다 — 서버가 시작할 때 game/skills.ts backfillSkills가 채운다
+     */
+    skillGainsJson: text('skill_gains_json'),
     statsPending: integer('stats_pending', { mode: 'boolean' }).notNull().default(false),
     storyPending: integer('story_pending', { mode: 'boolean' }).notNull().default(false),
     isSaved: integer('is_saved', { mode: 'boolean' }).notNull().default(false),
@@ -256,6 +262,8 @@ export const quests = sqliteTable(
     progressJson: text('progress_json').notNull().default('[]'),
     /** 이어 가기·넓히기를 준 까닭 (QuestSignal) */
     basis: text('basis'),
+    /** 넓히기를 그 사람의 숙련도에서 골랐으면 그 취미 (HobbyId) — 까닭 한 줄에 쓴다 */
+    basisSkill: text('basis_skill'),
     bonusXp: integer('bonus_xp').notNull().default(0),
     bonusStardust: integer('bonus_stardust').notNull().default(0),
     /** 받은 날·마지막 날 (yyyy-mm-dd, 마지막 날 포함) */

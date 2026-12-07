@@ -40,6 +40,8 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 
 **피로도** (`packages/shared/src/fatigue.ts`, 2026-12-08): 저장하지 않는 0~100 보조 지표 — 최근 기록과 지금 시각으로 서버(`profile.fatigue`)와 앱(모습·캐릭터 화면)이 같은 함수로 계산한다. 애쓴 기록은 올리고 잠·쉼·시간은 내린다. 60 이상이면 회복 칸 전리품·칭호가 조금 더 잘 나온다(회복 드랍). 경험치·능력치·별가루는 깎지 않고, 경고색·빨강·낮을수록 좋다는 말은 쓰지 않는다. `docs/GAME_SYSTEM.md` 19절.
 
+**숙련도** (`packages/shared/src/skills.ts`·`hobbies.ts`, 2026-12-08): 기록에서 자라는 취미별 레벨. 원문에서 취미 사전(23개, 같은 뜻 낱말·막는 말·하지 않은 일 거르기)으로 찾고 LLM은 쓰지 않는다. 출근·야근·잠·식사·청소 같은 일상은 숙련도가 없고 능력치만 오른다. 기록 한 건의 숙련 경험치(기본 30 + 잰 것·애쓴 말·길이, 같은 날 같은 취미는 줄임)는 만들 때 `adventures.skill_gains_json`에 남기고(`adventure.skillGains`), 사용자의 숙련도는 저장한 기록에서 센다(`skillBook` — 서버 `profile.skills`와 앱이 같은 함수). 레벨은 깎이지 않고 7일 자라지 않으면 "쉬는 중"만. 기록 결과·캐릭터 표·계획 활동 고르기("러닝 Lv 3")·광장 한 줄·넓히기 퀘스트(`basisSkill`)가 이 값을 쓴다. 옛 기록은 서버 시작 때 채운다(`npm run skills:backfill`). 부르는 말은 테마 `words.skill`, 취미 이름은 같다. `docs/GAME_SYSTEM.md` 21절.
+
 ## 기술 스택 & 모노레포 구조
 
 2단계(풀스택)부터 3개 워크스페이스로 구성된다:
@@ -63,7 +65,7 @@ npm run build && npm run start:prod   # 프로덕션 빌드/실행
 npm run typecheck           # tsc --noEmit
 npm test                    # vitest (mock 프로바이더만 사용, 과금 없음)
 npm run smoke               # 셀프체크 스모크 테스트 (mock 전용, 과금 없음)
-npm run db:migrate / db:seed / db:backup
+npm run db:migrate / db:seed / db:backup / skills:backfill
 ```
 
 ## LLM 프로바이더 전환 (mock ↔ openai ↔ claude ↔ local)

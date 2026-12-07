@@ -19,3 +19,4 @@ export * from './scene';
 export * from './quests';
 export * from './plan';
 export * from './plaza';
+export * from './skills';

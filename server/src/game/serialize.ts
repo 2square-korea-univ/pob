@@ -21,9 +21,11 @@ import {
   themedLoot,
   timeAgoLabel,
   titleText,
+  todayIso,
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { loadFatigue } from './fatigue.js';
+import { loadSkills, skillGainsFromJson } from './skills.js';
 import {
   adventures,
   feedPosts,
@@ -87,6 +89,7 @@ export function adventureRowToResult(row: AdventureRow): AdventureResult {
     visibility: row.isShared ? 'shared' : 'private',
     ...(pending.length > 0 ? { pending } : {}),
     ...(questTouches.length > 0 ? { quests: questTouches } : {}),
+    skillGains: skillGainsFromJson(row.skillGainsJson),
   };
 }
 
@@ -141,7 +144,7 @@ export function feedPostRowToFeedPost(
 }
 
 /** 유저의 전체 프로필(스탯/칭호/인벤토리/월드)을 shared UserProfile로 조립 */
-export async function loadUserProfile(db: DB, userId: string): Promise<UserProfile | null> {
+export async function loadUserProfile(db: DB, userId: string, today = todayIso()): Promise<UserProfile | null> {
   const user = await db.select().from(users).where(eq(users.id, userId)).get();
   const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
   if (!user || !profile) return null;
@@ -203,5 +206,6 @@ export async function loadUserProfile(db: DB, userId: string): Promise<UserProfi
     worldAreas: areas,
     tutorial: parseTutorial(JSON.parse(profile.tutorialJson)),
     ownedThemeIds: ownedThemes(entitled.map((e) => e.themeId)),
+    skills: loadSkills(db, userId, today),
   };
 }

@@ -35,7 +35,7 @@
 | 빈 자리 화면 | `src/components/f/FPlaceholder.tsx` | 계획·광장 탭이 지금 쓰는 것. 레인이 화면을 채우면 안 쓴다 |
 | 모습 규칙 | `packages/shared/src/heroMood.ts` (앱은 `@/services/heroMood`) | `computeHeroMood`, `computeHeroMoodChange`, `classifyRecord`, `HERO_MOOD_COPY`(name, line, wayBack, alt, hi, motion), `HERO_MOOD_RULES`. 테스트 `server/tests/heroMood.test.ts` |
 | 앱 상태 | `src/state/AppState.tsx` | `heroRecords`(모습 계산용 최근 기록), `heroMood`(지금 모습 + rule + evidence + facts), `lastMoodChange`({adventureId, from, to}). online은 `GET /entries`(`api.listEntries`), offline은 데모 기록(야근 두 번 → 지쳐 있음) |
-| 공용 목업 | `src/data/fMock.ts` | 숙련도 `SKILLS`(러닝 8, 통기타 3, 요리 4, 영어 회화 2). 서버에 없는 것 |
+| 공용 목업 | `src/data/fMock.ts` | 숙련도 `SKILLS`(러닝 8, 통기타 3, 요리 4, 영어 회화 2). 서버에 없는 것 — 2026-12-08 숙련도가 진짜 기록에서 쌓이면서(`docs/GAME_SYSTEM.md` 21절) 이 파일은 지웠다 |
 | 윤슬 그림 | `assets/themes/<테마>/hero/<모습>@2x.png`(원본 640), `@3x.png`(최근접 확대 960) | 320pt 상자에서 2배 화면은 1:1, 3배 화면은 960으로 1:1. 직접 쓰지 말고 `Hero`를 쓴다 |
 
 윤슬 움직임 규칙 (시안 style.css 픽셀 모드를 그대로 옮김, `src/components/hero/motion.ts`):

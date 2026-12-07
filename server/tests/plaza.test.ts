@@ -460,8 +460,9 @@ describe('광장 API', () => {
 
   it('찾기: 내 동네와 내 기록의 취미가 먼저, 지난 모임은 빠진다', async () => {
     const viewer = await t.signUp();
-    // 내 기록에 러닝이 있다 (예시 기록이 아닌 내 기록)
-    await t.call(viewer.token, 'POST', '/entries', { rawText: '한강에서 5km 뛰었다', date: todayIso() });
+    // 내 숙련도에 러닝이 있다 (저장한 내 기록에서 자랐다 — 예시 기록은 기르지 않는다)
+    const run = await t.call(viewer.token, 'POST', '/adventures/generate', { rawText: '한강에서 5km 뛰었다', date: todayIso() });
+    await t.call(viewer.token, 'POST', `/adventures/${run.json.adventure.id}/save`);
     const writer = await t.signUp();
     const make = async (title: string, over: Partial<PlazaPostDraft>) =>
       (await t.call(writer.token, 'POST', '/plaza/posts', draft({ title, ...over }))).json.post.id as string;

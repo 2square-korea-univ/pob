@@ -2,16 +2,18 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { LineIcon } from '@/components/f/LineIcon';
+import { HOBBY_ICON } from '@/data/hobbyIcons';
 import type { StatDelta } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
+import type { SkillGainView } from '../../../packages/shared/src';
 
-import type { SkillToday } from './skillMock';
 import { SkillTrack } from './stage';
 
 interface SkillBasisProps {
-  skill: SkillToday | null;
+  /** 이 기록이 기른 숙련도 (그 기록 때의 레벨). 취미가 없는 기록은 빈 배열 — 줄을 그리지 않는다 */
+  skills: readonly SkillGainView[];
   /** 보낸 원문 (소유자 화면에서만). 없으면 subtitle로 대신한다 */
   sentText?: string;
   subtitle: string;
@@ -21,55 +23,61 @@ interface SkillBasisProps {
 }
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+const progressOf = (s: SkillGainView) => (s.nextLevelXp > 0 ? s.levelXp / s.nextLevelXp : 0);
 
 /**
  * 작은 글씨 카드 (시안 .small): 숙련도 줄 + 판단 근거.
+ * 숙련도 줄은 이 기록이 기른 취미마다 "러닝 숙련도 Lv 3 +40" — 부르는 말은 그 기록 테마, 취미 이름은 모든 테마가 같다.
+ * 처음 자란 취미는 "새 취미", 레벨이 오르면 "레벨 업"(연두, 오늘 얻은 것). 없는 성장은 지어내지 않는다.
  * 판단 근거는 이름표 없이 보낸 원문 인용 → 오른 능력치 요약 두 줄이다(무엇을 써서 무엇이 올랐는지).
- * 능력치는 서버의 Jev가 정하지만 그 이름은 화면에 쓰지 않는다. 문구별 밑줄은 Jev가 문구↔능력치를 돌려줄 때.
+ * 능력치는 서버의 결정기가 정하지만 그 이름은 화면에 쓰지 않는다.
  */
-export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run }: SkillBasisProps) {
+export function SkillBasis({ skills, sentText, subtitle, deltas, trackDelay, run }: SkillBasisProps) {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const { text } = useTheme(); // 그 기록의 테마 (결과 화면이 RecordTheme으로 감싼다)
   // 피로도는 위 칩에 있다 — 근거 줄은 무엇이 올랐는지만 (시안과 같음)
   const took = deltas.filter((d) => d.key !== 'fatigue');
   const quote = sentText ? `“${sentText}”` : subtitle;
+  // 능력치 옆에 그 능력치를 기르는 취미를 붙이고, 맞는 능력치가 없는 취미는 따로 한 칸
+  const skillsOn = (key: StatDelta['key']) => skills.filter((s) => s.stat === key);
+  const alone = skills.filter((s) => !took.some((d) => d.key === s.stat));
   const tookWords = [
     ...took.map((d) => `${text.stats[d.key]} ${sign(d.delta)}`),
-    ...(skill ? [`${skill.skill.name} ${sign(skill.gain)}`] : []),
+    ...skills.map((s) => `${s.name} ${sign(s.xp)}`),
   ];
   // 이름표가 없으니 화면 읽기에는 한 문장으로 묶어 읽힌다
   const basisLabel = `보낸 한 줄 ${quote}${tookWords.length > 0 ? `, 오른 것 ${tookWords.join(', ')}` : ''}`;
 
   return (
     <View style={styles.card}>
-      {skill ? (
-        <View style={styles.skill}>
+      {skills.map((s, i) => (
+        <View key={s.hobbyId} style={styles.skill}>
           <View style={styles.skillRow}>
-            <LineIcon name="route" color={fColors.stats[skill.skill.stat]} />
+            <LineIcon name={HOBBY_ICON[s.hobbyId]} color={fColors.stats[s.stat]} />
             <Text style={styles.skillName} numberOfLines={1}>
-              {skill.skill.name} 숙련도
-              <Text style={[fType.figure, styles.skillLv]}> Lv {skill.skill.level}</Text>
+              {s.name} {text.words.skill}
+              <Text style={[fType.figure, styles.skillLv]}> Lv {s.level}</Text>
             </Text>
-            {skill.skill.leveledUpToday ? (
+            {s.isNew || s.leveledUp ? (
               <View style={styles.lvup}>
-                <Text style={styles.lvupText}>레벨 업</Text>
+                <Text style={styles.lvupText}>{s.isNew ? '새 취미' : '레벨 업'}</Text>
               </View>
             ) : null}
-            <Text style={[fType.figure, styles.plus]}>{sign(skill.gain)}</Text>
+            <Text style={[fType.figure, styles.plus]}>{sign(s.xp)}</Text>
           </View>
           <SkillTrack
-            value={skill.skill.progress}
-            delay={trackDelay}
+            value={progressOf(s)}
+            delay={trackDelay + i * 120}
             run={run}
-            label={`${skill.skill.name} Lv ${skill.skill.level}, 다음 레벨까지 ${Math.round(skill.skill.progress * 100)}퍼센트`}
+            label={`${s.name} ${text.words.skill} Lv ${s.level}${s.isNew ? ', 새 취미' : s.leveledUp ? ', 레벨 업' : ''}, 다음 레벨까지 ${Math.round(progressOf(s) * 100)}퍼센트`}
           />
         </View>
-      ) : null}
+      ))}
 
-      <View style={[styles.basis, skill ? styles.basisRule : null]} accessible accessibilityLabel={basisLabel}>
+      <View style={[styles.basis, skills.length > 0 ? styles.basisRule : null]} accessible accessibilityLabel={basisLabel}>
         <Text style={styles.quote}>{quote}</Text>
-        {took.length > 0 || skill ? (
+        {took.length > 0 || skills.length > 0 ? (
           <View style={styles.took}>
             <View style={styles.tookChev}>
               <LineIcon name="chev" size={16} color={fColors.muted} />
@@ -79,18 +87,18 @@ export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run 
                 <View style={[styles.dot, { backgroundColor: fColors.stats[d.key] }]} />
                 <Text style={styles.tookText}>
                   {text.stats[d.key]} {sign(d.delta)}
-                  {skill && skill.skill.stat === d.key ? `, ${skill.skill.name} ${sign(skill.gain)}` : ''}
+                  {skillsOn(d.key).map((s) => `, ${s.name} ${sign(s.xp)}`).join('')}
                 </Text>
               </View>
             ))}
-            {skill && !took.some((d) => d.key === skill.skill.stat) ? (
-              <View style={styles.tookItem}>
-                <View style={[styles.dot, { backgroundColor: fColors.stats[skill.skill.stat] }]} />
+            {alone.map((s) => (
+              <View key={s.hobbyId} style={styles.tookItem}>
+                <View style={[styles.dot, { backgroundColor: fColors.stats[s.stat] }]} />
                 <Text style={styles.tookText}>
-                  {skill.skill.name} {sign(skill.gain)}
+                  {s.name} {sign(s.xp)}
                 </Text>
               </View>
-            ) : null}
+            ))}
           </View>
         ) : null}
       </View>

@@ -65,7 +65,7 @@ function isView(v: unknown): v is PlazaView {
 export default function PlazaScreen() {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
-  const { heroMood, feedPosts, showToast } = useAppState();
+  const { heroMood, feedPosts, skills, showToast } = useAppState();
   // 튜토리얼: 윤슬이 카드 하나 눌러 보라고 청하고, 광고가 아닌 카드를 누르면 "광장" 단계 끝
   const tutorial = useTutorial();
   const router = useRouter();
@@ -95,7 +95,7 @@ export default function PlazaScreen() {
   const counts = feed && feed.posts.length > 0 ? countByKind(feed.posts) : null;
   const area = me?.region ? `${regionName(me.region)} 근처` : '동네 고르기';
   const areaName = me?.region ? regionName(me.region) : '우리 동네';
-  const basis = me ? plazaBasisLine(me) : null;
+  const basis = me ? plazaBasisLine(me, skills) : null;
   const today = todayIso();
 
   // ── 윤슬의 말 ──

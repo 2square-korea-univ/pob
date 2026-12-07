@@ -28,6 +28,7 @@ const profile: UserProfile = {
   worldAreas: [],
   tutorial: EMPTY_TUTORIAL,
   ownedThemeIds: ['normal'],
+  skills: [],
 };
 
 const results = RECORDS.map((record) => {
