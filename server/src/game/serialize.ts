@@ -23,6 +23,7 @@ import {
   titleText,
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
+import { loadFatigue } from './fatigue.js';
 import {
   adventures,
   feedPosts,
@@ -195,6 +196,7 @@ export async function loadUserProfile(db: DB, userId: string): Promise<UserProfi
     stardust: profile.stardust,
     memoryStones: profile.memoryStones,
     stats: statsFromJson(profile.statsJson, theme),
+    fatigue: loadFatigue(db, userId),
     titleKeys,
     titles: titleKeys.map((key) => titleText(key, theme)),
     inventory,

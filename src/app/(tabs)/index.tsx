@@ -37,8 +37,17 @@ export default function TodayScreen() {
   const { fColors, fType } = useF();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, heroMood, heroRecords, heroRecordsStatus, pendingAdventure, generateAdventure, showToast } =
-    useAppState();
+  const {
+    profile,
+    heroMood,
+    moodNow,
+    fatigue,
+    heroRecords,
+    heroRecordsStatus,
+    pendingAdventure,
+    generateAdventure,
+    showToast,
+  } = useAppState();
   const waiting = heroRecordsStatus === 'loading';
   const [busy, setBusy] = useState(false);
 
@@ -48,8 +57,10 @@ export default function TodayScreen() {
   const sentEntryId = pendingAdventure?.entryId;
   const mood = useMemo(
     () =>
-      sentEntryId ? computeHeroMood({ records: heroRecords.filter((r) => r.id !== sentEntryId), today }) : heroMood,
-    [sentEntryId, heroRecords, heroMood, today],
+      sentEntryId
+        ? computeHeroMood({ records: heroRecords.filter((r) => r.id !== sentEntryId), today, now: moodNow })
+        : heroMood,
+    [sentEntryId, heroRecords, heroMood, today, moodNow],
   );
   const { text } = useAppTheme();
   const copy = text.mood[mood.mood];
@@ -181,7 +192,7 @@ export default function TodayScreen() {
             </View>
           </View>
 
-          <StatsFold stats={profile.stats} />
+          <StatsFold stats={profile.stats} fatigue={fatigue} />
         </ScrollView>
 
         <View style={styles.dock}>

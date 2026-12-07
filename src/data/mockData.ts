@@ -41,6 +41,7 @@ export const INITIAL_PROFILE: UserProfile = {
   stardust: 0,
   memoryStones: 0,
   stats: USER_STATS,
+  fatigue: 0,
   themeId: 'normal',
   titleKeys: [],
   titles: [],

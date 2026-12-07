@@ -10,6 +10,7 @@ import {
   classNameFor,
   detectPrivacyWarnings,
   getThemeText,
+  hasRecoveryDrop,
   isLootSlot,
   isThemeReady,
   questSignalsOf,
@@ -17,8 +18,10 @@ import {
   THEME_ACCESS,
   themedLoot,
   todayIso,
+  recoveryRoll,
   TUTORIAL_STEPS,
   withFirstRecordLoot,
+  withRecoveryDrop,
 } from '../../packages/shared/src/index.js';
 import { AnonymousAuthProvider, currentUserId, issueToken, requireUser } from './auth.js';
 import type { DB } from './db/index.js';
@@ -43,6 +46,7 @@ import {
 import { lootTagsFor, lootToJson, statDeltasToJson, statTagsFor } from './game/store.js';
 import { applyAdventureRewards } from './game/rewards.js';
 import { ensureBoard, hideQuest, progressQuests, type QuestActionError, swapQuest } from './game/quests.js';
+import { entryToHeroRecord, loadFatigue } from './game/fatigue.js';
 import { createStarterData } from './game/starter.js';
 import { isFirstTutorialRecord, recordTutorialMark } from './game/tutorial.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
@@ -103,6 +107,8 @@ export interface AppDeps {
   provider: AdventureGenerationProvider;
   /** 능력치 결정기 (llm/stats.ts). 생략하면 꺼진 결정기 — 프로바이더가 쓴 statDeltas를 그대로 쓴다 */
   statDecider?: StatDecider;
+  /** 회복 드랍 주사위 (기록 id → 0~1). 생략하면 기록 id 해시(recoveryRoll) — 테스트가 바꿔 끼운다 */
+  recoveryRoll?: (entryId: string) => number;
   quiet?: boolean;
   /** false로 넘기면 레이트리밋을 완전히 비활성화한다 (기본은 DEFAULT_RATE_LIMITS 사용). */
   rateLimits?: false | Partial<Record<RateLimitBucket, RateLimitRule>>;
@@ -122,6 +128,7 @@ export function createApp({
   corsOrigin,
   provider,
   statDecider = new DisabledStatDecider(),
+  recoveryRoll: rollRecovery = recoveryRoll,
   quiet,
   rateLimits,
   trustProxy = false,
@@ -508,8 +515,14 @@ export function createApp({
     // 튜토리얼 첫 기록이면 전리품이 꼭 하나 떨어진다 (다음 단계가 줍기). record를 적기 전에 정해 두고,
     // 늦게 오는 이야기(early)의 전리품에도 같게 쓴다
     const firstRecord = isFirstTutorialRecord(profile?.tutorialJson, JSON.parse(entryRow.activityTagsJson));
-    const withLoot = (result: AdventureResult): AdventureResult =>
-      firstRecord ? { ...result, loot: withFirstRecordLoot(result.loot, theme) } : result;
+    // 피로도가 높으면 회복 드랍(회복 칸 전리품 하나, 쉰 기록이면 회복 칭호)이 조금 더 잘 나온다.
+    // 이 기록까지 센 피로도로, 기록 id 주사위로 한 번 정해 늦게 오는 이야기에도 같게 쓴다. 보상 숫자는 그대로다
+    const entryRecord = entryToHeroRecord(entryRow);
+    const recoveryDrop = hasRecoveryDrop(loadFatigue(db, userId, { today: entryRow.date }), rollRecovery(entryRow.id));
+    const withLoot = (result: AdventureResult): AdventureResult => {
+      const guaranteed = firstRecord ? { ...result, loot: withFirstRecordLoot(result.loot, theme) } : result;
+      return recoveryDrop ? withRecoveryDrop(guaranteed, theme, entryRecord) : guaranteed;
+    };
     const generationInput: AdventureGenerationInput = {
       rawText: entryRow.rawText,
       moodTags: JSON.parse(entryRow.moodTagsJson),

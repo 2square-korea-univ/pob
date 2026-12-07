@@ -1,4 +1,8 @@
 import { extractActivities } from './adventureEngine';
+import { computeFatigue, fatigueClock, fatigueEffect, type FatigueClock } from './fatigue';
+import { isStarterRecord } from './starterRecord';
+
+export { isStarterRecord, STARTER_RECORD_TAG } from './starterRecord';
 
 /**
  * 윤슬(캐릭터)의 여섯 모습과, 최근 기록으로 지금 모습을 정하는 규칙.
@@ -127,17 +131,7 @@ export function classifyRecord(record: HeroRecord): RecordSignals {
 
 // ── 규칙 ──────────────────────────────────────────────────────
 
-/**
- * 서버 스타터 팩이 새 계정에 심는 예시 기록의 태그 (entries.activityTags).
- * 일지에 보여 줄 수는 있지만 모습 계산에는 넣지 않는다 — 기록이 없는 첫 화면은 푹 쉬는 중.
- */
-export const STARTER_RECORD_TAG = 'starter';
-
-export function isStarterRecord(record: HeroRecord): boolean {
-  return record.tags?.includes(STARTER_RECORD_TAG) ?? false;
-}
-
-/** 숫자는 여기서만 고친다. 문서: docs/design/F-port-plan.md "캐릭터 모습 규칙" */
+/** 숫자는 여기서만 고친다. 문서: docs/GAME_SYSTEM.md 9절, docs/design/F-port-plan.md "캐릭터 모습 규칙" */
 export const HERO_MOOD_RULES = {
   /** 마지막 기록 뒤 이 날수를 넘기면 푹 쉬는 중 */
   awayAfterDays: 3,
@@ -145,7 +139,7 @@ export const HERO_MOOD_RULES = {
   workWindowDays: 3,
   /** 그 창 안 업무 기록이 이만큼은 있어야 지쳐 있음 (야근 한 번으로 바로 지치지 않게) */
   tiredWorkMin: 2,
-  /** 이 피로도 이상이면 지쳐 있음 */
+  /** 이 피로도 이상이면 지쳐 있음. 기록 하나가 올리는 몫은 45까지라 야근 한 번으로는 닿지 않는다 (fatigue.ts) */
   tiredFatigue: 70,
   /** 든든 판정 창과, 그 안에서 든든하게 먹었다고 쓴 날 수 */
   heartyWindowDays: 2,
@@ -164,7 +158,7 @@ export const HERO_MOOD_RULES = {
 export type HeroMoodRule =
   | 'no-records' // 기록이 아직 없음 → 푹 쉬는 중
   | 'away' // 마지막 기록 뒤 3일 넘게 → 푹 쉬는 중
-  | 'recover' // 지쳐 있음·찌뿌둥·든든 다음에 오늘 운동 → 개운한 회복
+  | 'recover' // 지쳐 있음·찌뿌둥·든든 다음에 오늘 운동, 또는 지쳐 있음 다음에 오늘 잠·쉼 → 개운한 회복
   | 'overwork' // 최근 3일 기록 중 업무가 2건 이상이고 절반 넘음 → 지쳐 있음
   | 'high-fatigue' // 피로도 70 이상 → 지쳐 있음
   | 'hearty' // 최근 2일 모두 든든하게 먹었다고 씀 → 든든하고 느긋
@@ -186,9 +180,11 @@ export interface HeroMoodInput extends HeroMoodOptions {
   /** 기준일 (로컬 yyyy-mm-dd) */
   today: string;
   /**
-   * 피로도 0~100 (profile.stats의 fatigue). 없으면 피로도 조건(지쳐 있음 70↑, 활기 60 미만)을 보지 않는다.
-   * 지금 서버 프로필에 피로도가 없어서 앱은 넘기지 않는다.
+   * 지금 시각 — 피로도가 시간에 따라 내려가서 필요하다. 앱 화면은 기기 시각을 넘긴다.
+   * 없으면 기준일 아침 8시와 마지막 기록 중 늦은 때 (일지 줄은 "그 기록 직후", 계획의 내일은 "내일 아침").
    */
+  now?: FatigueClock;
+  /** 피로도 0~100을 정해 넘길 때만 (테스트). 없으면 같은 기록과 시각으로 computeFatigue가 정한다 */
   fatigue?: number;
 }
 
@@ -197,7 +193,7 @@ export interface HeroMoodResult {
   rule: HeroMoodRule;
   /** 이 모습의 근거가 된 기록 (최근순) */
   evidence: HeroRecord[];
-  /** rule이 'recover'일 때, 오늘 운동하기 바로 전 모습 */
+  /** rule이 'recover'일 때, 오늘 운동하거나 쉬기 바로 전 모습 */
   previous?: HeroMoodResult;
   facts: {
     /** 마지막 기록 뒤 지난 날 (기록 없으면 null) */
@@ -206,6 +202,8 @@ export interface HeroMoodResult {
     daysRecorded7: number;
     /** 최근 7일 운동 기록 수 */
     exercise7: number;
+    /** 이 모습을 정할 때 본 피로도 (0~100) — 캐릭터 화면의 피로도 줄도 이 값이다 */
+    fatigue: number;
   };
 }
 
@@ -225,24 +223,30 @@ function newestFirst(a: Classified, b: Classified): number {
   return (b.record.createdAt ?? '').localeCompare(a.record.createdAt ?? '');
 }
 
-function evaluate(
-  items: Classified[],
-  fatigue: number,
-  useMeal: boolean,
-  useWork: boolean,
-  today: string,
-  classify: RecordClassifier,
-): HeroMoodResult {
+interface Context {
+  /** 정해 넘긴 피로도 (없으면 기록으로 계산) */
+  fixedFatigue: number | undefined;
+  /** 피로도를 잴 시각 — 회복 판정의 "그 전 모습"도 같은 시각으로 잰다 */
+  now: number;
+  useMeal: boolean;
+  useWork: boolean;
+  today: string;
+  classify: RecordClassifier;
+}
+
+function evaluate(items: Classified[], ctx: Context): HeroMoodResult {
   const R = HERO_MOOD_RULES;
   const within = (days: number) => items.filter((i) => i.ago < days);
   const has = (i: Classified, kind: RecordKind) => i.signals.kinds.includes(kind);
   const pick = (list: Classified[]) => list.map((i) => i.record);
 
+  const fatigue =
+    ctx.fixedFatigue ?? computeFatigue({ records: pick(items), today: ctx.today, now: ctx.now });
   const daysSinceLast = items.length > 0 ? items[0].ago : null;
   const week = within(R.steadyWindowDays);
   const daysRecorded7 = new Set(week.map((i) => i.ago)).size;
   const exerciseWeek = week.filter((i) => has(i, 'exercise'));
-  const facts = { daysSinceLast, daysRecorded7, exercise7: exerciseWeek.length };
+  const facts = { daysSinceLast, daysRecorded7, exercise7: exerciseWeek.length, fatigue };
   const result = (mood: HeroMood, rule: HeroMoodRule, evidence: HeroRecord[] = []) => ({
     mood,
     rule,
@@ -253,30 +257,43 @@ function evaluate(
   if (daysSinceLast === null) return result('rest', 'no-records');
   if (daysSinceLast > R.awayAfterDays) return result('rest', 'away', [items[0].record]);
 
-  // 개운한 회복: 오늘 운동했고, 그 운동 전 모습이 지쳐 있음·찌뿌둥·든든하고 느긋
-  const todayExercise = items.filter((i) => i.ago === 0 && has(i, 'exercise'));
-  if (todayExercise.length > 0) {
+  // 개운한 회복: 오늘 돌아오는 길을 걸었고, 그 전 모습이
+  // - 지쳐 있음·찌뿌둥·든든하고 느긋인데 오늘 운동했거나
+  // - 지쳐 있음인데 오늘 자거나 쉬었다 (일한 기록에 붙은 잠 — "야근하고 바로 잤다" — 은 세지 않는다)
+  const moved = items.filter((i) => i.ago === 0 && has(i, 'exercise'));
+  const rested = items.filter((i) => i.ago === 0 && has(i, 'rest') && !has(i, 'work') && !moved.includes(i));
+  if (moved.length + rested.length > 0) {
     const before = computeHeroMood({
-      records: items.filter((i) => !todayExercise.includes(i)).map((i) => i.record),
-      today,
-      fatigue,
-      useMeal,
-      useWork,
-      classify,
+      records: items.filter((i) => !moved.includes(i) && !rested.includes(i)).map((i) => i.record),
+      today: ctx.today,
+      now: ctx.now,
+      fatigue: ctx.fixedFatigue,
+      useMeal: ctx.useMeal,
+      useWork: ctx.useWork,
+      classify: ctx.classify,
     });
-    if (before.mood === 'tired' || before.mood === 'stiff' || before.mood === 'full') {
-      return { ...result('recover', 'recover', pick(todayExercise)), previous: before };
+    const wayBack =
+      before.mood === 'tired'
+        ? items.filter((i) => moved.includes(i) || rested.includes(i))
+        : before.mood === 'stiff' || before.mood === 'full'
+          ? moved
+          : [];
+    if (wayBack.length > 0) {
+      return { ...result('recover', 'recover', pick(wayBack)), previous: before };
     }
   }
 
   const recent = within(R.workWindowDays);
   const work = recent.filter((i) => has(i, 'work'));
-  if (useWork && work.length >= R.tiredWorkMin && work.length * 2 > recent.length) {
+  if (ctx.useWork && work.length >= R.tiredWorkMin && work.length * 2 > recent.length) {
     return result('tired', 'overwork', pick(work));
   }
-  if (fatigue >= R.tiredFatigue) return result('tired', 'high-fatigue');
+  if (fatigue >= R.tiredFatigue) {
+    // 근거는 최근 3일의 애쓴 기록 — "이렇게 된 이유"가 날짜를 쓴다 (모습 옆 한 줄은 까닭을 짚지 않는다)
+    return result('tired', 'high-fatigue', pick(recent.filter((i) => fatigueEffect(i.record).load > 0)));
+  }
 
-  if (useMeal) {
+  if (ctx.useMeal) {
     const hearty = within(R.heartyWindowDays).filter((i) => i.signals.hearty);
     if (new Set(hearty.map((i) => i.ago)).size >= R.heartyDays) {
       return result('full', 'hearty', pick(hearty));
@@ -297,7 +314,7 @@ function evaluate(
 
 /**
  * 최근 기록으로 지금 모습을 정한다. 순수 함수 — 입력을 바꾸지 않고, 보상 값은 다루지 않는다.
- * 스타터 예시 기록(isStarterRecord)과 앞날짜 기록은 세지 않는다.
+ * 스타터 예시 기록(isStarterRecord)과 앞날짜 기록은 세지 않는다. 피로도는 같은 기록과 시각으로 정한다(fatigue.ts).
  * 여러 조건이 겹치면 위에서부터: 푹 쉬는 중 → 개운한 회복 → 지쳐 있음 → 든든하고 느긋 → 찌뿌둥 → 활기.
  */
 export function computeHeroMood(input: HeroMoodInput): HeroMoodResult {
@@ -312,22 +329,24 @@ export function computeHeroMood(input: HeroMoodInput): HeroMoodResult {
     }))
     .filter((i) => i.ago >= 0) // 앞날짜 기록은 무시
     .sort(newestFirst);
-  return evaluate(
-    items,
-    input.fatigue ?? 0,
-    input.useMeal ?? true,
-    input.useWork ?? true,
-    input.today,
+  return evaluate(items, {
+    fixedFatigue: input.fatigue,
+    now: fatigueClock(input.records, input.today, input.now),
+    useMeal: input.useMeal ?? true,
+    useWork: input.useWork ?? true,
+    today: input.today,
     classify,
-  );
+  });
 }
 
-/** 기록 하나를 더했을 때 모습이 어떻게 바뀌는지 (기록 결과 화면의 모습 바뀜 연출용) */
+/** 기록 하나를 더했을 때 모습이 어떻게 바뀌는지 (기록 결과 화면의 모습 바뀜 연출용). 앞뒤를 같은 시각으로 잰다 */
 export function computeHeroMoodChange(
   input: HeroMoodInput,
   added: HeroRecord,
 ): { from: HeroMoodResult; to: HeroMoodResult; changed: boolean } {
-  const from = computeHeroMood(input);
-  const to = computeHeroMood({ ...input, records: [...input.records, added] });
+  const records = [...input.records, added];
+  const now = fatigueClock(records, input.today, input.now);
+  const from = computeHeroMood({ ...input, now });
+  const to = computeHeroMood({ ...input, records, now });
   return { from, to, changed: from.mood !== to.mood };
 }

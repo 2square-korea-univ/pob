@@ -2,6 +2,7 @@
  * 캐릭터 화면 숫자 — 저장·공유된 모험(adventures)에서 "오늘 얻은 경험치"와 "이번 주 오른 능력치"를 센다.
  * 프로필 값(level, xp, stats)은 그대로 쓰고, 여기서는 더하기만 한다.
  */
+import { FATIGUE_RULES } from '@/services/heroMood';
 import type { AdventureResult, StatKey } from '@/types';
 import { parseIsoDateLocal } from '@/utils/date';
 
@@ -36,9 +37,15 @@ export function weekStatGains(
   return gains;
 }
 
-/** 피로도 이름과 한 줄. 높아도 경고가 아니라 "많이 움직였다"는 흔적으로 말한다. */
+/**
+ * 피로도 줄의 말 (docs/GAME_SYSTEM.md 19절). 높아도 경고가 아니라 애쓴 흔적으로, 낮아도 칭찬하지 않는다 —
+ * 어느 쪽이 좋다는 순위 없이 며칠이 어땠는지와 숫자가 움직이는 길만 말한다. 높을 때는 회복 드랍을 알려 준다.
+ * 구간은 회복 드랍이 시작하는 값(FATIGUE_RULES.recoveryDrop.from)에 맞춘다.
+ */
 export function fatigueCopy(value: number): { level: string; note: string } {
-  if (value >= 60) return { level: '높은 편', note: '많이 움직인 한 주예요. 오늘 밤 푹 자면 내려가요.' };
-  if (value >= 30) return { level: '보통', note: '꾸준히 움직인 한 주예요. 푹 자면 가뿐해져요.' };
-  return { level: '가벼움', note: '몸이 가벼운 한 주예요.' };
+  if (value >= FATIGUE_RULES.recoveryDrop.from) {
+    return { level: '많이 애씀', note: '애쓴 흔적이 쌓였어요. 이럴 땐 회복 전리품이 더 잘 떨어져요.' };
+  }
+  if (value >= 30) return { level: '꾸준', note: '애쓰고 쉬기를 오간 며칠이에요. 자고 나면 조금씩 내려가요.' };
+  return { level: '잔잔', note: '느긋하게 흘러간 며칠이에요. 애쓴 날엔 오르고, 쉬면 내려가요.' };
 }

@@ -11,14 +11,15 @@ const TABLE: readonly StatKey[] = [...BARS, 'fatigue'];
 
 /**
  * 접은 능력치 (시안 .stats): 접혀 있으면 막대 일곱 개 + "능력치 보기",
- * 펼치면 4열 표(피로도 포함). 피로도가 아직 프로필에 없으면 '—'.
+ * 펼치면 4열 표(피로도 포함). 피로도는 능력치가 아니라 기록으로 계산한 값이라 따로 받는다 — 아직 없으면 '—'.
  */
-export function StatsFold({ stats }: { stats: Stat[] }) {
+export function StatsFold({ stats, fatigue }: { stats: Stat[]; fatigue: number | null }) {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const names = useTheme().text.stats;
   const [open, setOpen] = useState(false);
-  const valueOf = (key: StatKey) => stats.find((s) => s.key === key)?.value;
+  const valueOf = (key: StatKey) =>
+    key === 'fatigue' ? (fatigue ?? undefined) : stats.find((s) => s.key === key)?.value;
 
   return (
     <View style={styles.root}>
