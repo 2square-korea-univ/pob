@@ -74,6 +74,9 @@ function Screens() {
     >
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="adventure/[id]" />
+      <Stack.Screen name="plaza/[id]" />
+      <Stack.Screen name="plaza/write" />
+      <Stack.Screen name="plaza/mine" />
       <Stack.Screen name="dev/hero" />
     </Stack>
   );

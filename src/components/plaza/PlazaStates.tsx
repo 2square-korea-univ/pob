@@ -1,6 +1,6 @@
 /**
  * 광장 목록 상태 셋 (connect.css .state): 불러오는 중(카드 모양 유령 줄), 소식이 없을 때, 불러오지 못했을 때.
- * 윤슬은 상태마다 한마디씩 한다(제목 줄 말풍선, src/data/plazaMock.ts PLAZA_VIEW_LINE).
+ * 윤슬은 상태마다 한마디씩 한다(제목 줄 말풍선, plazaText.ts PLAZA_VIEW_LINE).
  */
 import React, { useEffect } from 'react';
 import { DimensionValue, StyleSheet, Text, View } from 'react-native';
@@ -63,23 +63,30 @@ export function PlazaLoading() {
   );
 }
 
-export function PlazaEmpty({ areaName, onAddHobby }: { areaName: string; onAddHobby: () => void }) {
+export function PlazaEmpty({
+  areaName,
+  onAddHobby,
+  onWrite,
+}: {
+  areaName: string;
+  onAddHobby: () => void;
+  /** 없으면(정지 중) 글 올리기 단추를 숨긴다 */
+  onWrite?: () => void;
+}) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   return (
     <View style={styles.message}>
       <Text style={fType.subheading} accessibilityRole="header">
-        이번 주 {areaName} 근처 소식은 아직 없어요
+        {areaName} 근처 소식은 아직 없어요
       </Text>
-      <Text style={styles.messageText}>취미를 하나 더 알려 주면 그 취미 소식도 찾아 볼게요.</Text>
-      <FButton
-        size="sm"
-        tone="line"
-        label="취미 더하기"
-        icon={<LineIcon name="plus" />}
-        onPress={onAddHobby}
-        style={styles.messageBtn}
-      />
+      <Text style={styles.messageText}>
+        첫 모임이나 나눔을 올려 봐도 좋아요. 취미를 하나 더 알려 주면 그 취미 소식도 찾아 볼게요.
+      </Text>
+      <View style={styles.messageBtns}>
+        {onWrite ? <FButton size="sm" label="글 올리기" onPress={onWrite} /> : null}
+        <FButton size="sm" tone="line" label="취미 더하기" icon={<LineIcon name="plus" />} onPress={onAddHobby} />
+      </View>
     </View>
   );
 }
@@ -163,6 +170,12 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     color: fColors.ink2,
   },
   messageBtn: {
+    marginTop: fSpace.xs,
+  },
+  messageBtns: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: fSpace.xs,
     marginTop: fSpace.xs,
   },
 });

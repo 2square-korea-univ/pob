@@ -32,7 +32,7 @@ import type {
  * - 서버가 죽어 있으면 호출부(AppState)가 오프라인 목 모드로 폴백한다.
  */
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8787';
+export const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8787';
 const TOKEN_KEY = 'haru.auth.token';
 const ACCOUNT_KEY = 'haru.auth.account';
 const REQUEST_TIMEOUT_MS = 8000;
@@ -96,7 +96,7 @@ export async function clearToken() {
   await AsyncStorage.multiRemove([TOKEN_KEY, ACCOUNT_KEY]);
 }
 
-async function request<T>(
+export async function request<T>(
   path: string,
   options: { method?: string; body?: unknown; auth?: boolean; timeoutMs?: number } = {},
 ): Promise<T> {

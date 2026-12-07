@@ -1,98 +1,92 @@
 /**
- * 광장 카드 — connect.css "one card recipe": 사진, 제목, 나와 맞는 이유, 사람, 버튼 하나.
+ * 광장 카드 — connect.css "one card recipe": 사진, 제목, 나와 맞는 이유, 쓴 사람, 버튼 하나.
  * 광고도 같은 카드 모양에 "광고" 표를 맨 앞에 단다. 광고만 다른 옷을 입지 않게 일부러 한 가지 틀이다.
+ * 글 내용(제목·본문)은 쓴 사람 글 그대로다. 참가 인원·조회수 같은 비교 숫자는 없다.
  */
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { FButton, GainChip } from '@/components/f';
-import {
-  PLAZA_KIND_LABEL,
-  PlazaAd,
-  PlazaGathering,
-  PlazaListing,
-  PlazaRace,
-  daysUntil,
-  formatWhen,
-  formatWon,
-  raceDateParts,
-} from '@/data/plazaMock';
+import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
-
 import {
-  Avatar,
-  AvatarMore,
-  AvatarStack,
-  HIT_40,
-  KindTag,
-  PhotoFrame,
-} from './parts';
+  PLAZA_KIND_LABEL,
+  type PlazaAd,
+  type PlazaMe,
+  type PlazaPost,
+  hobbyOf,
+  plazaArt,
+  startsAtOf,
+} from '../../../packages/shared/src';
+
+import { HIT_40, KindTag, PhotoFrame, StatePill } from './parts';
+import {
+  authorLabel,
+  daysUntil,
+  formatTime,
+  formatWhen,
+  placeLabel,
+  plazaWhy,
+  priceLabel,
+  raceDateParts,
+  stateLabel,
+} from './plazaText';
+
+function photoAlt(post: PlazaPost) {
+  return `${post.title} 사진`;
+}
 
 // ── 모임 ──
 
-export function GatheringCard({ item, onAction }: { item: PlazaGathering; onAction: () => void }) {
+export function MeetupCard({ post, me, onOpen }: { post: PlazaPost; me: PlazaMe; onOpen: () => void }) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
-  const kind = PLAZA_KIND_LABEL[item.kind];
-  const more = Math.max(0, item.total - item.people.length);
+  const kind = PLAZA_KIND_LABEL[post.kind];
+  const why = plazaWhy(post, me);
+  const when = startsAtOf(post.detail);
+  const photo = post.photos[0];
+  const state = stateLabel(post);
   return (
-    <View style={styles.post}>
-      {item.photo ? (
-        <PhotoFrame photo={item.photo} aspectRatio={16 / 10} fallbackIcon="spark">
-          <KindTag label={kind} />
-        </PhotoFrame>
-      ) : null}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[`${kind}, ${post.title}`, when ? formatWhen(when) : null, placeLabel(post), authorLabel(post)].filter(Boolean).join(', ')}
+      onPress={onOpen}
+      style={({ pressed }) => [styles.post, pressed && styles.pressed]}
+    >
+      <PhotoFrame photo={photo} alt={photoAlt(post)} aspectRatio={photo ? 16 / 10 : 16 / 7} art={plazaArt(post.kind, post.hobbyId)}>
+        <KindTag label={`${kind} · ${hobbyOf(post.hobbyId).name}`} />
+        {state ? <StatePill label={state} onPhoto /> : null}
+      </PhotoFrame>
       <View style={styles.body}>
-        {item.photo ? null : <KindTag label={kind} inline />}
         <Text style={styles.h2} accessibilityRole="header">
-          {item.title}
+          {post.title}
         </Text>
-        <Text style={styles.meta}>
-          {formatWhen(item.startsAt)}, {item.place}
-          {item.detail ? `\n${item.detail}` : ''}
+        <Text style={styles.meta}>{[when ? formatWhen(when) : null, placeLabel(post)].filter(Boolean).join(', ')}</Text>
+        <Text style={styles.excerpt} numberOfLines={2}>
+          {post.body}
         </Text>
-        <View style={styles.why}>
-          <LineIcon name={item.why.icon} size={16} color={fColors.focus} />
-          <Text style={styles.whyText}>{item.why.text}</Text>
-        </View>
-        <View style={styles.people} accessible accessibilityLabel={`${item.peopleNoun} ${item.total}명`}>
-          {item.people.slice(0, 3).map((p) => (
-            <View key={p.name} style={styles.person}>
-              <Avatar name={p.name} stat={p.stat} />
-              <Text style={styles.personName}>{p.name}</Text>
-              {p.role ? <Text style={styles.personRole}>{p.role}</Text> : null}
-            </View>
-          ))}
-          {more > 0 ? (
-            <View style={styles.person}>
-              <AvatarMore count={more} />
-              <Text style={styles.personMore}>함께해요</Text>
-            </View>
-          ) : null}
-        </View>
-        <View style={styles.act}>
-          <View
-            style={styles.gains}
-            accessible
-            accessibilityLabel={`참가하면 오르는 값: ${item.gains.map((g) => g.label).join(', ')}`}
-          >
-            {item.gains.map((g) => (
-              <GainChip key={g.label} size="sm" label={g.label} stat={g.stat} />
-            ))}
+        {why ? (
+          <View style={styles.why}>
+            <LineIcon name={why.icon} size={16} color={fColors.focus} />
+            <Text style={styles.whyText}>{why.text}</Text>
           </View>
+        ) : null}
+        <View style={styles.act}>
+          <Text style={styles.footText} numberOfLines={1}>
+            {post.author.isMine ? '내가 올린 글' : authorLabel(post)}
+          </Text>
           <FButton
             size="sm"
-            label={item.action.label}
-            tone={item.action.tone ?? 'line'}
-            onPress={onAction}
-            accessibilityLabel={`${item.title}, ${item.action.label}`}
+            label="같이 하기"
+            tone="line"
+            onPress={onOpen}
+            accessibilityLabel={`${post.title}, 자세히 보고 연락하기`}
             style={styles.cardBtn}
           />
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -156,30 +150,29 @@ export function AdCard({ ad, onOpen }: { ad: PlazaAd; onOpen: () => void }) {
 
 // ── 대회 ──
 
-function deadlineLabel(days: number): { before: string; figure?: string; after?: string } {
-  if (days < 0) return { before: '접수가 끝났어요' };
-  if (days === 0) return { before: '오늘 접수 마감이에요' };
-  return { before: '접수 마감까지 ', figure: String(days), after: '일' };
+function ddayLabel(days: number): { before: string; figure?: string; after?: string } {
+  if (days <= 0) return { before: '오늘이에요' };
+  return { before: '', figure: String(days), after: '일 남았어요' };
 }
 
 /** 대회: 날짜 칸이 그림이다. 카드 전체를 누른다(버튼이 따로 없다). */
-export function RaceCard({ item, today, onPress }: { item: PlazaRace; today: string; onPress: () => void }) {
+export function RaceCard({ post, today, onOpen }: { post: PlazaPost; today: string; onOpen: () => void }) {
   const styles = useFStyles(makeStyles);
-  const date = raceDateParts(item.date);
-  const dl = deadlineLabel(daysUntil(item.closesOn, today));
-  const partyLine = item.party.length > 0 ? `파티원 ${item.party.length}명이 접수했어요` : null;
+  const when = startsAtOf(post.detail) ?? today;
+  const date = raceDateParts(when);
+  const dd = ddayLabel(daysUntil(when, today));
+  const meta = [formatTime(when), placeLabel(post)].filter(Boolean).join(', ');
+  const state = stateLabel(post);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[
-        `대회, ${item.title}`,
-        `${date.figure.replace('.', '월 ')}일 ${date.weekday}, ${item.meta}`,
-        `${dl.before}${dl.figure ?? ''}${dl.after ?? ''}`,
-        partyLine,
-      ]
-        .filter(Boolean)
-        .join(', ')}
-      onPress={onPress}
+        `대회, ${post.title}`,
+        `${date.figure.replace('.', '월 ')}일 ${date.weekday}, ${meta}`,
+        `${dd.before}${dd.figure ?? ''}${dd.after ?? ''}`,
+        authorLabel(post),
+      ].join(', ')}
+      onPress={onOpen}
       style={({ pressed }) => [styles.post, styles.race, pressed && styles.pressed]}
     >
       <View style={styles.raceRow}>
@@ -188,23 +181,23 @@ export function RaceCard({ item, today, onPress }: { item: PlazaRace; today: str
           <Text style={styles.dateDay}>{date.weekday}</Text>
         </View>
         <View style={styles.raceInfo}>
-          <KindTag label={PLAZA_KIND_LABEL.race} inline />
-          <Text style={styles.h2}>{item.title}</Text>
-          <Text style={styles.meta}>{item.meta}</Text>
+          <View style={styles.tags}>
+            <KindTag label={`${PLAZA_KIND_LABEL.race} · ${hobbyOf(post.hobbyId).name}`} inline />
+            {state ? <StatePill label={state} /> : null}
+          </View>
+          <Text style={styles.h2}>{post.title}</Text>
+          <Text style={styles.meta}>{meta}</Text>
         </View>
       </View>
       <View style={styles.raceFoot}>
         <Text style={styles.footText}>
-          {dl.before}
-          {dl.figure ? <Text style={styles.ddayFig}>{dl.figure}</Text> : null}
-          {dl.after}
+          {dd.before}
+          {dd.figure ? <Text style={styles.ddayFig}>{dd.figure}</Text> : null}
+          {dd.after}
         </Text>
-        {partyLine ? (
-          <View style={styles.party}>
-            <AvatarStack people={item.party} />
-            <Text style={styles.footText}>{partyLine}</Text>
-          </View>
-        ) : null}
+        <Text style={styles.footText} numberOfLines={1}>
+          {post.author.isMine ? '내가 올린 글' : authorLabel(post)}
+        </Text>
       </View>
     </Pressable>
   );
@@ -212,54 +205,59 @@ export function RaceCard({ item, today, onPress }: { item: PlazaRace; today: str
 
 // ── 중고·과외 반쪽 카드 ──
 
-export function ListingTile({ item, onPress }: { item: PlazaListing; onPress: () => void }) {
+export function ListingTile({ post, onOpen }: { post: PlazaPost; onOpen: () => void }) {
   const styles = useFStyles(makeStyles);
-  const kind = PLAZA_KIND_LABEL[item.kind];
-  const price = formatWon(item.price);
+  const kind = PLAZA_KIND_LABEL[post.kind];
+  const price = priceLabel(post.detail);
+  const sub = post.detail.kind === 'lesson' ? post.detail.subject : null;
+  const state = stateLabel(post);
+  const who = [post.author.isMine ? '내 글' : authorLabel(post), placeLabel(post)].filter(Boolean).join(' · ');
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${kind}, ${item.title}, ${price}원, ${item.who.label}`}
-      onPress={onPress}
+      accessibilityLabel={[`${kind}, ${post.title}`, sub, price ? `${price.figure}${price.unit}` : null, who, state].filter(Boolean).join(', ')}
+      onPress={onOpen}
       style={({ pressed }) => [styles.post, styles.tile, pressed && styles.pressed]}
     >
-      <PhotoFrame photo={item.photo} aspectRatio={4 / 5} fallbackIcon={item.kind === 'used' ? 'tag' : 'cap'}>
+      <PhotoFrame photo={post.photos[0]} alt={photoAlt(post)} aspectRatio={4 / 5} art={plazaArt(post.kind, post.hobbyId)}>
         <KindTag label={kind} />
+        {state ? <StatePill label={state} onPhoto /> : null}
       </PhotoFrame>
       <View style={styles.tileBody}>
-        <Text style={styles.tileTitle}>{item.title}</Text>
-        <Text style={styles.price}>
-          {price}
-          <Text style={styles.priceUnit}>원</Text>
+        <Text style={styles.tileTitle} numberOfLines={2}>
+          {post.title}
         </Text>
-        <View style={styles.who}>
-          <Avatar name={item.who.name} stat={item.who.stat} small />
-          <Text style={styles.whoText} numberOfLines={1}>
-            {item.who.label}
+        {sub ? (
+          <Text style={styles.tileSub} numberOfLines={1}>
+            {sub}
+            {post.detail.kind === 'lesson' && post.detail.online ? ' · 온라인' : ''}
           </Text>
-        </View>
+        ) : null}
+        {price ? (
+          <Text style={styles.price}>
+            {price.figure}
+            {price.unit ? <Text style={styles.priceUnit}>{price.unit}</Text> : null}
+          </Text>
+        ) : null}
+        <Text style={styles.whoText} numberOfLines={1}>
+          {who}
+        </Text>
       </View>
     </Pressable>
   );
 }
 
 /** 반쪽 카드 둘을 나란히 (.pair). 하나뿐이면 왼쪽 칸만 채운다. */
-export function ListingPair({
-  items,
-  onPress,
-}: {
-  items: PlazaListing[];
-  onPress: (item: PlazaListing) => void;
-}) {
+export function ListingPair({ posts, onOpen }: { posts: PlazaPost[]; onOpen: (post: PlazaPost) => void }) {
   const styles = useFStyles(makeStyles);
   return (
     <View style={styles.pair}>
-      {items.map((item) => (
-        <View key={item.id} style={styles.pairCell}>
-          <ListingTile item={item} onPress={() => onPress(item)} />
+      {posts.map((post) => (
+        <View key={post.id} style={styles.pairCell}>
+          <ListingTile post={post} onOpen={() => onOpen(post)} />
         </View>
       ))}
-      {items.length === 1 ? <View style={styles.pairCell} /> : null}
+      {posts.length === 1 ? <View style={styles.pairCell} /> : null}
     </View>
   );
 }
@@ -267,8 +265,6 @@ export function ListingPair({
 // 시안에만 있는 치수 (connect.css)
 const TITLE_LH = Math.round(19 * 1.3);
 const META_LH = 21; // 14 × 1.5
-const PEOPLE_MIN_W = 48;
-const ROLE_SIZE = 11;
 const BLOCK = 76; // 대회 날짜 칸
 const BRAND = 64;
 const BLOCK_RADIUS = 14;
@@ -299,6 +295,10 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     lineHeight: META_LH,
     color: fColors.ink2,
   },
+  excerpt: {
+    ...fType.label,
+    color: fColors.ink2,
+  },
   why: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -310,34 +310,6 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     color: fColors.ink,
     flexShrink: 1,
   },
-  people: {
-    flexDirection: 'row',
-    gap: fSpace.md,
-    marginTop: fSpace['2xs'],
-  },
-  person: {
-    alignItems: 'center',
-    gap: fSpace['3xs'],
-    minWidth: PEOPLE_MIN_W,
-  },
-  personName: {
-    fontFamily: fFonts.bold,
-    fontSize: 13,
-    lineHeight: Math.round(13 * 1.3),
-    color: fColors.ink,
-  },
-  personRole: {
-    fontFamily: fFonts.body,
-    fontSize: ROLE_SIZE,
-    lineHeight: Math.round(ROLE_SIZE * 1.3),
-    color: fColors.muted,
-  },
-  personMore: {
-    fontFamily: fFonts.body,
-    fontSize: 13,
-    lineHeight: Math.round(13 * 1.3),
-    color: fColors.muted,
-  },
   act: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -348,14 +320,13 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: fColors.rule,
   },
-  gains: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    flexShrink: 1,
-    gap: fSpace['2xs'],
-  },
   cardBtn: {
     flexShrink: 0,
+  },
+  tags: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: fSpace['2xs'],
   },
   // 광고
   ad: {
@@ -478,15 +449,11 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   footText: {
     ...fType.caption,
     color: fColors.ink2,
+    flexShrink: 1,
   },
   ddayFig: {
     ...fType.figure,
     fontSize: 17,
-  },
-  party: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: fSpace.xs,
   },
   // 반쪽 카드
   pair: {
@@ -510,6 +477,10 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     lineHeight: Math.round(15 * 1.35),
     color: fColors.ink,
   },
+  tileSub: {
+    ...fType.caption,
+    color: fColors.ink2,
+  },
   price: {
     ...fType.figure,
     fontSize: 17,
@@ -518,15 +489,9 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   priceUnit: {
     fontFamily: fFonts.bold,
   },
-  who: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: fSpace['2xs'],
-    marginTop: fSpace['2xs'],
-  },
   whoText: {
     ...fType.micro,
     color: fColors.ink2,
-    flexShrink: 1,
+    marginTop: fSpace['2xs'],
   },
 });

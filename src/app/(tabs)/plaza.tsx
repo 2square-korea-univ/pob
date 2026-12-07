@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Linking,
   NativeScrollEvent,
   NativeSyntheticEvent,
   ScrollView,
@@ -10,64 +11,55 @@ import {
   View,
 } from 'react-native';
 
+import { plazaApi } from '@/api/plaza';
 import { Page } from '@/components/common/Page';
+import { FButton } from '@/components/f';
+import { LineIcon } from '@/components/f/LineIcon';
 import { SceneStatusBar } from '@/components/hero';
 import { KindChips } from '@/components/plaza/KindChips';
-import { AdCard, GatheringCard, ListingPair, RaceCard } from '@/components/plaza/PlazaCards';
+import { AdCard, ListingPair, MeetupCard, RaceCard } from '@/components/plaza/PlazaCards';
 import { PlazaHeader } from '@/components/plaza/PlazaHeader';
-import { StoryCard } from '@/components/plaza/StoryCard';
+import { HobbySheet, RegionSheet } from '@/components/plaza/PlazaSheets';
 import { PlazaEmpty, PlazaError, PlazaLoading } from '@/components/plaza/PlazaStates';
-import { LineIcon } from '@/components/f/LineIcon';
-import { PhotoCredits } from '@/components/plaza/parts';
+import { StoryCard } from '@/components/plaza/StoryCard';
 import {
-  PlazaFilter,
-  PlazaRow,
+  PLAZA_VIEWS,
+  PLAZA_VIEW_LINE,
+  type PlazaView,
+  plazaBasisLine,
+  plazaOpeningLine,
+} from '@/components/plaza/plazaText';
+import {
+  type PlazaFilter,
+  type PlazaRow,
   buildRows,
   countByKind,
   rowQuip,
   usePlazaFeed,
   viewOf,
 } from '@/components/plaza/usePlazaFeed';
-import {
-  PLAZA_FEED,
-  PLAZA_VIEWS,
-  PLAZA_VIEW_LINE,
-  PlazaListing,
-  PlazaView,
-  plazaBasisLine,
-  plazaOpeningLine,
-} from '@/data/plazaMock';
+import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { useAppState } from '@/state/AppState';
 import { useTutorial } from '@/state/Tutorial';
-import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { todayIso } from '@/utils/date';
+import { type HobbyId, type PlazaPost, type RegionKey, regionName } from '../../../packages/shared/src';
 
 /** 화면 위에서 40% 줄을 지나는 카드가 윤슬의 말을 가져간다 (시안 connect.html) */
 const QUIP_LINE = 0.4;
 /** 이보다 위로 올라오면 첫마디로 돌아간다 */
 const TOP_SLACK = 24;
 
-const SOON = {
-  join: '참가 신청은 곧 열려요. 지금은 둘러보기만 할 수 있어요.',
-  race: '대회 접수는 곧 열려요.',
-  used: '중고 거래는 곧 열려요.',
-  lesson: '과외 연결은 곧 열려요.',
-  ad: '광고 페이지는 아직 연결 전이에요.',
-  location: '동네 바꾸기는 곧 열려요. 지금은 마포구 근처 소식이에요.',
-  hobby: '취미 더하기는 곧 열려요. 기록이 쌓이면 취미도 함께 늘어요.',
-} as const;
-
 function isView(v: unknown): v is PlazaView {
   return typeof v === 'string' && (PLAZA_VIEWS as readonly string[]).includes(v);
 }
 
 /**
- * 광장 — 내 취미 기록과 이어지는 모임·대회·중고·과외 소식 (시안 F connect.html).
+ * 광장 — 사람들이 직접 올린 모임·대회·중고·과외 글 (GET /plaza/feed). 내 동네와 내 기록의 취미에 맞는 글이 먼저 온다.
  * 기록 결과에서 "공유 카드 만들기"로 올린 내 이야기(판타지 요약)는 "전체" 맨 위에 보인다.
  * 제목 줄 오른쪽의 작은 윤슬이 화면 가운데를 지나는 카드마다 한마디씩 한다. 광고에는 말을 붙이지 않는다.
- * 지금은 목업이다(src/data/plazaMock.ts). 개발 때는 `/plaza?view=loading|empty|error`나 제목 길게 누르기로 목록 상태를 본다.
+ * 처음 열면 내 동네(시·구)를 한 번 고른다. 개발 때는 `/plaza?view=loading|empty|error`나 제목 길게 누르기로 목록 상태를 본다.
  */
 export default function PlazaScreen() {
   const styles = useFStyles(makeStyles);
@@ -75,21 +67,34 @@ export default function PlazaScreen() {
   const { heroMood, feedPosts, showToast } = useAppState();
   // 튜토리얼: 윤슬이 카드 하나 눌러 보라고 청하고, 광고가 아닌 카드를 누르면 "광장" 단계 끝
   const tutorial = useTutorial();
-  const looked = () => tutorial.complete('plaza');
   const router = useRouter();
   const params = useLocalSearchParams<{ view?: string }>();
   const forced = __DEV__ && isView(params.view) ? params.view : null;
   const { state, reload } = usePlazaFeed(forced);
   const view = viewOf(state);
   const feed = state.status === 'ready' ? state.feed : null;
+  const me = state.feed?.me ?? null;
+
+  // 처음 광장을 열고 동네가 없으면 한 번 묻는다 ("나중에"로 닫을 수 있다)
+  const [regionOpen, setRegionOpen] = useState(false);
+  const [hobbyOpen, setHobbyOpen] = useState(false);
+  const [askedRegion, setAskedRegion] = useState(false);
+  if (me && !me.region && !askedRegion && !forced) {
+    setAskedRegion(true);
+    setRegionOpen(true);
+  }
 
   const [filter, setFilter] = useState<PlazaFilter>('all');
   // 내가 광장에 올린 이야기 (서버가 sanitize한 요약) — 최근 셋
   const myStories = useMemo(() => feedPosts.filter((p) => p.isMine).slice(0, 3), [feedPosts]);
-  const rows = useMemo(() => (feed ? buildRows(feed, filter, myStories) : []), [feed, filter, myStories]);
-  const counts = feed && feed.items.length > 0 ? countByKind(feed.items) : null;
-  const area = (feed ?? PLAZA_FEED).area;
-  const basis = plazaBasisLine((feed ?? PLAZA_FEED).skillIds);
+  const rows = useMemo(
+    () => (feed ? buildRows(feed.posts, feed.ad, filter, myStories) : []),
+    [feed, filter, myStories],
+  );
+  const counts = feed && feed.posts.length > 0 ? countByKind(feed.posts) : null;
+  const area = me?.region ? `${regionName(me.region)} 근처` : '동네 고르기';
+  const areaName = me?.region ? regionName(me.region) : '우리 동네';
+  const basis = me ? plazaBasisLine(me) : null;
   const today = todayIso();
 
   // ── 윤슬의 말 ──
@@ -138,10 +143,18 @@ export default function PlazaScreen() {
     if (quip) say(quip, true);
   };
 
-  const onListing = (item: PlazaListing) => {
-    if (item.quip) say(item.quip, true);
-    showToast(SOON[item.kind]);
-    looked();
+  const openPost = (post: PlazaPost) => {
+    tutorial.complete('plaza');
+    router.push({ pathname: '/plaza/[id]', params: { id: post.id } });
+  };
+
+  const saveRegion = (region: RegionKey) => {
+    setRegionOpen(false);
+    plazaApi.setMe({ region }).then(reload, () => showToast('동네를 저장하지 못했어요. 다시 골라 주세요.'));
+  };
+  const saveHobbies = (hobbies: HobbyId[]) => {
+    setHobbyOpen(false);
+    plazaApi.setMe({ hobbies }).then(reload, () => showToast('취미를 저장하지 못했어요. 다시 골라 주세요.'));
   };
 
   const renderRow = (row: PlazaRow) => {
@@ -149,28 +162,22 @@ export default function PlazaScreen() {
       case 'story':
         return <StoryCard post={row.post} />;
       case 'ad':
-        return <AdCard ad={row.ad} onOpen={() => showToast(SOON.ad)} />;
+        return (
+          <AdCard
+            ad={row.ad}
+            onOpen={() => {
+              if (row.ad.url) void Linking.openURL(row.ad.url);
+              else showToast('광고 페이지는 아직 연결 전이에요.');
+            }}
+          />
+        );
       case 'pair':
-        return <ListingPair items={row.items} onPress={onListing} />;
+        return <ListingPair posts={row.posts} onOpen={openPost} />;
       case 'item':
-        return row.item.type === 'race' ? (
-          <RaceCard
-            item={row.item}
-            today={today}
-            onPress={() => {
-              if (row.item.quip) say(row.item.quip, true);
-              showToast(SOON.race);
-              looked();
-            }}
-          />
+        return row.post.kind === 'race' ? (
+          <RaceCard post={row.post} today={today} onOpen={() => openPost(row.post)} />
         ) : (
-          <GatheringCard
-            item={row.item}
-            onAction={() => {
-              showToast(SOON.join);
-              looked();
-            }}
-          />
+          <MeetupCard post={row.post} me={me!} onOpen={() => openPost(row.post)} />
         );
     }
   };
@@ -180,6 +187,8 @@ export default function PlazaScreen() {
     router.setParams({ view: next });
   };
 
+  const write = () => router.push('/plaza/write');
+
   return (
     <Page>
       <PlazaHeader
@@ -188,7 +197,7 @@ export default function PlazaScreen() {
         line={line}
         hopKey={hopKey}
         onGreet={(hi) => say(hi, false)}
-        onLocation={() => showToast(SOON.location)}
+        onLocation={() => setRegionOpen(true)}
         onLayout={(e) => {
           headerH.current = e.nativeEvent.layout.height;
         }}
@@ -206,40 +215,61 @@ export default function PlazaScreen() {
             <Text style={styles.basisText}>{basis}</Text>
           </View>
         ) : null}
+        {me?.suspended ? (
+          <Text style={styles.suspended}>운영 정책에 따라 지금은 광장에 글을 올릴 수 없어요.</Text>
+        ) : (
+          <View style={styles.actions}>
+            <FButton size="sm" label="글 올리기" icon={<LineIcon name="pen" size={16} color={fColors.onSolid} />} onPress={write} />
+            <FButton size="sm" tone="line" label="내 글" onPress={() => router.push('/plaza/mine')} />
+          </View>
+        )}
         <KindChips value={filter} counts={counts} onChange={setFilter} />
 
         {view === 'loading' ? <PlazaLoading /> : null}
-        {view === 'empty' ? (
-          <PlazaEmpty areaName={(feed ?? PLAZA_FEED).areaName} onAddHobby={() => showToast(SOON.hobby)} />
+        {view === 'empty' || (view === 'full' && rows.length === 0) ? (
+          <PlazaEmpty areaName={areaName} onAddHobby={() => setHobbyOpen(true)} onWrite={me?.suspended ? undefined : write} />
         ) : null}
         {view === 'error' ? <PlazaError onRetry={reload} /> : null}
-        {view === 'full' && rows.length === 0 ? (
-          <PlazaEmpty areaName={(feed ?? PLAZA_FEED).areaName} onAddHobby={() => showToast(SOON.hobby)} />
-        ) : null}
         {view === 'full' && rows.length > 0 ? (
-          <>
-            <View
-              style={styles.feed}
-              onLayout={(e) => {
-                feedY.current = e.nativeEvent.layout.y;
-              }}
-            >
-              {rows.map((row) => (
-                <View
-                  key={row.key}
-                  onLayout={(e) => {
-                    rowLayout.current.set(row.key, { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height });
-                  }}
-                >
-                  {renderRow(row)}
-                </View>
-              ))}
-            </View>
-            <PhotoCredits />
-          </>
+          <View
+            style={styles.feed}
+            onLayout={(e) => {
+              feedY.current = e.nativeEvent.layout.y;
+            }}
+          >
+            {rows.map((row) => (
+              <View
+                key={row.key}
+                onLayout={(e) => {
+                  rowLayout.current.set(row.key, { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height });
+                }}
+              >
+                {renderRow(row)}
+              </View>
+            ))}
+          </View>
         ) : null}
       </ScrollView>
       <SceneStatusBar />
+      {me ? (
+        <>
+          <RegionSheet
+            key={`region-${me.region ?? 'none'}-${regionOpen}`}
+            visible={regionOpen}
+            initial={me.region}
+            onDone={saveRegion}
+            onClose={() => setRegionOpen(false)}
+          />
+          <HobbySheet
+            key={`hobby-${hobbyOpen}`}
+            visible={hobbyOpen}
+            record={me.recordHobbies}
+            initial={me.hobbies}
+            onDone={saveHobbies}
+            onClose={() => setHobbyOpen(false)}
+          />
+        </>
+      ) : null}
     </Page>
   );
 }
@@ -262,6 +292,16 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     ...fType.caption,
     color: fColors.ink2,
     flexShrink: 1,
+  },
+  suspended: {
+    ...fType.caption,
+    color: fColors.ink2,
+    marginTop: fSpace.sm,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: fSpace.xs,
+    marginTop: fSpace.sm,
   },
   feed: {
     gap: fSpace.md,

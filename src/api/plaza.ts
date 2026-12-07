@@ -1,0 +1,76 @@
+/**
+ * 광장 사용자 글 API (서버 /plaza/*, docs/API_SPEC.md "광장").
+ * 연락 방법은 contact()로만 받는다 — 목록·상세에는 없다.
+ */
+import type {
+  PlazaAd,
+  PlazaMe,
+  PlazaPhoto,
+  PlazaPost,
+  PlazaPostDraft,
+  PlazaReportReason,
+  PrivacyWarning,
+  HobbyId,
+  RegionKey,
+} from '../../packages/shared/src';
+import { BASE_URL, request } from './client';
+
+export interface PlazaFeedResponse {
+  me: PlazaMe;
+  posts: PlazaPost[];
+  ad: PlazaAd | null;
+}
+
+/** 사진 한 장(base64) 올리기는 일반 요청보다 오래 걸릴 수 있다 */
+const PHOTO_TIMEOUT_MS = 30_000;
+
+/** 서버 사진 경로 → 화면에서 여는 주소 */
+export function plazaPhotoUrl(photo: Pick<PlazaPhoto, 'path'>): string {
+  return `${BASE_URL}${photo.path}`;
+}
+
+export const plazaApi = {
+  me() {
+    return request<{ me: PlazaMe }>('/plaza/me');
+  },
+  setMe(body: { region?: RegionKey; hobbies?: HobbyId[] }) {
+    return request<{ me: PlazaMe }>('/plaza/me', { method: 'PUT', body });
+  },
+  feed() {
+    return request<PlazaFeedResponse>('/plaza/feed');
+  },
+  mine() {
+    return request<{ posts: PlazaPost[] }>('/plaza/posts/mine');
+  },
+  post(id: string) {
+    return request<{ post: PlazaPost }>(`/plaza/posts/${id}`);
+  },
+  create(draft: PlazaPostDraft) {
+    return request<{ post: PlazaPost; privacyWarnings: PrivacyWarning[] }>('/plaza/posts', { method: 'POST', body: draft });
+  },
+  update(id: string, draft: PlazaPostDraft) {
+    return request<{ post: PlazaPost; privacyWarnings: PrivacyWarning[] }>(`/plaza/posts/${id}`, { method: 'PUT', body: draft });
+  },
+  close(id: string) {
+    return request<{ post: PlazaPost }>(`/plaza/posts/${id}/close`, { method: 'POST' });
+  },
+  contact(id: string) {
+    return request<{ contact: string }>(`/plaza/posts/${id}/contact`, { method: 'POST' });
+  },
+  report(id: string, reason: PlazaReportReason) {
+    return request<{ ok: true }>(`/plaza/posts/${id}/report`, { method: 'POST', body: { reason } });
+  },
+  block(id: string) {
+    return request<{ ok: true }>(`/plaza/posts/${id}/block`, { method: 'POST' });
+  },
+  blocks() {
+    return request<{ blocks: { id: string; createdAt: string }[] }>('/plaza/blocks');
+  },
+  unblock(blockId: string) {
+    return request<{ ok: true }>(`/plaza/blocks/${blockId}`, { method: 'DELETE' });
+  },
+  /** 기기에서 줄여 다시 저장한 JPEG(base64). 서버가 메타데이터를 한 번 더 지운다 */
+  uploadPhoto(base64: string) {
+    return request<{ photo: PlazaPhoto }>('/plaza/photos', { method: 'POST', body: { data: base64 }, timeoutMs: PHOTO_TIMEOUT_MS });
+  },
+};

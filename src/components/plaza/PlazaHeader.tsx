@@ -55,7 +55,7 @@ export function PlazaHeader({ area, mood, line, hopKey, onGreet, onLocation, onL
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`위치: ${area}`}
-          accessibilityHint="동네 바꾸기 안내를 보여 줘요"
+          accessibilityHint="내 동네(시·구)를 골라요"
           hitSlop={LOC_HIT}
           onPress={onLocation}
           style={({ pressed }) => [styles.loc, banded && styles.locGlass, pressed && styles.locPressed]}
