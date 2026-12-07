@@ -17,9 +17,10 @@ import {
 } from '../../../packages/shared/src/index.js';
 import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
-import { adventures, entries, plans } from '../db/schema.js';
+import { adventures, entries, plans, quests } from '../db/schema.js';
 import { errorResponse, parseBody } from '../errors.js';
 import { listPlans, ownedPlan, planRowToPlan, sameActivityEntry, type PlanRow } from '../game/plans.js';
+import { progressPlannedQuest } from '../game/quests.js';
 import { recordTutorialMark } from '../game/tutorial.js';
 
 type EntryRow = typeof entries.$inferSelect;
@@ -43,6 +44,8 @@ export interface PlanRouteDeps<G extends { adventure: AdventureResult }, S> {
   generateForEntry: (userId: string, entryRow: EntryRow, early: boolean) => Promise<G>;
   /** 나만 보기로 저장 — 처음 저장만 보상 (POST /adventures/:id/save와 같은 함수) */
   saveAdventureOnce: (row: AdventureRow) => S;
+  /** 서버 날짜 (퀘스트 판의 하루) */
+  today: () => string;
 }
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -75,8 +78,15 @@ const TIME_MESSAGE = '계획 시각을 다시 골라 주세요. 끝이 시작보
  */
 export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
   app: Hono<{ Variables: { userId: string } }>,
-  { db, insertEntry, generateForEntry, saveAdventureOnce }: PlanRouteDeps<G, S>,
+  { db, insertEntry, generateForEntry, saveAdventureOnce, today }: PlanRouteDeps<G, S>,
 ) {
+  /** 내 퀘스트인지 (어느 상태든 — 대기열이 늦게 보내도 받는다) */
+  const ownsQuest = (userId: string, questId: string) => {
+    const quest = db.select({ userId: quests.userId }).from(quests).where(eq(quests.id, questId)).get();
+    return quest?.userId === userId;
+  };
+  const QUEST_MESSAGE = '그 퀘스트를 찾을 수 없어요.';
+
   const rangeSchema = z
     .object({ from: isoDate, to: isoDate })
     .refine((q) => q.from <= q.to && daysBetween(q.from, q.to) <= MAX_RANGE_DAYS, {
@@ -111,6 +121,7 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
     if (!parsed.ok) return parsed.response;
     const userId = currentUserId(c);
     const body = parsed.data;
+    if (body.questId && !ownsQuest(userId, body.questId)) return errorResponse(c, 400, 'quest_not_found', QUEST_MESSAGE);
     if (body.id) {
       const existing = db.select().from(plans).where(eq(plans.id, body.id)).get();
       if (existing) {
@@ -159,6 +170,7 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
     const userId = currentUserId(c);
     const row = ownedPlan(db, userId, c.req.param('id'));
     if (!row) return errorResponse(c, 404, 'not_found', '계획을 찾을 수 없어요.');
+    if (parsed.data.questId && !ownsQuest(userId, parsed.data.questId)) return errorResponse(c, 400, 'quest_not_found', QUEST_MESSAGE);
     const body = withPartTimes(parsed.data);
     const startMin = body.startMin ?? row.startMin;
     const endMin = body.endMin ?? row.endMin;
@@ -227,7 +239,11 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       const same = sameActivityEntry(db, userId, row.date, planRowToPlan(row).act);
       if (same) {
         db.update(plans).set({ entryId: same.id }).where(eq(plans.id, row.id)).run();
-        return c.json({ plan: loadPlan(row.id), linked: true });
+        // 퀘스트를 넣은 계획이면 그 퀘스트를 이은 기록으로 센다 (새 기록 없이 — 보상은 한 번)
+        const questTouches = row.questId
+          ? progressPlannedQuest(db, userId, { questId: row.questId, entryId: same.id, date: row.date }, today())
+          : [];
+        return c.json({ plan: loadPlan(row.id), linked: true, ...(questTouches.length > 0 ? { quests: questTouches } : {}) });
       }
     }
 
@@ -237,7 +253,7 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       const { row: entryRow } = await insertEntry(userId, {
         rawText,
         moodTags: [],
-        activityTags: planRecordTags(planRowToPlan(row).act, result),
+        activityTags: planRecordTags(planRowToPlan(row).act, result, row.questId),
         attachmentMetadata: [],
         date: row.date,
         visibility: 'private',

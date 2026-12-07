@@ -6,6 +6,7 @@
  * 계획은 보상이 아니다. 보상은 "그대로 했어·바꿔서 했어"로 남긴 기록에서만 나온다(보통 기록 흐름 그대로).
  */
 import { extractActivities } from './adventureEngine';
+import { questRecordTag } from './quests';
 
 /** 계획됨 · 그대로 했어 · 바꿔서 했어 · 못 했어(쉰 시간으로 남는다) */
 export const PLAN_STATUSES = ['planned', 'kept', 'changed', 'skipped'] as const;
@@ -67,7 +68,7 @@ export interface Plan {
   status: PlanStatus;
   /** 그대로 했어·바꿔서 했어로 남긴(또는 이어 붙인) 기록 */
   entryId: string | null;
-  /** 나중에 퀘스트를 붙일 자리 — 지금은 늘 비어 있다 */
+  /** 퀘스트 시트에서 "계획에 넣기"로 만든 계획이면 그 퀘스트. 퀘스트가 바뀌거나 지나도 계획은 남는다 (표시만 빠진다) */
   questId: string | null;
   checkedAt: string | null;
   createdAt: string;
@@ -119,11 +120,16 @@ export function planActsOfText(rawText: string, tags: readonly string[] = []): P
 export const PLAN_RECORD_TAG = 'plan';
 export const PLAN_ACT_TAG_PREFIX = 'plan:';
 
-export function planRecordTags(act: PlanActKey, result: Exclude<PlanCheckResult, 'skipped'>): string[] {
-  // 바꿔서 한 일은 계획 활동이 아니다 — 원문이 정한다
+export function planRecordTags(
+  act: PlanActKey,
+  result: Exclude<PlanCheckResult, 'skipped'>,
+  questId: string | null = null,
+): string[] {
+  // 바꿔서 한 일은 계획 활동이 아니다 — 원문이 정한다 (퀘스트도 원문이 맞을 때만)
   if (result === 'changed') return [PLAN_RECORD_TAG];
   const chip = ACT_RULES[act].chip;
-  return [PLAN_RECORD_TAG, `${PLAN_ACT_TAG_PREFIX}${act}`, ...(chip ? [chip] : [])];
+  // 퀘스트를 넣은 계획을 그대로 했으면 그 퀘스트를 맞는 기록으로 센다
+  return [PLAN_RECORD_TAG, `${PLAN_ACT_TAG_PREFIX}${act}`, ...(chip ? [chip] : []), ...(questId ? [questRecordTag(questId)] : [])];
 }
 
 /** 30 → "30분", 90 → "1시간 30분" */
@@ -182,8 +188,8 @@ export type PlanPatch = Partial<Pick<Plan, 'date' | 'startMin' | 'endMin' | 'par
   status?: 'planned';
 };
 
-/** 새 계획 (POST /me/plans) — id는 앱이 정한다 */
-export type NewPlan = Pick<Plan, 'id' | 'date' | 'startMin' | 'endMin' | 'part' | 'act' | 'title'>;
+/** 새 계획 (POST /me/plans) — id는 앱이 정한다. questId는 퀘스트 시트에서 넣을 때만 */
+export type NewPlan = Pick<Plan, 'id' | 'date' | 'startMin' | 'endMin' | 'part' | 'act' | 'title'> & { questId?: string | null };
 
 export type PlanOp =
   | { kind: 'create'; plan: NewPlan }
@@ -233,7 +239,7 @@ export function applyPlanOps(plans: readonly Plan[], ops: readonly PlanOp[], at:
   for (const op of ops) {
     if (op.kind === 'create') {
       if (list.some((p) => p.id === op.plan.id)) continue;
-      list.push({ ...op.plan, status: 'planned', entryId: null, questId: null, checkedAt: null, createdAt: at, updatedAt: at });
+      list.push({ ...op.plan, status: 'planned', entryId: null, questId: op.plan.questId ?? null, checkedAt: null, createdAt: at, updatedAt: at });
     } else if (op.kind === 'delete') {
       list = list.filter((p) => p.id !== op.id);
     } else if (op.kind === 'update') {
@@ -270,7 +276,11 @@ function parseOp(value: unknown): PlanOp | null {
       typeof plan.endMin === 'number'
     ) {
       const part = (PLAN_PARTS as readonly unknown[]).includes(plan.part) ? (plan.part as PlanPart) : null;
-      return { kind: 'create', plan: { id: plan.id, date: plan.date, title: plan.title, act: plan.act, startMin: plan.startMin, endMin: plan.endMin, part } };
+      const questId = typeof plan.questId === 'string' ? plan.questId : null;
+      return {
+        kind: 'create',
+        plan: { id: plan.id, date: plan.date, title: plan.title, act: plan.act, startMin: plan.startMin, endMin: plan.endMin, part, ...(questId ? { questId } : {}) },
+      };
     }
     return null;
   }

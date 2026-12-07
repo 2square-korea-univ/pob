@@ -1,5 +1,6 @@
 import { extractActivities } from './adventureEngine';
 import { classifyRecord } from './heroMood';
+import type { PlanActKey } from './plan';
 import type { ThemeId, ThemeText } from './themes/types';
 import type { StatKey } from './types';
 
@@ -162,6 +163,57 @@ export function isQuestSlot(value: unknown): value is QuestSlot {
 /** 이 신호의 기록이 이 칸에 맞는지 */
 export function questMatches(slot: QuestSlot, signals: readonly QuestSignal[]): boolean {
   return QUEST_SLOT_DEFS[slot].needs.every((s) => signals.includes(s));
+}
+
+// ── 계획에 넣기 (GAME_SYSTEM 19절) ─────────────────────────────
+
+/**
+ * 퀘스트를 계획에 넣을 때의 계획 칸 — 계획 활동, 계획 탭에 보일 보통 말 이름(테마와 상관없이), 오늘 칸에 넣을 때 기본 길이.
+ * "그대로 했어"면 이 이름이 기록 한 줄이 된다 — 그래서 판타지 이름이 아니라 한 일을 그대로 쓴다.
+ * 첫걸음은 어떤 기록이든 끝나서 계획이 필요 없다 — 계획에 넣지 않는다.
+ */
+export interface QuestPlan {
+  act: PlanActKey;
+  title: string;
+  minutes: number;
+}
+
+export const QUEST_PLAN: Readonly<Partial<Record<QuestSlot, QuestPlan>>> = {
+  'again-move': { act: 'walk', title: '가볍게 몸 움직이기', minutes: 30 },
+  'again-study': { act: 'study', title: '공부하기', minutes: 30 },
+  'again-friend': { act: 'meet', title: '사람 만나기', minutes: 60 },
+  'again-cafe': { act: 'other', title: '카페 들르기', minutes: 30 },
+  'again-tidy': { act: 'other', title: '방 정리하기', minutes: 30 },
+  'rest-well': { act: 'rest', title: '푹 쉬기', minutes: 60 },
+  'short-walk': { act: 'walk', title: '동네 한 바퀴 걷기', minutes: 30 },
+  'warm-meal': { act: 'meal', title: '따뜻한 밥 챙겨 먹기', minutes: 30 },
+  'cafe-break': { act: 'other', title: '카페에서 한 잔', minutes: 30 },
+  'talk-friend': { act: 'meet', title: '친구랑 수다', minutes: 30 },
+  'move-together': { act: 'walk', title: '같이 걷기', minutes: 30 },
+  'learn-together': { act: 'study', title: '같이 공부하기', minutes: 60 },
+  'cafe-reading': { act: 'study', title: '카페에서 책 읽기', minutes: 60 },
+  'meal-together': { act: 'meal', title: '같이 밥 먹기', minutes: 60 },
+  'tidy-then-rest': { act: 'rest', title: '정리하고 쉬기', minutes: 60 },
+};
+
+/** 이 퀘스트를 계획에 넣을 수 있으면 그 계획 칸 */
+export function questPlanOf(slot: QuestSlot): QuestPlan | null {
+  return QUEST_PLAN[slot] ?? null;
+}
+
+/**
+ * 퀘스트를 넣은 계획을 "그대로 했어"로 남긴 기록의 activityTags 꼬리표 ('quest:<퀘스트 id>').
+ * 그 기록이 보통 기록 흐름을 탈 때 이 퀘스트는 신호와 상관없이 맞는 기록으로 센다 — 계획한 그 일을 했다고 답했으니.
+ */
+export const QUEST_RECORD_TAG_PREFIX = 'quest:';
+
+export function questRecordTag(questId: string): string {
+  return `${QUEST_RECORD_TAG_PREFIX}${questId}`;
+}
+
+/** 기록 꼬리표에서 계획대로 한 퀘스트 id */
+export function questIdsOfTags(tags: readonly string[]): string[] {
+  return tags.flatMap((t) => (t.startsWith(QUEST_RECORD_TAG_PREFIX) && t.length > QUEST_RECORD_TAG_PREFIX.length ? [t.slice(QUEST_RECORD_TAG_PREFIX.length)] : []));
 }
 
 // ── 숫자 ──────────────────────────────────────────────────────
