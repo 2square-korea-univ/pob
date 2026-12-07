@@ -15,6 +15,8 @@ import { SheetTop } from '@/components/sheet/SheetTop';
 import { SkillsCard } from '@/components/sheet/SkillsCard';
 import { StatsCard } from '@/components/sheet/StatsCard';
 import { WhyCard } from '@/components/sheet/WhyCard';
+import { useWardrobeGate } from '@/components/wardrobe/useWardrobeGate';
+import { WardrobeSheet } from '@/components/wardrobe/WardrobeSheet';
 import { SKILLS } from '@/data/fMock';
 import { moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
@@ -56,6 +58,8 @@ export default function CharacterScreen() {
   const waiting = heroRecordsStatus === 'loading';
   const [rulesOpen, setRulesOpen] = useState(false);
   const [bagOpen, setBagOpen] = useState(false);
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const wardrobe = useWardrobeGate();
 
   useFocusEffect(
     useCallback(() => {
@@ -90,6 +94,11 @@ export default function CharacterScreen() {
               `대표 ${text.words.title} 바꾸기는 곧 열려요. 모은 ${josa(text.words.title, '은', '는')} ${text.words.bag}에 있어요.`,
             )
           }
+          wardrobeLocked={!wardrobe.open}
+          onWardrobe={() => {
+            setWardrobeOpen(true);
+            if (wardrobe.showUnlock) wardrobe.seeUnlock();
+          }}
         />
 
         <View>
@@ -154,6 +163,7 @@ export default function CharacterScreen() {
       </ScrollView>
 
       <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
       <BagSheet
         visible={bagOpen}
         onClose={() => {

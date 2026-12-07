@@ -20,7 +20,7 @@ import {
   HeroRecord,
 } from '@/services/heroMood';
 import { sanitizeForSharing } from '@/services/privacy';
-import { AdventureResult, DailyEntry, FeedPost, UserProfile } from '@/types';
+import { AdventureResult, DailyEntry, FeedPost, ThemeId, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
 import { getThemeText, isLootSlot, titleKeyOf, titleText, withFirstRecordLoot } from '../../packages/shared/src';
 
@@ -105,6 +105,11 @@ interface AppState {
   shareToPlaza: (id: string) => void;
   refreshCharacter: () => Promise<void>;
   refreshInventory: () => Promise<void>;
+  /**
+   * 옷장에서 갈아입기 (가진 테마만). 화면은 바로 바뀌고 서버에 보낸다. 서버에 닿지 못하면 이 세션 안에서
+   * 다시 보낸다. 서버가 거절하면(잠김) 되돌리고 false
+   */
+  changeTheme: (themeId: ThemeId) => Promise<boolean>;
   showToast: (message: string) => void;
   dismissToast: () => void;
 }
@@ -131,14 +136,43 @@ interface SessionSnapshot {
   freshLootIds: string[];
   pendingSource: 'server' | 'local';
   retryQueue: RetryJob[];
+  pendingTheme: ThemeId | null;
   entryCounter: number;
 }
 let session: SessionSnapshot | null = null;
 
-export function AppStateProvider({ children }: { children: React.ReactNode }) {
+/** 서버 프로필이 오기 전의 프로필 — 테마는 기기에 적어 둔 마지막 테마로 (첫 화면 깜빡임 막기) */
+function startingProfile(themeId: ThemeId | null | undefined): UserProfile {
+  if (!themeId) return INITIAL_PROFILE;
+  return {
+    ...INITIAL_PROFILE,
+    themeId,
+    ownedThemeIds: [...new Set([...INITIAL_PROFILE.ownedThemeIds, themeId])],
+  };
+}
+
+export function AppStateProvider({
+  initialThemeId,
+  children,
+}: {
+  /** 기기에 적어 둔 마지막 테마 (스플래시 동안 읽은 값) */
+  initialThemeId?: ThemeId | null;
+  children: React.ReactNode;
+}) {
   const [restored] = useState(() => session);
   const [mode, setMode] = useState<ConnectionMode>(restored?.mode ?? 'connecting');
-  const [profile, setProfile] = useState<UserProfile>(restored?.profile ?? INITIAL_PROFILE);
+  const [profile, setProfileState] = useState<UserProfile>(
+    () => restored?.profile ?? startingProfile(initialThemeId),
+  );
+  /** 갈아입었지만 아직 서버에 닿지 않은 테마 — 서버 프로필을 받아도 이 테마를 지킨다 */
+  const pendingTheme = useRef<ThemeId | null>(restored?.pendingTheme ?? null);
+  const setProfile = useCallback((next: UserProfile | ((prev: UserProfile) => UserProfile)) => {
+    setProfileState((prev) => {
+      const p = typeof next === 'function' ? next(prev) : next;
+      const keep = pendingTheme.current;
+      return keep && p.themeId !== keep ? { ...p, themeId: keep } : p;
+    });
+  }, []);
   const [adventures, setAdventures] = useState<AdventureResult[]>(restored?.adventures ?? []);
   /** 광장 이야기 (서버가 sanitize한 요약). 광장은 이 중 내 것(isMine)만 보여 준다 */
   const [feedPosts, setFeedPosts] = useState<FeedPost[]>(restored?.feedPosts ?? []);
@@ -233,10 +267,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [resumed, showToast]);
+  }, [resumed, showToast, setProfile]);
 
-  /** 큐에 쌓인 save/share를 순서대로 재시도 — 성공하면 제거, 실패하면 큐에 남긴다 */
+  /** 갈아입은 테마를 서버에 보낸다. 닿지 못하면 pendingTheme에 남겨 다음에 다시 보낸다 */
+  const sendTheme = useCallback(async (): Promise<'sent' | 'rejected' | 'unreached'> => {
+    const themeId = pendingTheme.current;
+    if (!themeId) return 'sent';
+    try {
+      await api.setTheme(themeId);
+      if (pendingTheme.current === themeId) pendingTheme.current = null;
+      return 'sent';
+    } catch (error) {
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 401) {
+        if (pendingTheme.current === themeId) pendingTheme.current = null;
+        return 'rejected';
+      }
+      return 'unreached';
+    }
+  }, []);
+
+  /** 큐에 쌓인 테마·save/share를 순서대로 재시도 — 성공하면 제거, 실패하면 큐에 남긴다 */
   const flushRetryQueue = useCallback(async () => {
+    await sendTheme();
     if (retryQueue.current.length === 0) return;
     const remaining: RetryJob[] = [];
     for (const job of retryQueue.current) {
@@ -251,7 +303,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }
     }
     retryQueue.current = remaining;
-  }, []);
+  }, [sendTheme]);
 
   const enqueueRetry = useCallback((adventureId: string, action: 'save' | 'share') => {
     const exists = retryQueue.current.some(
@@ -281,7 +333,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       // 새로고침 실패는 치명적이지 않다 — 화면의 낙관적 상태 유지
     }
     await flushRetryQueue();
-  }, [flushRetryQueue]);
+  }, [flushRetryQueue, setProfile]);
 
   // ── 서버가 뒤이어 채우는 능력치·판타지 번역 받기 ─────────────────
   /** 지금 받고 있는 모험 id — 같은 모험을 두 번 따라가지 않게 */
@@ -473,7 +525,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         titles: titleKeys.map((k) => titleText(k, theme)),
       };
     });
-  }, []);
+  }, [setProfile]);
 
   const savePrivate = useCallback(
     (id: string) => {
@@ -610,7 +662,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // 실패해도 치명적이지 않다 — 화면은 기존 상태를 유지
     }
-  }, [mode]);
+  }, [mode, setProfile]);
+
+  const changeTheme = useCallback(
+    async (themeId: ThemeId) => {
+      // 가진 테마인지는 옷장(useWardrobeGate)과 서버가 본다 — 튜토리얼을 막 마친 때는 프로필의 권리 표가 아직 옛 값이다
+      const previous = profile.themeId;
+      pendingTheme.current = themeId;
+      setProfile((prev) => ({ ...prev, themeId }));
+      if (mode === 'offline') return true; // 이 세션은 서버 없이 — 기기에서만 바꾼다
+      const sent = await sendTheme();
+      if (sent === 'rejected') {
+        setProfile((prev) => (prev.themeId === themeId ? { ...prev, themeId: previous } : prev));
+        showToast('아직 열리지 않은 옷이에요');
+        return false;
+      }
+      if (sent === 'sent') void refreshCharacter(); // 직업·칭호 이름을 서버 값으로
+      return true;
+    },
+    [profile.themeId, mode, sendTheme, setProfile, showToast, refreshCharacter],
+  );
 
   /** 서버 인벤토리를 새로고침해 profile.inventory에 반영 — 오프라인이면 안전한 no-op */
   const refreshInventory = useCallback(async () => {
@@ -628,7 +699,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // 실패해도 치명적이지 않다 — 화면은 기존 상태를 유지
     }
-  }, [mode]);
+  }, [mode, setProfile]);
 
   // 렌더할 때마다 세션 스냅숏을 고친다 (위 SessionSnapshot)
   useEffect(() => {
@@ -644,6 +715,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       freshLootIds,
       pendingSource: pendingSource.current,
       retryQueue: retryQueue.current,
+      pendingTheme: pendingTheme.current,
       entryCounter: entryCounter.current,
     };
   });
@@ -669,6 +741,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       shareToPlaza,
       refreshCharacter,
       refreshInventory,
+      changeTheme,
       showToast,
       dismissToast,
     }),
@@ -692,6 +765,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       shareToPlaza,
       refreshCharacter,
       refreshInventory,
+      changeTheme,
       showToast,
       dismissToast,
     ],

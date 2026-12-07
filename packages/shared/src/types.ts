@@ -102,6 +102,8 @@ export interface UserProfile {
   worldAreas: WorldArea[];
   /** 튜토리얼 "윤슬과 첫 하루" 진행 (tutorial.ts). 다 끝내면(completedAt) 옷장이 열린다 */
   tutorial: TutorialState;
+  /** 갈아입을 수 있는 테마 (노말 + 권리 표, THEME_IDS 차례). 옷장이 이걸 보고 바꾸기를 연다 */
+  ownedThemeIds: ThemeId[];
 }
 
 export type Visibility = 'private' | 'shared';

@@ -18,8 +18,7 @@ import {
 } from '../../packages/shared/src/index.js';
 import { bannedWordsIn } from '../src/llm/bannedWords.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
-import { buildThemeBlock } from '../src/llm/openai/translationPrompt.js';
-import { THEME_PROMPTS } from '../src/llm/prompts/themes/index.js';
+import { buildThemeBlock, THEME_PROMPTS } from '../src/llm/prompts/themes/index.js';
 import { alphaAt, isIntegerGrid, isNearestUpscale, readRgbaPng } from './helpers/png.js';
 
 /**

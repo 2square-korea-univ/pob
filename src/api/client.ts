@@ -7,6 +7,7 @@ import {
   LootItem,
   PrivacyWarning,
   ReactionType,
+  ThemeId,
   TitleKey,
   UserProfile,
   WorldArea,
@@ -204,6 +205,11 @@ export const api = {
 
   me() {
     return request<{ profile: UserProfile }>('/me');
+  },
+
+  /** 옷장에서 갈아입기. 가진 테마가 아니면 403 theme_locked */
+  setTheme(themeId: ThemeId) {
+    return request<{ profile: UserProfile }>('/me/theme', { method: 'PUT', body: { themeId } });
   },
 
   generateAdventure(input: {

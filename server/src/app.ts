@@ -11,7 +11,9 @@ import {
   detectPrivacyWarnings,
   getThemeText,
   isLootSlot,
+  isThemeReady,
   STARTER_RECORD_TAG,
+  THEME_ACCESS,
   themedLoot,
   todayIso,
   TUTORIAL_STEPS,
@@ -237,6 +239,30 @@ export function createApp({
     const tutorial = recordTutorialMark(db, currentUserId(c), parsed.data);
     if (!tutorial) return errorResponse(c, 404, 'not_found', '모험가를 찾을 수 없어요.');
     return c.json({ tutorial });
+  });
+
+  /**
+   * 테마 바꾸기 — 가진 테마(노말 + 권리 표)만. 레벨·경험치·능력치·가방 개수는 그대로이고 이름·그림만 바뀐다.
+   * 다음 기록부터 이 테마로 쓰고, 지난 기록과 광장 카드는 쓴 때 테마로 남는다.
+   */
+  app.put('/me/theme', async (c) => {
+    const parsed = await parseBody(c, z.object({ themeId: z.string().max(40) }));
+    if (!parsed.ok) return parsed.response;
+    const { themeId } = parsed.data;
+    if (!isThemeReady(themeId)) return errorResponse(c, 404, 'theme_not_found', '아직 없는 테마예요.');
+    const userId = currentUserId(c);
+    const before = await loadUserProfile(db, userId);
+    if (!before?.ownedThemeIds.includes(themeId)) {
+      return THEME_ACCESS[themeId] === 'paid'
+        ? errorResponse(c, 403, 'theme_locked', '아직 준비 중인 테마예요.')
+        : errorResponse(c, 403, 'theme_locked', '튜토리얼을 마치면 열려요.');
+    }
+    await db
+      .update(profiles)
+      .set({ themeId, updatedAt: new Date().toISOString() })
+      .where(eq(profiles.userId, userId));
+    const profile = await loadUserProfile(db, userId);
+    return c.json({ profile });
   });
 
   // ── 기록 (entries) — rawText는 소유자 전용 ──────────────────

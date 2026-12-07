@@ -222,7 +222,7 @@ describe('번역 묶음 프로바이더', () => {
     expect(JSON.stringify(out)).not.toContain('참고 칭호');
   });
 
-  it('사용자 테마의 묶음에서 고르고, 그 묶음이 없거나 맞는 게 없으면 노말 묶음, 둘 다 없으면 던진다', async () => {
+  it('사용자 테마의 묶음에서만 고르고, 그 묶음이 없거나 맞는 게 없으면 던진다 (노말 이야기로 넘기지 않는다)', async () => {
     const hunterEntries = [entry('h1', 1, { ...NIGHT, theme: 'hunter', id: 'hunter-h1-v01', title: '야간 던전 연장 근무' })];
     const libraries: Record<string, TranslationLibrary> = {
       normal: library,
@@ -238,20 +238,29 @@ describe('번역 묶음 프로바이더', () => {
     });
     // hunter 사용자 + hunter 묶음에 맞는 씨앗 → hunter 이야기
     expect((await themed.generate({ ...input('야근'), theme: 'hunter' })).title).toBe('야간 던전 연장 근무');
-    // hunter 묶음에 맞는 게 없음 → 노말 묶음
+    // hunter 묶음에 맞는 게 없음 → 노말 묶음에는 맞는 게 있어도 던진다 (FallbackProvider가 그 테마의 키워드 엔진으로)
     seen.length = 0;
-    expect((await themed.generate({ ...input('버스 놓침'), theme: 'hunter' })).title).toMatch(/마차|정류장/);
-    expect(seen).toEqual(['hunter', 'normal']);
-    // murim 묶음이 없음 → 노말 묶음
-    expect((await themed.generate({ ...input('야근'), theme: 'murim' })).title).toBe('등불 아래 마지막 장');
+    await expect(themed.generate({ ...input('버스 놓침'), theme: 'hunter' })).rejects.toBeInstanceOf(LibraryMissError);
+    expect(seen).toEqual(['hunter']);
+    // murim 묶음이 없음 → 던진다
+    await expect(themed.generate({ ...input('야근'), theme: 'murim' })).rejects.toBeInstanceOf(LibraryMissError);
     // 노말 사용자는 노말 묶음만
     seen.length = 0;
     await themed.generate(input('야근'));
     expect(seen).toEqual(['normal']);
-    // 어디에도 맞는 게 없으면 던진다 → FallbackProvider가 mock으로
-    await expect(themed.generate({ ...input('고양이 사진 정리함'), theme: 'hunter' })).rejects.toBeInstanceOf(
-      LibraryMissError,
+  });
+
+  it('묶음에 맞는 게 없는 상태창 기록은 노말 이야기가 아니라 상태창 문장표의 키워드 엔진 이야기가 된다', async () => {
+    const chain = new FallbackProvider(
+      new LibraryAdventureProvider({ libraryFor: (theme) => (theme === 'normal' ? library : null), random: fixed(0) }),
+      new MockAdventureProvider(),
     );
+    const hunterInput = { ...input('야근'), theme: 'hunter' as const };
+    const made = await generateAdventure(chain, hunterInput);
+    expect(made.generatedBy).toBe('mock');
+    expect(made.output).toEqual(await new MockAdventureProvider().generate(hunterInput));
+    // 같은 기록이 노말이면 노말 묶음에서 온다
+    expect((await generateAdventure(chain, input('야근'))).generatedBy).toBe('library');
   });
 
   it('brief면 부제는 키워드 엔진 것, 공유 문장은 제목과 그 한 문장', async () => {

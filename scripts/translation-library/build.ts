@@ -19,7 +19,6 @@ import { storyProblems } from '../../server/src/llm/library/check.js';
 import type { LibraryEntry } from '../../server/src/llm/library/types.js';
 import { batchCost, type BatchOutputLine, GENERATED_ON, splitCustomId } from './batch.js';
 import { arg, readJson, readJsonl, REPO_ROOT, type Seed, usd, workDir, writeJson } from './common.js';
-import { THEME_BLOCKS } from './themeBlocks.js';
 
 const WORK = workDir();
 const THEME = arg('theme') ?? 'normal';
@@ -44,6 +43,15 @@ export const CLICHES = [
  */
 export const LITERAL =
   /버스|지하철|지옥철|출근|퇴근|회사|사무실|헬스장|헬스|러닝머신|엑셀|보고서|면접|토익|넷플|유튜브|인스타|카톡|단톡|이메일|스마트폰|핸드폰|휴대폰|노트북|컴퓨터|와이파이|충전기|편의점|마트|화장실|카페|아메리카노|라떼|택시|자동차|엘리베이터|아파트|학원|자격증|이력서|자소서|월급|택배|세탁기|청소기|에어컨|분유|냉장고|김치찌개|오답노트|복권|km|kg|PT/i;
+
+/**
+ * 현실 낱말을 그 세계 말로 옮기는 테마 (현실 낱말 검사를 한다). 상태창은 무대가 지금의 도시라 옮기지 않는다.
+ * 노말은 숫자도 판타지 단위로 바꾸고, 하루강호는 숫자를 원문 그대로 살린다 (km·kg은 숫자와 함께 남는다).
+ */
+const TRANSLATES_REAL_WORDS: Readonly<Record<string, 'with-numbers' | 'keep-numbers'>> = {
+  normal: 'with-numbers',
+  murim: 'keep-numbers',
+};
 
 /** 같은 씨앗 안에서 제목 글자 겹침(바이그램 다이스)이 이 이상이면 같은 변주로 본다 */
 const TWIN_TITLE = 0.6;
@@ -96,21 +104,13 @@ export function screen(
   const cliche = CLICHES.find((c) => fantasy.includes(c));
   if (cliche) return { ok: false, reason: '닳은 표현', detail: cliche };
   if (/\S+ 자$/.test(story.title.trim())) return { ok: false, reason: '닳은 표현', detail: `칭호형 제목 ${story.title}` };
-  if (theme === 'normal') {
-    const literal = fantasy.match(LITERAL);
+  const realWords = TRANSLATES_REAL_WORDS[theme];
+  if (realWords) {
+    const literal = (realWords === 'keep-numbers' ? fantasy.replace(/km|kg/gi, '') : fantasy).match(LITERAL);
     if (literal) return { ok: false, reason: '현실 낱말 남음', detail: literal[0] };
-    if (/\d/.test(fantasy)) return { ok: false, reason: '아라비아 숫자', detail: fantasy.match(/\S*\d\S*/)?.[0] };
-    return { ok: true, story };
   }
-  // 상태창·하루강호는 숫자를 원문 그대로 살리는 테마다. 서버에 아직 블록이 없는 테마는 기획 초안의 거르기를 더 본다
-  const block = THEME_BLOCKS[theme];
-  if (block) {
-    const banned = fantasy.match(block.banned);
-    if (banned) return { ok: false, reason: '테마 금지 낱말', detail: banned[0] };
-    if (block.checkLiteral) {
-      const literal = fantasy.replace(/km|kg/gi, '').match(LITERAL);
-      if (literal) return { ok: false, reason: '현실 낱말 남음', detail: literal[0] };
-    }
+  if (realWords === 'with-numbers' && /\d/.test(fantasy)) {
+    return { ok: false, reason: '아라비아 숫자', detail: fantasy.match(/\S*\d\S*/)?.[0] };
   }
   return { ok: true, story };
 }

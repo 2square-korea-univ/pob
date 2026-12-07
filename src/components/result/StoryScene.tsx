@@ -20,6 +20,8 @@ export interface Story {
   title: string;
   narrative: string[];
   titleBadge: string;
+  /** 지금 테마와 다른 테마로 쓴 기록이면 제목 아래 한 줄 ("노말 테마로 쓴 기록") */
+  themeNote?: string;
 }
 
 interface StorySceneProps {
@@ -91,6 +93,7 @@ function StoryReveal({
     <View style={styles.story} accessibilityLiveRegion="polite">
       <DecodeTitle text={story.title} delay={delay} run={run} />
       <Rise delay={delay + STORY.narrative} run={run}>
+        {story.themeNote ? <Text style={styles.themeNote}>{story.themeNote}</Text> : null}
         <Text style={styles.narrative} numberOfLines={long && !open ? FOLD_LINES : undefined}>
           {text}
         </Text>
@@ -271,6 +274,11 @@ const styles = StyleSheet.create({
     ...fType.bodySm,
     color: fColors.ink,
     textAlign: 'center',
+  },
+  themeNote: {
+    ...fType.caption,
+    textAlign: 'center',
+    marginBottom: fSpace['2xs'],
   },
   more: {
     alignSelf: 'center',

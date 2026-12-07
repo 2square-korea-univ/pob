@@ -1,13 +1,17 @@
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { LOOT_SLOTS, NORMAL_THEME, TITLE_SLOTS } from '../../packages/shared/src/index.js';
+import { getThemeText, LOOT_SLOTS, TITLE_SLOTS } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { adventures, userInventory } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { LOCAL_JSON_FORMAT_INSTRUCTIONS, normalizeLocalOutput } from '../src/llm/localProvider.js';
-import { ADVENTURE_SYSTEM_PROMPT } from '../src/llm/prompts/adventureGenerationPrompt.js';
+import {
+  ADVENTURE_COMMON_PROMPT,
+  buildAdventureSystemPrompt,
+} from '../src/llm/prompts/adventureGenerationPrompt.js';
+import { getThemePrompt, THEME_PROMPTS } from '../src/llm/prompts/themes/index.js';
 import {
   AdventureGenerationOutput,
   AdventureGenerationProvider,
@@ -191,21 +195,34 @@ describe('가방은 칸 행만 가리킨다', () => {
 });
 
 describe('전리품·칭호 프롬프트', () => {
-  it('시스템 프롬프트와 로컬 형식 지시에 칸 id가 모두 들어 있다', () => {
-    for (const slot of LOOT_SLOTS) {
-      expect(ADVENTURE_SYSTEM_PROMPT).toContain(`${slot}: ${NORMAL_THEME.loot[slot].name}`);
-      expect(LOCAL_JSON_FORMAT_INSTRUCTIONS).toContain(slot);
+  const themeIds = Object.keys(THEME_PROMPTS) as (keyof typeof THEME_PROMPTS)[];
+
+  it('시스템 프롬프트에는 그 기록의 테마 이름으로 칸 id가 모두 들어 있고, 로컬 형식 지시에도 칸 id가 있다', () => {
+    for (const id of themeIds) {
+      const prompt = buildAdventureSystemPrompt(id);
+      const text = getThemeText(id);
+      for (const slot of LOOT_SLOTS) expect(prompt).toContain(`${slot}: ${text.loot[slot].name}`);
+      for (const slot of TITLE_SLOTS) expect(prompt).toContain(`${slot}: ${text.titles[slot]}`);
     }
-    for (const slot of TITLE_SLOTS) {
-      expect(ADVENTURE_SYSTEM_PROMPT).toContain(`${slot}: ${NORMAL_THEME.titles[slot]}`);
-      expect(LOCAL_JSON_FORMAT_INSTRUCTIONS).toContain(slot);
+    for (const slot of [...LOOT_SLOTS, ...TITLE_SLOTS]) expect(LOCAL_JSON_FORMAT_INSTRUCTIONS).toContain(slot);
+  });
+
+  it('세계 묘사는 테마를 따르고, 공통 규칙에는 어느 한 세계의 낱말이 없다', () => {
+    for (const id of themeIds) {
+      expect(buildAdventureSystemPrompt(id)).toContain(`## 세계 (${getThemePrompt(id).label})`);
+      expect(buildAdventureSystemPrompt(id).startsWith(ADVENTURE_COMMON_PROMPT)).toBe(true);
     }
+    expect(buildAdventureSystemPrompt(undefined)).toBe(buildAdventureSystemPrompt('normal'));
+    for (const word of ['판타지', '기사', '성채', '마나', '길드']) expect(ADVENTURE_COMMON_PROMPT).not.toContain(word);
   });
 
   it('옛 카탈로그 key나 칭호를 지어내라는 지시가 없다', () => {
-    expect(ADVENTURE_SYSTEM_PROMPT).not.toContain('wetCloak');
-    expect(ADVENTURE_SYSTEM_PROMPT).not.toContain('titleBadge');
+    for (const id of themeIds) {
+      const prompt = buildAdventureSystemPrompt(id);
+      expect(prompt).not.toContain('wetCloak');
+      expect(prompt).not.toContain('titleBadge');
+      expect(prompt).not.toContain('새로운 key');
+    }
     expect(LOCAL_JSON_FORMAT_INSTRUCTIONS).not.toContain('titleBadge');
-    expect(ADVENTURE_SYSTEM_PROMPT).not.toContain('새로운 key');
   });
 });

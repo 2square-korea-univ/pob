@@ -42,28 +42,27 @@ export class LibraryAdventureProvider implements AdventureGenerationProvider {
   }
 
   /**
-   * 그 사용자 테마의 묶음에서 고르고, 그 테마 묶음이 없거나 맞는 씨앗이 없으면 노말 묶음에서 고른다.
-   * 노말에도 없으면 던진다 (상위 FallbackProvider가 mock으로). 고르는 법 자체는 library.ts.
+   * 그 사용자 테마의 묶음에서만 고른다. 그 테마 묶음이 없거나 맞는 씨앗이 없으면 던지고, 상위 FallbackProvider가
+   * mock(키워드 엔진)으로 넘긴다. 고르는 법 자체는 library.ts.
+   *
+   * 노말 묶음으로 넘기지 않는 까닭: 기록은 쓴 때의 테마로 남는다. 상태창 기록에 노말 이야기(그리핀·성문)를 넣으면
+   * 한 화면에 상태창 전리품 이름과 판타지 서사가 섞이고, 그 기록은 다시 쓰지 않으니 그대로 남는다.
+   * 키워드 엔진은 그 테마의 문장표로 쓰므로, 덜 다채로워도 세계는 맞는다.
    */
   private pick(input: AdventureGenerationInput): LibraryPick {
     const theme = input.theme ?? DEFAULT_THEME_ID;
-    const query = {
-      rawText: input.rawText,
-      tags: [...input.moodTags, ...input.activityTags],
-      recentTitles: input.recentTitles ?? input.recentStories?.map((s) => s.title),
-    };
-    const tried: string[] = [];
-    for (const id of theme === DEFAULT_THEME_ID ? [theme] : [theme, DEFAULT_THEME_ID]) {
-      const library = this.libraryFor(id);
-      if (!library) {
-        tried.push(`${id} 묶음 없음`);
-        continue;
-      }
-      const pick = library.pick(query, this.random);
-      if (pick) return pick;
-      tried.push(`${id} 맞는 씨앗 없음`);
-    }
-    throw new LibraryMissError(`번역 묶음에서 고르지 못함 (${tried.join(', ')})`);
+    const library = this.libraryFor(theme);
+    if (!library) throw new LibraryMissError(`번역 묶음에서 고르지 못함 (${theme} 묶음 없음)`);
+    const pick = library.pick(
+      {
+        rawText: input.rawText,
+        tags: [...input.moodTags, ...input.activityTags],
+        recentTitles: input.recentTitles ?? input.recentStories?.map((s) => s.title),
+      },
+      this.random,
+    );
+    if (!pick) throw new LibraryMissError(`번역 묶음에서 고르지 못함 (${theme} 맞는 씨앗 없음)`);
+    return pick;
   }
 
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {

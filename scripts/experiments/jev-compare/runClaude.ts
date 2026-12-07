@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-  ADVENTURE_SYSTEM_PROMPT,
+  buildAdventureSystemPrompt,
   buildUserPrompt,
 } from '../../../server/src/llm/prompts/adventureGenerationPrompt.js';
 import {
@@ -82,7 +82,7 @@ async function runOne(record: ExperimentRecord, schemaJson: string, cwd: string)
     '--effort',
     EFFORT,
     '--system-prompt',
-    ADVENTURE_SYSTEM_PROMPT,
+    buildAdventureSystemPrompt(input.theme),
     '--json-schema',
     schemaJson,
     '--output-format',

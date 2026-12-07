@@ -11,5 +11,6 @@ export * from './heroMoodText';
 export * from './themes/slots';
 export * from './themes/types';
 export * from './themes/index';
+export * from './themes/wardrobe';
 export * from './josa';
 export * from './tutorial';

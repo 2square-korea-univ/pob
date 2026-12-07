@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { LOCAL_JSON_FORMAT_INSTRUCTIONS } from '../src/llm/localProvider.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
-import { ADVENTURE_SYSTEM_PROMPT } from '../src/llm/prompts/adventureGenerationPrompt.js';
+import { ADVENTURE_COMMON_PROMPT } from '../src/llm/prompts/adventureGenerationPrompt.js';
 import { NORMAL_THEME } from '../../packages/shared/src/index.js';
 import { adventureGenerationOutputSchema, outputToAdventureResult } from '../src/llm/provider.js';
 
@@ -100,7 +100,7 @@ describe('MockAdventureProvider', () => {
   });
 
   it('프롬프트가 delta를 1~5 양수로만 쓰라고 명시한다', () => {
-    expect(ADVENTURE_SYSTEM_PROMPT).toContain('delta는 1~5 사이의 양의 정수만');
+    expect(ADVENTURE_COMMON_PROMPT).toContain('delta는 1~5 사이의 양의 정수만');
     expect(LOCAL_JSON_FORMAT_INSTRUCTIONS).toContain('delta는 1~5 정수만');
   });
 

@@ -1,5 +1,5 @@
 import { isTitleSlot, TITLE_SLOTS, toLootSlot } from '../../../packages/shared/src/index.js';
-import { ADVENTURE_SYSTEM_PROMPT, LOOT_KEYS, buildUserPrompt } from './prompts/adventureGenerationPrompt.js';
+import { LOOT_KEYS, buildAdventureSystemPrompt, buildUserPrompt } from './prompts/adventureGenerationPrompt.js';
 import {
   AdventureGenerationInput,
   AdventureGenerationOutput,
@@ -197,7 +197,7 @@ export class LocalAdventureProvider implements AdventureGenerationProvider {
         temperature: 0.7,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: ADVENTURE_SYSTEM_PROMPT + LOCAL_JSON_FORMAT_INSTRUCTIONS },
+          { role: 'system', content: buildAdventureSystemPrompt(input.theme) + LOCAL_JSON_FORMAT_INSTRUCTIONS },
           { role: 'user', content: buildUserPrompt(input) },
         ],
       }),

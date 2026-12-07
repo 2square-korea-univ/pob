@@ -10,7 +10,7 @@ import { GainChip } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import type { FeedPost } from '@/types';
 import { fColors, fRadius, fSpace, fType } from '@/theme/f';
-import { RecordTheme, useTheme } from '@/theme/ThemeContext';
+import { RecordTheme, useAppTheme, useTheme } from '@/theme/ThemeContext';
 
 import { KindTag } from './parts';
 
@@ -24,7 +24,11 @@ export function StoryCard({ post }: { post: FeedPost }) {
 }
 
 function StoryCardBody({ post }: { post: FeedPost }) {
-  const names = useTheme().text.stats;
+  const recordTheme = useTheme();
+  const appTheme = useAppTheme();
+  const names = recordTheme.text.stats;
+  // 지금 테마와 다른 때 올린 내 카드에만 (남의 카드에는 테마 이름을 띄우지 않는다 — 테마가 신분처럼 보이지 않게)
+  const themeNote = post.isMine && recordTheme.id !== appTheme.id ? `${recordTheme.text.name} 테마로 쓴 기록` : null;
   const lines = post.summary.slice(0, 2);
   return (
     <View style={styles.post} accessibilityLabel={`광장에 올린 내 이야기, ${post.adventureTitle}`}>
@@ -35,6 +39,7 @@ function StoryCardBody({ post }: { post: FeedPost }) {
       <Text style={styles.title} accessibilityRole="header">
         {post.adventureTitle}
       </Text>
+      {themeNote ? <Text style={fType.caption}>{themeNote}</Text> : null}
       {lines.map((line, i) => (
         <Text key={i} style={styles.line}>
           {line}

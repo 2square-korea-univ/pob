@@ -16,6 +16,7 @@ import {
   isLootSlot,
   isThemeId,
   LOOT_SLOT_DEFS,
+  ownedThemes,
   parseTutorial,
   themedLoot,
   timeAgoLabel,
@@ -27,6 +28,7 @@ import {
   feedPosts,
   inventoryItems,
   profiles,
+  themeEntitlements,
   userInventory,
   userWorldProgress,
   users,
@@ -171,6 +173,12 @@ export async function loadUserProfile(db: DB, userId: string): Promise<UserProfi
 
   const titleKeys = profileTitleKeys(profile);
 
+  const entitled = await db
+    .select({ themeId: themeEntitlements.themeId })
+    .from(themeEntitlements)
+    .where(eq(themeEntitlements.userId, userId))
+    .all();
+
   return {
     id: user.id,
     name: user.displayName,
@@ -189,5 +197,6 @@ export async function loadUserProfile(db: DB, userId: string): Promise<UserProfi
     inventory,
     worldAreas: areas,
     tutorial: parseTutorial(JSON.parse(profile.tutorialJson)),
+    ownedThemeIds: ownedThemes(entitled.map((e) => e.themeId)),
   };
 }

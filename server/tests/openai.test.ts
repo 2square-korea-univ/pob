@@ -737,9 +737,9 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
 });
 
 describe('번역 규칙 다듬기 (2026-12-04 평가의 남은 일 3·4)', () => {
-  it('숫자가 둘 이상이면 하나만 판타지 단위로 바꾸라고 지시한다', () => {
+  it('숫자가 둘 이상이면 하나만 그 세계의 단위로 바꾸라고 지시한다', () => {
     const instructions = buildTranslationInstructions();
-    expect(instructions).toContain('판타지 단위로 바꾸는 숫자는 한 장면에 하나뿐이에요');
+    expect(instructions).toContain('그 세계의 단위로 바꾸는 숫자는 한 장면에 하나뿐이에요');
   });
 
   it('작은 승리의 깃발은 다른 전리품이 있으면 빼고, 그것뿐이면 남긴다', () => {

@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo } from 'react';
 
 import { isThemeId, type ThemeId } from '../../packages/shared/src';
 import { getThemePack, type ThemePack } from './packs';
@@ -11,52 +11,44 @@ import { getThemePack, type ThemePack } from './packs';
  *   RecordTheme 안에서는 그 기록을 쓴 때의 테마다 (전리품 이름·그림, 능력치 이름, 칭호).
  * - useAppTheme(): 언제나 지금 테마. 윤슬은 "지금의 나"라서 기록 결과 화면에서도 지금 테마로 그린다.
  *
- * 마지막 테마 id를 기기에 적어 두고 앱을 열 때 먼저 쓴다 — 서버 프로필이 오기 전 노말 윤슬이 잠깐 보였다가
- * 바뀌는 깜빡임을 막는다.
+ * 지금 테마는 프로필 하나가 정본이다. 마지막 테마 id를 기기에 적어 두고, 앱을 열 때 스플래시 동안 읽어
+ * 서버 프로필이 오기 전의 프로필 테마로 쓴다 (readLastThemeId) — 첫 화면에 노말 윤슬이 비쳤다가 바뀌지 않게.
  */
 
 const LAST_THEME_KEY = 'haru.theme.id';
+/** 기기 저장소가 응답하지 않아도 스플래시가 이보다 오래 붙잡지 않는다 */
+const READ_LIMIT_MS = 800;
+
+/** 기기에 적어 둔 마지막 테마. 없거나 읽지 못하면 null */
+export async function readLastThemeId(): Promise<ThemeId | null> {
+  const read = AsyncStorage.getItem(LAST_THEME_KEY).then(
+    (value) => (isThemeId(value) ? value : null),
+    () => null,
+  );
+  const limit = new Promise<null>((resolve) => setTimeout(() => resolve(null), READ_LIMIT_MS));
+  return Promise.race([read, limit]);
+}
 
 const DEFAULT_PACK = getThemePack(null);
 const AppThemeContext = createContext<ThemePack>(DEFAULT_PACK);
 const ScopeThemeContext = createContext<ThemePack>(DEFAULT_PACK);
 
-/**
- * @param themeId 서버 프로필의 테마 (confirmed가 false면 아직 서버에서 받지 못한 값)
- * @param confirmed 서버가 준 값이면 true — 그때만 기기에 적고, 아니면 기기에 적어 둔 마지막 테마를 먼저 쓴다
- */
-export function ThemeProvider({
-  themeId,
-  confirmed,
-  children,
-}: {
-  themeId: string | null | undefined;
-  confirmed: boolean;
-  children: React.ReactNode;
-}) {
-  const [saved, setSaved] = useState<ThemeId | null>(null);
-
+/** 지금 테마(프로필 themeId) → 화면 전체. 바뀔 때마다 기기에 적는다 */
+export function ThemeProvider({ themeId, children }: { themeId: string | null | undefined; children: React.ReactNode }) {
+  const pack = getThemePack(themeId);
   useEffect(() => {
-    let cancelled = false;
-    AsyncStorage.getItem(LAST_THEME_KEY)
-      .then((value) => {
-        if (!cancelled && isThemeId(value)) setSaved(value);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    AsyncStorage.setItem(LAST_THEME_KEY, pack.id).catch(() => {});
+  }, [pack.id]);
+  return (
+    <AppThemeContext.Provider value={pack}>
+      <ScopeThemeContext.Provider value={pack}>{children}</ScopeThemeContext.Provider>
+    </AppThemeContext.Provider>
+  );
+}
 
-  // 서버가 준 테마를 기기에 적는다 (같은 값은 한 번만)
-  const written = useRef<string | null>(null);
-  useEffect(() => {
-    if (!confirmed || !isThemeId(themeId) || written.current === themeId) return;
-    written.current = themeId;
-    AsyncStorage.setItem(LAST_THEME_KEY, themeId).catch(() => {});
-  }, [confirmed, themeId]);
-
-  const pack = getThemePack(confirmed ? themeId : (saved ?? themeId));
+/** 옷장 미리보기 — 이 안에서는 윤슬까지 그 테마로 그린다 (지금 테마는 바뀌지 않는다) */
+export function ThemePreview({ themeId, children }: { themeId: ThemeId; children: React.ReactNode }) {
+  const pack = useRecordTheme(themeId);
   return (
     <AppThemeContext.Provider value={pack}>
       <ScopeThemeContext.Provider value={pack}>{children}</ScopeThemeContext.Provider>
