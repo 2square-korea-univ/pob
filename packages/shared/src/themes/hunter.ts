@@ -8,7 +8,7 @@ import type { ThemeText } from './types';
  * 지친 날은 배터리·충전·절전으로 그려 다시 차오르는 상태로 보여 준다.
  * 실제 지명·회사 이름은 넣지 않는다(공유 카드에 실릴 수 있다). 강은 '강변', 회사는 '길드'.
  */
-export const HUNTER: ThemeText = {
+export const HUNTER_THEME: ThemeText = {
   id: 'hunter',
   name: '상태창',
   blurb: '평범한 하루가 레벨업으로 보이는 도시',
