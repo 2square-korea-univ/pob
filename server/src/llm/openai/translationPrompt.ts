@@ -1,15 +1,8 @@
 import { z } from 'zod';
 
-import {
-  getThemeText,
-  LOOT_SLOT_DEFS,
-  LOOT_SLOTS,
-  type ThemeId,
-  TITLE_SLOT_WHEN,
-  TITLE_SLOTS,
-} from '../../../../packages/shared/src/index.js';
+import { LOOT_SLOTS, type ThemeId, TITLE_SLOTS } from '../../../../packages/shared/src/index.js';
 import { type AdventureGenerationInput, RECENT_STORY_LIMIT } from '../provider.js';
-import { getThemePrompt } from '../prompts/themes/index.js';
+import { buildThemeBlock, getThemePrompt } from '../prompts/themes/index.js';
 
 /**
  * 판타지 번역 프롬프트 — 하루던전의 핵심.
@@ -100,25 +93,6 @@ export const COMMON_TRANSLATION_RULES = `당신은 "하루던전"의 이야기�
   (몸을 썼는지, 머리를 썼는지, 사람과 부대꼈는지, 쉬거나 늘어졌는지, 먹었는지)이 가장 가까운 것을 고르세요.
   done은 어느 것도 가깝지 않을 때만, 다른 key 없이 하나만 써요. 흔한 보상이라 자주 나오면 시시해져요.
 - heroTheme: rain(비·흐림) | sunset(저녁·마무리) | forest(쉼·회복) | night(밤·늦은 시간) | dawn(아침·시작) 중 하나.`;
-
-/** 테마 블록 — 세계와 그 테마의 전리품 칸 이름·칭호 칸 문구, 번역 연습 */
-export function buildThemeBlock(themeId: ThemeId = 'normal'): string {
-  const prompt = getThemePrompt(themeId);
-  const text = getThemeText(themeId);
-  const lootLines = LOOT_SLOTS.map((slot) => `- ${slot}: ${text.loot[slot].name} — ${LOOT_SLOT_DEFS[slot].source}`).join('\n');
-  const titleLines = TITLE_SLOTS.map((slot) => `- ${slot}: ${text.titles[slot]} — ${TITLE_SLOT_WHEN[slot]}`).join('\n');
-  return `## 세계 (${prompt.label})
-${prompt.world}
-
-## 전리품 목록 (key: 이름 — 떨어지는 때)
-${lootLines}
-
-## 칭호 목록 (key: 칭호 — 붙는 날)
-${titleLines}
-
-## 번역 연습 — 문장을 따라 하지 말고 뼈대를 옮기는 방식만 보세요
-${prompt.example}`;
-}
 
 export function buildTranslationInstructions(themeId: ThemeId = 'normal'): string {
   return `${COMMON_TRANSLATION_RULES}\n\n${buildThemeBlock(themeId)}`;

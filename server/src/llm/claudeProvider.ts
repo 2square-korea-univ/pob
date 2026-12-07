@@ -2,7 +2,11 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 
 import { env } from '../env.js';
-import { ADVENTURE_SYSTEM_PROMPT, buildUserPrompt } from './prompts/adventureGenerationPrompt.js';
+import {
+  ADVENTURE_COMMON_PROMPT,
+  buildAdventureThemeBlock,
+  buildUserPrompt,
+} from './prompts/adventureGenerationPrompt.js';
 import {
   AdventureGenerationInput,
   AdventureGenerationOutput,
@@ -32,13 +36,10 @@ export class ClaudeAdventureProvider implements AdventureGenerationProvider {
       model: env.ANTHROPIC_MODEL,
       max_tokens: 4096,
       thinking: { type: 'adaptive' },
+      // 공통 규칙과 테마 블록 둘 다 고정 — 공통 규칙은 테마끼리, 테마 블록까지는 같은 테마끼리 캐시를 같이 쓴다
       system: [
-        {
-          type: 'text',
-          text: ADVENTURE_SYSTEM_PROMPT,
-          // 시스템 프롬프트는 고정 — 프롬프트 캐시로 반복 호출 비용을 줄인다
-          cache_control: { type: 'ephemeral' },
-        },
+        { type: 'text', text: ADVENTURE_COMMON_PROMPT, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: buildAdventureThemeBlock(input.theme), cache_control: { type: 'ephemeral' } },
       ],
       messages: [{ role: 'user', content: buildUserPrompt(input) }],
       output_config: {

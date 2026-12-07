@@ -128,6 +128,10 @@ describe('LocalAdventureProvider (fetch 주입, 네트워크 없음)', () => {
     expect(body.response_format).toEqual({ type: 'json_object' });
     // 원본 기록은 user 턴에 데이터로만 실린다
     expect(body.messages[1].content).toContain('<user_log>');
+    // 세계는 기록의 테마를 따른다 (테마가 없으면 노말)
+    expect(body.messages[0].content).toContain('## 세계 (아늑한 판타지)');
+    await provider.generate({ ...INPUT, theme: 'hunter' });
+    expect(JSON.parse(String(calls[1].init?.body)).messages[0].content).toContain('## 세계 (상태창)');
   });
 
   it('모델 미지정 시 /models 첫 항목을 자동 사용하고 결과를 캐시한다', async () => {
