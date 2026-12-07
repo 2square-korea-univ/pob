@@ -22,7 +22,7 @@ import {
 import { sanitizeForSharing } from '@/services/privacy';
 import { AdventureResult, DailyEntry, FeedPost, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
-import { getThemeText, isLootSlot, titleKeyOf, titleText } from '../../packages/shared/src';
+import { getThemeText, isLootSlot, titleKeyOf, titleText, withFirstRecordLoot } from '../../packages/shared/src';
 
 /**
  * 전역 상태 — 서버 연동 + 오프라인 폴백.
@@ -89,10 +89,15 @@ interface AppState {
   freshLootIds: string[];
   clearFreshLoot: () => void;
 
+  /**
+   * 한 줄로 기록 결과를 만든다 (서버 우선, 닿지 못하면 이 기기에서).
+   * firstRecord: 튜토리얼 첫 기록이면 이 기기에서 만들 때도 전리품을 하나 보장한다 — 서버는 자기 진행으로 정한다
+   */
   generateAdventure: (
     rawText: string,
     moodTagIds: string[],
     attachmentCount: number,
+    options?: { firstRecord?: boolean },
   ) => Promise<AdventureResult>;
   findAdventure: (id: string) => AdventureResult | undefined;
   savePrivate: (id: string) => void;
@@ -343,7 +348,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   // ── 로컬(오프라인) 생성 경로 — 공용 엔진 사용 ─────────────────
   const generateLocally = useCallback(
-    (rawText: string, moodTagIds: string[], attachmentCount: number): AdventureResult => {
+    (rawText: string, moodTagIds: string[], attachmentCount: number, firstRecord: boolean): AdventureResult => {
       entryCounter.current += 1;
       const entry: DailyEntry = {
         id: `entry-${Date.now()}-${entryCounter.current}`,
@@ -359,7 +364,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         visibility: 'private',
         createdAt: new Date().toISOString(),
       };
-      return generateAdventureFromEntry(entry, profile, getThemeText(profile.themeId));
+      const theme = getThemeText(profile.themeId);
+      const result = generateAdventureFromEntry(entry, profile, theme);
+      return firstRecord ? { ...result, loot: withFirstRecordLoot(result.loot, theme) } : result;
     },
     [profile],
   );
@@ -385,7 +392,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const generateAdventure = useCallback(
-    async (rawText: string, moodTagIds: string[], attachmentCount: number) => {
+    async (rawText: string, moodTagIds: string[], attachmentCount: number, options?: { firstRecord?: boolean }) => {
       const generateOnServer = async () => {
         await api.ensureSession(); // connecting 중이어도 세션을 보장 (single-flight라 중복 계정 없음)
         const res = await api.generateAdventure({
@@ -422,7 +429,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           showToast('서버가 잠시 자리를 비웠어요. 오프라인으로 기록했어요');
         }
       }
-      const result = generateLocally(rawText, moodTagIds, attachmentCount);
+      const result = generateLocally(rawText, moodTagIds, attachmentCount, options?.firstRecord ?? false);
       pendingSource.current = 'local';
       setPendingAdventure(result);
       noteRecord(result, rawText, moodTagIds);

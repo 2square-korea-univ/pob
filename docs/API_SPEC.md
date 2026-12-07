@@ -229,6 +229,8 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 `early` 응답에서 아직인 부분이 있으면: `adventure.pending: ["stats", "story"]`, `generatedBy: null`(이야기가 아직), `statsDecidedBy: null`(능력치가 아직), `inventoryDelta: []`(전리품은 번역이 고른다).
 
+**튜토리얼 첫 기록 (2026-12-07)**: 아직 튜토리얼 `record`를 끝내지 않은 사용자의 내 한 줄(예시 기록 제외)이면 `adventure.loot`가 비지 않는다 — 프로바이더·키워드 엔진이 고른 전리품이 없으면 `done` 칸 하나를 더한다. 번역이 뒤에 채워 전리품을 다시 골라도 같다. 보상 수치는 그대로다(`docs/GAME_SYSTEM.md` 16절).
+
 ### `GET /adventures/:id/wait?pending=stats,story&timeoutMs=20000`
 인증: 필요. 타인 소유면 404. 긴 기다림(long-poll): `pending`에 적은 부분 중 하나라도 끝나면, 또는 `timeoutMs`(0~30000, 기본 20000)가 지나면 그때의 모험을 준다. 앱이 아직이라고 아는 부분이 이미 끝났으면 바로 준다. 앱은 돌아온 `adventure.pending`이 빌 때까지 다시 부른다.
 

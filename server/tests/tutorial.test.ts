@@ -5,17 +5,24 @@ import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { entries, profiles, themeEntitlements } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
-import { backfillTutorial } from '../src/game/tutorial.js';
+import { backfillTutorial, isFirstTutorialRecord } from '../src/game/tutorial.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import {
   applyTutorialMark,
   EMPTY_TUTORIAL,
+  FIRST_RECORD_LOOT_SLOT,
+  getThemeText,
   isTutorialComplete,
   isTutorialStepOpen,
   mergeTutorial,
+  parsePendingTutorialMarks,
   parseTutorial,
+  pendingTutorialMarksFor,
+  queueTutorialMark,
   STARTER_RECORD_TAG,
+  themedLoot,
   TUTORIAL_STEPS,
+  withFirstRecordLoot,
   type TutorialState,
 } from '../../packages/shared/src/index.js';
 
@@ -223,5 +230,133 @@ describe('튜토리얼이 생기기 전 계정 채우기 (backfillTutorial)', ()
     expect(await tutorialOf(fresh)).toEqual(EMPTY_TUTORIAL);
 
     expect(backfillTutorial(db, T(1))).toEqual({ completed: 0, fresh: 0 });
+  });
+});
+
+describe('앱이 못 보낸 표시는 계정별로 (공용)', () => {
+  it('계정을 적기 전 모양(표시만 있는 배열)은 계정을 모르는 표시로 읽고, 모르는 표시는 버린다', () => {
+    expect(parsePendingTutorialMarks([{ step: 'plan' }, { unlockSeen: true }, { step: 'dance' }])).toEqual([
+      { account: null, mark: { step: 'plan' } },
+      { account: null, mark: { unlockSeen: true } },
+    ]);
+    expect(
+      parsePendingTutorialMarks([
+        { account: 'a', mark: { step: 'plaza' } },
+        { account: '', mark: { step: 'journal' } },
+        { account: 'a', mark: { step: 'dance' } },
+      ]),
+    ).toEqual([
+      { account: 'a', mark: { step: 'plaza' } },
+      { account: null, mark: { step: 'journal' } },
+    ]);
+    expect(parsePendingTutorialMarks({ step: 'plan' })).toEqual([]);
+  });
+
+  it('같은 계정의 같은 표시는 한 번만 쌓고, 다른 계정이 한 같은 표시는 따로 쌓는다', () => {
+    let queue = queueTutorialMark([], 'a', { step: 'plan' });
+    queue = queueTutorialMark(queue, 'a', { step: 'plan' });
+    queue = queueTutorialMark(queue, 'b', { step: 'plan' });
+    expect(queue).toEqual([
+      { account: 'a', mark: { step: 'plan' } },
+      { account: 'b', mark: { step: 'plan' } },
+    ]);
+  });
+
+  it('로그아웃하고 다른 계정으로 들어와도 앞 계정이 한 일은 보내지 않고, 앞 계정이 돌아오면 보낸다', () => {
+    // a로 계획·광장을 하고(서버에 닿지 못함), 로그아웃한 채 일지를 보고(계정 없음), b로 들어와 가방을 열었다
+    let queue = queueTutorialMark([], 'a', { step: 'plan' });
+    queue = queueTutorialMark(queue, 'a', { step: 'plaza' });
+    queue = queueTutorialMark(queue, null, { step: 'journal' });
+    queue = queueTutorialMark(queue, 'b', { step: 'shelf' });
+    expect(pendingTutorialMarksFor(queue, 'b').map((p) => p.mark)).toEqual([{ step: 'journal' }, { step: 'shelf' }]);
+    expect(pendingTutorialMarksFor(queue, 'a').map((p) => p.mark)).toEqual([
+      { step: 'plan' },
+      { step: 'plaza' },
+      { step: 'journal' },
+    ]);
+    // 계정이 아직 없을 때는 계정이 생기기 전에 한 것만 화면에 보인다
+    expect(pendingTutorialMarksFor(queue, null).map((p) => p.mark)).toEqual([{ step: 'journal' }]);
+  });
+});
+
+describe('튜토리얼 첫 기록 전리품', () => {
+  const theme = getThemeText('normal');
+
+  it('빈손이면 노말 작은 승리의 깃발 하나, 떨어진 게 있으면 그대로', () => {
+    expect(FIRST_RECORD_LOOT_SLOT).toBe('done');
+    expect(withFirstRecordLoot([], theme)).toEqual([themedLoot('done', 1, theme)]);
+    expect(withFirstRecordLoot([], theme)[0].name).toBe('작은 승리의 깃발');
+    const workout = [themedLoot('workout', 1, theme)];
+    expect(withFirstRecordLoot(workout, theme)).toBe(workout);
+  });
+
+  it('첫 기록은 record를 아직 안 한 사람의 내 한 줄뿐 — 예시 기록·끝낸 사람·채우기 전 옛 계정은 아니다', () => {
+    const fresh = JSON.stringify(EMPTY_TUTORIAL);
+    const recorded = JSON.stringify(applyTutorialMark(EMPTY_TUTORIAL, { step: 'record' }, T(1)));
+    expect(isFirstTutorialRecord(fresh, [])).toBe(true);
+    expect(isFirstTutorialRecord(fresh, [STARTER_RECORD_TAG])).toBe(false);
+    expect(isFirstTutorialRecord(recorded, [])).toBe(false);
+    expect(isFirstTutorialRecord(JSON.stringify(allSteps()), [])).toBe(false);
+    expect(isFirstTutorialRecord('{}', [])).toBe(false);
+    expect(isFirstTutorialRecord(undefined, [])).toBe(false);
+  });
+
+  const UNMATCHED = '오늘은 그냥 그랬다';
+  const generate = (app: ReturnType<typeof makeApp>['app'], headers: Record<string, string>, body: object) =>
+    app.request('/adventures/generate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ date: '2026-12-07', ...body }),
+    });
+  const lootIds = (adventure: { loot: { id: string }[] }) => adventure.loot.map((l) => l.id);
+
+  it('활동이 안 맞는 첫 한 줄에도 하나 떨어지고, 저장하면 가방에 들어간다. 둘째 한 줄은 키워드 엔진 그대로', async () => {
+    const { db, app } = makeApp();
+    await ensureCatalog(db);
+    const { headers } = await newAccount(app);
+
+    const first = (await (await generate(app, headers, { rawText: UNMATCHED })).json()) as any;
+    expect(lootIds(first.adventure)).toEqual(['done']);
+    expect(first.inventoryDelta).toEqual([{ itemId: 'done', name: '작은 승리의 깃발', quantityAdded: 1 }]);
+    const saved = await app.request(`/adventures/${first.adventure.id}/save`, { method: 'POST', headers });
+    expect(saved.status).toBe(200);
+    const bag = (await (await app.request('/inventory', { headers })).json()) as any;
+    expect(bag.items.map((i: { id: string; quantity: number }) => [i.id, i.quantity])).toEqual([['done', 1]]);
+
+    const second = (await (await generate(app, headers, { rawText: UNMATCHED })).json()) as any;
+    expect(second.adventure.loot).toEqual([]);
+  });
+
+  it('먼저 응답하고 이야기를 뒤에 채우는 길(early)에서도, 이야기가 덮어써도 남는다', async () => {
+    const { db, app } = makeApp();
+    await ensureCatalog(db);
+    const { headers } = await newAccount(app);
+
+    const res = (await (await generate(app, headers, { rawText: UNMATCHED, early: true })).json()) as any;
+    expect(lootIds(res.adventure)).toEqual(['done']);
+    const waited = (await (
+      await app.request(`/adventures/${res.adventure.id}/wait?pending=story,stats&timeoutMs=2000`, { headers })
+    ).json()) as any;
+    expect(waited.adventure.pending ?? []).toEqual([]);
+    expect(lootIds(waited.adventure)).toEqual(['done']);
+  });
+
+  it('활동이 맞는 첫 한 줄은 그 전리품만 — 깃발을 더 얹지 않는다', async () => {
+    const { db, app } = makeApp();
+    await ensureCatalog(db);
+    const { headers } = await newAccount(app);
+    const res = (await (await generate(app, headers, { rawText: '퇴근하고 헬스장 갔어요' })).json()) as any;
+    expect(lootIds(res.adventure)).toEqual(['workout']);
+  });
+
+  it('예시 기록으로 다시 만든 결과에는 보장하지 않는다', async () => {
+    const { db, app } = makeApp();
+    await ensureCatalog(db);
+    const { headers, userId } = await newAccount(app);
+    const starter = db.select().from(entries).where(eq(entries.userId, userId)).all()[0];
+    // 예시 기록의 글을 활동이 안 맞는 한 줄로 바꿔 둔다 — 그래도 첫 기록 보장은 없다
+    db.update(entries).set({ rawText: UNMATCHED }).where(eq(entries.id, starter.id)).run();
+    const res = (await (await generate(app, headers, { entryId: starter.id })).json()) as any;
+    expect(res.adventure.loot).toEqual([]);
   });
 });

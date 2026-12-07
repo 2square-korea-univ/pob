@@ -5,7 +5,7 @@ import { logger } from 'hono/logger';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 
-import type { AdventurePart } from '../../packages/shared/src/index.js';
+import type { AdventurePart, AdventureResult } from '../../packages/shared/src/index.js';
 import {
   classNameFor,
   detectPrivacyWarnings,
@@ -15,6 +15,7 @@ import {
   themedLoot,
   todayIso,
   TUTORIAL_STEPS,
+  withFirstRecordLoot,
 } from '../../packages/shared/src/index.js';
 import { AnonymousAuthProvider, currentUserId, issueToken, requireUser } from './auth.js';
 import type { DB } from './db/index.js';
@@ -39,7 +40,7 @@ import {
 import { lootTagsFor, lootToJson, statDeltasToJson, statTagsFor } from './game/store.js';
 import { applyAdventureRewards } from './game/rewards.js';
 import { createStarterData } from './game/starter.js';
-import { recordTutorialMark } from './game/tutorial.js';
+import { isFirstTutorialRecord, recordTutorialMark } from './game/tutorial.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
 import { MockAdventureProvider } from './llm/mockProvider.js';
@@ -436,6 +437,11 @@ export function createApp({
     // 기록은 지금 테마로 쓴다 — 서버 프로필이 정본이다 (요청 본문으로 받지 않는다)
     const themeId = storedThemeId(profile?.themeId ?? 'normal');
     const theme = getThemeText(themeId);
+    // 튜토리얼 첫 기록이면 전리품이 꼭 하나 떨어진다 (다음 단계가 줍기). record를 적기 전에 정해 두고,
+    // 늦게 오는 이야기(early)의 전리품에도 같게 쓴다
+    const firstRecord = isFirstTutorialRecord(profile?.tutorialJson, JSON.parse(entryRow.activityTagsJson));
+    const withLoot = (result: AdventureResult): AdventureResult =>
+      firstRecord ? { ...result, loot: withFirstRecordLoot(result.loot, theme) } : result;
     const generationInput: AdventureGenerationInput = {
       rawText: entryRow.rawText,
       moodTags: JSON.parse(entryRow.moodTagsJson),
@@ -458,7 +464,7 @@ export function createApp({
       const base = await keywordEngine.generate(generationInput);
       const adventureId = crypto.randomUUID();
       const toResult = (output: typeof base) =>
-        outputToAdventureResult({ output, theme, id: adventureId, entryId: entryRow.id, date: entryRow.date });
+        withLoot(outputToAdventureResult({ output, theme, id: adventureId, entryId: entryRow.id, date: entryRow.date }));
       const draft = toResult(base);
       const now = new Date().toISOString();
       await db.insert(adventures).values({
@@ -527,13 +533,15 @@ export function createApp({
     // 4) 검증된 출력 → 도메인 타입 → 저장 (아직 미저장 상태: isSaved=false)
     //    결정기가 정하지 못했으면 프로바이더의 statDeltas를 쓴다 (mock·openai면 키워드 엔진 값)
     const adventureId = crypto.randomUUID();
-    const adventure = outputToAdventureResult({
-      output: { ...output, statDeltas: statDecision.statDeltas ?? output.statDeltas },
-      theme,
-      id: adventureId,
-      entryId: entryRow.id,
-      date: entryRow.date,
-    });
+    const adventure = withLoot(
+      outputToAdventureResult({
+        output: { ...output, statDeltas: statDecision.statDeltas ?? output.statDeltas },
+        theme,
+        id: adventureId,
+        entryId: entryRow.id,
+        date: entryRow.date,
+      }),
+    );
     adventure.privacyWarnings = privacyWarnings;
 
     const now = new Date().toISOString();

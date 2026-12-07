@@ -31,6 +31,16 @@ export const NEW_ACCOUNT_TUTORIAL_JSON = JSON.stringify(EMPTY_TUTORIAL);
 /** 튜토리얼이 생기기 전 계정의 tutorial_json (열 기본값) — backfillTutorial이 채운다 */
 const LEGACY_TUTORIAL_JSON = '{}';
 
+/**
+ * 이 기록이 튜토리얼 첫 기록인지 — 내 한 줄(예시 기록이 아님)이고 아직 record를 끝내지 않았다.
+ * 그렇다면 전리품이 꼭 하나 떨어진다(withFirstRecordLoot). 기록 결과를 저장하며 record를 적기 전에 묻는다.
+ * 채우기 전 옛 계정('{}')은 첫 기록으로 치지 않는다 — 서버가 시작할 때 backfillTutorial이 먼저 정한다.
+ */
+export function isFirstTutorialRecord(tutorialJson: string | undefined, activityTags: readonly string[]): boolean {
+  if (!tutorialJson || tutorialJson === LEGACY_TUTORIAL_JSON || activityTags.includes(STARTER_RECORD_TAG)) return false;
+  return !parseTutorial(JSON.parse(tutorialJson)).steps.record;
+}
+
 function grantTutorialThemes(tx: Tx, userId: string, at: string) {
   for (const themeId of TUTORIAL_THEME_IDS) {
     tx.insert(themeEntitlements)

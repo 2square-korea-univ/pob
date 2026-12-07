@@ -2,16 +2,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState as RNAppState } from 'react-native';
 
-import { api, ApiError } from '@/api/client';
+import { api, ApiError, loadStoredAccount } from '@/api/client';
 import { useAppState } from '@/state/AppState';
 import {
   applyTutorialMark,
   EMPTY_TUTORIAL,
   isTutorialComplete,
-  isTutorialStep,
   isTutorialStepOpen,
   mergeTutorial,
+  parsePendingTutorialMarks,
   parseTutorial,
+  pendingTutorialMarksFor,
+  queueTutorialMark,
+  type PendingTutorialMark,
   type TutorialMark,
   type TutorialState,
   type TutorialStep,
@@ -23,6 +26,8 @@ import {
  * 진행의 정본은 서버 프로필(profile.tutorial)이다. 앱이 판정한 단계는 이 기기에서 바로 끝낸 것으로 보이고,
  * POST /me/tutorial로 보낸다. 못 보낸 것은 기기에 쌓아 두었다가(OUTBOX_KEY) 서버에 다시 닿을 때 보낸다:
  * 단계를 하나 더 끝낼 때, 프로필을 새로 받을 때, 앱이 다시 앞으로 올 때, 다음 실행 때.
+ * 쌓아 둔 표시에는 그때의 계정을 적고, 그 계정으로 로그인해 있을 때만 보낸다(PendingTutorialMark) —
+ * 로그아웃하거나 다른 계정으로 바꿔도 앞 계정이 한 일이 새 계정으로 가지 않는다. 화면의 진행도 계정이 바뀌면 새 계정 것만 남긴다.
  * "나중에"로 접은 것은 이 기기의 설정이다.
  */
 
@@ -50,41 +55,51 @@ interface Tutorial {
 
 const TutorialContext = createContext<Tutorial | null>(null);
 
-function parseOutbox(raw: string | null): TutorialMark[] {
+function parseOutbox(raw: string | null): PendingTutorialMark[] {
   try {
-    const list: unknown = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(list)) return [];
-    return list.flatMap((m): TutorialMark[] => {
-      if (m?.unlockSeen === true) return [{ unlockSeen: true }];
-      return isTutorialStep(m?.step) ? [{ step: m.step }] : [];
-    });
+    return parsePendingTutorialMarks(raw ? JSON.parse(raw) : []);
   } catch {
     return [];
   }
 }
 
-const sameMark = (a: TutorialMark, b: TutorialMark) =>
-  'step' in a ? 'step' in b && a.step === b.step : 'unlockSeen' in b;
+/** 쌓아 둔 표시를 진행에 얹는다 (화면에 바로 보이게) */
+const applyPending = (state: TutorialState, pending: readonly PendingTutorialMark[], at: string) =>
+  pending.reduce((s, p) => applyTutorialMark(s, p.mark, at), state);
 
-/** Provider가 다시 올라와도(웹 뒤로 가기, AppState의 세션 스냅숏과 같은 까닭) 이번 실행에서 안 것을 잃지 않게 */
-let remembered: TutorialState = EMPTY_TUTORIAL;
+/**
+ * Provider가 다시 올라와도(웹 뒤로 가기, AppState의 세션 스냅숏과 같은 까닭) 이번 실행에서 안 것을 잃지 않게.
+ * account는 그 진행이 어느 계정 것인지 (아직 모르면 null)
+ */
+let remembered: { account: string | null; state: TutorialState } = { account: null, state: EMPTY_TUTORIAL };
 
 export function TutorialProvider({ children }: { children: React.ReactNode }) {
   const { profile, mode } = useAppState();
-  /** 이 기기에서 한 것과 서버가 POST에 돌려준 값 */
-  const [local, setLocal] = useState<TutorialState>(remembered);
+  /** 이 기기에서 한 것과 서버가 POST에 돌려준 값 — owner 계정의 것 */
+  const [local, setLocal] = useState<TutorialState>(remembered.state);
+  /** local이 어느 계정 것인지. 서버에 닿은 프로필로 정하고, 아직 모르면 null (처음 닿는 계정이 이어받는다) */
+  const owner = useRef<string | null>(remembered.account);
   const [folded, setFolded] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const outbox = useRef<TutorialMark[]>([]);
+  const outbox = useRef<PendingTutorialMark[]>([]);
   const sending = useRef(false);
 
   // 옛 서버는 profile.tutorial을 보내지 않는다 — 경계에서 한 번 읽는다
   const server = useMemo(() => parseTutorial(profile.tutorial), [profile.tutorial]);
   const state = useMemo(() => mergeTutorial(server, local), [server, local]);
   const completed = isTutorialComplete(state);
+  // 서버에 닿은 프로필이 다른 계정이면, 앞 계정이 이 기기에서 한 것을 화면에서 내린다 (그 계정 대기열은 그대로 둔다)
+  const account = mode === 'online' ? profile.id : null;
   useEffect(() => {
-    remembered = state;
-  }, [state]);
+    if (!account || owner.current === account) return;
+    if (owner.current !== null) {
+      setLocal(applyPending(EMPTY_TUTORIAL, pendingTutorialMarksFor(outbox.current, account), new Date().toISOString()));
+    }
+    owner.current = account;
+  }, [account]);
+  useEffect(() => {
+    remembered = { account: owner.current, state: local };
+  }, [local, account]);
 
   const saveOutbox = useCallback(() => {
     AsyncStorage.setItem(OUTBOX_KEY, JSON.stringify(outbox.current)).catch(() => {});
@@ -94,16 +109,22 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
     if (sending.current || outbox.current.length === 0) return;
     sending.current = true;
     try {
-      while (outbox.current.length > 0) {
-        const mark = outbox.current[0];
+      for (;;) {
+        // 지금 토큰의 계정 것(과 계정이 생기기 전에 한 것)만 보낸다. 보내는 사이 계정이 바뀌면 다음 기회에 그 계정 것을
+        const signedIn = await loadStoredAccount();
+        if (!signedIn) return;
+        const next = pendingTutorialMarksFor(outbox.current, signedIn)[0];
+        if (!next) return;
         try {
-          const res = await api.tutorial(mark);
-          setLocal((prev) => mergeTutorial(prev, res.tutorial));
+          const res = await api.tutorial(next.mark);
+          if (owner.current === null || owner.current === signedIn) {
+            setLocal((prev) => mergeTutorial(prev, res.tutorial));
+          }
         } catch (error) {
           // 서버가 받지 않는 표시(옛 서버 등)는 버리고, 닿지 못했으면 다음 기회에
           if (!(error instanceof ApiError && error.status === 400)) return;
         }
-        outbox.current = outbox.current.slice(1);
+        outbox.current = outbox.current.filter((p) => p !== next);
         saveOutbox();
       }
     } finally {
@@ -115,15 +136,18 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [rawOutbox, rawFolded] = await Promise.all([
+      const [rawOutbox, rawFolded, storedAccount] = await Promise.all([
         AsyncStorage.getItem(OUTBOX_KEY).catch(() => null),
         AsyncStorage.getItem(FOLDED_KEY).catch(() => null),
+        loadStoredAccount().catch(() => null),
       ]);
       if (cancelled) return;
       const stored = parseOutbox(rawOutbox);
-      outbox.current = [...stored, ...outbox.current.filter((m) => !stored.some((s) => sameMark(s, m)))];
-      const at = new Date().toISOString();
-      setLocal((prev) => stored.reduce((s, mark) => applyTutorialMark(s, mark, at), prev));
+      outbox.current = outbox.current.reduce((q, p) => queueTutorialMark(q, p.account, p.mark), stored);
+      // 화면에는 이 기기의 지금 계정이 쌓아 둔 것만 (다른 계정 것은 그 계정이 돌아올 때까지 그대로 둔다)
+      if (owner.current === null) owner.current = storedAccount;
+      const mine = pendingTutorialMarksFor(stored, owner.current);
+      setLocal((prev) => applyPending(prev, mine, new Date().toISOString()));
       setFolded(rawFolded === '1');
       setLoaded(true);
     })();
@@ -146,11 +170,14 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
   const mark = useCallback(
     (next: TutorialMark) => {
       setLocal((prev) => applyTutorialMark(prev, next, new Date().toISOString()));
-      if (!outbox.current.some((m) => sameMark(m, next))) {
-        outbox.current = [...outbox.current, next];
-        saveOutbox();
-      }
-      void flush();
+      // 표시에는 지금 토큰의 계정을 적는다 (아직 계정이 없으면 null — 처음 닿는 계정이 받는다)
+      void loadStoredAccount()
+        .catch(() => null)
+        .then((signedIn) => {
+          outbox.current = queueTutorialMark(outbox.current, signedIn, next);
+          saveOutbox();
+          void flush();
+        });
     },
     [flush, saveOutbox],
   );

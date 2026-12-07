@@ -17,11 +17,13 @@ import type { TutorialMark, TutorialState } from '../../packages/shared/src';
  * 하루던전 API 클라이언트.
  * - 베이스 URL은 EXPO_PUBLIC_API_BASE_URL (비밀키는 여기에 절대 넣지 않는다 — LLM 키는 서버 전용)
  * - 익명 토큰은 AsyncStorage에 보관해 앱 재시작 후에도 같은 모험가로 이어진다.
+ *   그 토큰의 계정(서버 사용자 id)도 함께 적어 둔다 — 기기에 쌓아 둔 일을 그 계정으로만 보내려고(튜토리얼 대기열).
  * - 서버가 죽어 있으면 호출부(AppState)가 오프라인 목 모드로 폴백한다.
  */
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8787';
 const TOKEN_KEY = 'haru.auth.token';
+const ACCOUNT_KEY = 'haru.auth.account';
 const REQUEST_TIMEOUT_MS = 8000;
 // 모험 생성은 실제 LLM(local/claude)이 수십 초 걸릴 수 있다 — 서버 측 LLM 타임아웃(최대 120초)
 // 이후 mock 폴백 응답까지 기다릴 수 있도록 일반 요청보다 훨씬 길게 잡는다.
@@ -43,6 +45,7 @@ export class ApiError extends Error {
 }
 
 let cachedToken: string | null = null;
+let cachedAccount: string | null = null;
 let sessionInFlight: Promise<UserProfile> | null = null;
 
 export async function loadStoredToken(): Promise<string | null> {
@@ -51,14 +54,35 @@ export async function loadStoredToken(): Promise<string | null> {
   return cachedToken;
 }
 
-async function storeToken(token: string) {
-  cachedToken = token;
-  await AsyncStorage.setItem(TOKEN_KEY, token);
+/**
+ * 지금 토큰의 계정(서버 사용자 id). 아직 계정이 없거나(처음부터 서버에 닿지 못함),
+ * 계정을 적기 전 앱이 남긴 토큰이라 서버에 다시 닿기 전까지 모르면 null.
+ */
+export async function loadStoredAccount(): Promise<string | null> {
+  if (cachedAccount) return cachedAccount;
+  cachedAccount = await AsyncStorage.getItem(ACCOUNT_KEY);
+  return cachedAccount;
 }
 
+async function storeAccount(account: string) {
+  cachedAccount = account;
+  await AsyncStorage.setItem(ACCOUNT_KEY, account);
+}
+
+async function storeToken(token: string, account: string) {
+  cachedToken = token;
+  cachedAccount = account;
+  await AsyncStorage.multiSet([
+    [TOKEN_KEY, token],
+    [ACCOUNT_KEY, account],
+  ]);
+}
+
+/** 로그아웃·세션 유실 — 토큰과 그 계정을 함께 잊는다 */
 export async function clearToken() {
   cachedToken = null;
-  await AsyncStorage.removeItem(TOKEN_KEY);
+  cachedAccount = null;
+  await AsyncStorage.multiRemove([TOKEN_KEY, ACCOUNT_KEY]);
 }
 
 async function request<T>(
@@ -153,6 +177,8 @@ export const api = {
         if (token) {
           try {
             const me = await request<{ profile: UserProfile }>('/me');
+            // 계정을 적기 전 앱이 남긴 토큰이면 여기서 채운다
+            if (cachedAccount !== me.profile.id) await storeAccount(me.profile.id);
             return me.profile;
           } catch (error) {
             if (error instanceof ApiError && error.status === 401) {
@@ -167,7 +193,7 @@ export const api = {
           body: { deviceName },
           auth: false,
         });
-        await storeToken(created.token);
+        await storeToken(created.token, created.profile.id);
         return created.profile;
       })().finally(() => {
         sessionInFlight = null;
