@@ -1,12 +1,14 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
 import { Page } from '@/components/common/Page';
 import { Hero, MoodTag, SCENE_WALKER_BOTTOM, SceneStatusBar, useHeroScene } from '@/components/hero';
+import { QuestPill } from '@/components/quest/QuestPill';
+import { QuestSheet } from '@/components/quest/QuestSheet';
 import { SayLine, SAY_LINE_HEIGHT } from '@/components/today/SayLine';
 import { StatsFold } from '@/components/today/StatsFold';
 import { TodayTop } from '@/components/today/TodayTop';
@@ -18,6 +20,7 @@ import { WardrobeSheet } from '@/components/wardrobe/WardrobeSheet';
 import { formatDayLong } from '@/components/sheet/recordText';
 import { computeHeroMood, moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
+import { useQuests } from '@/state/Quests';
 import { useTutorial } from '@/state/Tutorial';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -66,6 +69,16 @@ export default function TodayScreen() {
     wardrobe.seeUnlock();
   };
   const progress = profile.nextLevelXp > 0 ? profile.xp / profile.nextLevelXp : 0;
+  // 퀘스트: 윤슬 곁 작은 알약 하나 (오늘은 글을 줄인다). 오늘 탭이 앞으로 올 때마다 판을 새로 받는다
+  const quests = useQuests();
+  const refreshQuests = quests.refresh;
+  useFocusEffect(
+    useCallback(() => {
+      void refreshQuests();
+    }, [refreshQuests]),
+  );
+  const [questsOpen, setQuestsOpen] = useState(false);
+  const showQuests = quests.ready && quests.quests.length > 0 && !waiting && !sentEntryId;
 
   // 살아 있는 장면: 윤슬 무대가 화면 위쪽을 장면으로 채운다. 날짜·레벨은 장면 위에 뜬다
   const paddingTop = Math.max(insets.top, fSpace.sm);
@@ -136,6 +149,11 @@ export default function TodayScreen() {
                 say={unlock ? UNLOCK_SAY : say}
                 scene={scene}
               />
+              {showQuests ? (
+                <View style={[styles.quest, scene && { bottom: SCENE_WALKER_BOTTOM }]}>
+                  <QuestPill quests={quests.quests} onPress={() => setQuestsOpen(true)} />
+                </View>
+              ) : null}
               {unlock ? (
                 <Pressable
                   accessibilityRole="button"
@@ -180,6 +198,7 @@ export default function TodayScreen() {
         </View>
       </View>
       <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} intro />
+      <QuestSheet visible={questsOpen} onClose={() => setQuestsOpen(false)} />
       {/* 밤 장면은 맨 위가 어두워서 상태 막대 글자를 밝게 */}
       {scene ? <SceneStatusBar /> : null}
     </KeyboardAvoidingView>
@@ -218,6 +237,12 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     right: fSpace.md,
     bottom: fSpace.lg,
     padding: fSpace['2xs'],
+  },
+  // 윤슬 왼쪽 발밑 줄 (옷장 자리의 맞은편) — 가장 넓은 모습의 발끝과 겹치지 않는다
+  quest: {
+    position: 'absolute',
+    left: fSpace.md,
+    bottom: fSpace.lg,
   },
   wardrobePressed: {
     transform: [{ translateY: 2 }],

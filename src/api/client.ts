@@ -12,7 +12,7 @@ import {
   UserProfile,
   WorldArea,
 } from '@/types';
-import type { TutorialMark, TutorialState } from '../../packages/shared/src';
+import type { QuestBoard, QuestBonus, TutorialMark, TutorialState } from '../../packages/shared/src';
 
 /**
  * 하루던전 API 클라이언트.
@@ -125,8 +125,11 @@ async function request<T>(
 // ── 응답 타입 (서버 계약 — docs/API_SPEC.md) ───────────────────
 
 export interface ProfileDelta {
+  /** 들어간 경험치 (기록 + 퀘스트 보너스) */
   xpGained: number;
   currencyGained: number;
+  /** 이 기록이 달성한 퀘스트 보너스 (저장·공유 응답에만) */
+  questBonus?: QuestBonus;
   leveledUp?: boolean;
   level?: number;
   newTitle?: string | null;
@@ -280,6 +283,21 @@ export const api = {
   /** 튜토리얼 단계 하나(또는 옷장 연출을 봄)를 적는다. 여러 번 보내도 같다 */
   tutorial(mark: TutorialMark) {
     return request<{ tutorial: TutorialState }>('/me/tutorial', { method: 'POST', body: mark });
+  },
+
+  /** 퀘스트 판 — 부를 때 서버가 채운다 (튜토리얼 전이면 locked: 'tutorial') */
+  quests() {
+    return request<QuestBoard>('/me/quests');
+  },
+
+  /** 다른 걸로 (하루에 한 번). 오늘 이미 바꿨으면 409 swap_used */
+  swapQuest(id: string) {
+    return request<QuestBoard>(`/me/quests/${encodeURIComponent(id)}/swap`, { method: 'POST' });
+  },
+
+  /** 숨기기 — 그 자리는 내일 채워진다 */
+  hideQuest(id: string) {
+    return request<QuestBoard>(`/me/quests/${encodeURIComponent(id)}/hide`, { method: 'POST' });
   },
 
   inventory() {

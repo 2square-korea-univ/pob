@@ -9,6 +9,8 @@ import { LootShelf } from '@/components/bag/LootShelf';
 import { Ornament } from '@/components/common/Ornament';
 import { Page } from '@/components/common/Page';
 import { Hero, MoodTag, SceneStatusBar, useHeroScene } from '@/components/hero';
+import { QuestNowCard } from '@/components/quest/QuestNowCard';
+import { QuestSheet } from '@/components/quest/QuestSheet';
 import { LevelCard } from '@/components/sheet/LevelCard';
 import { MoodRulesSheet } from '@/components/sheet/MoodRulesSheet';
 import { moodTrail } from '@/components/sheet/recordText';
@@ -22,6 +24,7 @@ import { WardrobeSheet } from '@/components/wardrobe/WardrobeSheet';
 import { SKILLS } from '@/data/fMock';
 import { moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
+import { useQuests } from '@/state/Quests';
 import { useTutorial } from '@/state/Tutorial';
 import { FirstDayLine } from '@/components/tutorial/FirstDayCard';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
@@ -70,12 +73,16 @@ export default function CharacterScreen() {
   const [bagOpen, setBagOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const wardrobe = useWardrobeGate();
+  const quests = useQuests();
+  const refreshQuests = quests.refresh;
+  const [questsOpen, setQuestsOpen] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       void refreshCharacter();
       void refreshInventory();
-    }, [refreshCharacter, refreshInventory]),
+      void refreshQuests();
+    }, [refreshCharacter, refreshInventory, refreshQuests]),
   );
 
   const today = todayIso();
@@ -163,6 +170,10 @@ export default function CharacterScreen() {
           }}
         />
 
+        {quests.ready && quests.quests.length > 0 ? (
+          <QuestNowCard quests={quests.quests} onOpen={() => setQuestsOpen(true)} />
+        ) : null}
+
         <WhyCard mood={mood} steps={trail} onMore={() => setRulesOpen(true)} />
 
         <LevelCard
@@ -191,6 +202,7 @@ export default function CharacterScreen() {
 
       <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
       <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
+      <QuestSheet visible={questsOpen} onClose={() => setQuestsOpen(false)} />
       <BagSheet
         visible={bagOpen}
         onClose={() => {

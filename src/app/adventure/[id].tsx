@@ -13,6 +13,7 @@ import { GrowingLevelPill } from '@/components/result/GrowingLevelPill';
 import { dropsFor, dropsLandMs, LootDrop } from '@/components/result/LootDrop';
 import { MoodShift } from '@/components/result/MoodShift';
 import { PrivacyNote } from '@/components/result/PrivacyNote';
+import { QuestChips } from '@/components/quest/QuestChips';
 import { SentLine } from '@/components/result/SentLine';
 import { SkillBasis } from '@/components/result/SkillBasis';
 import { skillForLine } from '@/components/result/skillMock';
@@ -26,7 +27,7 @@ import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { RecordTheme, useAppTheme, useRecordTheme } from '@/theme/ThemeContext';
-import { adventureBadge, titleKeyOf } from '../../../packages/shared/src';
+import { adventureBadge, questBonusOf, titleKeyOf } from '../../../packages/shared/src';
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
@@ -232,9 +233,11 @@ export default function AdventureResultScreen() {
   };
 
   const xpBefore = profile.nextLevelXp > 0 ? profile.xp / profile.nextLevelXp : 0;
+  // 이 기록이 달성한 퀘스트 보너스도 저장할 때 같이 들어간다
+  const questBonus = questBonusOf(adventure.quests);
   const xpAfter =
     profile.nextLevelXp > 0
-      ? Math.min(1, (profile.xp + (isPending ? adventure.xpGained : 0)) / profile.nextLevelXp)
+      ? Math.min(1, (profile.xp + (isPending ? adventure.xpGained + questBonus.xp : 0)) / profile.nextLevelXp)
       : 0;
 
   const skill = skillForLine(sentText);
@@ -392,6 +395,13 @@ export default function AdventureResultScreen() {
                       </Rise>
                     ))}
                   </View>
+
+                  {/* 이 기록이 움직인 퀘스트 — 달성(강조색)이나 진행. 얻은 것 칩 바로 뒤에 */}
+                  {adventure.quests?.length ? (
+                    <Rise delay={delay + gains.length * AFTER.gainStep} run={scene.run}>
+                      <QuestChips touches={adventure.quests} />
+                    </Rise>
+                  ) : null}
 
                   <Rise delay={delay + AFTER.small - AFTER.gains} run={scene.run}>
                     <Pressable
