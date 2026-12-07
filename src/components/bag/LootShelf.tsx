@@ -8,7 +8,8 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { LootItem } from '@/types';
-import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 import { josa, lootInTheme } from '../../../packages/shared/src';
 
@@ -18,6 +19,7 @@ import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from './LootIcon';
 const COIN = 32;
 
 export function CurrencyRow({ stardust, memoryStones }: { stardust: number; memoryStones: number }) {
+  const styles = useFStyles(makeStyles);
   const { currency } = useTheme().text.words;
   return (
     <View
@@ -50,6 +52,8 @@ export function LootShelf({
   memoryStones: number;
   onOpen: () => void;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const { text } = useTheme();
   const w = text.words;
   const fresh = items.filter((i) => freshIds.includes(i.id)).length;
@@ -92,7 +96,7 @@ export function LootShelf({
 // 선반 판자 (시안 opt-a-shelf: 칸 아래 얇은 판)
 const BOARD_H = 8;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   card: {
     padding: fSpace.md,
     gap: fSpace.sm,

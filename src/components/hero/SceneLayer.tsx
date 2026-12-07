@@ -12,7 +12,7 @@ import {
   type ScenePlace,
   type SceneTime,
 } from '../../../packages/shared/src';
-import { fColors } from '@/theme/f';
+import { useF } from '@/theme/surface';
 import type { ThemeLook } from '@/theme/packs';
 import { sceneArtSource } from '@/theme/sceneArt';
 
@@ -21,8 +21,9 @@ import { sceneArtSource } from '@/theme/sceneArt';
  * 위로는 화면 맨 위(reachTop)까지 덮고, 아래로는 무대 끝(bottom)에서 종이색이 된다.
  *
  * 층 (아래부터): 그림 → 주운 전리품 → 때 빛(아침·저녁) → 아래 흐림.
- * 아래 흐림은 그림 맨 아래 색(낮은 scene.json fade, 밤은 fadeNight)으로 부드럽게 간 뒤, 마지막 띠에서
- * 픽셀 점으로 종이색이 된다 — 어두운 밤 그림이 밝은 종이로 바로 흐려지면 가운데가 회색 띠가 되어서다.
+ * 아래 흐림은 그림 맨 아래 색(낮은 테마 바탕 page — 꾸러미가 없으면 scene.json fade, 밤은 fadeNight)으로
+ * 부드럽게 간 뒤, 마지막 띠에서 픽셀 점으로 바탕색(page)이 된다 — 어두운 밤 그림이 밝은 종이로 바로 흐려지면 가운데가 회색 띠가 되어서다.
+ * 기기 다크 모드의 낮(밤 바탕 위 낮 그림)에는 그림을 눌러 어둡게 하고 곧장 바탕색으로 흐린다.
  */
 
 export interface SceneLayerProps {
@@ -54,7 +55,7 @@ const PROP_BOX = 64;
  * 아침은 해 뜨는 금빛이 위에서 옅게 번지고, 저녁은 노을이 위를 붉게, 아래를 보랏빛으로 눌러
  * 세 때가 한눈에 갈리게 한다.
  */
-const TIME_LIGHT: Partial<Record<SceneTime, { colors: [string, string, ...string[]]; locations: [number, number, ...number[]] }>> = {
+export const TIME_LIGHT: Partial<Record<SceneTime, { colors: [string, string, ...string[]]; locations: [number, number, ...number[]] }>> = {
   morning: {
     colors: ['rgba(255, 190, 92, 0.42)', 'rgba(255, 210, 130, 0.24)', 'rgba(255, 232, 186, 0.1)'],
     locations: [0, 0.45, 1],
@@ -64,6 +65,9 @@ const TIME_LIGHT: Partial<Record<SceneTime, { colors: [string, string, ...string
     locations: [0, 0.55, 1],
   },
 };
+
+/** 기기 다크 모드의 낮: 낮 그림을 이만큼 눌러 밤 바탕과 잇는다 */
+export const SCENE_DIM = 'rgba(8, 10, 18, 0.3)';
 
 /** 밤에 윤슬·전리품에 아주 옅게 덧입히는 푸른 빛 (그림 모양 그대로 칠한 겹을 이만큼만 비친다) */
 export const NIGHT_SHADE = { color: '#1c2550', opacity: 0.18 } as const;
@@ -77,6 +81,7 @@ const BAYER = [
 ];
 
 export function SceneLayer({ look, place, time, width, footY, reachTop, bottom, loot }: SceneLayerProps) {
+  const { fColors, dimScene, surface } = useF();
   const scenes = look.scenes;
   const light = sceneLightOf(time);
   // 풀어 둔 그림을 한 번 잡으면 같은 장면인 동안 그대로 쓴다 (다른 테마를 풀다 밀려나도 다시 읽지 않게)
@@ -89,7 +94,9 @@ export function SceneLayer({ look, place, time, width, footY, reachTop, bottom, 
   const artLeft = (width - artW) / 2;
   const top = footY - SCENE_FOOT_LINE * height;
   const boxH = bottom - top;
-  const end = light === 'night' ? info.fadeNight : info.fade;
+  // 낮은 테마 바탕(page)으로 끝낸다 — scene.json fade는 바탕 꾸러미가 없는 테마의 값이다.
+  // 밤은 그림 맨 아래 색(fadeNight)을 거쳐 점 띠로 page가 된다
+  const end = dimScene || (light === 'day' && surface) ? fColors.paper : light === 'night' ? info.fadeNight : info.fade;
   const fadeFrom = footY + FADE_FROM_FOOT - top;
   const ditherFrom = Math.max(fadeFrom, boxH - DITHER_BAND);
   const tint = TIME_LIGHT[time];
@@ -140,6 +147,7 @@ export function SceneLayer({ look, place, time, width, footY, reachTop, bottom, 
           style={StyleSheet.absoluteFill}
         />
       ) : null}
+      {dimScene ? <View style={[StyleSheet.absoluteFill, { backgroundColor: SCENE_DIM }]} /> : null}
       <LinearGradient
         colors={[`${end}00`, `${end}b3`, end]}
         locations={[0, 0.55, 1]}

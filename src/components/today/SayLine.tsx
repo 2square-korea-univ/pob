@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { fColors, fFonts, fRadius, fSpace } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { LineIcon } from '@/components/f/LineIcon';
 
@@ -20,6 +21,8 @@ interface SayLineProps {
  * 비어 있으면 마이크, 한 글자라도 쓰면 같은 자리가 보내기 화살표로 바뀐다. 키보드의 '보내기'로도 보낸다.
  */
 export function SayLine({ onSend, onMic, busy }: SayLineProps) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
   const line = text.trim();
@@ -60,9 +63,9 @@ export function SayLine({ onSend, onMic, busy }: SayLineProps) {
         style={({ pressed }) => [styles.round, pressed && styles.roundPressed]}
       >
         {busy ? (
-          <ActivityIndicator color={fColors.card} />
+          <ActivityIndicator color={fColors.onSolid} />
         ) : (
-          <LineIcon name={line ? 'send' : 'mic'} size={24} color={fColors.card} />
+          <LineIcon name={line ? 'send' : 'mic'} size={24} color={fColors.onSolid} />
         )}
       </Pressable>
     </View>
@@ -74,7 +77,7 @@ const LINE_H = 52;
 /** 포커스 고리: 절대 위치는 테두리 안쪽에서 잰다 — 테두리 1 + 띄움 2 + 고리 2 */
 const RING_GAP = 5;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -119,7 +122,7 @@ const styles = StyleSheet.create({
     borderRadius: LINE_H / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: fColors.ink,
+    backgroundColor: fColors.solid,
   },
   roundPressed: {
     backgroundColor: fColors.ink2,

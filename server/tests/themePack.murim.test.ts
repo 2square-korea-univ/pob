@@ -56,8 +56,8 @@ describe('하루강호 그림 경로', () => {
   it('앱 묶음(ThemeLook)이 부르는 그림이 다 있다', () => {
     const source = readFileSync(join(ROOT, 'src/theme/packs/murim.ts'), 'utf8');
     const paths = [...source.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]);
-    // 윤슬 6 + 전리품 10 + 재화 2 + 무대 원판 1 + 장면 4장·scene.json 1
-    expect(paths.length).toBe(6 + 10 + 2 + 1 + 5);
+    // 윤슬 6 + 전리품 10 + 재화 2 + 무대 원판 1 + 장면 4장·scene.json 1 + 바탕 surface.json·무늬 2·장식 1
+    expect(paths.length).toBe(6 + 10 + 2 + 1 + 5 + 4);
     const missing = paths.filter((p) => {
       const abs = resolve(ROOT, 'src/theme/packs', p);
       const scaled = [abs.replace(/\.(png|webp)$/, '@2x.$1'), abs.replace(/\.(png|webp)$/, '@3x.$1')];

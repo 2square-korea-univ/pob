@@ -1,6 +1,6 @@
 import type { SceneInfo } from '../../../packages/shared/src';
 import { LOOT_FOOT_CELLS } from './lootFeet';
-import type { ThemeLook } from './types';
+import { surfaceFrom, type SurfaceFile, type ThemeLook } from './types';
 
 /**
  * 노말 테마 그림 (시안 F). 글은 packages/shared/src/themes/normal.ts.
@@ -47,4 +47,11 @@ export const NORMAL_LOOK: ThemeLook = {
     },
     info: require('../../../assets/themes/normal/scenes/scene.json') as SceneInfo,
   },
+  surface: surfaceFrom(require('../../../assets/themes/normal/surface/surface.json') as SurfaceFile, {
+    tile: {
+      day: require('../../../assets/themes/normal/surface/tile-day.png'),
+      night: require('../../../assets/themes/normal/surface/tile-night.png'),
+    },
+    ornament: require('../../../assets/themes/normal/surface/ornament.png'),
+  }),
 };

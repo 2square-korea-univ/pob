@@ -21,7 +21,7 @@ import { PixelSprite } from '@/components/hero';
 import { objectParticle } from '@/components/bag/bagData';
 import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from '@/components/bag/LootIcon';
 import type { LootItem } from '@/types';
-import { fColors } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { lootInTheme, type ThemeText } from '../../../packages/shared/src';
 
 // 반짝이 (sprites.ts의 spark와 같은 모양, 3×3)
@@ -89,6 +89,7 @@ export function LootDrop({
   floorY: number;
   onPick: (line: string) => void;
 }) {
+  const styles = useFStyles(makeStyles);
   return (
     <View style={[styles.layer, { top: floorY - ITEM }]}>
       {drops.map((d, i) => (
@@ -111,6 +112,8 @@ function DropItem({
   run: boolean;
   onPick: (line: string) => void;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const [picked, setPicked] = useState(false);
   const [gone, setGone] = useState(false);
   const flyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -198,7 +201,7 @@ function DropItem({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
   layer: {
     position: 'absolute',
     left: '50%',

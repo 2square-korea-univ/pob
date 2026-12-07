@@ -6,7 +6,8 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
 import { PLAZA_KINDS, PLAZA_KIND_LABEL } from '@/data/plazaMock';
-import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { fRadius, fSpace } from '@/theme/f';
+import { useFStyles, type FLook } from '@/theme/surface';
 
 import type { PlazaFilter } from './usePlazaFeed';
 
@@ -25,6 +26,7 @@ export function KindChips({
   counts: Record<PlazaFilter, number> | null;
   onChange: (f: PlazaFilter) => void;
 }) {
+  const styles = useFStyles(makeStyles);
   return (
     <ScrollView
       horizontal
@@ -59,7 +61,7 @@ export function KindChips({
 const CHIP_HIT = { top: 4, bottom: 4, left: 0, right: 0 } as const;
 const CHIP_H = 36;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   // 위아래 4씩 누르는 자리를 더 두고(가로 스크롤 밖은 눌리지 않는다) 그만큼 바깥 여백을 줄여 시안 자리를 지킨다
   row: {
     marginTop: fSpace.sm - fSpace['2xs'],
@@ -84,7 +86,7 @@ const styles = StyleSheet.create({
     backgroundColor: fColors.card,
   },
   chipOn: {
-    backgroundColor: fColors.ink,
+    backgroundColor: fColors.solid,
     borderColor: fColors.ink,
   },
   chipPressed: {
@@ -95,7 +97,7 @@ const styles = StyleSheet.create({
     color: fColors.ink2,
   },
   labelOn: {
-    color: fColors.card,
+    color: fColors.onSolid,
   },
   count: {
     ...fType.figure,
@@ -103,6 +105,6 @@ const styles = StyleSheet.create({
     color: fColors.muted,
   },
   countOn: {
-    color: fColors.accent,
+    color: fColors.accentOnSolid,
   },
 });

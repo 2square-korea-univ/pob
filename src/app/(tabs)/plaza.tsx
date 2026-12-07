@@ -10,6 +10,8 @@ import {
   View,
 } from 'react-native';
 
+import { Page } from '@/components/common/Page';
+import { SceneStatusBar } from '@/components/hero';
 import { KindChips } from '@/components/plaza/KindChips';
 import { AdCard, GatheringCard, ListingPair, RaceCard } from '@/components/plaza/PlazaCards';
 import { PlazaHeader } from '@/components/plaza/PlazaHeader';
@@ -38,7 +40,8 @@ import {
 import { useAppState } from '@/state/AppState';
 import { useTutorial } from '@/state/Tutorial';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
-import { fColors, fSpace, fType } from '@/theme/f';
+import { fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { todayIso } from '@/utils/date';
 
 /** 화면 위에서 40% 줄을 지나는 카드가 윤슬의 말을 가져간다 (시안 connect.html) */
@@ -67,6 +70,8 @@ function isView(v: unknown): v is PlazaView {
  * 지금은 목업이다(src/data/plazaMock.ts). 개발 때는 `/plaza?view=loading|empty|error`나 제목 길게 누르기로 목록 상태를 본다.
  */
 export default function PlazaScreen() {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const { heroMood, feedPosts, showToast } = useAppState();
   // 튜토리얼: 윤슬이 카드 하나 눌러 보라고 청하고, 광고가 아닌 카드를 누르면 "광장" 단계 끝
   const tutorial = useTutorial();
@@ -176,7 +181,7 @@ export default function PlazaScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <Page>
       <PlazaHeader
         area={area}
         mood={mood}
@@ -234,15 +239,12 @@ export default function PlazaScreen() {
           </>
         ) : null}
       </ScrollView>
-    </View>
+      <SceneStatusBar />
+    </Page>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: fColors.paper,
-  },
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   scroll: {
     flex: 1,
   },

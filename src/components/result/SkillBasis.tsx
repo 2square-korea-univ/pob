@@ -3,7 +3,8 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { LineIcon } from '@/components/f/LineIcon';
 import type { StatDelta } from '@/types';
-import { fColors, fFonts, fRadius, fSpace, fType, statColors } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 
 import type { SkillToday } from './skillMock';
@@ -27,6 +28,8 @@ const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
  * 능력치는 서버의 Jev가 정하지만 그 이름은 화면에 쓰지 않는다. 문구별 밑줄은 Jev가 문구↔능력치를 돌려줄 때.
  */
 export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run }: SkillBasisProps) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const { text } = useTheme(); // 그 기록의 테마 (결과 화면이 RecordTheme으로 감싼다)
   // 피로도는 위 칩에 있다 — 근거 줄은 무엇이 올랐는지만 (시안과 같음)
   const took = deltas.filter((d) => d.key !== 'fatigue');
@@ -43,7 +46,7 @@ export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run 
       {skill ? (
         <View style={styles.skill}>
           <View style={styles.skillRow}>
-            <LineIcon name="route" color={statColors[skill.skill.stat]} />
+            <LineIcon name="route" color={fColors.stats[skill.skill.stat]} />
             <Text style={styles.skillName} numberOfLines={1}>
               {skill.skill.name} 숙련도
               <Text style={[fType.figure, styles.skillLv]}> Lv {skill.skill.level}</Text>
@@ -73,7 +76,7 @@ export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run 
             </View>
             {took.map((d) => (
               <View key={d.key} style={styles.tookItem}>
-                <View style={[styles.dot, { backgroundColor: statColors[d.key] }]} />
+                <View style={[styles.dot, { backgroundColor: fColors.stats[d.key] }]} />
                 <Text style={styles.tookText}>
                   {text.stats[d.key]} {sign(d.delta)}
                   {skill && skill.skill.stat === d.key ? `, ${skill.skill.name} ${sign(skill.gain)}` : ''}
@@ -82,7 +85,7 @@ export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run 
             ))}
             {skill && !took.some((d) => d.key === skill.skill.stat) ? (
               <View style={styles.tookItem}>
-                <View style={[styles.dot, { backgroundColor: statColors[skill.skill.stat] }]} />
+                <View style={[styles.dot, { backgroundColor: fColors.stats[skill.skill.stat] }]} />
                 <Text style={styles.tookText}>
                   {skill.skill.name} {sign(skill.gain)}
                 </Text>
@@ -95,7 +98,7 @@ export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   card: {
     gap: fSpace.sm,
     paddingTop: fSpace.sm,

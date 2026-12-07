@@ -7,7 +7,8 @@ import { FButton, FCard, LevelPill } from '@/components/f';
 import { Hero, MoodTag, PixelBubble } from '@/components/hero';
 import { HERO_MOOD_COPY, HERO_MOODS, HeroMood } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
-import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 
 /**
@@ -16,6 +17,8 @@ import { useAppTheme } from '@/theme/ThemeContext';
  * ?mood=tired 처럼 쿼리로 큰 윤슬 모습을 고를 수 있다 (웹 스크린샷용).
  */
 export default function HeroDevScreen() {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   const { text } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -101,7 +104,7 @@ export default function HeroDevScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: fColors.paper,
@@ -130,11 +133,11 @@ const styles = StyleSheet.create({
     borderColor: fColors.rule,
   },
   segOn: {
-    backgroundColor: fColors.ink,
+    backgroundColor: fColors.solid,
     borderColor: fColors.ink,
   },
   segOnText: {
-    color: fColors.card,
+    color: fColors.onSolid,
   },
   bleed: {
     marginHorizontal: -fSpace.md,

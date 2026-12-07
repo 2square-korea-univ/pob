@@ -10,7 +10,8 @@ import React from 'react';
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
 import type { LootItem } from '@/types';
-import { fColors, fRadius } from '@/theme/f';
+import { fRadius } from '@/theme/f';
+import { useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 import { type CurrencyKey, toLootSlot } from '../../../packages/shared/src';
 
@@ -30,6 +31,7 @@ export function LootIcon({
   tile?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
+  const styles = useFStyles(makeStyles);
   const { look } = useTheme();
   const slot = toLootSlot(item.id);
   const source = slot ? look.loot[slot] : undefined;
@@ -62,7 +64,7 @@ export function CurrencyIcon({ kind, size }: { kind: CurrencyKey; size: number }
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
   box: {
     alignItems: 'center',
     justifyContent: 'center',

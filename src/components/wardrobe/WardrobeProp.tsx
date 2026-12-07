@@ -9,7 +9,8 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { PixelSprite } from '@/components/hero';
 import { type Track, useTrackStyle } from '@/components/hero/motion';
 import type { Sprite } from '@/components/hero/sprites';
-import { fColors, mix, statColors } from '@/theme/f';
+import { mix, statColors } from '@/theme/f';
+import { F_DAY } from '@/theme/palette';
 
 const COLS = 15;
 const ROWS = 19;
@@ -39,9 +40,12 @@ const KNOBS: Sprite = {
   rects: [[5, 9, 1, 2], [9, 9, 1, 2]],
 };
 
-/** 나무색은 사교 능력치의 따뜻한 주황을 종이에 풀어 쓴다 (새 색을 만들지 않는다) */
-const WOOD_COLOR = mix(statColors.social, 42, fColors.card);
-const SHADE_COLOR = mix(statColors.social, 70, fColors.card);
+/**
+ * 나무색은 사교 능력치의 따뜻한 주황을 종이에 풀어 쓴다 (새 색을 만들지 않는다).
+ * 옷장은 장면 안에 놓이는 그림이라 바탕(낮·밤)을 따르지 않고 늘 낮 종이·잉크로 그린다.
+ */
+const WOOD_COLOR = mix(statColors.social, 42, F_DAY.card);
+const SHADE_COLOR = mix(statColors.social, 70, F_DAY.card);
 
 /** 위에서 툭 떨어져 한 번 통통 (2px 단위 계단, 픽셀 그림이 번지지 않게) */
 function dropTrack(delay: number): Track {
@@ -82,8 +86,8 @@ export function WardrobeProp({
       <View style={[size, { position: 'absolute' }]}>
         <PixelSprite sprite={WOOD} color={WOOD_COLOR} cellW={cell} style={{ position: 'absolute' }} />
         <PixelSprite sprite={SHADE} color={SHADE_COLOR} cellW={cell} style={{ position: 'absolute' }} />
-        <PixelSprite sprite={KNOBS} color={fColors.spark} cellW={cell} style={{ position: 'absolute' }} />
-        <PixelSprite sprite={OUTLINE} color={fColors.ink} cellW={cell} style={{ position: 'absolute' }} />
+        <PixelSprite sprite={KNOBS} color={F_DAY.spark} cellW={cell} style={{ position: 'absolute' }} />
+        <PixelSprite sprite={OUTLINE} color={F_DAY.ink} cellW={cell} style={{ position: 'absolute' }} />
       </View>
     </Animated.View>
   );

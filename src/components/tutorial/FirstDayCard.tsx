@@ -4,7 +4,8 @@ import { Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-n
 
 import { LineIcon } from '@/components/f/LineIcon';
 import { useTutorial } from '@/state/Tutorial';
-import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 import { tutorialDoneCount, TUTORIAL_STEPS, type TutorialStep } from '../../../packages/shared/src';
 
@@ -16,6 +17,8 @@ import { STEP_TAB, stepLabel, TUTORIAL_TITLE } from './tutorialCopy';
  * "나중에"를 누르면 한 줄(FirstDayLine)로 접히고 안내를 멈춘다. 다 끝내면 사라진다.
  */
 export function FirstDayCard({ style }: { style?: StyleProp<ViewStyle> }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const tutorial = useTutorial();
   const router = useRouter();
   const { text } = useAppTheme();
@@ -39,7 +42,7 @@ export function FirstDayCard({ style }: { style?: StyleProp<ViewStyle> }) {
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
         <View style={[styles.box, finished && styles.boxDone]}>
-          {finished ? <LineIcon name="check" size={14} color={fColors.card} /> : null}
+          {finished ? <LineIcon name="check" size={14} color={fColors.onSolid} /> : null}
         </View>
         <Text style={[styles.label, finished && styles.labelDone]} numberOfLines={1}>
           {label}
@@ -80,6 +83,8 @@ export function FirstDayCard({ style }: { style?: StyleProp<ViewStyle> }) {
 
 /** 접은 "첫 하루" — 한 줄 (오늘 탭 맨 위, 캐릭터 화면 아래). 누르면 다시 펼친다 */
 export function FirstDayLine({ onPress, style }: { onPress: () => void; style?: StyleProp<ViewStyle> }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const { state } = useTutorial();
   const done = tutorialDoneCount(state);
   return (
@@ -100,7 +105,7 @@ export function FirstDayLine({ onPress, style }: { onPress: () => void; style?: 
 
 const BOX = 16;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   card: {
     paddingTop: fSpace.xs,
     paddingBottom: fSpace.sm,
@@ -158,7 +163,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   boxDone: {
-    backgroundColor: fColors.ink,
+    backgroundColor: fColors.solid,
   },
   label: {
     ...fType.label,

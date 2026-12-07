@@ -2,7 +2,8 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { FCard } from '@/components/f';
-import { fColors, fFonts, fSpace, fType, statColors } from '@/theme/f';
+import { fFonts, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 import { josa } from '../../../packages/shared/src';
 import type { Stat, StatKey } from '@/types';
@@ -28,6 +29,8 @@ export function StatsCard({
   /** 프로필에 피로도 값이 없으면 null */
   fatigue: number | null;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const names = useTheme().text.stats;
   const grew = stats.filter((s) => (gains[s.key] ?? 0) > 0);
   const label =
@@ -46,7 +49,7 @@ export function StatsCard({
             <View key={s.key} style={styles.col}>
               <Text style={[fType.figure, styles.value]}>{s.value}</Text>
               <View style={styles.stem}>
-                <View style={[styles.fill, { height: `${v}%`, backgroundColor: statColors[s.key] }]} />
+                <View style={[styles.fill, { height: `${v}%`, backgroundColor: fColors.stats[s.key] }]} />
               </View>
               <Text style={styles.key}>{names[s.key]}</Text>
               {up > 0 ? (
@@ -87,7 +90,7 @@ export function StatsCard({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   columns: {
     flexDirection: 'row',
     gap: fSpace.xs,
@@ -170,7 +173,7 @@ const styles = StyleSheet.create({
   trackFill: {
     height: '100%',
     borderRadius: 999,
-    backgroundColor: statColors.fatigue,
+    backgroundColor: fColors.stats.fatigue,
   },
   fatNote: {
     ...fType.caption,

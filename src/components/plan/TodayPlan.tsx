@@ -17,7 +17,8 @@ import {
   TimeBlock,
 } from '@/data/planMock';
 import type { HeroMood } from '@/services/heroMood';
-import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { clockDigits, clockLabel, durationLabel, TodayModel } from './model';
 import { LineIcon } from '@/components/f/LineIcon';
@@ -35,6 +36,8 @@ interface AskProps {
 }
 
 export function AskCard({ answer, altOpen, onAnswer, onToggleAlt, onUndo, onWrite }: AskProps) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const gainLabel = useGainLabel();
   if (answer) {
     const a = ANSWERS[answer];
@@ -87,9 +90,9 @@ export function AskCard({ answer, altOpen, onAnswer, onToggleAlt, onUndo, onWrit
             <Text style={styles.altQ}>대신 무엇을 했어요?</Text>
             <View style={styles.pills}>
               {ALT_CHOICES.map((c) => (
-                <Pill key={c.key} label={c.label} icon={c.icon} color={toneInk(c.tone, 70)} onPress={() => onAnswer(c.key)} />
+                <Pill key={c.key} label={c.label} icon={c.icon} color={toneInk(fColors, c.tone, 70)} onPress={() => onAnswer(c.key)} />
               ))}
-              <Pill label="직접 쓰기" icon="pen" color={toneInk('muted', 70)} onPress={onWrite} hint="오늘 탭에서 한 줄로 써요" />
+              <Pill label="직접 쓰기" icon="pen" color={toneInk(fColors, 'muted', 70)} onPress={onWrite} hint="오늘 탭에서 한 줄로 써요" />
             </View>
           </View>
         ) : null}
@@ -112,6 +115,8 @@ function Pill({
   onPress: () => void;
   hint?: string;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   return (
     <Pressable
       accessibilityRole="button"
@@ -141,6 +146,8 @@ interface TimelineProps {
 }
 
 export function Timeline({ model, pressed, answered, onPress }: TimelineProps) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   const nowOffset = model.nowOffset;
   return (
     <FCard>
@@ -203,6 +210,8 @@ function blockBox(b: TimeBlock) {
 }
 
 function PlanBlock({ slot, on, note, onPress }: { slot: PlanSlot; on: boolean; note?: string; onPress: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const label = `계획 ${clockLabel(slot.start)} ${slot.label}${slot.nextMorning ? '' : ` ${durationLabel(slot.dur)}`}${note ? `, ${note}` : ''}`;
   return (
     <Pressable
@@ -217,13 +226,13 @@ function PlanBlock({ slot, on, note, onPress }: { slot: PlanSlot; on: boolean; n
         blockBox(slot),
         styles.blk,
         on
-          ? { borderWidth: 2, borderStyle: 'solid', borderColor: fColors.ink, backgroundColor: toneWash(slot.tone, 16) }
-          : { borderWidth: 1.5, borderStyle: 'dashed', borderColor: toneWash(slot.tone, 70), backgroundColor: fColors.card },
-        pressed && !on && { backgroundColor: toneWash(slot.tone, 10) },
+          ? { borderWidth: 2, borderStyle: 'solid', borderColor: fColors.ink, backgroundColor: toneWash(fColors, slot.tone, 16) }
+          : { borderWidth: 1.5, borderStyle: 'dashed', borderColor: toneWash(fColors, slot.tone, 70), backgroundColor: fColors.card },
+        pressed && !on && { backgroundColor: toneWash(fColors, slot.tone, 10) },
         pressed && styles.blkPressed,
       ]}
     >
-      <LineIcon name={slot.icon} size={14} color={toneInk(slot.tone, 72)} />
+      <LineIcon name={slot.icon} size={14} color={toneInk(fColors, slot.tone, 72)} />
       <Text numberOfLines={1} style={[styles.blkText, on ? styles.blkTextOn : styles.blkTextPlan]}>
         {slot.label}
       </Text>
@@ -232,16 +241,18 @@ function PlanBlock({ slot, on, note, onPress }: { slot: PlanSlot; on: boolean; n
 }
 
 function RealBlock({ block, fill }: { block: TimeBlock; fill?: boolean }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   return (
     <View
       accessibilityLabel={`실제 ${clockLabel(block.start)}부터 ${durationLabel(block.dur)}, ${block.label}`}
       style={[
         styles.blk,
         fill && styles.fill,
-        { borderWidth: 1, borderColor: toneWash(block.tone, 45), backgroundColor: toneWash(block.tone, 22) },
+        { borderWidth: 1, borderColor: toneWash(fColors, block.tone, 45), backgroundColor: toneWash(fColors, block.tone, 22) },
       ]}
     >
-      <LineIcon name={block.icon} size={14} color={toneInk(block.tone, 72)} />
+      <LineIcon name={block.icon} size={14} color={toneInk(fColors, block.tone, 72)} />
       <Text numberOfLines={1} style={styles.blkText}>
         {block.label}
       </Text>
@@ -262,6 +273,8 @@ export function RetroCard({
   mood: HeroMood;
   carry?: { done: boolean; onPress: () => void; label: string; doneLabel: string };
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   return (
     <FCard>
       <SecHead title={title} sub="윤슬의 한마디" />
@@ -288,7 +301,7 @@ const NOW_TAG_TEXT = 11;
 const NOW_TAG_LINE = 20;
 const BLOCK_RADIUS = 9;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   flex: {
     flex: 1,
     minWidth: 0,
@@ -462,13 +475,13 @@ const styles = StyleSheet.create({
     top: -11,
     paddingHorizontal: fSpace['2xs'],
     borderRadius: 6,
-    backgroundColor: fColors.ink,
+    backgroundColor: fColors.solid,
   },
   nowText: {
     fontFamily: fFonts.body,
     fontSize: NOW_TAG_TEXT,
     lineHeight: NOW_TAG_LINE,
-    color: fColors.card,
+    color: fColors.onSolid,
   },
   react: {
     flexDirection: 'row',

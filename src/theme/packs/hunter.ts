@@ -1,7 +1,7 @@
 import { oklch } from '../fColor';
 import type { SceneInfo } from '../../../packages/shared/src';
 import { LOOT_FOOT_CELLS } from './lootFeet';
-import type { ThemeLook } from './types';
+import { surfaceFrom, type SurfaceFile, type ThemeLook } from './types';
 
 /**
  * 상태창 테마 그림. 윤슬은 노말 그림과 같은 크기·같은 바닥 줄에 신발을 노말 신발 자리에 맞춰 놓았다 —
@@ -60,4 +60,11 @@ export const HUNTER_LOOK: ThemeLook = {
     },
     info: require('../../../assets/themes/hunter/scenes/scene.json') as SceneInfo,
   },
+  surface: surfaceFrom(require('../../../assets/themes/hunter/surface/surface.json') as SurfaceFile, {
+    tile: {
+      day: require('../../../assets/themes/hunter/surface/tile-day.png'),
+      night: require('../../../assets/themes/hunter/surface/tile-night.png'),
+    },
+    ornament: require('../../../assets/themes/hunter/surface/ornament.png'),
+  }),
 };

@@ -9,18 +9,29 @@ import { Linking, StyleSheet, Text, View } from 'react-native';
 import type { StatKey } from '../../../packages/shared/src';
 import { LineIcon, LineIconName } from '@/components/f/LineIcon';
 import { PLAZA_CREDITS, PlazaPhoto } from '@/data/plazaMock';
-import { fColors, fFonts, fRadius, fSpace, fType, mix, statColors } from '@/theme/f';
+import { fFonts, fRadius, fSpace, mix, type FPalette } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 // ── 사람 동그라미 (.av) ──
 
-/** 능력치 색 30% + 카드색 (color-mix(in oklab, var(--c) 30%, card)) */
-const AVATAR_BG = Object.fromEntries(
-  (Object.keys(statColors) as StatKey[]).map((k) => [k, mix(statColors[k], 30, fColors.card)]),
-) as Record<StatKey, string>;
+/** 능력치 색 30% + 카드색 (color-mix(in oklab, var(--c) 30%, card)). 바탕마다 한 번 섞는다 */
+const avatarBgs = new WeakMap<FPalette, Record<StatKey, string>>();
+function avatarBg(c: FPalette, stat: StatKey): string {
+  let bgs = avatarBgs.get(c);
+  if (!bgs) {
+    bgs = Object.fromEntries(
+      (Object.keys(c.stats) as StatKey[]).map((k) => [k, mix(c.stats[k], 30, c.card)]),
+    ) as Record<StatKey, string>;
+    avatarBgs.set(c, bgs);
+  }
+  return bgs[stat];
+}
 
 export function Avatar({ name, stat, small }: { name: string; stat: StatKey; small?: boolean }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   return (
-    <View style={[small ? styles.avS : styles.av, { backgroundColor: AVATAR_BG[stat] }]}>
+    <View style={[small ? styles.avS : styles.av, { backgroundColor: avatarBg(fColors, stat) }]}>
       <Text style={small ? styles.avSText : styles.avText}>{name.slice(0, 1)}</Text>
     </View>
   );
@@ -28,6 +39,8 @@ export function Avatar({ name, stat, small }: { name: string; stat: StatKey; sma
 
 /** "+9" 동그라미 (.av--more) */
 export function AvatarMore({ count }: { count: number }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   return (
     <View style={[styles.av, { backgroundColor: fColors.track }]}>
       <Text style={styles.avMoreText}>+{count}</Text>
@@ -37,6 +50,7 @@ export function AvatarMore({ count }: { count: number }) {
 
 /** 겹쳐 놓은 작은 동그라미 (.stack): 카드색 2px 테두리로 서로 떼어 놓는다 */
 export function AvatarStack({ people }: { people: { name: string; stat: StatKey }[] }) {
+  const styles = useFStyles(makeStyles);
   return (
     <View style={styles.stack}>
       {people.map((p, i) => (
@@ -52,6 +66,7 @@ export function AvatarStack({ people }: { people: { name: string; stat: StatKey 
 
 /** 사진 위 흰 알약, inline이면 회색 바탕으로 제목 위에 */
 export function KindTag({ label, inline }: { label: string; inline?: boolean }) {
+  const styles = useFStyles(makeStyles);
   return (
     <View style={inline ? styles.kindInline : styles.kindOnPhoto}>
       <Text style={styles.kindText}>{label}</Text>
@@ -76,6 +91,8 @@ export function PhotoFrame({
   fallbackIcon: LineIconName;
   children?: React.ReactNode;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   return (
     <View style={[styles.photo, { aspectRatio }]}>
       {photo ? (
@@ -102,6 +119,7 @@ export function PhotoFrame({
 // ── 사진 출처 (.credits) ──
 
 export function PhotoCredits() {
+  const styles = useFStyles(makeStyles);
   return (
     <Text style={styles.credits}>
       사진:{' '}
@@ -133,7 +151,7 @@ const RING = 2;
 const KIND_LINE = 24;
 const CREDIT_SIZE = 11;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   av: {
     width: AV,
     height: AV,

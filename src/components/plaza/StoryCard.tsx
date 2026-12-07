@@ -9,7 +9,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { GainChip } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import type { FeedPost } from '@/types';
-import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { RecordTheme, useAppTheme, useTheme } from '@/theme/ThemeContext';
 
 import { KindTag } from './parts';
@@ -24,6 +25,8 @@ export function StoryCard({ post }: { post: FeedPost }) {
 }
 
 function StoryCardBody({ post }: { post: FeedPost }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const recordTheme = useTheme();
   const appTheme = useAppTheme();
   const names = recordTheme.text.stats;
@@ -60,7 +63,7 @@ function StoryCardBody({ post }: { post: FeedPost }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   post: {
     gap: fSpace.xs,
     padding: fSpace.md,

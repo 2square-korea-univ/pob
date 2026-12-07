@@ -5,7 +5,8 @@ import { Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-n
 import { FCard } from '@/components/f';
 import { Hero, MoodBadge } from '@/components/hero';
 import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';
-import { fColors, fFonts, fSpace, fType, statColors } from '@/theme/f';
+import { fFonts, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { quote, TrailStep } from './recordText';
 import { SecHead } from './SecHead';
@@ -38,6 +39,8 @@ export function WhyCard({
   onMore: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   return (
     <FCard style={style}>
       <SecHead title="이렇게 된 이유" meta="최근 기록에서 찾았어요" />
@@ -60,7 +63,7 @@ export function WhyCard({
         ))}
       </View>
       <View style={styles.then}>
-        <Ionicons name={WAY_ICON[mood]} size={16} color={statColors.intellect} />
+        <Ionicons name={WAY_ICON[mood]} size={16} color={fColors.stats.intellect} />
         <Text style={styles.thenText}>{HERO_MOOD_COPY[mood].wayBack}</Text>
       </View>
       <Pressable
@@ -80,7 +83,7 @@ export function WhyCard({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   trail: {
     gap: fSpace.xs,
   },
