@@ -8,7 +8,7 @@ import type { ThemeText } from './types';
  * 실존 문파·특정 작품의 인물·무공 이름도 쓰지 않는다. 장르 공용어(강호·내공·운기조식·객잔)만 쓴다.
  * 말투는 노말과 같은 다정한 해요체에 무협 말을 한 문장에 한두 개만 얹는다. 하오체·한자 병기는 쓰지 않는다.
  */
-export const MURIM_TEXT: ThemeText = {
+export const MURIM_THEME: ThemeText = {
   id: 'murim',
   name: '하루강호',
   blurb: '싸움 없는 무협. 산과 객잔에서 오늘 하루가 수련이 돼요.',

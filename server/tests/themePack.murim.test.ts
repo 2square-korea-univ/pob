@@ -1,33 +1,27 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
+import { CURRENCY_KEYS, HERO_MOODS, LOOT_SLOTS, MURIM_THEME } from '../../packages/shared/src/index.js';
 import { MURIM_PROMPT } from '../src/llm/prompts/themes/murim.js';
-import { CURRENCY_KEYS, HERO_MOODS, LOOT_SLOTS, TITLE_SLOTS } from '../../packages/shared/src/index.js';
-import { MURIM_TEXT } from '../../packages/shared/src/themes/murim.js';
 
 /**
- * 하루강호 묶음 검사 (docs: 테마 틀 2.7절). 글·그림·프롬프트가 규격과 금지어를 지키는지 본다.
- * 보상 무관(같은 입력 → 같은 XP·재화·능력치 키·칸)은 엔진이 테마를 받게 되면 더한다.
+ * 하루강호만의 묶음 검사. 모든 테마가 받는 검사(금지어·길이·그림 크기·보상 무관)는 themePacks.test.ts가 하고,
+ * 여기서는 무협이라 더 보는 것만 본다: 싸움 말, 그림의 투명 바탕과 64칸 격자, 앱 묶음의 그림 경로, 프롬프트 모양.
  */
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const ASSETS = join(ROOT, 'assets/themes/murim');
 
-/** 화면에 나가는 글에 쓰면 안 되는 말 — 진단, 서열·비교, 다치거나 깎이는 말, 벌주는 말, 무협의 싸움 말 */
-const BANNED = [
-  // 진단
-  '우울', '무기력증', '불안장애', '번아웃', '공황',
-  // 서열·비교
-  '등급', 'S급', 'E급', '일류', '이류', '삼류', '순위', '랭킹', '천하제일', '최강', '고수', '하수',
-  // 다치거나 깎이는 말
-  '내상', '부상', '패배', '강등', '주화입마', '중독',
-  // 벌·낙인
-  '게으', '생산성', '레벨이 낮', '한심', '실패자',
-  // 싸움
+/**
+ * 무협이 미끄러지기 쉬운 말 — 싸움, 몸이 상하는 비유, 장르의 서열.
+ * 화면 글·프롬프트 예시·장면 재료에는 없어야 한다. 세계 설명은 "이 세계에 없는 것" 목록에 싸움 말을 일부러 적으므로 보지 않는다.
+ */
+const MURIM_BANNED = [
   '칼', '검을', '검으로', '베었', '베어', '살상', '복수', '원수', '결투', '비무', '마교', '정파', '사파', '적을',
+  '주화입마', '중독', '천하제일', '최강', '고수', '하수',
 ];
 
 function allStrings(value: unknown): string[] {
@@ -38,7 +32,7 @@ function allStrings(value: unknown): string[] {
 }
 
 function bannedIn(texts: string[]): string[] {
-  return texts.flatMap((t) => BANNED.filter((w) => t.includes(w)).map((w) => `${w} ← ${t}`));
+  return texts.flatMap((t) => MURIM_BANNED.filter((w) => t.includes(w)).map((w) => `${w} ← ${t}`));
 }
 
 // ── PNG (8비트 RGBA, 인터레이스 없음만 읽는다 — 묶음 규격이 그렇다) ─────────
@@ -131,56 +125,36 @@ function isGrid64x4(png: Png): boolean {
 // ── 글 ───────────────────────────────────────────────────────
 
 describe('하루강호 글 (ThemeText)', () => {
-  it('화면 글에 금지어가 없다', () => {
-    expect(bannedIn(allStrings(MURIM_TEXT))).toEqual([]);
-  });
-
-  it('전리품 이름 11자, 칭호 12자, 능력치 3자 이하 (띄어쓰기 포함)', () => {
-    const tooLong = [
-      ...LOOT_SLOTS.map((s) => MURIM_TEXT.loot[s].name).filter((n) => n.length > 11),
-      ...TITLE_SLOTS.map((s) => MURIM_TEXT.titles[s]).filter((t) => t.length > 12),
-      ...Object.values(MURIM_TEXT.stats).filter((n) => n.length > 3),
-    ];
-    expect(tooLong).toEqual([]);
+  it('화면 글에 싸움 말이 없다', () => {
+    expect(bannedIn(allStrings(MURIM_THEME))).toEqual([]);
   });
 
   it('칸 이름이 서로 겹치지 않는다', () => {
-    const lootNames = LOOT_SLOTS.map((s) => MURIM_TEXT.loot[s].name);
-    const titles = TITLE_SLOTS.map((s) => MURIM_TEXT.titles[s]);
-    const stats = Object.values(MURIM_TEXT.stats);
+    const lootNames = Object.values(MURIM_THEME.loot).map((l) => l.name);
+    const titles = Object.values(MURIM_THEME.titles);
+    const stats = Object.values(MURIM_THEME.stats);
     expect(new Set(lootNames).size).toBe(lootNames.length);
     expect(new Set(titles).size).toBe(titles.length);
     expect(new Set(stats).size).toBe(stats.length);
-  });
-
-  it('빈 문구가 없다', () => {
-    expect(allStrings(MURIM_TEXT).filter((t) => t.trim() === '')).toEqual([]);
   });
 });
 
 // ── 그림 ─────────────────────────────────────────────────────
 
 describe('하루강호 그림', () => {
-  it('윤슬 여섯 모습: @2x 640, @3x 960, 투명 바탕', () => {
+  it('윤슬 여섯 모습은 바탕이 투명하다 (모서리가 비었다)', () => {
     for (const mood of HERO_MOODS) {
-      for (const [scale, size] of [['2', 640], ['3', 960]] as const) {
-        const png = readPng(join(ASSETS, `hero/${mood}@${scale}x.png`));
-        expect([mood, scale, png.width, png.height, png.colorType]).toEqual([mood, scale, size, size, 6]);
-        expect(cornersClear(png)).toBe(true);
+      for (const scale of ['2', '3']) {
+        expect([mood, scale, cornersClear(readPng(join(ASSETS, `hero/${mood}@${scale}x.png`)))]).toEqual([mood, scale, true]);
       }
     }
   });
 
-  it('전리품 10칸·재화 2개: 256 투명, 64칸 격자 ×4, 파일 이름이 칸 id', () => {
-    expect(readdirSync(join(ASSETS, 'loot')).sort()).toEqual(LOOT_SLOTS.map((s) => `${s}.png`).sort());
-    expect(readdirSync(join(ASSETS, 'currency')).sort()).toEqual(CURRENCY_KEYS.map((k) => `${k}.png`).sort());
-    const files = [
-      ...LOOT_SLOTS.map((s) => `loot/${s}.png`),
-      ...CURRENCY_KEYS.map((k) => `currency/${k}.png`),
-    ];
+  it('보물·재화는 64칸 격자를 4배로 키운 투명 그림이다', () => {
+    const files = [...LOOT_SLOTS.map((s) => `loot/${s}.png`), ...CURRENCY_KEYS.map((k) => `currency/${k}.png`)];
     for (const file of files) {
       const png = readPng(join(ASSETS, file));
-      expect([file, png.width, png.height, png.colorType]).toEqual([file, 256, 256, 6]);
+      expect([file, png.colorType, png.bitDepth]).toEqual([file, 6, 8]);
       expect([file, cornersClear(png)]).toEqual([file, true]);
       expect([file, isGrid64x4(png)]).toEqual([file, true]);
     }
@@ -213,7 +187,7 @@ describe('하루강호 프롬프트 (ThemePrompt)', () => {
     expect(MURIM_PROMPT.props.length).toBeGreaterThanOrEqual(25);
   });
 
-  it('예시와 장면 재료에 금지어가 없다 (금지어는 세계 설명의 "없는 것" 목록에만)', () => {
+  it('예시와 장면 재료에 싸움 말이 없다 (세계 설명의 "없는 것" 목록에만 있다)', () => {
     expect(bannedIn([MURIM_PROMPT.example, ...MURIM_PROMPT.props])).toEqual([]);
   });
 

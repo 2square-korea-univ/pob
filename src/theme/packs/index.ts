@@ -6,6 +6,7 @@ import {
   type ThemeText,
 } from '../../../packages/shared/src';
 import { HUNTER_LOOK } from './hunter';
+import { MURIM_LOOK } from './murim';
 import { NORMAL_LOOK } from './normal';
 import type { ThemeLook } from './types';
 
@@ -18,6 +19,7 @@ export type { ThemeLook } from './types';
 export const THEME_LOOKS: Readonly<Partial<Record<ThemeId, ThemeLook>>> = {
   normal: NORMAL_LOOK,
   hunter: HUNTER_LOOK,
+  murim: MURIM_LOOK,
 };
 
 /** 테마 하나를 그리는 데 필요한 것: 글 + 그림 */
