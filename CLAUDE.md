@@ -26,6 +26,8 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 
 **튜토리얼 "윤슬과 첫 하루"**: 새 계정은 Lv 1·빈 가방·예시 기록 3개로 시작하고, 여섯 단계(한 줄·줍기·계획·광장·일지·가방)를 해 보면 옷장(테마 고르기)이 열린다. 오늘 탭 맨 위 카드와 각 자리 윤슬의 말풍선이 안내하고, "나중에"로 접는다. 진행은 `profiles.tutorial_json`·`POST /me/tutorial`(공용 규칙 `packages/shared/src/tutorial.ts`, 앱 `src/state/Tutorial.tsx`), 자세한 것은 `docs/GAME_SYSTEM.md` 16절.
 
+**옷장**: 캐릭터 화면 위 옷장 단추 → 옷장 시트(`src/components/wardrobe/`). 튜토리얼 전에는 잠긴 모습(미리 입어 보기만), 마치면 오늘 탭에서 한 번 해금 연출. 가진 테마(노말 + `theme_entitlements`, 프로필 `ownedThemeIds`)로만 `PUT /me/theme`. 갈아입어도 숫자·칸은 그대로, 이름·그림만 바뀌고, 지난 기록·광장 카드는 쓴 때 테마로 그린다(다르면 "○○ 테마로 쓴 기록" 한 줄). `docs/GAME_SYSTEM.md` 15절.
+
 **윤슬 모습 규칙** (`packages/shared/src/heroMood.ts`, 화면 문구는 `HERO_MOOD_COPY`): 여섯 모습(푹 쉬는 중·지쳐 있음·개운한 회복·든든하고 느긋·찌뿌둥·활기). 기록이 없으면 푹 쉬는 중. 지쳐 있음은 최근 3일 업무 기록이 **2건 이상이면서** 절반을 넘을 때만(야근 한 번으로 바로 지치지 않는다). 서버 스타터 팩이 새 계정에 심는 예시 기록(`activityTags`에 `starter`)은 모습 계산에서 빠지고, 일지에는 "예시 기록"으로 보인다. 피로도 조건은 프로필에 피로도 값이 생길 때까지 꺼 둔다. 계획 탭의 "지금 모습"은 앱의 모습과 같고, 미리보기는 계획만 더해 같은 규칙으로 계산한다.
 
 ## 기술 스택 & 모노레포 구조
@@ -60,7 +62,7 @@ npm run db:migrate / db:seed / db:backup
 
 `LLM_PROVIDER=openai`(2026-12-04부터 쓰는 경로)는 OpenAI Responses API로 **판타지 번역**(제목·서사·칭호·전리품)을 한다 — `LLM_PROVIDER=openai` + `OPENAI_API_KEY` 둘 다 있어야 켜진다. 경험치·별가루는 키워드 엔진 값 그대로다. 번역은 제품의 핵심이라 원칙(뼈대 번역, 매번 새로, 화면 길이)이 `docs/GAME_SYSTEM.md` 11절에 있고 프롬프트는 `server/src/llm/openai/translationPrompt.ts`다. 프롬프트나 모델(`OPENAI_TRANSLATION_MODEL`, 기본 `gpt-6.2-sol`)을 바꾸면 `scripts/experiments/openai-eval/`로 다시 평가할 것(실제 호출·과금, 결과는 git 밖 폴더에). OpenAI 크레딧은 2026-12-14에 끝난다 — 그 뒤 `429 insufficient_quota`가 오면 로그 경고 한 번 + **번역 묶음**·키워드 엔진으로 넘긴다(13절).
 
-**번역 묶음**(`server/translations/<테마>/library.jsonl[.gz]`, `server/src/llm/library/`): 남은 크레딧으로 미리 만든 판타지 번역(씨앗 일상 기록 × 변주, 2026-12-07, `docs/GAME_SYSTEM.md` 14절). OpenAI가 안 되면(키 없음·401·429·시간 초과·검증 실패) 사용자 테마의 묶음(없거나 맞는 씨앗이 없으면 노말 묶음)에서 사용자 기록에 가장 가까운 씨앗(핵심 낱말·키워드 엔진 활동)의 변주 중 그 사용자가 최근에 받지 않은 것을 쓰고(`generatedBy: library`), 맞는 씨앗이 없으면 mock. 이야기만 묶음에서 오고 보상·전리품·칭호는 키워드 엔진이다. `LLM_PROVIDER=library`면 처음부터 묶음. 만들고 거르는 스크립트는 `scripts/translation-library/`(실제 호출·과금은 seeds·batch만).
+**번역 묶음**(`server/translations/<테마>/library.jsonl[.gz]`, `server/src/llm/library/`): 남은 크레딧으로 미리 만든 판타지 번역(씨앗 일상 기록 × 변주, 2026-12-07, `docs/GAME_SYSTEM.md` 14절). OpenAI가 안 되면(키 없음·401·429·시간 초과·검증 실패) 사용자 테마의 묶음에서만 사용자 기록에 가장 가까운 씨앗(핵심 낱말·키워드 엔진 활동)의 변주 중 그 사용자가 최근에 받지 않은 것을 쓰고(`generatedBy: library`), 그 테마 묶음이 없거나 맞는 씨앗이 없으면 그 테마 문장표의 mock(노말 묶음으로 넘기지 않는다 — 기록은 쓴 테마를 지니므로 세계가 섞이지 않게). 이야기만 묶음에서 오고 보상·전리품·칭호는 키워드 엔진이다. `LLM_PROVIDER=library`면 처음부터 묶음. 만들고 거르는 스크립트는 `scripts/translation-library/`(실제 호출·과금은 seeds·batch만).
 
 `LLM_PROVIDER=local`은 로컬 OpenAI 호환 서버(mlx-lm/llama.cpp/LM Studio 등, 기본 `http://localhost:8766/v1`, `LOCAL_LLM_*` env)를 호출한다 — API 키 불필요, 과금 없음. `server/src/llm/localProvider.ts` 참고: `response_format: json_object` + 프롬프트 형식 지시 + `normalizeLocalOutput()`(enum 이탈·문자열 숫자 복구) + zod 검증으로 소형 모델의 출력 흔들림에 대응한다. 로컬 라이브 테스트는 `RUN_LOCAL_LLM_TESTS=true npm test`로만 실행된다(기본 skip, 로컬 서버 필요, 과금 없음).
 
