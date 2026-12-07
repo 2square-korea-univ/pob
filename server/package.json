@@ -18,7 +18,8 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:backup": "tsx src/db/backup.ts",
-    "smoke": "tsx scripts/smoke.ts"
+    "smoke": "tsx scripts/smoke.ts",
+    "plaza:admin": "tsx scripts/plaza-admin.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.74.0",

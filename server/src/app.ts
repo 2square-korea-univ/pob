@@ -57,6 +57,7 @@ import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
 import { registerPlanRoutes } from './routes/plans.js';
+import { PLAZA_PHOTO_BODY_BYTES, createPlazaRoutes } from './plaza/routes.js';
 
 const SERVICE_VERSION = '0.1.0';
 
@@ -121,6 +122,10 @@ export interface AppDeps {
   trustProxy?: boolean;
   /** 서버 날짜 (yyyy-mm-dd) — 퀘스트 판의 하루. 테스트가 날짜를 옮길 때만 넘긴다 */
   today?: () => string;
+  /** 광장 운영자 검수 API(/admin/plaza) 토큰. 비우면 그 API가 꺼진다 */
+  adminToken?: string;
+  /** 광장 사진(메타데이터를 지운 것)을 두는 폴더 */
+  plazaPhotoDir?: string;
 }
 
 export function createApp({
@@ -134,6 +139,8 @@ export function createApp({
   rateLimits,
   trustProxy = false,
   today = todayIso,
+  adminToken,
+  plazaPhotoDir = './data/plaza-photos',
 }: AppDeps) {
   const app = new Hono<AppEnv>();
   const anonymousAuth = new AnonymousAuthProvider();
@@ -166,7 +173,9 @@ export function createApp({
   // 여전히 상한선 역할을 한다.
   app.use(async (c, next) => {
     const contentLength = c.req.header('Content-Length');
-    if (contentLength && Number(contentLength) > MAX_BODY_BYTES) {
+    // 광장 사진 올리기만 사진 한 장(base64)만큼 더 받는다
+    const maxBytes = c.req.method === 'POST' && c.req.path === '/plaza/photos' ? PLAZA_PHOTO_BODY_BYTES : MAX_BODY_BYTES;
+    if (contentLength && Number(contentLength) > maxBytes) {
       return errorResponse(
         c,
         413,
@@ -217,6 +226,18 @@ export function createApp({
     app.post('/feed/:postId/reactions', rateLimit('reaction', limits.reaction, byUserOrIp));
     app.post('/feed/:postId/comments', rateLimit('comment', limits.comment, byUserOrIp));
   }
+
+  // 광장 사용자 글과 운영자 검수 — server/src/plaza/routes.ts
+  const plaza = createPlazaRoutes({
+    db,
+    auth,
+    rateLimited: limits !== null,
+    byUserOrIp,
+    adminToken,
+    photoDir: plazaPhotoDir,
+  });
+  app.route('/plaza', plaza.user);
+  app.route('/admin/plaza', plaza.admin);
 
   app.get('/me', async (c) => {
     const userId = currentUserId(c);

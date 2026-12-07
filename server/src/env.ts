@@ -52,6 +52,10 @@ export const envSchema = z.object({
     .default('false')
     .transform((v) => v === 'true'),
   NODE_ENV: z.string().default('development'),
+  // 광장 운영자 검수 API(/admin/plaza) 토큰 — 24자 이상 무작위 값 (openssl rand -hex 24). 비우면 그 API가 꺼진다
+  ADMIN_TOKEN: z.preprocess(blankAsUnset, z.string().min(24).optional()),
+  // 광장 사진 폴더 (EXIF를 지운 사진). 백업 대상
+  PLAZA_PHOTO_DIR: z.preprocess(blankAsUnset, z.string().default('./data/plaza-photos')),
 });
 
 export const env = envSchema.parse(process.env);

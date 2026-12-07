@@ -1,0 +1,88 @@
+/**
+ * 광장 시트 틀 — 아래에서 올라오는 종이 판 (가방 시트와 같은 모양). 지역·취미·연락·신고·확인이 이 틀을 쓴다.
+ */
+import React from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
+
+const SHEET_MAX = '88%';
+
+export function PlazaSheet({
+  visible,
+  title,
+  onClose,
+  closeLabel = '닫기',
+  footer,
+  children,
+}: {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  closeLabel?: string;
+  /** 스크롤 밖 아래에 붙는 단추 줄 */
+  footer?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.root}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={closeLabel}>
+          <View style={styles.backdrop} />
+        </Pressable>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]} accessibilityViewIsModal>
+          <View style={styles.grip} />
+          <Text style={fType.subheading} accessibilityRole="header">
+            {title}
+          </Text>
+          <ScrollView style={styles.list} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
+            {children}
+          </ScrollView>
+          {footer ? <View style={styles.footer}>{footer}</View> : null}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
+  root: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  backdrop: {
+    flex: 1,
+    backgroundColor: fColors.scrim,
+  },
+  sheet: {
+    maxHeight: SHEET_MAX,
+    paddingTop: fSpace.xs,
+    paddingHorizontal: fSpace.md,
+    gap: fSpace.sm,
+    backgroundColor: fColors.paper,
+    borderTopLeftRadius: fRadius.card,
+    borderTopRightRadius: fRadius.card,
+  },
+  grip: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: fColors.rule,
+  },
+  list: {
+    flexGrow: 0,
+  },
+  listContent: {
+    gap: fSpace.sm,
+    paddingBottom: fSpace.xs,
+  },
+  footer: {
+    gap: fSpace.xs,
+  },
+});

@@ -5,7 +5,7 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
-import { PLAZA_KINDS, PLAZA_KIND_LABEL } from '@/data/plazaMock';
+import { PLAZA_KINDS, PLAZA_KIND_LABEL } from '../../../packages/shared/src';
 import { fRadius, fSpace } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';
 

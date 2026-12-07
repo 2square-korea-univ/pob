@@ -362,3 +362,6 @@ export const sessions = sqliteTable(
   },
   (t) => [index('sessions_user_idx').on(t.userId)],
 );
+
+// 광장 사용자 글 (모임·대회·중고·과외) — 따로 둔 파일
+export * from './plazaSchema.js';

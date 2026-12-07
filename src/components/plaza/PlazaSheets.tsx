@@ -1,0 +1,430 @@
+/**
+ * 광장 시트들 — 내 동네 고르기, 관심 취미, 연락하기(안전 안내 먼저), 신고, 확인.
+ * 안내 문구는 겁주지 않는다: 하지 말라는 말보다 이렇게 하면 편하다는 말로 (docs/PRIVACY_AND_SAFETY.md 7절).
+ */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useEffect, useState } from 'react';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { plazaApi } from '@/api/plaza';
+import { FButton } from '@/components/f';
+import { LineIcon } from '@/components/f/LineIcon';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
+import {
+  HOBBIES,
+  type HobbyId,
+  PLAZA_REPORT_LABEL,
+  PLAZA_REPORT_REASONS,
+  type PlazaPost,
+  type PlazaReportReason,
+  type RegionKey,
+  SIDO,
+  SIGUNGU,
+  type Sido,
+  hobbyOf,
+  josa,
+  regionKey,
+  sidoOf,
+} from '../../../packages/shared/src';
+
+import { PlazaSheet } from './PlazaSheet';
+
+// ── 고르는 알약 ──
+
+export function Choice({
+  label,
+  on,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  on: boolean;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: on, disabled }}
+      accessibilityLabel={label}
+      disabled={disabled}
+      hitSlop={CHOICE_HIT}
+      onPress={onPress}
+      style={({ pressed }) => [styles.choice, on && styles.choiceOn, pressed && !on && styles.choicePressed]}
+    >
+      {on ? <LineIcon name="check" size={14} color={fColors.onSolid} /> : null}
+      <Text style={[styles.choiceText, on && styles.choiceTextOn]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function ChoiceWrap({ children }: { children: React.ReactNode }) {
+  const styles = useFStyles(makeStyles);
+  return <View style={styles.wrap}>{children}</View>;
+}
+
+// ── 내 동네 ──
+
+export function RegionSheet({
+  visible,
+  initial,
+  onDone,
+  onClose,
+}: {
+  visible: boolean;
+  initial: RegionKey | null;
+  onDone: (region: RegionKey) => void;
+  onClose: () => void;
+}) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
+  const [sido, setSido] = useState<Sido | null>(initial ? sidoOf(initial) : null);
+  const [sigungu, setSigungu] = useState<string | null>(initial ? initial.split(' ')[1] : null);
+  return (
+    <PlazaSheet
+      visible={visible}
+      title="내 동네 고르기"
+      onClose={onClose}
+      footer={
+        <>
+          <FButton
+            label={sido && sigungu ? `${josa(sigungu, '으로', '로')} 할게요` : '동네를 골라 주세요'}
+            disabled={!sido || !sigungu}
+            onPress={() => sido && sigungu && onDone(regionKey(sido, sigungu))}
+          />
+          <FButton tone="line" label="나중에 고를게요" onPress={onClose} />
+        </>
+      }
+    >
+      <Text style={styles.note}>
+        동네(시·구)에 맞는 소식을 먼저 보여 줘요. 정확한 주소나 위치(GPS)는 쓰지 않아요. 언제든 제목 옆 동네를 눌러 바꿀 수 있어요.
+      </Text>
+      <Text style={fType.labelBold}>시·도</Text>
+      <ChoiceWrap>
+        {SIDO.map((s) => (
+          <Choice
+            key={s}
+            label={s}
+            on={sido === s}
+            onPress={() => {
+              setSido(s);
+              setSigungu(SIGUNGU[s].length === 1 ? SIGUNGU[s][0] : null);
+            }}
+          />
+        ))}
+      </ChoiceWrap>
+      {sido ? (
+        <>
+          <Text style={fType.labelBold}>시·군·구</Text>
+          <ChoiceWrap>
+            {SIGUNGU[sido].map((g) => (
+              <Choice key={g} label={g} on={sigungu === g} onPress={() => setSigungu(g)} />
+            ))}
+          </ChoiceWrap>
+        </>
+      ) : null}
+    </PlazaSheet>
+  );
+}
+
+// ── 관심 취미 ──
+
+export function HobbySheet({
+  visible,
+  record,
+  initial,
+  onDone,
+  onClose,
+}: {
+  visible: boolean;
+  /** 기록에서 찾은 취미 — 늘 들어가 있다 */
+  record: readonly HobbyId[];
+  initial: readonly HobbyId[];
+  onDone: (hobbies: HobbyId[]) => void;
+  onClose: () => void;
+}) {
+  const styles = useFStyles(makeStyles);
+  const [picked, setPicked] = useState<HobbyId[]>([...initial]);
+  const toggle = (id: HobbyId) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  return (
+    <PlazaSheet
+      visible={visible}
+      title="관심 취미 더하기"
+      onClose={onClose}
+      footer={<FButton label="이 취미 소식도 볼게요" onPress={() => onDone(picked)} />}
+    >
+      <Text style={styles.note}>
+        {record.length > 0
+          ? `기록에서 찾은 ${record.map((h) => hobbyOf(h).name).join(', ')} 소식은 늘 먼저 보여 줘요. 더 보고 싶은 취미를 골라요.`
+          : '기록이 쌓이면 취미도 함께 찾아요. 지금 보고 싶은 취미를 골라요.'}
+      </Text>
+      <ChoiceWrap>
+        {HOBBIES.filter((h) => !record.includes(h.id)).map((h) => (
+          <Choice key={h.id} label={h.name} on={picked.includes(h.id)} onPress={() => toggle(h.id)} />
+        ))}
+      </ChoiceWrap>
+    </PlazaSheet>
+  );
+}
+
+// ── 연락하기 ──
+
+const SAFETY_SEEN_KEY = 'haru.plaza.safetySeen';
+
+const SAFETY_LINES = [
+  '처음 만날 때는 사람이 많은 공개된 곳에서 만나요.',
+  '물건이나 수업을 보기 전에 돈을 먼저 보내 달라는 말은 한 번 더 생각해요. 하루던전은 거래와 결제를 중개하지 않아요.',
+  '불편하면 언제든 멈춰도 괜찮아요. 글 아래에서 신고하거나 차단할 수 있어요.',
+];
+const MINOR_LINE = '미성년자라면 보호자와 함께 연락하고, 수업은 보호자가 아는 곳에서 해요.';
+
+/** 링크면 열기 단추를 단다 (오픈채팅 등) */
+function linkOf(contact: string): string | null {
+  const m = contact.match(/https?:\/\/[^\s]+/);
+  return m ? m[0] : null;
+}
+
+type ContactStep = { kind: 'notice' } | { kind: 'loading' } | { kind: 'shown'; contact: string } | { kind: 'error'; message: string };
+
+/**
+ * 연락 방법 보기: 처음 한 번은 안전 안내를 다 읽고 "알겠어요"를 눌러야 연락 방법을 부른다.
+ * 그 뒤로는 바로 부르고 안내는 한 줄로. 과외 글은 매번 미성년자 안내를 먼저 보여 준다.
+ * 글이 바뀔 때마다 처음부터 — 부르는 쪽이 key로 새로 그린다.
+ */
+export function ContactSheet({ post, onClose }: { post: PlazaPost | null; onClose: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
+  const [step, setStep] = useState<ContactStep>({ kind: 'notice' });
+  const [seen, setSeen] = useState<boolean | null>(null);
+  const lesson = post?.kind === 'lesson';
+
+  const reveal = (id: string) => {
+    setStep({ kind: 'loading' });
+    plazaApi.contact(id).then(
+      ({ contact }) => setStep({ kind: 'shown', contact }),
+      (e: unknown) => setStep({ kind: 'error', message: e instanceof Error ? e.message : '연락 방법을 불러오지 못했어요.' }),
+    );
+  };
+
+  useEffect(() => {
+    if (!post) return;
+    let alive = true;
+    AsyncStorage.getItem(SAFETY_SEEN_KEY)
+      .catch(() => null)
+      .then((v) => {
+        if (!alive) return;
+        const was = v === '1';
+        setSeen(was);
+        if (was && post.kind !== 'lesson') reveal(post.id);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [post]);
+
+  const acknowledge = () => {
+    if (!post) return;
+    void AsyncStorage.setItem(SAFETY_SEEN_KEY, '1').catch(() => undefined);
+    setSeen(true);
+    reveal(post.id);
+  };
+
+  const link = step.kind === 'shown' ? linkOf(step.contact) : null;
+  return (
+    <PlazaSheet
+      visible={!!post}
+      title={step.kind === 'notice' ? '연락하기 전에' : '연락 방법'}
+      onClose={onClose}
+      footer={
+        step.kind === 'notice' ? (
+          <FButton label="알겠어요, 연락 방법 볼게요" onPress={acknowledge} disabled={seen === null} />
+        ) : step.kind === 'shown' && link ? (
+          <FButton label="연락 방법 열기" onPress={() => void Linking.openURL(link)} />
+        ) : step.kind === 'error' && post ? (
+          <FButton tone="line" label="다시 불러오기" onPress={() => reveal(post.id)} />
+        ) : null
+      }
+    >
+      {step.kind === 'notice' ? (
+        <>
+          {(seen ? [] : SAFETY_LINES).map((line) => (
+            <Bullet key={line} text={line} />
+          ))}
+          {lesson ? <Bullet text={MINOR_LINE} /> : null}
+        </>
+      ) : null}
+      {step.kind === 'loading' ? <Text style={styles.note}>연락 방법을 불러오는 중이에요</Text> : null}
+      {step.kind === 'error' ? <Text style={styles.note}>{step.message}</Text> : null}
+      {step.kind === 'shown' ? (
+        <>
+          <View style={styles.contactBox}>
+            <Text style={fType.bodyBold} selectable>
+              {step.contact}
+            </Text>
+          </View>
+          <Text style={styles.note}>
+            처음 만날 때는 공개된 곳에서, 돈은 직접 확인한 뒤에 주고받아요. 광장 글에 연락해도 경험치는 그대로예요.
+          </Text>
+          {lesson ? <Text style={styles.note}>{MINOR_LINE}</Text> : null}
+        </>
+      ) : null}
+    </PlazaSheet>
+  );
+}
+
+function Bullet({ text }: { text: string }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
+  return (
+    <View style={styles.bullet}>
+      <LineIcon name="shield" size={18} color={fColors.focus} />
+      <Text style={styles.bulletText}>{text}</Text>
+    </View>
+  );
+}
+
+// ── 신고 ──
+
+export function ReportSheet({
+  visible,
+  onSubmit,
+  onClose,
+  busy,
+}: {
+  visible: boolean;
+  onSubmit: (reason: PlazaReportReason) => void;
+  onClose: () => void;
+  busy: boolean;
+}) {
+  const styles = useFStyles(makeStyles);
+  const [reason, setReason] = useState<PlazaReportReason | null>(null);
+  return (
+    <PlazaSheet
+      visible={visible}
+      title="이 글 신고하기"
+      onClose={onClose}
+      footer={
+        <FButton
+          label={busy ? '보내는 중' : '신고하기'}
+          disabled={!reason || busy}
+          onPress={() => reason && onSubmit(reason)}
+        />
+      }
+    >
+      <Text style={styles.note}>어떤 점이 문제인지 골라 주세요. 신고한 글은 내 광장에서 바로 사라지고, 운영자가 살펴봐요.</Text>
+      <View style={styles.reasons}>
+        {PLAZA_REPORT_REASONS.map((r) => (
+          <Choice key={r} label={PLAZA_REPORT_LABEL[r]} on={reason === r} onPress={() => setReason(r)} />
+        ))}
+      </View>
+    </PlazaSheet>
+  );
+}
+
+// ── 확인 ──
+
+export function ConfirmSheet({
+  visible,
+  title,
+  message,
+  confirmLabel,
+  onConfirm,
+  onClose,
+  busy,
+}: {
+  visible: boolean;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  onClose: () => void;
+  busy?: boolean;
+}) {
+  const styles = useFStyles(makeStyles);
+  return (
+    <PlazaSheet
+      visible={visible}
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <FButton label={busy ? '잠시만요' : confirmLabel} disabled={busy} onPress={onConfirm} />
+          <FButton tone="line" label="그만두기" onPress={onClose} />
+        </>
+      }
+    >
+      <Text style={styles.note}>{message}</Text>
+    </PlazaSheet>
+  );
+}
+
+/** 보이는 높이 36 → 누르는 높이 44 */
+const CHOICE_HIT = { top: 4, bottom: 4, left: 0, right: 0 } as const;
+const CHOICE_H = 36;
+
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
+  note: {
+    ...fType.label,
+    color: fColors.ink2,
+  },
+  wrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: fSpace.xs,
+  },
+  reasons: {
+    alignItems: 'flex-start',
+    gap: fSpace.xs,
+  },
+  choice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace['2xs'],
+    minHeight: CHOICE_H,
+    paddingHorizontal: fSpace.sm,
+    borderRadius: fRadius.pill,
+    borderWidth: 1,
+    borderColor: fColors.rule,
+    backgroundColor: fColors.card,
+  },
+  choiceOn: {
+    backgroundColor: fColors.solid,
+    borderColor: fColors.ink,
+  },
+  choicePressed: {
+    backgroundColor: fColors.track,
+  },
+  choiceText: {
+    ...fType.label,
+    color: fColors.ink,
+  },
+  choiceTextOn: {
+    color: fColors.onSolid,
+    fontFamily: fFonts.bold,
+  },
+  bullet: {
+    flexDirection: 'row',
+    gap: fSpace.xs,
+    alignItems: 'flex-start',
+    padding: fSpace.sm,
+    borderRadius: fRadius.tile,
+    backgroundColor: fColors.card,
+    borderWidth: 1,
+    borderColor: fColors.rule,
+  },
+  bulletText: {
+    ...fType.label,
+    color: fColors.ink,
+    flex: 1,
+  },
+  contactBox: {
+    padding: fSpace.md,
+    borderRadius: fRadius.tile,
+    backgroundColor: fColors.card,
+    borderWidth: 1,
+    borderColor: fColors.rule,
+  },
+});

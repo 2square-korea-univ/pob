@@ -263,6 +263,31 @@ async function main() {
       assert('GET /inventory — items 비어있지 않음', status === 200 && body.items.length > 0);
     }
 
+    // 12) 광장 사용자 글 — 쓰기·목록, 연락 방법은 연락하기로만, 보상 없음
+    {
+      const xpBefore = (await authed('/me')).body.profile.xp;
+      await authed('/plaza/me', { method: 'PUT', body: JSON.stringify({ region: '서울 마포구' }) });
+      const d = new Date(Date.now() + 3 * 86_400_000);
+      const startsAt = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T19:30`;
+      const { status, body } = await authed('/plaza/posts', {
+        method: 'POST',
+        body: JSON.stringify({
+          hobbyId: 'running',
+          region: '서울 마포구',
+          title: '스모크 나이트런',
+          body: '천천히 7km 달려요',
+          contact: 'smoke-contact-marker',
+          detail: { kind: 'meetup', startsAt, online: false },
+        }),
+      });
+      assert('POST /plaza/posts', status === 201 && body.post?.state === 'open', JSON.stringify(body.error ?? ''));
+      const feed = await authed('/plaza/feed');
+      assert('GET /plaza/feed — 새 글이 보이고 연락 방법은 없다', feed.body.posts.some((p: any) => p.id === body.post?.id) && !JSON.stringify(feed.body).includes('smoke-contact-marker'));
+      const contact = await authed(`/plaza/posts/${body.post?.id}/contact`, { method: 'POST' });
+      assert('POST /plaza/posts/:id/contact', contact.body.contact === 'smoke-contact-marker');
+      assert('광장 글은 경험치를 주지 않는다', (await authed('/me')).body.profile.xp === xpBefore);
+    }
+
     console.log('\n스모크 테스트 요약:');
     for (const r of results) {
       console.log(`  ${r.ok ? '✅' : '❌'} ${r.name}`);
