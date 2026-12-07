@@ -4,7 +4,8 @@
  *   server/node_modules/.bin/tsx scripts/translation-library/render.ts --work <작업 폴더> --out <페이지 폴더>
  *
  * 보여 주는 것: 숫자 요약, 사용자 기록(평가 기록 33개) → 서버가 고른 묶음 번역, 같은 기록 세 번,
- * 씨앗 몇 개와 그 변주 전부, 테마(상태창·하루강호) 변주, 걸러진 이유. <작업 폴더>/notes.json이 있으면 좋은·아쉬운 예시를 싣는다.
+ * 씨앗 몇 개와 그 변주 전부, 테마(상태창·하루강호) 변주, 걸러진 이유. <작업 폴더>/notes.json이 있으면 좋은·아쉬운 예시를,
+ * matching-before.json·matching-after.json(matching.ts)이 있으면 매칭 전후 표를 싣는다.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -15,6 +16,7 @@ import { loadTranslationLibrary, type LibraryPick, type TranslationLibrary } fro
 import type { LibraryEntry } from '../../server/src/llm/library/types.js';
 import { EVAL_RECORDS } from '../experiments/openai-eval/records.js';
 import { batchCost } from './batch.js';
+import type { MatchingDraw, MatchingResult, MatchingSet } from './matching.js';
 import { arg, readJson, REPO_ROOT, type Seed, usd, workDir } from './common.js';
 
 const WORK = workDir();
@@ -146,7 +148,7 @@ for (const record of EVAL_RECORDS) {
   if (pick?.mode === 'full') fullCount++;
   const m = await mockOf(record.rawText);
   userRows.push(`<section class="rec" id="u-${record.id}">
-  <h3>${esc(record.category)}</h3>
+  <p class="rec-label">${esc(record.category)}</p>
   <p class="log">${esc(record.rawText)}</p>
   <div class="pair">${pickCard(pick, m.title, m.lines)}</div>
 </section>`);
@@ -180,7 +182,7 @@ const showcase = categories
 const seedRows = showcase.map((seed) => {
   const variants = (normalBySeed.get(seed.id) ?? []).sort((a, b) => a.id.localeCompare(b.id));
   return `<section class="rec" id="${seed.id}">
-  <h3>${esc(seed.category)}</h3>
+  <p class="rec-label">${esc(seed.category)}</p>
   <p class="story-label">변주 ${variants.length}개, 핵심 낱말 ${esc(seed.keywords.join(' / '))}</p>
   <p class="log">${esc(seed.text)}</p>
   <div class="grid">${variants.map((v) => storyCard(v, v.id.split('-').pop()!)).join('')}</div>
@@ -214,6 +216,51 @@ const filterTables = summaries.map((s) => {
 <div class="tbl"><table><thead><tr><th>이유</th><th>수</th><th>예 (씨앗 → 걸린 낱말)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 });
 
+// ── 매칭 전후 (중심 활동) ────────────────────────────────────
+const matchingFile = (label: string) => path.join(WORK, `matching-${label}.json`);
+const before = existsSync(matchingFile('before')) ? readJson<MatchingResult>(matchingFile('before')) : null;
+const after = existsSync(matchingFile('after')) ? readJson<MatchingResult>(matchingFile('after')) : null;
+const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+
+function drawCard(draw: MatchingDraw | null, when: '전' | '후'): string {
+  if (!draw) {
+    return `<div class="story story--old"><p class="story-label">${when}, 맞는 씨앗 없음</p><p class="story-title">mock (키워드 엔진 문장)</p></div>`;
+  }
+  const verdict = draw.hit ? '중심 활동 맞음' : '다른 활동';
+  const mode = draw.mode === 'full' ? '통째로' : '제목 + 한 문장';
+  const story =
+    when === '후'
+      ? `<p class="story-title">「${esc(draw.title)}」</p><ul class="lines">${draw.narrative.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
+      : '';
+  return `<div class="story${when === '전' ? ' story--old' : ''}"><p class="story-label">${when}, ${verdict}, ${mode}</p>${story}
+  <dl class="facts"><dt>고른 씨앗</dt><dd>${esc(draw.seed)}</dd><dt>씨앗 분류</dt><dd>${esc(draw.category)}</dd></dl></div>`;
+}
+
+function matchingRows(b: MatchingSet, a: MatchingSet): string {
+  return a.records
+    .map((rec, i) => {
+      const old = b.records[i]?.text === rec.text ? b.records[i].picks[0] : null;
+      return `<section class="rec"><p class="rec-label">중심 활동: ${esc(rec.central)}</p><p class="log">${esc(rec.text)}</p>
+<div class="pair">${drawCard(old, '전')}${drawCard(rec.picks[0], '후')}</div></section>`;
+    })
+    .join('\n');
+}
+
+const matchingSection =
+  before && after
+    ? `<h2 id="matching">매칭 전후: 중심 활동</h2>
+<p>여러 일이 섞인 긴 기록이나 줄임말 기록이 짧은 씨앗 하나에 걸리던 것을 고쳤어요. 이제 기록에서 중심 활동을 먼저 고르고(몸을 쓴 일이 출퇴근 같은 배경보다, 그날의 일이 기분보다 앞서요), 그 활동이 있는 씨앗만 봐요. 줄임말·신조어(오운완, 하체, 필테, 카공, ㄹㅇ 등)는 사전으로 풀어요. 맞는 씨앗이 없으면 지금처럼 mock이에요.</p>
+<p>기록마다 ${after.draws}번 뽑아서, 고른 씨앗의 분류가 그 기록의 중심 활동으로 쳐 줄 분류인지 셌어요. 분류는 씨앗을 만들 때 붙은 것이라 매처의 사전과 따로예요. 60개는 사전을 만들며 본 기록이라 높게 나올 수밖에 없어서, 사전을 다 고친 뒤에 쓴 30개를 따로 쟀어요.</p>
+<div class="tbl tbl--tight"><table><thead><tr><th>기록</th><th>맞음</th><th>다른 활동</th><th>mock</th></tr></thead><tbody>
+<tr><td>본 기록 ${after.tuned.records.length}개, 전</td><td>${pct(before.tuned.hitRate)}</td><td>${pct(before.tuned.wrongRate)}</td><td>${pct(before.tuned.mockRate)}</td></tr>
+<tr><td>본 기록 ${after.tuned.records.length}개, 후</td><td><strong>${pct(after.tuned.hitRate)}</strong></td><td>${pct(after.tuned.wrongRate)}</td><td>${pct(after.tuned.mockRate)}</td></tr>
+<tr><td>따로 둔 ${after.heldout.records.length}개, 전</td><td>${pct(before.heldout.hitRate)}</td><td>${pct(before.heldout.wrongRate)}</td><td>${pct(before.heldout.mockRate)}</td></tr>
+<tr><td>따로 둔 ${after.heldout.records.length}개, 후</td><td><strong>${pct(after.heldout.hitRate)}</strong></td><td>${pct(after.heldout.wrongRate)}</td><td>${pct(after.heldout.mockRate)}</td></tr>
+</tbody></table></div>
+<details><summary>사전을 만들며 본 기록 ${after.tuned.records.length}개, 기록별로</summary>${matchingRows(before.tuned, after.tuned)}</details>
+<details><summary>따로 둔 기록 ${after.heldout.records.length}개, 기록별로</summary>${matchingRows(before.heldout, after.heldout)}</details>`
+    : '';
+
 const noteList = (items: Notes['good']) =>
   (items ?? [])
     .map(
@@ -246,6 +293,7 @@ const html = `<!doctype html>
 <nav class="toc"><h2>차례</h2><ol>
 <li><a href="#numbers">숫자</a></li>
 ${notes.good?.length ? '<li><a href="#good">좋은 예시와 아쉬운 예시</a></li>' : ''}
+${matchingSection ? '<li><a href="#matching">매칭 전후: 중심 활동</a></li>' : ''}
 <li><a href="#users">사용자 기록 → 고른 번역</a></li>
 <li><a href="#repeat">같은 기록 세 번</a></li>
 <li><a href="#seeds">씨앗과 변주</a></li>
@@ -262,6 +310,11 @@ ${themesLine ? `<li>테마 몫: ${esc(themesLine)}</li>` : ''}
 <li>묶음 파일 <code>${esc(normalSummary.file)}</code> ${(normalSummary.bytes / 1e6).toFixed(2)}MB (풀면 ${(normalSummary.plainBytes / 1e6).toFixed(2)}MB)</li>
 <li>쓴 돈 <strong>${usd(totalCost)}</strong> (토큰 × Batch 가격(입력 $1, 출력 $5 / 100만 토큰)과 씨앗 생성 표준 가격으로 계산)</li>
 <li>평가 기록 ${EVAL_RECORDS.length}개 중 묶음에서 고른 것 ${matched}개 (통째로 ${fullCount}, 짧게 ${matched - fullCount}), 나머지는 mock</li>
+${
+  before && after
+    ? `<li>중심 활동이 맞은 비율: 본 기록 ${after.tuned.records.length}개 ${pct(before.tuned.hitRate)} → <strong>${pct(after.tuned.hitRate)}</strong>, 따로 둔 ${after.heldout.records.length}개 ${pct(before.heldout.hitRate)} → <strong>${pct(after.heldout.hitRate)}</strong></li>`
+    : ''
+}
 </ul>
 
 ${
@@ -269,6 +322,8 @@ ${
     ? `<h2 id="good">좋은 예시와 아쉬운 예시</h2><h3 class="sub">좋은 예시</h3><ul class="picks">${noteList(notes.good)}</ul><h3 class="sub">아쉬운 예시</h3><ul class="picks">${noteList(notes.weak)}</ul>`
     : ''
 }
+
+${matchingSection}
 
 <h2 id="users">사용자 기록 → 고른 번역</h2>
 <p>OpenAI 평가에 쓴 기록 ${EVAL_RECORDS.length}개를 사용자 기록으로 넣었을 때 서버가 고르는 번역이에요. 씨앗의 핵심 낱말이 다 들어 있고 숫자가 맞으면 통째로 쓰고, 아니면 제목과 숫자 없는 서사 한 문장만 써요. 맞는 씨앗이 없으면 지금처럼 키워드 엔진 문장이에요.</p>

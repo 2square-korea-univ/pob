@@ -16,6 +16,7 @@ import {
   numbersIn,
   TranslationLibrary,
 } from '../src/llm/library/library.js';
+import { conceptsOf, expandSlang } from '../src/llm/library/concepts.js';
 import { LibraryAdventureProvider, LibraryMissError } from '../src/llm/library/provider.js';
 import type { LibraryEntry } from '../src/llm/library/types.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
@@ -155,6 +156,48 @@ describe('번역 묶음 고르기', () => {
     expect(loadTranslationLibrary(writeLibrary(ENTRIES), 'normal')?.size).toBe(ENTRIES.length);
     expect(loadTranslationLibrary(writeLibrary(ENTRIES, true), 'normal')?.seedCount).toBe(4);
     expect(loadTranslationLibrary(writeLibrary(ENTRIES), 'hunter')).toBeNull();
+  });
+});
+
+describe('중심 활동으로 고르기', () => {
+  const MIXED: LibraryEntry[] = [
+    entry('m1', 1, { seed: '퇴근', keywords: ['퇴근'], activities: ['commute'], title: '공방 문을 잠갔다' }),
+    entry('m2', 1, { seed: '러닝함', keywords: ['러닝'], activities: ['workout'], title: '섬 한 바퀴' }),
+    entry('m3', 1, { seed: '뿌듯함', keywords: ['뿌듯'], activities: [], title: '고개 너머 휘파람' }),
+    entry('m4', 1, { seed: '근력 운동', keywords: ['근력', '운동'], activities: ['workout'], title: '돌추를 들었다' }),
+    entry('m5', 1, { seed: '하루 종일 비가 와서 러닝 취소.', keywords: ['비', '러닝', '취소'], activities: ['rain', 'workout'], title: '오늘은 쉬는 날' }),
+    entry('m6', 1, { seed: '멍 때림', keywords: ['멍'], activities: [], title: '멍한 오후' }),
+  ];
+  const lib = new TranslationLibrary(MIXED);
+
+  it('몸을 쓴 일이 배경보다 중심이다 — 달리기 기록은 "퇴근"이 아니라 "러닝함"으로', () => {
+    expect(conceptsOf('퇴근하고 한강에서 5km 뛰었다')).toEqual(['run', 'commute']);
+    const pick = lib.pick({ rawText: '퇴근하고 한강에서 5km 뛰었다. 숨차서 죽는 줄 알았는데 끝까지 완주' }, fixed(0));
+    expect(pick?.entry.seed).toBe('러닝함');
+    expect(pick?.mode).toBe('full');
+  });
+
+  it('줄임말을 풀어서 중심 활동을 찾는다 — "오운완 하체"는 "뿌듯함"이 아니라 근력 운동', () => {
+    expect(expandSlang('오운완 하체 조지고')).toContain('운동했다');
+    const pick = lib.pick({ rawText: '오운완 하체 조지고 단백질 쉐이크까지 ㄹㅇ 뿌듯' }, fixed(0));
+    expect(pick?.entry.seed).toBe('근력 운동');
+  });
+
+  it('하지 않은 일은 활동으로 치지 않는다', () => {
+    expect(conceptsOf('하루 종일 비가 와서 러닝 취소.')).toEqual(['weather']);
+    expect(conceptsOf('비 때문에 못 뛰었다')).not.toContain('run');
+    expect(conceptsOf('버스 타려고 뛰었다')).toEqual(['commute']);
+    expect(conceptsOf('고양이 사진 정리함')).toEqual(['clean']);
+  });
+
+  it('중심 활동이 있는 씨앗이 없으면 배경 씨앗으로 가지 않고 mock', () => {
+    expect(lib.pick({ rawText: '퇴근하고 수영 다녀옴' }, fixed(0))).toBeNull();
+  });
+
+  it('활동을 못 찾은 긴 기록은 한 낱말짜리 씨앗으로 고르지 않는다', () => {
+    expect(conceptsOf('오늘은 그냥 멍 때림')).toEqual([]);
+    expect(lib.pick({ rawText: '오늘은 그냥 멍 때림' }, fixed(0))?.entry.seed).toBe('멍 때림');
+    expect(lib.pick({ rawText: '회사 사람들 얘기 듣다가 나도 모르게 멍 때리다 하루가 끝났네' }, fixed(0))).toBeNull();
   });
 });
 
