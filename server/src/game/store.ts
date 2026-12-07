@@ -1,5 +1,6 @@
 import type {
   AdventureResult,
+  QuestTouch,
   LootItem,
   Stat,
   StatDelta,
@@ -9,6 +10,7 @@ import type {
 } from '../../../packages/shared/src/index.js';
 import {
   isLootSlot,
+  isQuestSlot,
   isTitleSlot,
   legacyLootSlot,
   legacyStatKey,
@@ -145,4 +147,16 @@ export function upgradeLootTag(tag: unknown): StoredLootTag | null {
   if (t.slot && isLootSlot(t.slot)) return { slot: t.slot };
   const slot = t.label ? legacyLootSlot(t.label) : null;
   return slot ? { slot } : null;
+}
+
+// ── 퀘스트 ──────────────────────────────────────────────────
+
+/** adventures.quests_json → 그 기록이 움직인 퀘스트. 칸이 아닌 항목은 버린다 */
+export function questTouchesFromJson(json: string): QuestTouch[] {
+  try {
+    const list = JSON.parse(json) as unknown;
+    return Array.isArray(list) ? (list as QuestTouch[]).filter((t) => isQuestSlot(t?.slot)) : [];
+  } catch {
+    return [];
+  }
 }

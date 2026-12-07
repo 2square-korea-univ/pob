@@ -5,13 +5,14 @@ import { logger } from 'hono/logger';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 
-import type { AdventurePart, AdventureResult } from '../../packages/shared/src/index.js';
+import type { AdventurePart, AdventureResult, StatDelta } from '../../packages/shared/src/index.js';
 import {
   classNameFor,
   detectPrivacyWarnings,
   getThemeText,
   isLootSlot,
   isThemeReady,
+  questSignalsOf,
   STARTER_RECORD_TAG,
   THEME_ACCESS,
   themedLoot,
@@ -41,6 +42,7 @@ import {
 } from './game/serialize.js';
 import { lootTagsFor, lootToJson, statDeltasToJson, statTagsFor } from './game/store.js';
 import { applyAdventureRewards } from './game/rewards.js';
+import { ensureBoard, hideQuest, progressQuests, type QuestActionError, swapQuest } from './game/quests.js';
 import { createStarterData } from './game/starter.js';
 import { isFirstTutorialRecord, recordTutorialMark } from './game/tutorial.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
@@ -109,6 +111,8 @@ export interface AppDeps {
    * 기본 false.
    */
   trustProxy?: boolean;
+  /** 서버 날짜 (yyyy-mm-dd) — 퀘스트 판의 하루. 테스트가 날짜를 옮길 때만 넘긴다 */
+  today?: () => string;
 }
 
 export function createApp({
@@ -120,6 +124,7 @@ export function createApp({
   quiet,
   rateLimits,
   trustProxy = false,
+  today = todayIso,
 }: AppDeps) {
   const app = new Hono<AppEnv>();
   const anonymousAuth = new AnonymousAuthProvider();
@@ -265,6 +270,37 @@ export function createApp({
     return c.json({ profile });
   });
 
+  // ── 퀘스트 (GAME_SYSTEM 19절) — 판은 부를 때 채운다. 원문은 담지 않는다 ─────────
+
+  const questError = (c: Context<AppEnv>, error: QuestActionError) => {
+    switch (error) {
+      case 'not_found':
+        return errorResponse(c, 404, 'not_found', '퀘스트를 찾을 수 없어요.');
+      case 'not_active':
+        return errorResponse(c, 409, 'quest_closed', '이미 지나간 퀘스트예요.');
+      case 'swap_used':
+        return errorResponse(c, 409, 'swap_used', '오늘은 이미 하나 바꿨어요. 내일 또 바꿀 수 있어요.');
+      case 'locked':
+        return errorResponse(c, 403, 'quests_locked', '튜토리얼을 마치면 퀘스트가 열려요.');
+    }
+  };
+
+  app.get('/me/quests', (c) => {
+    const board = ensureBoard(db, currentUserId(c), today());
+    if (!board) return errorResponse(c, 404, 'not_found', '모험가를 찾을 수 없어요.');
+    return c.json(board);
+  });
+
+  app.post('/me/quests/:id/swap', (c) => {
+    const result = swapQuest(db, currentUserId(c), c.req.param('id'), today());
+    return typeof result === 'string' ? questError(c, result) : c.json(result);
+  });
+
+  app.post('/me/quests/:id/hide', (c) => {
+    const result = hideQuest(db, currentUserId(c), c.req.param('id'), today());
+    return typeof result === 'string' ? questError(c, result) : c.json(result);
+  });
+
   // ── 기록 (entries) — rawText는 소유자 전용 ──────────────────
 
   const attachmentSchema = z.object({
@@ -408,6 +444,27 @@ export function createApp({
     if (!tags.includes(STARTER_RECORD_TAG)) recordTutorialMark(db, userId, { step: 'record' });
   };
 
+  /**
+   * 이 기록으로 진행 중 퀘스트를 센다 (생성 때, 그리고 능력치가 뒤이어 온 때 한 번 더). 이 기록이 움직인 퀘스트를 돌려준다.
+   * 예시 기록은 세지 않는다. 퀘스트가 잘못돼도 기록·능력치는 그대로 가도록 오류는 삼킨다
+   */
+  const countQuests = (
+    userId: string,
+    entryRow: typeof entries.$inferSelect,
+    adventureId: string,
+    statDeltas: readonly StatDelta[],
+  ) => {
+    const tags = [...(JSON.parse(entryRow.moodTagsJson) as string[]), ...(JSON.parse(entryRow.activityTagsJson) as string[])];
+    if (tags.includes(STARTER_RECORD_TAG)) return [];
+    try {
+      const signals = questSignalsOf({ rawText: entryRow.rawText, tags, statDeltas });
+      return progressQuests(db, userId, { adventureId, date: entryRow.date, signals }, today());
+    } catch (error) {
+      console.error(`[quests] 세기 실패: ${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    }
+  };
+
   app.post('/adventures/generate', async (c) => {
     const parsed = await parseBody(c, generateSchema);
     if (!parsed.ok) return parsed.response;
@@ -520,11 +577,14 @@ export function createApp({
         updatedAt: now,
       });
       markRecordStep(userId, entryRow);
+      countQuests(userId, entryRow, adventureId, draft.statDeltas);
 
       const work: LateWork = {
         stats: finishPart(adventureId, 'stats', async () => {
           const decision = await statDecider.decide(generationInput);
           const { statDeltas } = toResult({ ...base, statDeltas: decision.statDeltas ?? base.statDeltas });
+          // 결정기가 키워드 밖의 쉼·걷기·만남을 알아봤으면 퀘스트가 더 움직일 수 있다 (달성은 더해지기만 한다)
+          countQuests(userId, entryRow, adventureId, statDeltas);
           return { statDeltasJson: statDeltasToJson(statDeltas), statDecisionJson: JSON.stringify(decision.record) };
         }),
         story: finishPart(adventureId, 'story', async () => {
@@ -597,6 +657,8 @@ export function createApp({
       updatedAt: now,
     });
     markRecordStep(userId, entryRow);
+    const questTouches = countQuests(userId, entryRow, adventureId, adventure.statDeltas);
+    if (questTouches.length > 0) adventure.quests = questTouches;
 
     // 보상은 저장/공유 시점에 적용 — 여기서는 예상치(projection)만 응답
     return c.json(

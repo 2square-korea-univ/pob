@@ -120,6 +120,11 @@ export const adventures = sqliteTable(
      * 응답을 먼저 보내고 서버가 이어서 채우는 중인지 (POST /adventures/generate의 early).
      * 그동안 해당 칸은 키워드 엔진 값이다. 서버가 그사이 다시 시작되면 키워드 엔진 값으로 끝낸다.
      */
+    /**
+     * 이 기록이 움직인 퀘스트 QuestTouch[] (진행·달성·보너스, GAME_SYSTEM 19절). 저장할 때 달성 보너스를 같이 준다.
+     * 퀘스트가 생기기 전 기록은 '[]'
+     */
+    questsJson: text('quests_json').notNull().default('[]'),
     statsPending: integer('stats_pending', { mode: 'boolean' }).notNull().default(false),
     storyPending: integer('story_pending', { mode: 'boolean' }).notNull().default(false),
     isSaved: integer('is_saved', { mode: 'boolean' }).notNull().default(false),
@@ -226,6 +231,43 @@ export const userInventory = sqliteTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex('user_inventory_unique_idx').on(t.userId, t.itemId)],
+);
+
+/**
+ * 퀘스트 — 한 줄이 퀘스트 하나 (GAME_SYSTEM 19절). 칸 id·받은 때의 테마만 두고, 이름은 그릴 때 테마에서.
+ * status는 active → completed | expired | swapped | hidden 한 방향이다. 원문은 담지 않는다.
+ */
+export const quests = sqliteTable(
+  'quests',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** QuestSlot */
+    slot: text('slot').notNull(),
+    /** QuestKind — 칸 정의에서 나오지만, 판을 셀 때 칸 정의가 바뀌어도 받은 때의 결로 센다 */
+    kind: text('kind').notNull(),
+    /** 받은 때의 테마 */
+    themeId: text('theme_id').notNull().default('normal'),
+    status: text('status').notNull().default('active'),
+    target: integer('target').notNull().default(1),
+    /** 센 기록 {adventureId, date}[] — 하루에 한 번까지 */
+    progressJson: text('progress_json').notNull().default('[]'),
+    /** 이어 가기·넓히기를 준 까닭 (QuestSignal) */
+    basis: text('basis'),
+    bonusXp: integer('bonus_xp').notNull().default(0),
+    bonusStardust: integer('bonus_stardust').notNull().default(0),
+    /** 받은 날·마지막 날 (yyyy-mm-dd, 마지막 날 포함) */
+    issuedOn: text('issued_on').notNull(),
+    endsOn: text('ends_on').notNull(),
+    completedAt: text('completed_at'),
+    /** 달성·바꾸기·숨기기·기간 지남을 정리한 날 (yyyy-mm-dd) — 자리 계산과 다시 주지 않는 날 수에 쓴다 */
+    closedOn: text('closed_on'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('quests_user_status_idx').on(t.userId, t.status)],
 );
 
 /**
