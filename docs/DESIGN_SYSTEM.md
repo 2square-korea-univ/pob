@@ -43,8 +43,8 @@
 
 ## 5. 픽셀 그림
 
-- 윤슬: 여섯 모습 × @2x/@3x 픽셀 그림(`assets/hero/pixel/`) + 부분 스프라이트(반짝이·z·땀). `<Hero mood stageHeight>`(무대), `variant="tile"`(일지 타일), `variant="mini"`(광장 제목 줄)
-- 전리품·재화 아이콘: `assets/loot/<id>.png`, 64칸 격자를 4배로 키운 256px 투명 PNG. id → 파일은 `src/data/lootIcons.ts`(모르는 id는 이모지). **64pt(64의 배수)로 그린다** — iOS는 그림을 부드럽게 줄여서 그 밖의 크기에서는 픽셀이 흐려진다. 희귀도는 그림에 거의 안 드러나므로 필요하면 글자로(가방 설명 카드의 "조금 드묾")
+- 윤슬: 여섯 모습 × @2x/@3x 픽셀 그림(`assets/themes/<테마>/hero/`) + 부분 스프라이트(반짝이·z·땀). `<Hero mood stageHeight>`(무대), `variant="tile"`(일지 타일), `variant="mini"`(광장 제목 줄)
+- 전리품·재화 아이콘: `assets/themes/<테마>/loot/<칸 id>.png`·`currency/<재화>.png`, 64칸 격자를 4배로 키운 256px 투명 PNG. 칸 → 그림은 테마 묶음의 `ThemeLook`(`src/theme/packs/`), 그리는 자리는 `LootIcon`·`CurrencyIcon`(칸이 아닌 옛 항목은 이모지). **64pt(64의 배수)로 그린다** — iOS는 그림을 부드럽게 줄여서 그 밖의 크기에서는 픽셀이 흐려진다. 희귀도는 그림에 거의 안 드러나므로 필요하면 글자로(가방 설명 카드의 "조금 드묾")
 - 그림 위에 글자를 얹지 않는다. 그림에는 `accessibilityLabel`(윤슬은 모습 설명 `alt`)을 단다
 
 ## 6. 공용 부품

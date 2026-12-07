@@ -36,7 +36,7 @@
 | 모습 규칙 | `packages/shared/src/heroMood.ts` (앱은 `@/services/heroMood`) | `computeHeroMood`, `computeHeroMoodChange`, `classifyRecord`, `HERO_MOOD_COPY`(name, line, wayBack, alt, hi, motion), `HERO_MOOD_RULES`. 테스트 `server/tests/heroMood.test.ts` |
 | 앱 상태 | `src/state/AppState.tsx` | `heroRecords`(모습 계산용 최근 기록), `heroMood`(지금 모습 + rule + evidence + facts), `lastMoodChange`({adventureId, from, to}). online은 `GET /entries`(`api.listEntries`), offline은 데모 기록(야근 두 번 → 지쳐 있음) |
 | 공용 목업 | `src/data/fMock.ts` | 숙련도 `SKILLS`(러닝 8, 통기타 3, 요리 4, 영어 회화 2). 서버에 없는 것 |
-| 윤슬 그림 | `assets/hero/pixel/<모습>@2x.png`(원본 640), `@3x.png`(최근접 확대 960) | 320pt 상자에서 2배 화면은 1:1, 3배 화면은 960으로 1:1. 직접 쓰지 말고 `Hero`를 쓴다 |
+| 윤슬 그림 | `assets/themes/<테마>/hero/<모습>@2x.png`(원본 640), `@3x.png`(최근접 확대 960) | 320pt 상자에서 2배 화면은 1:1, 3배 화면은 960으로 1:1. 직접 쓰지 말고 `Hero`를 쓴다 |
 
 윤슬 움직임 규칙 (시안 style.css 픽셀 모드를 그대로 옮김, `src/components/hero/motion.ts`):
 - 그림은 늘이거나 돌리지 않고 2px 단위로 한 칸씩 옮긴다(steps(1, end)). 값은 `--u`를 곱해 2px로 반올림.
@@ -127,7 +127,7 @@
 - 탭 다섯: 오늘 · 계획 · 광장 · 캐릭터 · 일지. 옛 피드 탭·`bag` 화면·옛 코지 컴포넌트·옛 테마(`colors/spacing/typography`)는 지웠다.
 - 가방: 캐릭터 화면 "최근 전리품" 선반(5개 + 별가루·기억석, 새로 들어온 것 연두 점) → 누르면 가방 시트. 탭으로 올릴지는 써 보고 다시.
 - 전리품 줍기: 기록 결과에서 모습이 바뀐 뒤 이번 전리품·별가루가 윤슬 발밑에 떨어지고, 눌러 주우면 위로 날아가며 "근력의 불씨를 주웠어요". 줍기는 연출이고 보상은 저장할 때 그대로 들어간다. 동작 줄이기면 놓여 있고 누르면 바로 들어간다. 바닥 자리는 4칸(별가루가 있으면 한 칸은 별가루).
-- 전리품·재화 그림은 픽셀 아이콘(`assets/loot/`, 64pt).
+- 전리품·재화 그림은 픽셀 아이콘(`assets/themes/<테마>/loot/`, 64pt).
 - 결과 화면에서 고르지 않고 떠나면(닫기·뒤로·웹 브라우저 뒤로) 나만 보기로 저장.
 - 공유 카드 만들기 → 광장에 판타지 요약만 → 광장 탭으로. 광장 맨 위에 "내 이야기" 카드(최근 3개). 다른 사람 이야기는 아직 광장에 보이지 않는다.
 - 모습 규칙: 지쳐 있음은 최근 3일 업무 기록 2건 이상일 때만. 기록 0건 → 푹 쉬는 중. 서버 스타터 팩 예시 기록은 `starter` 태그로 모습 계산에서 빠지고 일지에는 "예시 기록". 피로도 조건은 꺼 둠. 계획 탭 "지금 모습" = 앱 모습, 미리보기는 계획만 더해 같은 규칙, 이번 주 예보도 같은 규칙. 시간표는 목업.

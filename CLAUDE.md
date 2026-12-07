@@ -58,7 +58,7 @@ npm run db:migrate / db:seed / db:backup
 
 `LLM_PROVIDER=openai`(2026-12-04부터 쓰는 경로)는 OpenAI Responses API로 **판타지 번역**(제목·서사·칭호·전리품)을 한다 — `LLM_PROVIDER=openai` + `OPENAI_API_KEY` 둘 다 있어야 켜진다. 경험치·별가루는 키워드 엔진 값 그대로다. 번역은 제품의 핵심이라 원칙(뼈대 번역, 매번 새로, 화면 길이)이 `docs/GAME_SYSTEM.md` 11절에 있고 프롬프트는 `server/src/llm/openai/translationPrompt.ts`다. 프롬프트나 모델(`OPENAI_TRANSLATION_MODEL`, 기본 `gpt-6.2-sol`)을 바꾸면 `scripts/experiments/openai-eval/`로 다시 평가할 것(실제 호출·과금, 결과는 git 밖 폴더에). OpenAI 크레딧은 2026-12-14에 끝난다 — 그 뒤 `429 insufficient_quota`가 오면 로그 경고 한 번 + **번역 묶음**·키워드 엔진으로 넘긴다(13절).
 
-**번역 묶음**(`server/translations/<테마>/library.jsonl[.gz]`, `server/src/llm/library/`): 남은 크레딧으로 미리 만든 판타지 번역(씨앗 일상 기록 × 변주, 2026-12-07, `docs/GAME_SYSTEM.md` 14절). OpenAI가 안 되면(키 없음·401·429·시간 초과·검증 실패) 사용자 기록에 가장 가까운 씨앗(핵심 낱말·키워드 엔진 활동)의 변주 중 그 사용자가 최근에 받지 않은 것을 쓰고(`generatedBy: library`), 맞는 씨앗이 없으면 mock. 이야기만 묶음에서 오고 보상·전리품·칭호는 키워드 엔진이다. `LLM_PROVIDER=library`면 처음부터 묶음. 만들고 거르는 스크립트는 `scripts/translation-library/`(실제 호출·과금은 seeds·batch만).
+**번역 묶음**(`server/translations/<테마>/library.jsonl[.gz]`, `server/src/llm/library/`): 남은 크레딧으로 미리 만든 판타지 번역(씨앗 일상 기록 × 변주, 2026-12-07, `docs/GAME_SYSTEM.md` 14절). OpenAI가 안 되면(키 없음·401·429·시간 초과·검증 실패) 사용자 테마의 묶음(없거나 맞는 씨앗이 없으면 노말 묶음)에서 사용자 기록에 가장 가까운 씨앗(핵심 낱말·키워드 엔진 활동)의 변주 중 그 사용자가 최근에 받지 않은 것을 쓰고(`generatedBy: library`), 맞는 씨앗이 없으면 mock. 이야기만 묶음에서 오고 보상·전리품·칭호는 키워드 엔진이다. `LLM_PROVIDER=library`면 처음부터 묶음. 만들고 거르는 스크립트는 `scripts/translation-library/`(실제 호출·과금은 seeds·batch만).
 
 `LLM_PROVIDER=local`은 로컬 OpenAI 호환 서버(mlx-lm/llama.cpp/LM Studio 등, 기본 `http://localhost:8766/v1`, `LOCAL_LLM_*` env)를 호출한다 — API 키 불필요, 과금 없음. `server/src/llm/localProvider.ts` 참고: `response_format: json_object` + 프롬프트 형식 지시 + `normalizeLocalOutput()`(enum 이탈·문자열 숫자 복구) + zod 검증으로 소형 모델의 출력 흔들림에 대응한다. 로컬 라이브 테스트는 `RUN_LOCAL_LLM_TESTS=true npm test`로만 실행된다(기본 skip, 로컬 서버 필요, 과금 없음).
 
@@ -81,7 +81,8 @@ npm run db:migrate / db:seed / db:backup
 - path alias `@/*` → `src/*`
 - 한국어 UI 카피는 반드시 위 카피 톤 원칙 준수 (docs/PRODUCT_SPEC.md 참고)
 - 새 화면/기능 추가 시 디자인 토큰(`src/theme/f.ts`, 설명은 `docs/DESIGN_SYSTEM.md`)과 게임 시스템 정의(`docs/GAME_SYSTEM.md`)를 우선 확인하고 임의로 색상/스탯 체계를 만들지 않는다
-- 픽셀 그림(윤슬·전리품 아이콘 `assets/loot/`)은 원본 격자의 정수배 크기로 그린다 — 전리품 아이콘은 64pt
+- 픽셀 그림(윤슬·전리품 아이콘 `assets/themes/<테마>/`)은 원본 격자의 정수배 크기로 그린다 — 전리품 아이콘은 64pt
+- 테마: 저장은 키(능력치 키·전리품 칸·칭호 칸)로, 이름·그림은 그릴 때 테마 묶음에서 찾는다. 화면 글은 `useTheme()`(기록 안이면 그 기록의 테마)·`useAppTheme()`(지금 테마, 윤슬) — `src/theme/ThemeContext.tsx`. 능력치·전리품·칭호 이름을 화면에 직접 쓰지 않는다. 규칙은 `docs/GAME_SYSTEM.md` 15절
 
 ## 빌드 / 검증 명령 (모바일 앱, 루트에서)
 
