@@ -16,10 +16,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { isThemeId, type ThemeId } from '../../packages/shared/src/index.js';
 import { OpenAiResponsesClient } from '../../server/src/llm/openai/client.js';
 import { OpenAiAdventureProvider } from '../../server/src/llm/openai/translator.js';
 import { OPENINGS } from '../../server/src/llm/openai/translationPrompt.js';
-import { getThemePrompt } from '../../server/src/llm/prompts/themes/index.js';
+import { getThemePrompt, THEME_PROMPTS } from '../../server/src/llm/prompts/themes/index.js';
 import type { AdventureGenerationInput, RecentStory } from '../../server/src/llm/provider.js';
 import { RECENT_STORY_LIMIT } from '../../server/src/llm/provider.js';
 import {
@@ -33,7 +34,6 @@ import {
   workDir,
   writeJson,
 } from './common.js';
-import { serverTheme, THEME_BLOCKS, themeInstructions } from './themeBlocks.js';
 
 export const MODEL = arg('model') ?? 'gpt-6.2-sol';
 const BASE_URL = 'https://api.openai.com/v1';
@@ -81,11 +81,15 @@ function shuffled<T>(items: readonly T[], key: string): T[] {
   return out;
 }
 
+/** 묶음은 서버에 프롬프트 묶음(server/src/llm/prompts/themes/)이 등록된 테마로만 만든다 — 서버 번역과 같은 지시 */
+export function promptTheme(theme: string): ThemeId {
+  if (isThemeId(theme) && THEME_PROMPTS[theme]) return theme;
+  throw new Error(`테마 ${theme}의 서버 프롬프트가 없습니다 (server/src/llm/prompts/themes/에 먼저 등록)`);
+}
+
 export function variantSeed(seedId: string, variant: number, theme: string) {
   const openings = shuffled(OPENINGS, `${seedId}:openings`);
-  const registered = serverTheme(theme);
-  const themeProps = registered ? getThemePrompt(registered).props : THEME_BLOCKS[theme].props;
-  const props = shuffled(themeProps, `${seedId}:${theme}:props`);
+  const props = shuffled(getThemePrompt(promptTheme(theme)).props, `${seedId}:${theme}:props`);
   const v = variant - 1;
   return {
     opening: openings[v % openings.length],
@@ -192,11 +196,10 @@ function plan() {
         date: GENERATED_ON,
         locale: 'ko-KR',
         profile: { displayName: '모험가', level: 1, className: '탐험가', streakDays: 0 },
-        theme: serverTheme(theme) ?? 'normal',
+        theme: promptTheme(theme),
         recentStories: recent,
       };
       const body = provider.buildRequest(input, scene);
-      if (!serverTheme(theme)) body.instructions = themeInstructions(theme);
       const customId = `${theme}__${seed.id}__v${String(variant).padStart(2, '0')}`;
       lines.push(JSON.stringify({ custom_id: customId, method: 'POST', url: '/v1/responses', body }));
       plans.push({

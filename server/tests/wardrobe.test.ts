@@ -117,7 +117,7 @@ describe('옷장 (PUT /me/theme)', () => {
     ctx = setup();
     await ensureCatalog(ctx.db);
     const res = await ctx.app.request('/auth/anonymous', { method: 'POST' });
-    const body = await res.json();
+    const body = (await res.json()) as { token: string; user: { id: string } };
     token = body.token;
     userId = body.user.id;
   });
@@ -215,7 +215,7 @@ describe('옷장 (PUT /me/theme)', () => {
 
   it('다른 계정의 권리 표는 내 옷장을 열지 않는다', async () => {
     const res = await ctx.app.request('/auth/anonymous', { method: 'POST' });
-    const other = await res.json();
+    const other = (await res.json()) as { token: string; profile: { ownedThemeIds: string[] } };
     const put = await ctx.app.request('/me/theme', {
       method: 'PUT',
       body: JSON.stringify({ themeId: 'murim' }),
