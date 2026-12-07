@@ -1,5 +1,4 @@
-import { useFocusEffect, useIsFocused, useRouter } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
+import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,7 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { recentLoot } from '@/components/bag/bagData';
 import { BagSheet } from '@/components/bag/BagSheet';
 import { LootShelf } from '@/components/bag/LootShelf';
-import { Hero, MoodTag, useHeroScene } from '@/components/hero';
+import { Ornament } from '@/components/common/Ornament';
+import { Page } from '@/components/common/Page';
+import { Hero, MoodTag, SceneStatusBar, useHeroScene } from '@/components/hero';
 import { LevelCard } from '@/components/sheet/LevelCard';
 import { MoodRulesSheet } from '@/components/sheet/MoodRulesSheet';
 import { moodTrail } from '@/components/sheet/recordText';
@@ -24,7 +25,8 @@ import { useAppState } from '@/state/AppState';
 import { useTutorial } from '@/state/Tutorial';
 import { FirstDayLine } from '@/components/tutorial/FirstDayCard';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
-import { fColors, fSpace, fType } from '@/theme/f';
+import { fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 import { classNameFor, josa, titleText } from '../../../packages/shared/src';
 import { todayIso } from '@/utils/date';
@@ -46,6 +48,8 @@ const HERO_NAME = '윤슬';
  * 그다음 레벨·능력치·숙련도를 숫자로 보여 준다.
  */
 export default function CharacterScreen() {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   const insets = useSafeAreaInsets();
   const {
     profile,
@@ -84,19 +88,18 @@ export default function CharacterScreen() {
   // 살아 있는 장면: 윤슬 무대가 화면 위쪽을 장면으로 채우고, 장면 속 전리품은 아래 선반의 앞 셋과 같다
   const [stageY, setStageY] = useState<number | null>(null);
   const nominalTop = insets.top + SHEET_TOP_HEIGHT + fSpace.sm;
-  const { scene, stageHeight: sceneStage, time } = useHeroScene({
+  const { scene, stageHeight: sceneStage } = useHeroScene({
     mood,
     waiting,
     reachTop: stageY ?? nominalTop,
     nominalTop,
   });
   const stageHeight = sceneStage ?? STAGE_HEIGHT;
-  const focused = useIsFocused();
   const stats = profile.stats.filter((s) => s.key !== 'fatigue');
   const fatigue = profile.stats.find((s) => s.key === 'fatigue')?.value ?? null;
 
   return (
-    <View style={styles.root}>
+    <Page>
       <ScrollView
         contentContainerStyle={[styles.content, { paddingTop: insets.top }]}
         showsVerticalScrollIndicator={false}
@@ -146,6 +149,8 @@ export default function CharacterScreen() {
             </View>
           </View>
         </View>
+
+        <Ornament />
 
         <LootShelf
           items={shelf}
@@ -199,16 +204,12 @@ export default function CharacterScreen() {
         freshIds={freshLootIds}
       />
       {/* 밤 장면은 맨 위가 어두워서 상태 막대 글자를 밝게 */}
-      {focused && scene && time === 'night' ? <StatusBar style="light" /> : null}
-    </View>
+      {scene ? <SceneStatusBar /> : null}
+    </Page>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: fColors.paper,
-  },
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   content: {
     paddingHorizontal: fSpace.md,
     paddingBottom: fSpace.lg,

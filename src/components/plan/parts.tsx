@@ -17,28 +17,31 @@ import { Hero } from '@/components/hero';
 import type { PlanIconName, PlanScope, PlanTone } from '@/data/planMock';
 import type { HeroMood } from '@/services/heroMood';
 import type { StatKey } from '@/types';
-import { fColors, fFonts, fMotion, fRadius, fSpace, fType, mix, statColors } from '@/theme/f';
+import { fFonts, fMotion, fRadius, fSpace, type FPalette } from '@/theme/f';
+import { toneInkOf, toneWashOf } from '@/theme/palette';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { LineIcon } from '@/components/f/LineIcon';
 import { useTheme } from '@/theme/ThemeContext';
 
-export function toneColor(tone: PlanTone): string {
-  return tone === 'muted' ? fColors.muted : statColors[tone];
+export function toneColor(c: FPalette, tone: PlanTone): string {
+  return tone === 'muted' ? c.muted : c.stats[tone];
 }
 
-/** 시안 color-mix(in oklab, var(--c) p%, var(--color-ink)) — 아이콘 색 */
-export function toneInk(tone: PlanTone, pct: number): string {
-  return mix(toneColor(tone), pct, fColors.ink);
+/** 시안 color-mix(in oklab, var(--c) p%, var(--color-ink)) — 아이콘 색 (칸 위 3:1 보장, src/theme/palette.ts) */
+export function toneInk(c: FPalette, tone: PlanTone, pct: number): string {
+  return toneInkOf(c, toneColor(c, tone), pct);
 }
 
 /** 시안 color-mix(in oklab, var(--c) p%, var(--color-card)) — 칸 바탕·테두리 */
-export function toneWash(tone: PlanTone, pct: number): string {
-  return mix(toneColor(tone), pct, fColors.card);
+export function toneWash(c: FPalette, tone: PlanTone, pct: number): string {
+  return toneWashOf(c, toneColor(c, tone), pct);
 }
 
 // ── 오늘 | 이번 주 ──────────────────────────────────────────
 
 export function ScopeSwitch({ scope, onChange }: { scope: PlanScope; onChange: (s: PlanScope) => void }) {
+  const styles = useFStyles(makeStyles);
   const items: { key: PlanScope; label: string }[] = [
     { key: 'today', label: '오늘' },
     { key: 'week', label: '이번 주' },
@@ -68,6 +71,8 @@ export function ScopeSwitch({ scope, onChange }: { scope: PlanScope; onChange: (
 // ── 카드 머리 ───────────────────────────────────────────────
 
 export function SecHead({ title, sub }: { title: string; sub?: string }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   return (
     <View style={styles.secHead}>
       <Text style={fType.section} accessibilityRole="header">
@@ -92,9 +97,11 @@ export function useGainLabel(): (value: number, stat?: StatKey) => string {
 // ── 색 타일 (.tile) ─────────────────────────────────────────
 
 export function IconTile({ icon, tone, size = 40, radius = 12, iconSize = 20 }: { icon: PlanIconName; tone: PlanTone; size?: number; radius?: number; iconSize?: number }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   return (
-    <View style={[styles.tile, { width: size, height: size, borderRadius: radius, backgroundColor: toneWash(tone, 18) }]}>
-      <LineIcon name={icon} size={iconSize} color={toneInk(tone, 70)} />
+    <View style={[styles.tile, { width: size, height: size, borderRadius: radius, backgroundColor: toneWash(fColors, tone, 18) }]}>
+      <LineIcon name={icon} size={iconSize} color={toneInk(fColors, tone, 70)} />
     </View>
   );
 }
@@ -106,6 +113,7 @@ const FACE = 52;
 const FACE_ART = 128;
 
 export function HeroFace({ mood }: { mood: HeroMood }) {
+  const styles = useFStyles(makeStyles);
   return (
     <View style={styles.face} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Hero mood={mood} variant="tile" size={FACE_ART} style={styles.faceArt} />
@@ -151,7 +159,7 @@ export function usePop(popKey: number | null) {
   return useAnimatedStyle(() => ({ transform: [{ scale: s.get() }] }));
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   scope: {
     flexDirection: 'row',
     gap: fSpace['3xs'],

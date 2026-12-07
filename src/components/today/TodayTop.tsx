@@ -2,7 +2,8 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { LevelPill } from '@/components/f';
-import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { fRadius, fSpace } from '@/theme/f';
+import { useFStyles, type FLook } from '@/theme/surface';
 
 import { LineIcon } from '@/components/f/LineIcon';
 
@@ -18,6 +19,7 @@ interface TodayTopProps {
 
 /** 오늘 위쪽 (시안 .top): 날짜, 달력(계획으로), 레벨 알약(캐릭터로) — 그 밖엔 없다 */
 export function TodayTop({ heading, level, progress, onCalendar, onLevel, onScene = false }: TodayTopProps) {
+  const styles = useFStyles(makeStyles);
   return (
     <View style={styles.top}>
       <Text style={[styles.date, onScene && styles.datePill]}>{heading}</Text>
@@ -36,7 +38,7 @@ export function TodayTop({ heading, level, progress, onCalendar, onLevel, onScen
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   top: {
     minHeight: 44,
     flexDirection: 'row',

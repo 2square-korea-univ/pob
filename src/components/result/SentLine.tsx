@@ -9,7 +9,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { fColors, fMotion, fRadius, fSpace, fType } from '@/theme/f';
+import { fMotion, fRadius, fSpace } from '@/theme/f';
+import { useFStyles, type FLook } from '@/theme/surface';
 
 /**
  * 보낸 한 줄 (시안 .sent) — 위에서 나타나 잠깐 머물다 윤슬에게 떨어지며 작아진다.
@@ -22,6 +23,7 @@ const HOLD = 484;
 const FALL = 396;
 
 export function SentLine({ text }: { text: string }) {
+  const styles = useFStyles(makeStyles);
   const opacity = useSharedValue(0);
   const y = useSharedValue(-10);
   const scale = useSharedValue(1);
@@ -55,7 +57,7 @@ export function SentLine({ text }: { text: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   row: {
     position: 'absolute',
     top: fSpace.sm,
@@ -70,10 +72,10 @@ const styles = StyleSheet.create({
     paddingVertical: fSpace.xs,
     paddingHorizontal: fSpace.md,
     borderRadius: fRadius.card,
-    backgroundColor: fColors.ink,
+    backgroundColor: fColors.solid,
   },
   text: {
     ...fType.bodySm,
-    color: fColors.card,
+    color: fColors.onSolid,
   },
 });

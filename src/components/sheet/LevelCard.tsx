@@ -2,7 +2,8 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { FCard, LevelRing } from '@/components/f';
-import { fColors, fSpace, fType } from '@/theme/f';
+import { fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 
 import { formatNumber } from './recordText';
@@ -11,6 +12,8 @@ const RING = 64;
 
 /** 레벨 고리 (시안 .lvring): 잉크 = 어제까지, 연두 = 오늘 얻은 몫 */
 function LevelRing64({ level, before, now }: { level: number; before: number; now: number }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   return (
     <View style={styles.ring}>
       <LevelRing shape="card" size={RING} progress={before} today={Math.max(0, now - before)} />
@@ -39,6 +42,8 @@ export function LevelCard({
   streakDays: number;
   stardust: number;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   const { currency } = useTheme().text.words;
   const now = nextLevelXp > 0 ? xp / nextLevelXp : 0;
   // 오늘 레벨이 올랐으면 xp가 오늘 몫보다 작다 — 그때는 고리 전체가 오늘 몫
@@ -84,7 +89,7 @@ export function LevelCard({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',

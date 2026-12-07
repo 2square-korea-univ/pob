@@ -1,12 +1,12 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useIsFocused, useRouter } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
+import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
-import { Hero, MoodTag, SCENE_WALKER_BOTTOM, useHeroScene } from '@/components/hero';
+import { Page } from '@/components/common/Page';
+import { Hero, MoodTag, SCENE_WALKER_BOTTOM, SceneStatusBar, useHeroScene } from '@/components/hero';
 import { SayLine, SAY_LINE_HEIGHT } from '@/components/today/SayLine';
 import { StatsFold } from '@/components/today/StatsFold';
 import { TodayTop } from '@/components/today/TodayTop';
@@ -19,7 +19,8 @@ import { formatDayLong } from '@/components/sheet/recordText';
 import { computeHeroMood, moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { useTutorial } from '@/state/Tutorial';
-import { fColors, fSpace, fType } from '@/theme/f';
+import { fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
 
@@ -29,6 +30,8 @@ import { todayIso } from '@/utils/date';
  * 기록이 하나도 없으면 "푹 쉬는 중" — 첫 한 줄에 일어나는 연출이 첫 기록의 보상이다.
  */
 export default function TodayScreen() {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { profile, heroMood, heroRecords, heroRecordsStatus, pendingAdventure, generateAdventure, showToast } =
@@ -68,14 +71,13 @@ export default function TodayScreen() {
   const paddingTop = Math.max(insets.top, fSpace.sm);
   const [stageY, setStageY] = useState<number | null>(null);
   const nominalTop = paddingTop + TODAY_TOP_HEIGHT;
-  const { scene, stageHeight: sceneStage, time } = useHeroScene({
+  const { scene, stageHeight: sceneStage } = useHeroScene({
     mood: mood.mood,
     waiting,
     reachTop: stageY ?? nominalTop,
     nominalTop,
   });
   const stageHeight = sceneStage ?? STAGE_HEIGHT;
-  const focused = useIsFocused();
 
   const send = async (line: string): Promise<boolean> => {
     if (busy) return false;
@@ -99,6 +101,7 @@ export default function TodayScreen() {
   };
 
   return (
+    <Page>
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.root}>
         <ScrollView
@@ -165,7 +168,7 @@ export default function TodayScreen() {
 
         <View style={styles.dock}>
           <LinearGradient
-            colors={[PAPER_CLEAR, fColors.paper]}
+            colors={[`${fColors.pageDeep}00`, fColors.pageDeep]}
             locations={[0, 0.3]}
             style={[StyleSheet.absoluteFill, styles.passThrough]}
           />
@@ -178,8 +181,9 @@ export default function TodayScreen() {
       </View>
       <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} intro />
       {/* 밤 장면은 맨 위가 어두워서 상태 막대 글자를 밝게 */}
-      {focused && scene && time === 'night' ? <StatusBar style="light" /> : null}
+      {scene ? <SceneStatusBar /> : null}
     </KeyboardAvoidingView>
+    </Page>
   );
 }
 
@@ -190,13 +194,9 @@ const STAGE_HEIGHT = 412;
 /** 오늘 머리말 높이 (TodayTop minHeight) — 장면 무대 높이를 잴 때 */
 const TODAY_TOP_HEIGHT = 44;
 
-/** 입력 줄 위 흐림: 종이색 → 투명 (시안 linear-gradient(transparent, paper 30%)) */
-const PAPER_CLEAR = `${fColors.paper}00`;
-
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: fColors.paper,
   },
   content: {
     flexGrow: 1,

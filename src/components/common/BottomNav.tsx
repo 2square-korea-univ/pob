@@ -6,7 +6,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTutorial } from '@/state/Tutorial';
-import { fColors, fFonts, fSpace } from '@/theme/f';
+import { fFonts, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import type { TutorialStep } from '../../../packages/shared/src';
 
 const TABS: Record<string, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
@@ -25,8 +26,10 @@ const TAB_STEP: Partial<Record<string, TutorialStep>> = {
   character: 'shelf',
 };
 
-/** 시안 F 탭바: 카드색 바닥, 위 한 줄, 선 아이콘. 지금 탭은 잉크색 굵게, 나머지는 흐리게. */
+/** 시안 F 탭바: 테마 탭바 색 바닥, 위 한 줄, 선 아이콘. 지금 탭은 잉크색 굵게, 나머지는 흐리게. */
 export function BottomNav({ state, navigation }: BottomTabBarProps) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const insets = useSafeAreaInsets();
   const tutorial = useTutorial();
 
@@ -72,10 +75,10 @@ export function BottomNav({ state, navigation }: BottomTabBarProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
   container: {
     flexDirection: 'row',
-    backgroundColor: fColors.card,
+    backgroundColor: fColors.tabBar,
     borderTopWidth: 1,
     borderTopColor: fColors.rule,
     paddingTop: fSpace.xs,

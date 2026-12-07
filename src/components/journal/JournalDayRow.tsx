@@ -5,7 +5,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Hero, MoodBadge } from '@/components/hero';
 import { formatRecordWhen, quote } from '@/components/sheet/recordText';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
-import { fColors, fFonts, fSpace, fType } from '@/theme/f';
+import { fFonts, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import type { JournalRow } from './journalWeeks';
 
@@ -27,6 +28,8 @@ export function JournalDayRow({
   first: boolean;
   onOpen: (adventureId: string) => void;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const { record, adventure, pendingId, isToday, example } = row;
   const mood = example ? 'lively' : row.mood;
   const when = formatRecordWhen(record, today);
@@ -96,7 +99,7 @@ export function JournalDayRow({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   day: {
     flexDirection: 'row',
     alignItems: 'center',

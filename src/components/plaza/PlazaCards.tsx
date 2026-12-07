@@ -18,7 +18,8 @@ import {
   raceDateParts,
 } from '@/data/plazaMock';
 import { LineIcon } from '@/components/f/LineIcon';
-import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import {
   Avatar,
@@ -32,6 +33,8 @@ import {
 // ── 모임 ──
 
 export function GatheringCard({ item, onAction }: { item: PlazaGathering; onAction: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const kind = PLAZA_KIND_LABEL[item.kind];
   const more = Math.max(0, item.total - item.people.length);
   return (
@@ -100,6 +103,8 @@ export function GatheringCard({ item, onAction }: { item: PlazaGathering; onActi
  * 누르거나 사는 것은 경험치·능력치와 아무 상관이 없다 — 왜 보이는지를 누르면 그렇게 적어 준다.
  */
 export function AdCard({ ad, onOpen }: { ad: PlazaAd; onOpen: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const [whyOpen, setWhyOpen] = useState(false);
   return (
     <View style={[styles.post, styles.ad]}>
@@ -159,6 +164,7 @@ function deadlineLabel(days: number): { before: string; figure?: string; after?:
 
 /** 대회: 날짜 칸이 그림이다. 카드 전체를 누른다(버튼이 따로 없다). */
 export function RaceCard({ item, today, onPress }: { item: PlazaRace; today: string; onPress: () => void }) {
+  const styles = useFStyles(makeStyles);
   const date = raceDateParts(item.date);
   const dl = deadlineLabel(daysUntil(item.closesOn, today));
   const partyLine = item.party.length > 0 ? `파티원 ${item.party.length}명이 접수했어요` : null;
@@ -207,6 +213,7 @@ export function RaceCard({ item, today, onPress }: { item: PlazaRace; today: str
 // ── 중고·과외 반쪽 카드 ──
 
 export function ListingTile({ item, onPress }: { item: PlazaListing; onPress: () => void }) {
+  const styles = useFStyles(makeStyles);
   const kind = PLAZA_KIND_LABEL[item.kind];
   const price = formatWon(item.price);
   return (
@@ -244,6 +251,7 @@ export function ListingPair({
   items: PlazaListing[];
   onPress: (item: PlazaListing) => void;
 }) {
+  const styles = useFStyles(makeStyles);
   return (
     <View style={styles.pair}>
       {items.map((item) => (
@@ -266,7 +274,7 @@ const BRAND = 64;
 const BLOCK_RADIUS = 14;
 const AD_TAG_LINE = 22;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   post: {
     borderRadius: fRadius.card,
     backgroundColor: fColors.card,
@@ -384,14 +392,14 @@ const styles = StyleSheet.create({
     width: BRAND,
     height: BRAND,
     borderRadius: BLOCK_RADIUS,
-    backgroundColor: fColors.ink,
+    backgroundColor: fColors.solid,
     alignItems: 'center',
     justifyContent: 'center',
   },
   brandText: {
     fontFamily: fFonts.bold,
     fontSize: 14,
-    color: fColors.card,
+    color: fColors.onSolid,
   },
   adInfo: {
     flex: 1,
@@ -440,7 +448,7 @@ const styles = StyleSheet.create({
     width: BLOCK,
     height: BLOCK,
     borderRadius: BLOCK_RADIUS,
-    backgroundColor: fColors.ink,
+    backgroundColor: fColors.solid,
     alignItems: 'center',
     justifyContent: 'center',
     gap: fSpace['3xs'],
@@ -449,13 +457,13 @@ const styles = StyleSheet.create({
     ...fType.figure,
     fontSize: 24,
     lineHeight: 24,
-    color: fColors.card,
+    color: fColors.onSolid,
   },
   dateDay: {
     fontFamily: fFonts.body,
     fontSize: 12,
     lineHeight: Math.round(12 * 1.45),
-    color: fColors.accent,
+    color: fColors.accentOnSolid,
   },
   raceFoot: {
     flexDirection: 'row',

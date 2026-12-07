@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FButton } from '@/components/f';
 import { Hero, MoodBadge } from '@/components/hero';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
-import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { moodConditions } from './recordText';
 
@@ -17,6 +18,8 @@ const SHEET_MAX = '86%';
  * 모습은 그림과 한 줄 제안만 바꾼다는 약속을 맨 위에 둔다. 조건 숫자는 HERO_MOOD_RULES에서 온다.
  */
 export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -61,7 +64,7 @@ export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   root: {
     flex: 1,
     justifyContent: 'flex-end',

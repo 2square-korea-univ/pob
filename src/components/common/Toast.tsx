@@ -4,7 +4,8 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppState } from '@/state/AppState';
-import { fColors, fLayout, fRadius, fSpace, fType } from '@/theme/f';
+import { fLayout, fRadius, fSpace } from '@/theme/f';
+import { useFStyles, type FLook } from '@/theme/surface';
 
 /** 오늘 화면 입력줄·결과 화면 버튼 줄의 높이 — 토스트가 이 줄을 가리지 않게 그 위에 띄운다 */
 const ACTION_ROW = 52;
@@ -15,6 +16,7 @@ const LIFT = fLayout.tabBar + ACTION_ROW + fSpace.sm;
  * 화면 위쪽 제목·윤슬 말풍선을 가리지 않게 아래, 탭바와 입력줄 위에 뜬다.
  */
 export function Toast() {
+  const styles = useFStyles(makeStyles);
   const { toast } = useAppState();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -50,7 +52,7 @@ export function Toast() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   container: {
     pointerEvents: 'none',
     position: 'absolute',
@@ -61,9 +63,9 @@ const styles = StyleSheet.create({
   },
   text: {
     ...fType.labelBold,
-    color: fColors.card,
+    color: fColors.onSolid,
     textAlign: 'center',
-    backgroundColor: fColors.ink,
+    backgroundColor: fColors.solid,
     borderRadius: fRadius.card,
     overflow: 'hidden',
     paddingVertical: fSpace.sm,

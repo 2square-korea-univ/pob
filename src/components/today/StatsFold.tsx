@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Stat, StatKey } from '@/types';
-import { fColors, fFonts, fRadius, fSpace, fType, statColors } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 
 const BARS: readonly StatKey[] = ['health', 'intellect', 'emotion', 'social', 'will', 'recovery', 'luck'];
@@ -13,6 +14,8 @@ const TABLE: readonly StatKey[] = [...BARS, 'fatigue'];
  * 펼치면 4열 표(피로도 포함). 피로도가 아직 프로필에 없으면 '—'.
  */
 export function StatsFold({ stats }: { stats: Stat[] }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const names = useTheme().text.stats;
   const [open, setOpen] = useState(false);
   const valueOf = (key: StatKey) => stats.find((s) => s.key === key)?.value;
@@ -36,7 +39,7 @@ export function StatsFold({ stats }: { stats: Stat[] }) {
                     styles.bar,
                     {
                       height: Math.max(2, Math.round(((valueOf(key) ?? 0) / 100) * BAR_MAX)),
-                      backgroundColor: statColors[key],
+                      backgroundColor: fColors.stats[key],
                     },
                   ]}
                 />
@@ -76,7 +79,7 @@ export function StatsFold({ stats }: { stats: Stat[] }) {
 /** 시안 .bars i: 높이 = 값 × 18 */
 const BAR_MAX = 18;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   root: {
     marginTop: fSpace.xs,
   },

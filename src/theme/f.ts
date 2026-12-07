@@ -8,68 +8,39 @@ import type { TextStyle } from 'react-native';
 import { Easing } from 'react-native-reanimated';
 
 import type { HeroMood, StatKey } from '../../packages/shared/src';
-import { mix, oklch } from './fColor';
+import { oklch } from './fColor';
+import { STAT_DAY, type FPalette } from './palette';
 
 export { mix } from './fColor';
 
-export const fColors = {
-  paper: oklch(97.2, 0.004, 255), // 화면 바탕
-  card: oklch(99.6, 0.002, 255), // 카드·탭바·입력칸
-  glass: oklch(99.6, 0.002, 255, 0.86), // 장면 위에 뜨는 알약 바탕 (카드색 86%)
-  desk: oklch(91, 0.006, 255),
-  ink: oklch(19, 0.012, 260), // 글자, 진한 버튼
-  ink2: oklch(36, 0.012, 260),
-  muted: oklch(50, 0.012, 260), // 보조 글자, 비활성 탭
-  rule: oklch(91.5, 0.006, 260), // 테두리·구분선
-  track: oklch(93.8, 0.006, 260), // 막대 바탕, 눌림
-  accent: oklch(87, 0.19, 128), // 연두: 오늘 얻은 것(+XP)에만
-  accentInk: oklch(28, 0.08, 135),
-  focus: oklch(50, 0.16, 140),
-  halo: oklch(94.5, 0.025, 235),
-  haloWarm: oklch(96, 0.03, 85),
-  floor: oklch(19, 0.012, 260, 0.14), // 발밑 그림자
-  spark: oklch(86, 0.15, 95),
-  sweat: oklch(80, 0.09, 230),
-  cloud: oklch(88, 0.01, 260),
-  /** 시트 뒤 가림막 (잉크 32%) */
-  scrim: oklch(19, 0.012, 260, 0.32),
-} as const;
+/**
+ * 화면 색은 테마 바탕을 따라 바뀐다 (낮·밤·테마) — 부품은 useF()·useFStyles()로 받는다 (src/theme/surface.tsx).
+ * 색 이름과 만드는 법은 src/theme/palette.ts. 여기에는 바탕과 상관없는 색만 둔다.
+ */
+export type { FPalette } from './palette';
 
-/** 능력치 색 — 점, 막대, 칩에 쓴다 */
-export const statColors: Record<StatKey, string> = {
-  health: oklch(64, 0.17, 25),
-  intellect: oklch(60, 0.14, 255),
-  emotion: oklch(64, 0.15, 340),
-  social: oklch(72, 0.14, 65),
-  will: oklch(55, 0.17, 295),
-  recovery: oklch(64, 0.12, 170),
-  luck: oklch(80, 0.14, 95),
-  fatigue: oklch(72, 0.01, 260),
-};
+/**
+ * 능력치 색 (낮). 바탕을 따르는 자리(점·막대·칩)는 useF().fColors.stats를 쓴다 — 밤에는 밝힌 값이다.
+ * 이 값은 그림처럼 바탕과 상관없는 자리(옷장 나무색, 윤슬 반짝)에만 쓴다.
+ */
+export const statColors: Record<StatKey, string> = STAT_DAY;
 
 export interface MoodTheme {
   /** 안쪽 빛 */
   haloA: string;
   /** 바깥 빛 */
   haloB: string;
-  /** 모습 태그의 점 색 */
-  dot: string;
-  /** 작은 타일 바탕 (.hero--tile) */
-  tile: string;
+  /** 모습 태그의 점 색 (능력치 색 — 밤에는 밤 값) */
+  dot: StatKey;
 }
 
 export const moodTheme: Record<HeroMood, MoodTheme> = {
-  lively: { haloA: oklch(95.5, 0.05, 95), haloB: oklch(94.5, 0.035, 128), dot: statColors.luck, tile: fColors.track },
-  rest: { haloA: oklch(94, 0.03, 270), haloB: oklch(95, 0.02, 240), dot: statColors.intellect, tile: fColors.track },
-  stiff: { haloA: oklch(95.5, 0.03, 75), haloB: oklch(95, 0.015, 255), dot: statColors.social, tile: fColors.track },
-  full: { haloA: oklch(96, 0.04, 85), haloB: oklch(95.5, 0.03, 60), dot: statColors.social, tile: fColors.track },
-  tired: { haloA: oklch(95, 0.015, 250), haloB: oklch(95, 0.01, 260), dot: statColors.fatigue, tile: fColors.track },
-  recover: {
-    haloA: oklch(95.5, 0.05, 170),
-    haloB: oklch(95.5, 0.04, 128),
-    dot: statColors.recovery,
-    tile: mix(statColors.recovery, 16, fColors.card),
-  },
+  lively: { haloA: oklch(95.5, 0.05, 95), haloB: oklch(94.5, 0.035, 128), dot: 'luck' },
+  rest: { haloA: oklch(94, 0.03, 270), haloB: oklch(95, 0.02, 240), dot: 'intellect' },
+  stiff: { haloA: oklch(95.5, 0.03, 75), haloB: oklch(95, 0.015, 255), dot: 'social' },
+  full: { haloA: oklch(96, 0.04, 85), haloB: oklch(95.5, 0.03, 60), dot: 'social' },
+  tired: { haloA: oklch(95, 0.015, 250), haloB: oklch(95, 0.01, 260), dot: 'fatigue' },
+  recover: { haloA: oklch(95.5, 0.05, 170), haloB: oklch(95.5, 0.04, 128), dot: 'recovery' },
 };
 
 /** 간격 (base.css --space-*) */
@@ -117,41 +88,44 @@ export const fFonts = {
   pixelRegular: 'Galmuri11-Regular',
 } as const;
 
-const t = (size: number, family: string, lineHeight: number, extra: TextStyle = {}): TextStyle => ({
-  fontFamily: family,
-  fontSize: size,
-  lineHeight: Math.round(size * lineHeight),
-  color: fColors.ink,
-  ...extra,
-});
+/** 글자 크기 (시안 CSS에서 쓰인 값만). 색은 그 자리 바탕의 잉크 — useF().fType */
+export function fTypeOf(c: Pick<FPalette, 'ink' | 'muted'>) {
+  const t = (size: number, family: string, lineHeight: number, extra: TextStyle = {}): TextStyle => ({
+    fontFamily: family,
+    fontSize: size,
+    lineHeight: Math.round(size * lineHeight),
+    color: c.ink,
+    ...extra,
+  });
+  return {
+    /** 일지·광장 화면 제목 28 */
+    screenTitle: t(28, fFonts.bold, 1.15),
+    /** 캐릭터 이름 26 */
+    name: t(26, fFonts.bold, 1.15),
+    /** 오늘·캐릭터·결과의 큰 한 줄 22 */
+    moodLine: t(22, fFonts.bold, 1.35, { letterSpacing: -0.22 }),
+    /** 계획 위 한 줄, 광장 카드 제목 19 */
+    heading: t(19, fFonts.bold, 1.35, { letterSpacing: -0.19 }),
+    /** 상태 카드 제목 17 */
+    subheading: t(17, fFonts.bold, 1.35),
+    /** 카드 섹션 제목 16 */
+    section: t(16, fFonts.bold, 1.4),
+    body: t(16, fFonts.body, 1.5),
+    bodyBold: t(16, fFonts.bold, 1.5),
+    bodySm: t(15, fFonts.body, 1.5),
+    label: t(14, fFonts.body, 1.45),
+    labelBold: t(14, fFonts.bold, 1.45),
+    caption: t(13, fFonts.body, 1.45, { color: c.muted }),
+    micro: t(12, fFonts.body, 1.2, { color: c.muted }),
+    /** 숫자: fontSize만 덮어 쓴다 */
+    figure: { fontFamily: fFonts.figure, color: c.ink, fontVariant: ['tabular-nums'] } as TextStyle,
+    /** 픽셀 말풍선·모습 태그 12 */
+    pixel: t(12, fFonts.pixel, 1.5),
+    pixelRegular: t(12, fFonts.pixelRegular, 1.5),
+  } as const;
+}
 
-/** 글자 크기 (시안 CSS에서 쓰인 값만) */
-export const fType = {
-  /** 일지·광장 화면 제목 28 */
-  screenTitle: t(28, fFonts.bold, 1.15),
-  /** 캐릭터 이름 26 */
-  name: t(26, fFonts.bold, 1.15),
-  /** 오늘·캐릭터·결과의 큰 한 줄 22 */
-  moodLine: t(22, fFonts.bold, 1.35, { letterSpacing: -0.22 }),
-  /** 계획 위 한 줄, 광장 카드 제목 19 */
-  heading: t(19, fFonts.bold, 1.35, { letterSpacing: -0.19 }),
-  /** 상태 카드 제목 17 */
-  subheading: t(17, fFonts.bold, 1.35),
-  /** 카드 섹션 제목 16 */
-  section: t(16, fFonts.bold, 1.4),
-  body: t(16, fFonts.body, 1.5),
-  bodyBold: t(16, fFonts.bold, 1.5),
-  bodySm: t(15, fFonts.body, 1.5),
-  label: t(14, fFonts.body, 1.45),
-  labelBold: t(14, fFonts.bold, 1.45),
-  caption: t(13, fFonts.body, 1.45, { color: fColors.muted }),
-  micro: t(12, fFonts.body, 1.2, { color: fColors.muted }),
-  /** 숫자: fontSize만 덮어 쓴다 */
-  figure: { fontFamily: fFonts.figure, color: fColors.ink, fontVariant: ['tabular-nums'] } as TextStyle,
-  /** 픽셀 말풍선·모습 태그 12 */
-  pixel: t(12, fFonts.pixel, 1.5),
-  pixelRegular: t(12, fFonts.pixelRegular, 1.5),
-} as const;
+export type FTypeSet = ReturnType<typeof fTypeOf>;
 
 /** 움직임 (base.css --dur-*, --ease-*) */
 export const fMotion = {

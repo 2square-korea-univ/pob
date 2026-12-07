@@ -11,7 +11,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { fColors, fFonts, fMotion, fRadius, fSpace, fType } from '@/theme/f';
+import { fFonts, fMotion, fRadius, fSpace } from '@/theme/f';
+import { useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 
 import { Rise, STORY } from './stage';
@@ -49,6 +50,7 @@ interface StorySceneProps {
  * 장면 높이가 바뀌면(점 → 이야기, 펼치기) 아래 모습·얻은 것이 부드럽게 밀려난다.
  */
 export function StoryScene({ sentText, story, run, openedAt, captionAt, revealAt, newBadge }: StorySceneProps) {
+  const styles = useFStyles(makeStyles);
   return (
     <AutoHeight animate={run}>
       <View style={styles.scene}>
@@ -80,6 +82,7 @@ function StoryReveal({
 }: Pick<StorySceneProps, 'run' | 'openedAt' | 'revealAt' | 'newBadge'> & {
   story: Story;
 }) {
+  const styles = useFStyles(makeStyles);
   const titleWord = useTheme().text.words.title; // 그 기록의 테마 (결과 화면이 RecordTheme으로 감싼다)
   const [open, setOpen] = useState(false);
   // 번역이 화면에 들어온 이 순간부터 제목이 풀리기까지 — 처음 그릴 때 한 번 정한다
@@ -148,6 +151,7 @@ export function decodeFrame(text: string, p: number, random: () => number = Math
 }
 
 function DecodeTitle({ text, delay, run }: { text: string; delay: number; run: boolean }) {
+  const styles = useFStyles(makeStyles);
   const [shown, setShown] = useState(() => decodeFrame(text, 0));
   const [started, setStarted] = useState(false);
 
@@ -183,6 +187,7 @@ const DOT_STEP = 260;
 
 /** 픽셀 점 셋이 차례로 짙어진다 — 윤슬이 한 줄을 이야기로 옮기는 중 */
 function InkDots() {
+  const styles = useFStyles(makeStyles);
   return (
     <View style={styles.dots} accessible accessibilityLabel="이야기로 옮기는 중이에요">
       {[0, 1, 2].map((i) => (
@@ -193,6 +198,7 @@ function InkDots() {
 }
 
 function InkDot({ index }: { index: number }) {
+  const styles = useFStyles(makeStyles);
   const still = useReducedMotion();
   const o = useSharedValue(still ? 0.6 : 0.2);
   useEffect(() => {
@@ -223,6 +229,7 @@ function InkDot({ index }: { index: number }) {
 
 /** 안쪽 높이가 바뀌면 바깥 높이를 부드럽게 따라간다 — 아래 내용이 툭 밀리지 않게 */
 function AutoHeight({ animate, children }: { animate: boolean; children: React.ReactNode }) {
+  const styles = useFStyles(makeStyles);
   const h = useSharedValue(-1);
   const anim = useAnimatedStyle(() => (h.get() < 0 ? {} : { height: h.get() }));
   const onLayout = (e: LayoutChangeEvent) => {
@@ -237,7 +244,7 @@ function AutoHeight({ animate, children }: { animate: boolean; children: React.R
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   clip: {
     overflow: 'hidden',
   },

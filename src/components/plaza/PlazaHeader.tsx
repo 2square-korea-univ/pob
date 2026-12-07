@@ -8,8 +8,9 @@ import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { HeroMood } from '../../../packages/shared/src';
-import { Hero, PixelBubble } from '@/components/hero';
-import { fColors, fSpace, fType } from '@/theme/f';
+import { BandPill, Hero, PixelBubble, SceneBand, sceneBandHeight, useBanded } from '@/components/hero';
+import { fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { LineIcon } from '@/components/f/LineIcon';
 
@@ -31,26 +32,33 @@ interface Props {
 }
 
 export function PlazaHeader({ area, mood, line, hopKey, onGreet, onLocation, onLayout, onDevCycle }: Props) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const insets = useSafeAreaInsets();
+  const banded = useBanded();
 
+  // 제목 줄 뒤에 지금 장면 띠 (제목 줄은 고정이라 띠도 그대로 있다). 그 위 글은 알약에
   return (
     <View style={[styles.top, { paddingTop: Math.max(insets.top, fSpace.md) }]} onLayout={onLayout}>
+      <SceneBand height={sceneBandHeight(insets.top)} />
       <View style={styles.title}>
-        <Text
-          style={fType.screenTitle}
-          accessibilityRole="header"
-          onLongPress={onDevCycle}
-          suppressHighlighting
-        >
-          광장
-        </Text>
+        <BandPill on={banded}>
+          <Text
+            style={fType.screenTitle}
+            accessibilityRole="header"
+            onLongPress={onDevCycle}
+            suppressHighlighting
+          >
+            광장
+          </Text>
+        </BandPill>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`위치: ${area}`}
           accessibilityHint="동네 바꾸기 안내를 보여 줘요"
           hitSlop={LOC_HIT}
           onPress={onLocation}
-          style={({ pressed }) => [styles.loc, pressed && styles.locPressed]}
+          style={({ pressed }) => [styles.loc, banded && styles.locGlass, pressed && styles.locPressed]}
         >
           {({ pressed }) => (
             <>
@@ -76,13 +84,12 @@ const LOC_HIT = { top: 6, bottom: 6, left: 4, right: 4 } as const;
 const LOC_H = 32;
 const QUIP_MAX_W = 196;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
   top: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: fSpace.sm,
     paddingHorizontal: fSpace.md,
-    backgroundColor: fColors.paper,
     borderBottomWidth: 1,
     borderBottomColor: fColors.rule,
     zIndex: 2,
@@ -97,6 +104,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: fSpace['2xs'],
     minHeight: LOC_H,
+  },
+  locGlass: {
+    paddingHorizontal: fSpace.sm,
+    borderRadius: fRadius.pill,
+    backgroundColor: fColors.glass,
   },
   locPressed: {
     transform: [{ translateY: 1 }],

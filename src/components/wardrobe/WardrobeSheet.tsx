@@ -10,11 +10,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CurrencyIcon, LootIcon } from '@/components/bag/LootIcon';
 import { FButton } from '@/components/f';
+import { Ornament } from '@/components/common/Ornament';
 import { LineIcon } from '@/components/f/LineIcon';
 import { Hero } from '@/components/hero';
 import type { LootItem } from '@/types';
 import { useAppState } from '@/state/AppState';
-import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { getThemePack, THEME_LOOKS, type ThemePack } from '@/theme/packs';
 import { preloadScenes } from '@/theme/sceneArt';
 import { sceneTimeNow } from '@/theme/sceneClock';
@@ -56,6 +58,8 @@ export function WardrobeSheet({
   /** 튜토리얼 뒤 처음 여는 옷장 — 닫기가 "지금은 ○○ 그대로"가 된다 */
   intro?: boolean;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const insets = useSafeAreaInsets();
   const { profile, heroMood, changeTheme, showToast } = useAppState();
   const { open, owned: ownedIds } = useWardrobeGate();
@@ -184,6 +188,8 @@ function ThemeCard({
   locked: boolean;
   onPress: () => void;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const state = wearing ? '입는 중' : locked ? '잠김' : null;
   return (
     <Pressable
@@ -231,6 +237,8 @@ function Preview({
   level: number;
   inventory: LootItem[];
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   const now = current.text;
   const next = preview.text;
   /** 지금 이름 → 이 옷의 이름 (지금 입은 옷이면 이름만) */
@@ -248,6 +256,7 @@ function Preview({
           {next.name}
         </Text>
         <Text style={styles.blurb}>{next.blurb}</Text>
+        <Ornament style={styles.previewOrnament} />
       </View>
 
       <View style={styles.rows}>
@@ -293,7 +302,7 @@ function Preview({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   root: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -396,6 +405,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: fColors.rule,
     overflow: 'hidden',
+  },
+  previewOrnament: {
+    marginTop: fSpace['2xs'],
   },
   previewHead: {
     alignItems: 'center',

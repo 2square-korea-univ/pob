@@ -8,7 +8,8 @@ import Animated from 'react-native-reanimated';
 
 import { FCard } from '@/components/f';
 import { ACT_ORDER, ACTS, ActKey, WEEK_COPY } from '@/data/planMock';
-import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { WEEKDAY, WEEKDAY_FULL, WeekDay, WeekModel, WeekTip } from './model';
 import { useTheme } from '@/theme/ThemeContext';
@@ -26,6 +27,8 @@ interface WeekCardProps {
 }
 
 export function WeekCard({ model, day, pop, onChoose, onTip }: WeekCardProps) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   return (
     <FCard>
       <SecHead title={WEEK_COPY.title} sub={WEEK_COPY.sub} />
@@ -59,10 +62,12 @@ export function WeekCard({ model, day, pop, onChoose, onTip }: WeekCardProps) {
 }
 
 function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; popKey: number | null; onPress: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const popStyle = usePop(popKey);
   const today = day.state === 'today';
   const ahead = day.state === 'ahead';
-  const icon = <LineIcon name={day.icon} size={22} color={toneInk(day.tone, 72)} />;
+  const icon = <LineIcon name={day.icon} size={22} color={toneInk(fColors, day.tone, 72)} />;
 
   return (
     <View style={styles.day}>
@@ -82,9 +87,9 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
               style={({ pressed }) => [
                 styles.slot,
                 on
-                  ? { borderWidth: 2, borderStyle: 'solid', borderColor: fColors.ink, backgroundColor: toneWash(day.tone, 16) }
-                  : { borderWidth: 1.5, borderStyle: 'dashed', borderColor: toneWash(day.tone, 70), backgroundColor: fColors.card },
-                pressed && !on && { backgroundColor: toneWash(day.tone, 10) },
+                  ? { borderWidth: 2, borderStyle: 'solid', borderColor: fColors.ink, backgroundColor: toneWash(fColors, day.tone, 16) }
+                  : { borderWidth: 1.5, borderStyle: 'dashed', borderColor: toneWash(fColors, day.tone, 70), backgroundColor: fColors.card },
+                pressed && !on && { backgroundColor: toneWash(fColors, day.tone, 10) },
                 pressed && styles.slotPressed,
               ]}
             >
@@ -96,7 +101,7 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
             accessible
             accessibilityRole="image"
             accessibilityLabel={day.label}
-            style={[styles.slot, { borderWidth: 1, borderColor: toneWash(day.tone, 45), backgroundColor: toneWash(day.tone, 22) }]}
+            style={[styles.slot, { borderWidth: 1, borderColor: toneWash(fColors, day.tone, 45), backgroundColor: toneWash(fColors, day.tone, 22) }]}
           >
             {icon}
           </View>
@@ -112,6 +117,7 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
 // ── 활동 고르기 ─────────────────────────────────────────────
 
 export function ActPicker({ day, current, onPick }: { day: number; current: ActKey; onPick: (act: ActKey) => void }) {
+  const styles = useFStyles(makeStyles);
   const statNames = useTheme().text.stats;
   const rows: ActKey[][] = [];
   for (let i = 0; i < ACT_ORDER.length; i += 2) rows.push(ACT_ORDER.slice(i, i + 2));
@@ -154,7 +160,7 @@ const SLOT_MAX = 46;
 const SLOT_RADIUS = 14;
 const ACT_RADIUS = 14;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   days: {
     flexDirection: 'row',
     gap: fSpace['2xs'],

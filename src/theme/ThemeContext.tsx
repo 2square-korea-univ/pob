@@ -5,6 +5,7 @@ import { isThemeId, type ThemeId } from '../../packages/shared/src';
 import { getThemePack, type ThemePack } from './packs';
 import { preloadScenes } from './sceneArt';
 import { sceneTimeNow } from './sceneClock';
+import { SurfaceProvider } from './surface';
 import { sceneLightOf } from '../../packages/shared/src';
 
 /**
@@ -36,7 +37,7 @@ const DEFAULT_PACK = getThemePack(null);
 const AppThemeContext = createContext<ThemePack>(DEFAULT_PACK);
 const ScopeThemeContext = createContext<ThemePack>(DEFAULT_PACK);
 
-/** 지금 테마(프로필 themeId) → 화면 전체. 바뀔 때마다 기기에 적고, 그 테마 장면을 풀어 둔다 */
+/** 지금 테마(프로필 themeId) → 화면 전체 (그림·글·바탕). 바뀔 때마다 기기에 적고, 그 테마 장면을 풀어 둔다 */
 export function ThemeProvider({ themeId, children }: { themeId: string | null | undefined; children: React.ReactNode }) {
   const pack = getThemePack(themeId);
   useEffect(() => {
@@ -45,17 +46,23 @@ export function ThemeProvider({ themeId, children }: { themeId: string | null | 
   }, [pack]);
   return (
     <AppThemeContext.Provider value={pack}>
-      <ScopeThemeContext.Provider value={pack}>{children}</ScopeThemeContext.Provider>
+      <ScopeThemeContext.Provider value={pack}>
+        <SurfaceProvider look={pack.look} root>
+          {children}
+        </SurfaceProvider>
+      </ScopeThemeContext.Provider>
     </AppThemeContext.Provider>
   );
 }
 
-/** 옷장 미리보기 — 이 안에서는 윤슬까지 그 테마로 그린다 (지금 테마는 바뀌지 않는다) */
+/** 옷장 미리보기 — 이 안에서는 윤슬·바탕까지 그 테마로 그린다 (지금 테마는 바뀌지 않는다) */
 export function ThemePreview({ themeId, children }: { themeId: ThemeId; children: React.ReactNode }) {
   const pack = useRecordTheme(themeId);
   return (
     <AppThemeContext.Provider value={pack}>
-      <ScopeThemeContext.Provider value={pack}>{children}</ScopeThemeContext.Provider>
+      <ScopeThemeContext.Provider value={pack}>
+        <SurfaceProvider look={pack.look}>{children}</SurfaceProvider>
+      </ScopeThemeContext.Provider>
     </AppThemeContext.Provider>
   );
 }

@@ -1,7 +1,7 @@
 import { oklch } from '../fColor';
 import type { SceneInfo } from '../../../packages/shared/src';
 import { LOOT_FOOT_CELLS } from './lootFeet';
-import type { ThemeLook } from './types';
+import { surfaceFrom, type SurfaceFile, type ThemeLook } from './types';
 
 /**
  * 하루강호 그림. 윤슬은 노말과 같은 아이가 수련복으로 갈아입은 모습이다
@@ -62,4 +62,11 @@ export const MURIM_LOOK: ThemeLook = {
     },
     info: require('../../../assets/themes/murim/scenes/scene.json') as SceneInfo,
   },
+  surface: surfaceFrom(require('../../../assets/themes/murim/surface/surface.json') as SurfaceFile, {
+    tile: {
+      day: require('../../../assets/themes/murim/surface/tile-day.png'),
+      night: require('../../../assets/themes/murim/surface/tile-night.png'),
+    },
+    ornament: require('../../../assets/themes/murim/surface/ornament.png'),
+  }),
 };

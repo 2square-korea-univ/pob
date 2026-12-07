@@ -9,7 +9,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton } from '@/components/f';
 import type { LootItem } from '@/types';
-import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 import { josa, lootInTheme, type TitleKey, titleText } from '../../../packages/shared/src';
 
@@ -38,6 +39,8 @@ export function BagSheet({
   memoryStones: number;
   freshIds: readonly string[];
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   const insets = useSafeAreaInsets();
   const { text } = useTheme();
   const w = text.words;
@@ -139,7 +142,7 @@ export function BagSheet({
 
 const CELL_GAP = fSpace.xs;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   root: {
     flex: 1,
     justifyContent: 'flex-end',

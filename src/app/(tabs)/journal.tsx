@@ -5,13 +5,16 @@ import { FlatList, ListRenderItem, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton, FCard } from '@/components/f';
-import { Hero, PixelBubble } from '@/components/hero';
+import { Ornament } from '@/components/common/Ornament';
+import { Page } from '@/components/common/Page';
+import { BandPill, Hero, PixelBubble, SceneBand, sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
 import { JournalDayRow } from '@/components/journal/JournalDayRow';
 import { buildJournal, JournalWeek } from '@/components/journal/journalWeeks';
 import { useAppState } from '@/state/AppState';
 import { useTutorial } from '@/state/Tutorial';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
-import { fColors, fSpace, fType, statColors } from '@/theme/f';
+import { fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { todayIso } from '@/utils/date';
 
 /**
@@ -19,11 +22,14 @@ import { todayIso } from '@/utils/date';
  * 쓴 문장(원문)은 소유자 화면인 여기서만 보인다. 오늘 줄을 누르면 기록 결과를 다시 연다.
  */
 export default function JournalScreen() {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { profile, heroMood, heroRecords, heroRecordsStatus, adventures, pendingAdventure } = useAppState();
   const tutorial = useTutorial();
   const completeTutorial = tutorial.complete;
+  const banded = useBanded();
 
   const today = todayIso();
   const weeks = useMemo(
@@ -59,27 +65,36 @@ export default function JournalScreen() {
         </FCard>
       </View>
     ),
-    [open, today],
+    [open, today, styles, fType],
   );
 
+  // 위쪽에 지금 장면 띠, 그 위 글은 알약에
   const header = (
     <View style={styles.top}>
-      <View style={styles.titleRow}>
-        <Text style={fType.screenTitle} accessibilityRole="header">
-          일지
-        </Text>
+      <SceneBand height={sceneBandHeight(insets.top)} top={-insets.top} bleed={fSpace.md} />
+      <View style={[styles.titleRow, banded && styles.titleRowBanded]}>
+        <BandPill on={banded}>
+          <Text style={fType.screenTitle} accessibilityRole="header">
+            일지
+          </Text>
+        </BandPill>
         {profile.streakDays > 0 ? (
-          <View style={styles.streak} accessible accessibilityLabel={`${profile.streakDays}일째 이어 쓰는 중`}>
-            <Ionicons name="flame-outline" size={16} color={statColors.health} style={styles.flame} />
+          <BandPill
+            on={banded}
+            style={styles.streak}
+            accessible
+            accessibilityLabel={`${profile.streakDays}일째 이어 쓰는 중`}
+          >
+            <Ionicons name="flame-outline" size={16} color={fColors.stats.health} style={styles.flame} />
             <Text style={[fType.figure, styles.streakFig]}>{profile.streakDays}</Text>
             <Text style={styles.streakText}>일째 이어 쓰는 중</Text>
-          </View>
+          </BandPill>
         ) : null}
       </View>
-      <View style={styles.mine}>
+      <BandPill on={banded} style={styles.mine}>
         <Ionicons name="lock-closed-outline" size={16} color={fColors.muted} />
         <Text style={styles.mineText}>쓴 문장은 나만 봐요. 광장에는 판타지 요약만 올라가요.</Text>
-      </View>
+      </BandPill>
       {tutorial.hint('journal') && weeks.length > 0 ? (
         <View style={styles.buddy}>
           <PixelBubble tail popKey={TUTORIAL_SAY.journal}>
@@ -88,11 +103,12 @@ export default function JournalScreen() {
           <Hero mood={heroMood.mood} variant="mini" size={64} />
         </View>
       ) : null}
+      <Ornament style={styles.ornament} />
     </View>
   );
 
   return (
-    <View style={styles.root}>
+    <Page>
       <FlatList
         data={weeks}
         keyExtractor={(w) => w.key}
@@ -124,15 +140,12 @@ export default function JournalScreen() {
         initialNumToRender={3}
         windowSize={5}
       />
-    </View>
+      <SceneStatusBar />
+    </Page>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: fColors.paper,
-  },
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   content: {
     paddingHorizontal: fSpace.md,
     paddingBottom: fSpace.lg,
@@ -147,6 +160,10 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: fSpace.sm,
+  },
+  // 알약끼리는 가운데로 맞춘다 (알약 안 글의 기준선은 알약마다 다르다)
+  titleRowBanded: {
+    alignItems: 'center',
   },
   streak: {
     flexDirection: 'row',
@@ -171,6 +188,9 @@ const styles = StyleSheet.create({
   mineText: {
     ...fType.caption,
     flexShrink: 1,
+  },
+  ornament: {
+    marginTop: fSpace.xs,
   },
   buddy: {
     flexDirection: 'row',

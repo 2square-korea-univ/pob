@@ -16,7 +16,8 @@ import Animated, {
 
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
-import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 
 /** 유령 카드가 숨 쉬듯 흐려졌다 돌아온다 (breathe-ghost 1400ms, 동작 줄이기면 멈춤) */
@@ -32,10 +33,12 @@ function useBreathe() {
 }
 
 function GhostLine({ width, inset }: { width: DimensionValue; inset?: boolean }) {
+  const styles = useFStyles(makeStyles);
   return <View style={[styles.ghostLine, { width }, inset && styles.ghostLineInset]} />;
 }
 
 export function PlazaLoading() {
+  const styles = useFStyles(makeStyles);
   const breathe = useBreathe();
   return (
     <View
@@ -61,6 +64,8 @@ export function PlazaLoading() {
 }
 
 export function PlazaEmpty({ areaName, onAddHobby }: { areaName: string; onAddHobby: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   return (
     <View style={styles.message}>
       <Text style={fType.subheading} accessibilityRole="header">
@@ -80,6 +85,8 @@ export function PlazaEmpty({ areaName, onAddHobby }: { areaName: string; onAddHo
 }
 
 export function PlazaError({ onRetry }: { onRetry: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   return (
     <View style={styles.message} accessibilityRole="alert">
       <Text style={fType.subheading} accessibilityRole="header">
@@ -96,7 +103,7 @@ const GHOST_LINE_H = 12;
 const GHOST_TILE = 76;
 const GHOST_TILE_RADIUS = 14;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   loading: {
     gap: fSpace.md,
     marginTop: fSpace.md,

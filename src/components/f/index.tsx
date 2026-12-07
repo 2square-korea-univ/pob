@@ -7,10 +7,12 @@ import { Pressable, StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } fr
 import Svg, { Circle } from 'react-native-svg';
 
 import type { StatKey } from '../../../packages/shared/src';
-import { fColors, fFonts, fRadius, fSpace, fType, statColors } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 /** 흰 카드 (.card): 안쪽 16, 모서리 18, 한 줄 테두리 */
 export function FCard({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const styles = useFStyles(makeStyles);
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
@@ -58,6 +60,8 @@ export function FButton({
   accessibilityLabel,
   accessibilityHint,
 }: ButtonProps) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const ink = tone === 'ink';
   const dims = BUTTON_SIZE[size];
   return (
@@ -86,7 +90,7 @@ export function FButton({
         numberOfLines={1}
         style={[
           styles.btnText,
-          { fontSize: textSize ?? dims.fontSize, color: ink ? fColors.card : done ? fColors.ink2 : fColors.ink },
+          { fontSize: textSize ?? dims.fontSize, color: ink ? fColors.onSolid : done ? fColors.ink2 : fColors.ink },
         ]}
       >
         {label}
@@ -117,11 +121,13 @@ export function GainChip({
   size?: 'md' | 'sm';
   style?: StyleProp<ViewStyle>;
 }) {
+  const { fColors } = useF();
+  const styles = useFStyles(makeStyles);
   const textStyle = [size === 'sm' ? styles.gainTextSm : styles.gainText, xp && styles.gainXpText];
   const parts = label.split(FIGURE).filter((p) => p !== '');
   return (
     <View style={[styles.gain, size === 'sm' && styles.gainSm, xp && styles.gainXp, style]} accessible accessibilityLabel={label}>
-      {stat && !xp ? <View style={[styles.dot, { backgroundColor: statColors[stat] }]} /> : null}
+      {stat && !xp ? <View style={[styles.dot, { backgroundColor: fColors.stats[stat] }]} /> : null}
       <Text style={textStyle}>
         {parts.map((part, i) =>
           FIGURE.test(part) ? (
@@ -149,6 +155,7 @@ export function FChip({
   textStyle?: StyleProp<TextStyle>;
   style?: StyleProp<ViewStyle>;
 }) {
+  const styles = useFStyles(makeStyles);
   return (
     <View style={[styles.chip, style]}>
       {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
@@ -178,6 +185,7 @@ export function LevelRing({
   size?: number;
   shape?: keyof typeof RING_GEOMETRY;
 }) {
+  const { fColors } = useF();
   const { box, r, stroke } = RING_GEOMETRY[shape];
   const c = box / 2;
   const length = 2 * Math.PI * r;
@@ -218,6 +226,8 @@ export function LevelPill({
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   return (
     <Pressable
       accessibilityRole={onPress ? 'button' : 'text'}
@@ -232,7 +242,7 @@ export function LevelPill({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   card: {
     padding: fSpace.md,
     borderRadius: fRadius.card,
@@ -248,7 +258,7 @@ const styles = StyleSheet.create({
     gap: fSpace.xs,
   },
   btnInk: {
-    backgroundColor: fColors.ink,
+    backgroundColor: fColors.solid,
   },
   btnLine: {
     borderWidth: 1,

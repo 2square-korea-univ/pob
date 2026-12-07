@@ -10,7 +10,7 @@ import { MURIM_LOOK } from './murim';
 import { NORMAL_LOOK } from './normal';
 import type { ThemeLook } from './types';
 
-export type { ThemeLook } from './types';
+export type { ThemeLook, ThemeSurface } from './types';
 
 /**
  * 등록된 테마 그림. 새 테마는 여기 한 줄 + 글(packages/shared/src/themes/index.ts) + 서버 프롬프트

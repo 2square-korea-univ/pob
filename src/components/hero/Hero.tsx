@@ -14,7 +14,9 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import type { HeroMood, LootSlot, ScenePlace, SceneTime } from '../../../packages/shared/src';
 import { HERO_MOOD_COPY, SCENE_ASPECT, SCENE_FOOT_LINE, scenePlaceFor } from '../../../packages/shared/src';
-import { fColors, fFonts, moodTheme, statColors } from '@/theme/f';
+import { fFonts, mix, moodTheme, statColors } from '@/theme/f';
+import { F_DAY, nightHalo, type FPalette } from '@/theme/palette';
+import { useF } from '@/theme/surface';
 import type { ThemeLook } from '@/theme/packs';
 import { useAppTheme } from '@/theme/ThemeContext';
 
@@ -115,6 +117,8 @@ export interface HeroProps {
   still?: boolean;
   /** stage에서 빛 무대 대신 테마 장면 (테마에 장면이 없으면 빛 무대) */
   scene?: HeroScene | null;
+  /** 빛 무대의 둥근 빛. 뒤에 장면 띠가 깔린 자리(계획)에서는 끈다. 기본 true */
+  halo?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -162,8 +166,10 @@ export function Hero({
   hopKey = 0,
   still,
   scene,
+  halo: haloOn = true,
   style,
 }: HeroProps) {
+  const { fColors } = useF();
   const { look, text } = useAppTheme();
   const reduced = useReducedMotion();
   const moving = !(still ?? reduced);
@@ -293,7 +299,9 @@ export function Hero({
   const sceneOn = variant === 'stage' && !!scene && !!shownLook.scenes;
   const shade = sceneOn && scene?.time === 'night';
   // 윤슬 그림·말·무대 빛·배경은 지금 테마 (기록 결과 화면에서도 — 윤슬은 "지금의 나")
-  const halo = shownLook.halo?.[shown] ?? theme;
+  const dayHalo = shownLook.halo?.[shown] ?? theme;
+  // 밤 바탕에서는 빛을 바탕에 풀어 옅은 달빛처럼 (낮 빛 그대로면 어두운 바탕에 밝은 원이 뜬다)
+  const halo = fColors.mode === 'night' ? nightHalo(dayHalo, fColors.paper) : dayHalo;
 
   const art = flick ? (
     <>
@@ -318,7 +326,7 @@ export function Hero({
   if (variant === 'tile') {
     return (
       <View
-        style={[{ width: box, height: box, backgroundColor: theme.tile, overflow: 'hidden' }, style]}
+        style={[{ width: box, height: box, backgroundColor: heroTileColor(shown, fColors), overflow: 'hidden' }, style]}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
@@ -417,23 +425,26 @@ export function Hero({
   const haloSize = haloOuter.cols * metrics.haloCell;
   return (
     <View style={[styles.stage, { height: stageHeight }, style]}>
-      <View style={[styles.center, styles.passThrough, { bottom: metrics.haloBottom }]}>
-        {shownLook.backdrop ? (
-          <View style={[styles.backdropBox, { width: haloSize, height: haloSize }]}>
-            <Image
-              source={shownLook.backdrop}
-              style={{ width: box, height: box }}
-              fadeDuration={0}
-              accessibilityIgnoresInvertColors
-            />
-          </View>
-        ) : (
-          <View style={{ width: haloSize, height: haloSize }}>
-            <PixelSprite sprite={haloOuter} color={halo.haloB} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
-            <PixelSprite sprite={haloInner} color={halo.haloA} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
-          </View>
-        )}
-      </View>
+      {haloOn ? (
+        <View style={[styles.center, styles.passThrough, { bottom: metrics.haloBottom }]}>
+          {shownLook.backdrop ? (
+            // 밤 바탕에서는 밝은 무대 그림을 바탕에 풀어 옅게
+            <View style={[styles.backdropBox, { width: haloSize, height: haloSize }]}>
+              <Image
+                source={shownLook.backdrop}
+                style={{ width: box, height: box, opacity: fColors.mode === 'night' ? NIGHT_BACKDROP_OPACITY : 1 }}
+                fadeDuration={0}
+                accessibilityIgnoresInvertColors
+              />
+            </View>
+          ) : (
+            <View style={{ width: haloSize, height: haloSize }}>
+              <PixelSprite sprite={haloOuter} color={halo.haloB} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
+              <PixelSprite sprite={haloInner} color={halo.haloA} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
+            </View>
+          )}
+        </View>
+      ) : null}
       {burst > 0 && moving ? (
         <View style={[styles.spray, styles.passThrough, { top: stageHeight * 0.56 }]}>
           {SPRAY.map((s, i) => (
@@ -474,6 +485,7 @@ function HeroArt({ mood, box, look, shade }: { mood: HeroMood; box: number; look
 }
 
 function Fx({ spec, box, scale }: { spec: FxSpec; box: number; scale: number }) {
+  const { fColors } = useF();
   const anim = useTrackStyle(spec.track, true);
   const pos: ViewStyle = {
     position: 'absolute',
@@ -503,7 +515,16 @@ function SayBubble({ text }: { text: string }) {
   return <PixelBubble popKey={0}>{text}</PixelBubble>;
 }
 
-const SPRAY_COLOR = { spark: fColors.spark, recovery: statColors.recovery, accent: fColors.accent } as const;
+/** 밤 바탕 위 무대 그림(backdrop) 비침 */
+const NIGHT_BACKDROP_OPACITY = 0.35;
+
+/** 모습이 바뀔 때 튀는 반짝 — 그림 색이라 바탕과 상관없다 */
+const SPRAY_COLOR = { spark: F_DAY.spark, recovery: statColors.recovery, accent: F_DAY.accent } as const;
+
+/** 타일 바탕: 막대 바탕색, 개운한 회복만 회복색을 카드에 풀어 (시안 .hero--tile) */
+function heroTileColor(mood: HeroMood, c: FPalette): string {
+  return mood === 'recover' ? mix(c.stats.recovery, 16, c.card) : c.track;
+}
 
 function SprayBit({ x, y, color }: { x: number; y: number; color: keyof typeof SPRAY_COLOR }) {
   const track = useMemo(() => sprayTrack(x, y), [x, y]);

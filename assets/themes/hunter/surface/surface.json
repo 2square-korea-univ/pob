@@ -1,0 +1,37 @@
+{
+  "day": {
+    "page": "#f0eef8",
+    "pageDeep": "#e5e5f3",
+    "card": "#fdfcff",
+    "cardBorder": "#dbdbe7",
+    "ink": "#171a2c",
+    "inkMuted": "#585b6e",
+    "accent": "#286ac8",
+    "tabBar": "#f9f8fe"
+  },
+  "night": {
+    "page": "#181e36",
+    "pageDeep": "#0e1428",
+    "card": "#242a43",
+    "cardBorder": "#373e58",
+    "ink": "#eaecf5",
+    "inkMuted": "#aab0c5",
+    "accent": "#73b6fa",
+    "tabBar": "#11182d"
+  },
+  "tile": {
+    "day": "tile-day.png",
+    "night": "tile-night.png",
+    "opacity": 0.06,
+    "size": 64
+  },
+  "ornament": {
+    "file": "ornament.png",
+    "width": 48,
+    "height": 14
+  },
+  "band": {
+    "outdoor": 0.47,
+    "indoor": 0.44
+  }
+}

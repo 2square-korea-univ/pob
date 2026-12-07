@@ -6,8 +6,8 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "pob",
-    "userInterfaceStyle": "light",
-    "backgroundColor": "#F4F6F8",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F5EFE3",
     "ios": {
       "icon": "./assets/expo.icon"
     },
@@ -29,9 +29,13 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F4F6F8",
+          "backgroundColor": "#F5EFE3",
           "image": "./assets/themes/normal/hero/lively@2x.png",
-          "imageWidth": 160
+          "imageWidth": 160,
+          "dark": {
+            "backgroundColor": "#15141F",
+            "image": "./assets/themes/normal/hero/lively@2x.png"
+          }
         }
       ],
       "expo-image",

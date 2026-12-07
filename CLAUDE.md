@@ -30,6 +30,8 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 
 **살아 있는 장면** (배경 C): 오늘·캐릭터 위쪽을 테마 장면 그림이 채운다. 장소는 윤슬 모습이(활기·회복·든든 → 바깥, 쉼·지침·찌뿌둥 → 안), 때는 기기 시각이 고른다(낮·밤 그림, 아침·저녁은 빛만 덧입힘). 장면은 `Hero`의 `scene`이 그려서 모습·옷과 같은 순간에 바뀌고, 최근 주운 전리품 셋이 소품으로 놓인다. 그림은 `assets/themes/<테마>/scenes/`(원본 → `scripts/scenes/prepare_scenes.py`), 규칙은 `docs/GAME_SYSTEM.md` 17절. 모습 큰 한 줄에는 장소·때를 쓰지 않는다.
 
+**테마 바탕** (2026-12-07): 흰 바탕이던 모든 화면이 테마 색이다 — 낮·밤 여덟 색(`assets/themes/<테마>/surface/`, 옮기기 `scripts/surfaces/prepare_surfaces.py`), 밤(20–05시)·다크 모드면 밤 바탕. 부품은 `useFStyles(makeStyles)`·`useF()`의 `fColors`로만 색을 쓴다(색 글자 금지, 검사가 센다). 화면 맨 바깥은 `Page`, 계획·광장·일지·기록 결과 위쪽은 장면 띠(`SceneBand`, 그 위 글은 알약). 대비 검사 `server/tests/surfaces.test.ts`. `docs/GAME_SYSTEM.md` 18절.
+
 **윤슬 모습 규칙** (`packages/shared/src/heroMood.ts`, 화면 문구는 `HERO_MOOD_COPY`): 여섯 모습(푹 쉬는 중·지쳐 있음·개운한 회복·든든하고 느긋·찌뿌둥·활기). 기록이 없으면 푹 쉬는 중. 지쳐 있음은 최근 3일 업무 기록이 **2건 이상이면서** 절반을 넘을 때만(야근 한 번으로 바로 지치지 않는다). 서버 스타터 팩이 새 계정에 심는 예시 기록(`activityTags`에 `starter`)은 모습 계산에서 빠지고, 일지에는 "예시 기록"으로 보인다. 피로도 조건은 프로필에 피로도 값이 생길 때까지 꺼 둔다. 계획 탭의 "지금 모습"은 앱의 모습과 같고, 미리보기는 계획만 더해 같은 규칙으로 계산한다.
 
 ## 기술 스택 & 모노레포 구조
@@ -86,7 +88,7 @@ npm run db:migrate / db:seed / db:backup
 - 컴포넌트 분류: `src/components/{common,f,hero,today,result,plan,plaza,sheet,journal,bag}` — `f`는 시안 F 공용 부품(FButton·GainChip·LevelRing·LineIcon), `hero`는 윤슬 픽셀 캐릭터
 - path alias `@/*` → `src/*`
 - 한국어 UI 카피는 반드시 위 카피 톤 원칙 준수 (docs/PRODUCT_SPEC.md 참고)
-- 새 화면/기능 추가 시 디자인 토큰(`src/theme/f.ts`, 설명은 `docs/DESIGN_SYSTEM.md`)과 게임 시스템 정의(`docs/GAME_SYSTEM.md`)를 우선 확인하고 임의로 색상/스탯 체계를 만들지 않는다
+- 새 화면/기능 추가 시 디자인 토큰(`src/theme/f.ts`·`src/theme/palette.ts`, 설명은 `docs/DESIGN_SYSTEM.md`)과 게임 시스템 정의(`docs/GAME_SYSTEM.md`)를 우선 확인하고 임의로 색상/스탯 체계를 만들지 않는다
 - 픽셀 그림(윤슬·전리품 아이콘 `assets/themes/<테마>/`)은 원본 격자의 정수배 크기로 그린다 — 전리품 아이콘은 64pt (장면 소품은 32·64pt). 장면 그림은 1pt 격자(@2x 2px·@3x 3px)
 - 테마: 저장은 키(능력치 키·전리품 칸·칭호 칸)로, 이름·그림은 그릴 때 테마 묶음에서 찾는다. 화면 글은 `useTheme()`(기록 안이면 그 기록의 테마)·`useAppTheme()`(지금 테마, 윤슬) — `src/theme/ThemeContext.tsx`. 능력치·전리품·칭호 이름을 화면에 직접 쓰지 않는다. 규칙은 `docs/GAME_SYSTEM.md` 15절
 

@@ -9,7 +9,8 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { FLICK_LEAD_MS } from '@/components/hero/motion';
-import { fColors, fMotion, fRadius } from '@/theme/f';
+import { fMotion, fRadius } from '@/theme/f';
+import { useFStyles, type FLook } from '@/theme/surface';
 
 /**
  * 기록 결과의 시각표 (시안 result.css). 모든 지연은 바뀌는 순간(--swap-at)에 매달려 있다.
@@ -103,6 +104,7 @@ export function FadeOut({
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }) {
+  const styles = useFStyles(makeStyles);
   const p = useSharedValue(1);
   useEffect(() => {
     p.set(withDelay(delay, withTiming(0, { duration: fMotion.short, easing: fMotion.easeIn })));
@@ -121,6 +123,7 @@ export function FadeOut({
 
 /** 숙련도 막대 (시안 .track): 6 높이 알약, 연두로 채움. run이면 delay 뒤 600ms 동안 차오른다. */
 export function SkillTrack({ value, delay, run, label }: { value: number; delay: number; run: boolean; label: string }) {
+  const styles = useFStyles(makeStyles);
   const p = useSharedValue(run ? 0 : 1);
   useEffect(() => {
     if (!run) return;
@@ -136,7 +139,7 @@ export function SkillTrack({ value, delay, run, label }: { value: number; delay:
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
   passThrough: {
     pointerEvents: 'none',
   },

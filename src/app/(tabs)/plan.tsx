@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Page } from '@/components/common/Page';
 import { FButton } from '@/components/f';
 import { clockDigits, makeBase, makeToday, makeWeek, monthDay, TURN_SAY, WEEKDAY_FULL, WeekTip } from '@/components/plan/model';
 import { SAY_MS, ScopeSwitch } from '@/components/plan/parts';
@@ -14,7 +15,8 @@ import { computeHeroMood } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { useTutorial } from '@/state/Tutorial';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
-import { fColors, fSpace, fType } from '@/theme/f';
+import { fSpace } from '@/theme/f';
+import { useFStyles, type FLook } from '@/theme/surface';
 import { todayIso } from '@/utils/date';
 
 /**
@@ -27,6 +29,7 @@ import { todayIso } from '@/utils/date';
  * 개발 때만: /plan?scope=week 로 이번 주를, &date=2026-12-03 으로 기준 날짜를 고를 수 있다 (시안 비교 스크린샷용).
  */
 export default function PlanScreen() {
+  const styles = useFStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ scope?: string; date?: string }>();
@@ -120,7 +123,7 @@ export default function PlanScreen() {
   const answered = state.answer ? ANSWERS[state.answer] : null;
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <Page style={{ paddingTop: insets.top }}>
       <ScrollView
         ref={scroll}
         stickyHeaderIndices={[1]}
@@ -205,15 +208,11 @@ export default function PlanScreen() {
           )}
         </View>
       </ScrollView>
-    </View>
+    </Page>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: fColors.paper,
-  },
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   content: {
     paddingBottom: fSpace.lg,
   },

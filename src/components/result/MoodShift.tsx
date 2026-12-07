@@ -4,7 +4,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { MoodTag } from '@/components/hero';
 import { LineIcon } from '@/components/f/LineIcon';
 import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';
-import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 
 import { AFTER, FadeOut, Rise } from './stage';
@@ -33,6 +34,8 @@ interface MoodShiftProps {
  * 올라온다 — 윤슬 그림과 같은 순간에 바뀐다.
  */
 export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const { text } = useAppTheme(); // 윤슬의 말은 지금 테마
   const changed = from !== to;
   const toName = HERO_MOOD_COPY[to].name;
@@ -77,7 +80,7 @@ export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   mood: {
     alignItems: 'center',
   },

@@ -6,7 +6,8 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton, GainChip } from '@/components/f';
-import { Hero, PixelBubble } from '@/components/hero';
+import { Page } from '@/components/common/Page';
+import { Hero, PixelBubble, SceneBand, sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
 import { FLICK_LEAD_MS } from '@/components/hero/motion';
 import { GrowingLevelPill } from '@/components/result/GrowingLevelPill';
 import { dropsFor, dropsLandMs, LootDrop } from '@/components/result/LootDrop';
@@ -22,7 +23,8 @@ import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { useTutorial } from '@/state/Tutorial';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
-import { fColors, fSpace, fType } from '@/theme/f';
+import { fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { RecordTheme, useAppTheme, useRecordTheme } from '@/theme/ThemeContext';
 import { adventureBadge, titleKeyOf } from '../../../packages/shared/src';
 
@@ -67,6 +69,8 @@ function Arrived({
  * 저장하지 않고 닫거나 뒤로 가면 "나만 보기"로 저장한다 — 원문은 기본 비공개이고, 한 줄만 써도 보상은 받는다.
  */
 export default function AdventureResultScreen() {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -192,6 +196,7 @@ export default function AdventureResultScreen() {
   );
 
   const paddingTop = Math.max(insets.top, fSpace.sm);
+  const banded = useBanded();
   const actionsBottom = Math.max(fSpace.lg, insets.bottom + fSpace.xs);
 
   const close = () => {
@@ -203,10 +208,10 @@ export default function AdventureResultScreen() {
 
   if (!adventure) {
     return (
-      <View style={[styles.root, styles.missing, { paddingTop }]}>
+      <Page style={[styles.missing, { paddingTop }]}>
         <Text style={[fType.heading, styles.center]}>이 기록을 찾지 못했어요</Text>
         <FButton tone="line" label="오늘로 돌아가기" onPress={close} style={styles.missingButton} />
-      </View>
+      </Page>
     );
   }
 
@@ -263,7 +268,7 @@ export default function AdventureResultScreen() {
 
   return (
     <RecordTheme themeId={adventure.themeId}>
-      <View style={styles.root}>
+      <Page>
         <ScrollView
           contentContainerStyle={[
             styles.content,
@@ -275,11 +280,13 @@ export default function AdventureResultScreen() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.top}>
+            {/* 위쪽에 지금 장면 띠. 윤슬 무대(빛)가 그 아래로 이어진다 */}
+            <SceneBand height={sceneBandHeight(insets.top)} top={-paddingTop} bleed={fSpace.md} />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="닫고 오늘로 돌아가기"
               onPress={close}
-              style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
+              style={({ pressed }) => [styles.close, banded && styles.closeGlass, pressed && styles.closePressed]}
             >
               <LineIcon name="close" size={24} />
             </Pressable>
@@ -435,13 +442,13 @@ export default function AdventureResultScreen() {
         {scene.fresh ? (
           <View style={[styles.actions, { paddingBottom: actionsBottom }]}>
             <LinearGradient
-              colors={[PAPER_CLEAR, fColors.paper]}
+              colors={[`${fColors.pageDeep}00`, fColors.pageDeep]}
               locations={[0, 0.28]}
               style={[StyleSheet.absoluteFill, styles.passThrough]}
             />
             <FButton
               label="나만 보기로 저장"
-              icon={<LineIcon name="lock" color={fColors.card} />}
+              icon={<LineIcon name="lock" color={fColors.onSolid} />}
               textSize={15}
               onPress={onSave}
               disabled={busy}
@@ -462,7 +469,8 @@ export default function AdventureResultScreen() {
             />
           </View>
         ) : null}
-      </View>
+      <SceneStatusBar />
+      </Page>
     </RecordTheme>
   );
 }
@@ -472,13 +480,8 @@ const ACTION_H = 52;
 /** 윤슬 무대 높이와, 무대 아래에서 바닥(발밑 그림자)까지 — 떨어진 전리품이 놓이는 줄 */
 const STAGE_H = 340;
 const FLOOR_FROM_BOTTOM = 22;
-const PAPER_CLEAR = `${fColors.paper}00`;
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: fColors.paper,
-  },
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   content: {
     paddingHorizontal: fSpace.md,
   },
@@ -507,6 +510,10 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // 장면 띠 위: 종이색 알약 (오늘 달력 단추와 같다)
+  closeGlass: {
+    backgroundColor: fColors.glass,
   },
   closePressed: {
     backgroundColor: fColors.track,

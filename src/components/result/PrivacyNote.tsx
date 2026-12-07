@@ -3,13 +3,16 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { LineIcon } from '@/components/f/LineIcon';
 import type { PrivacyWarning } from '@/types';
-import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 /**
  * 공유 전 안내 — 시안에는 없지만 원문에 숨기면 좋을 정보가 보이면 공유 버튼 위에 작게 띄운다.
  * 막지 않고 알려만 준다 (docs/PRIVACY_AND_SAFETY.md 경고 카피 규칙). 실제 걸러내기는 서버가 한다.
  */
 export function PrivacyNote({ warnings }: { warnings: PrivacyWarning[] }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   return (
     <View style={styles.note} accessibilityRole="summary">
       <View style={styles.head}>
@@ -26,7 +29,7 @@ export function PrivacyNote({ warnings }: { warnings: PrivacyWarning[] }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   note: {
     gap: fSpace['2xs'],
     padding: fSpace.md,

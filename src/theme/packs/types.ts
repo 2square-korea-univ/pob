@@ -1,5 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 
+import type { SurfaceColors } from '../palette';
+
 import type {
   CurrencyKey,
   HeroMood,
@@ -19,7 +21,9 @@ import type {
  * - 전리품·재화: 256×256 투명 PNG (64칸 격자 ×4). 전리품 파일 이름은 칸 id
  * - 장면: scenes/{outdoor,indoor}-{day,night}@2x·@3x.webp (780×1040·1170×1560, 1pt 격자) + scene.json.
  *   원본은 그림 워커가 넘기고 scripts/scenes/prepare_scenes.py가 격자를 맞춰 옮긴다
- * 바탕·잉크·연두·능력치 색은 모든 테마가 같다. 테마가 바꾸는 색은 윤슬 무대 빛뿐이다.
+ * - 바탕: surface/surface.json(낮·밤 여덟 색, 무늬·장식·장면 띠) + tile-{day,night}·ornament PNG.
+ *   원본은 그림 워커가 넘기고 scripts/surfaces/prepare_surfaces.py가 검사해 옮긴다
+ * 능력치 색은 모든 테마가 같다. 바탕 꾸러미가 없는 테마는 시안 F 흰 바탕으로 그린다.
  */
 export interface ThemeLook {
   id: ThemeId;
@@ -42,6 +46,46 @@ export interface ThemeLook {
   lootFootCells: Record<LootSlot, number>;
   /** 살아 있는 장면 (오늘·캐릭터 위쪽). 없으면 둥근 무대(빛·backdrop)로 그린다 */
   scenes?: ThemeScenes;
+  /** 화면 바탕 (낮·밤 색, 무늬, 장식, 장면 띠). 없으면 시안 F 흰 바탕 */
+  surface?: ThemeSurface;
+}
+
+/** 테마 바탕 — src/theme/surface.tsx가 그린다 */
+export interface ThemeSurface {
+  day: SurfaceColors;
+  night: SurfaceColors;
+  /** 바탕에 아주 옅게 반복하는 무늬. size는 한 칸 크기(pt) */
+  tile: { day: ImageSourcePropType; night: ImageSourcePropType; opacity: number; size: number } | null;
+  /** 카드 머리·구분선의 작은 픽셀 장식 (pt) */
+  ornament: { source: ImageSourcePropType; width: number; height: number } | null;
+  /** 장면 띠(다른 화면 위쪽)를 장소 그림의 어느 높이에서 자를지 — 띠 가운데 줄 (그림 높이 비율 0–1) */
+  band: Record<ScenePlace, number>;
+}
+
+/** 옮긴 surface.json 모양 (prepare_surfaces.py가 쓴다) */
+export interface SurfaceFile {
+  day: SurfaceColors;
+  night: SurfaceColors;
+  tile: { day: string; night: string; opacity: number; size: number } | null;
+  ornament: { file: string; width: number; height: number } | null;
+  band: Record<ScenePlace, number>;
+}
+
+/** surface.json + 그림 require → 테마 바탕. 그림은 Metro가 묶을 수 있게 묶음 파일이 require로 넘긴다 */
+export function surfaceFrom(
+  file: SurfaceFile,
+  art: { tile?: { day: ImageSourcePropType; night: ImageSourcePropType }; ornament?: ImageSourcePropType },
+): ThemeSurface {
+  return {
+    day: file.day,
+    night: file.night,
+    tile: file.tile && art.tile ? { ...art.tile, opacity: file.tile.opacity, size: file.tile.size } : null,
+    ornament:
+      file.ornament && art.ornament
+        ? { source: art.ornament, width: file.ornament.width, height: file.ornament.height }
+        : null,
+    band: file.band,
+  };
 }
 
 /** 테마의 장면: 장소 둘 × 낮·밤 그림과 장면 정보 */

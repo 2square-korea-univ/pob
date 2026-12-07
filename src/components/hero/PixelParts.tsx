@@ -4,7 +4,8 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import type { HeroMood } from '../../../packages/shared/src';
 import { HERO_MOOD_COPY } from '../../../packages/shared/src';
-import { fColors, fSpace, fType, moodTheme } from '@/theme/f';
+import { fSpace, moodTheme } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { POP_TRACK, useTrackStyle } from './motion';
 
@@ -54,6 +55,8 @@ interface BubbleProps {
  * 2px 잉크 테두리를 네 변에만 둘러 모서리가 한 칸 파인 모양.
  */
 export function PixelBubble({ children, tail: withTail, popKey, style }: BubbleProps) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
   const moving = !useReducedMotion();
   const pop = useTrackStyle(popKey !== undefined && moving ? POP_TRACK : null, moving, popKey);
   const bubble = (
@@ -79,9 +82,11 @@ export function PixelBubble({ children, tail: withTail, popKey, style }: BubbleP
  * regular: 결과 화면 모습 칩처럼 보통 굵기 (시안 result.css .chip)
  */
 export function MoodTag({ mood, regular, style }: { mood: HeroMood; regular?: boolean; style?: StyleProp<ViewStyle> }) {
+  const { fColors } = useF();
+  const styles = useFStyles(makeStyles);
   return (
     <View style={[styles.tag, style]}>
-      <View style={[styles.tagDot, { backgroundColor: moodTheme[mood].dot }]} />
+      <View style={[styles.tagDot, { backgroundColor: fColors.stats[moodTheme[mood].dot] }]} />
       <Text style={[styles.tagText, regular && styles.regular]}>{HERO_MOOD_COPY[mood].name}</Text>
     </View>
   );
@@ -103,6 +108,7 @@ export function MoodBadge({
   label?: string;
   style?: StyleProp<ViewStyle>;
 }) {
+  const styles = useFStyles(makeStyles);
   return (
     <View style={[styles.badge, now && styles.badgeNow, style]}>
       <Text style={[styles.badgeText, now && styles.badgeNowText]} numberOfLines={1}>
@@ -112,7 +118,7 @@ export function MoodBadge({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   bubble: {
     margin: 2,
   },

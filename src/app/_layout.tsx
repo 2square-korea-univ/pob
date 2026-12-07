@@ -1,12 +1,11 @@
 import { Stack, useGlobalSearchParams } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
 
 import { Toast } from '@/components/common/Toast';
 import { AppStateProvider, useAppState } from '@/state/AppState';
 import { TutorialProvider } from '@/state/Tutorial';
-import { fColors } from '@/theme/f';
+import { useF } from '@/theme/surface';
 import { useFFonts } from '@/theme/fFonts';
 import { getThemePack } from '@/theme/packs';
 import { preloadScenes, readLastScenePlace } from '@/theme/sceneArt';
@@ -44,21 +43,28 @@ export default function RootLayout() {
     <AppStateProvider initialThemeId={lastTheme}>
       <TutorialProvider>
         <AppTheme>
-          <StatusBar style="dark" />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: fColors.paper },
-            }}
-          >
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="adventure/[id]" />
-            <Stack.Screen name="dev/hero" />
-          </Stack>
+          <Screens />
           <Toast />
         </AppTheme>
       </TutorialProvider>
     </AppStateProvider>
+  );
+}
+
+/** 쌓인 화면. 화면 뒤 바탕은 테마 바탕 (상태 막대 글자는 SurfaceProvider가 맞춘다) */
+function Screens() {
+  const { fColors } = useF();
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: fColors.paper },
+      }}
+    >
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="adventure/[id]" />
+      <Stack.Screen name="dev/hero" />
+    </Stack>
   );
 }
 

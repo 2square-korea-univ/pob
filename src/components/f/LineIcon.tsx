@@ -7,7 +7,7 @@ import React from 'react';
 import { View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-import { fColors } from '@/theme/f';
+import { useF } from '@/theme/surface';
 
 type Shape =
   | { d: string }
@@ -61,13 +61,14 @@ export type LineIconName = keyof typeof SHAPES;
 export function LineIcon({
   name,
   size = 20,
-  color = fColors.ink,
+  color,
 }: {
   name: LineIconName;
   size?: number;
   color?: string;
 }) {
-  const stroke = { fill: 'none', stroke: color, strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+  const { fColors } = useF();
+  const stroke = { fill: 'none', stroke: color ?? fColors.ink, strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
   return (
     <View style={{ width: size, height: size, pointerEvents: 'none' }} aria-hidden>
       <Svg width={size} height={size} viewBox="0 0 24 24">

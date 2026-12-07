@@ -3,7 +3,8 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { FCard } from '@/components/f';
 import type { SkillMock } from '@/data/fMock';
-import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { SecHead } from './SecHead';
 
@@ -13,6 +14,8 @@ const WEEK_W = 60;
 
 /** 숙련도 표 (시안 .skills): 취미 · 레벨 · 다음 레벨까지 · 이번 주. 오늘 레벨 업한 줄만 연두 막대. */
 export function SkillsCard({ skills }: { skills: SkillMock[] }) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
   return (
     <FCard>
       <SecHead title="숙련도" meta={`기록에서 자란 취미 ${skills.length}개`} />
@@ -56,7 +59,7 @@ export function SkillsCard({ skills }: { skills: SkillMock[] }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   head: {
     flexDirection: 'row',
     alignItems: 'center',

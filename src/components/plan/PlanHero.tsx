@@ -7,9 +7,10 @@ import React, { useEffect, useRef } from 'react';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 
 import { GainChip } from '@/components/f';
-import { Hero, MoodTag } from '@/components/hero';
+import { Hero, MoodTag, SceneBand, useBanded } from '@/components/hero';
 import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';
-import { fColors, fSpace, fType } from '@/theme/f';
+import { fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { WeekGain } from './model';
 import { useGainLabel } from './parts';
@@ -28,7 +29,10 @@ interface Props {
 }
 
 export function PlanHero({ mood, line, when, gains, say, onGreet, label }: Props) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const gainLabel = useGainLabel();
+  const banded = useBanded();
   // 한 줄이 바뀌면 화면 읽기 프로그램에도 알려 준다 (시안 aria-live)
   const first = useRef(true);
   useEffect(() => {
@@ -41,7 +45,9 @@ export function PlanHero({ mood, line, when, gains, say, onGreet, label }: Props
 
   return (
     <View style={styles.root} accessibilityLabel={label}>
-      <Hero mood={mood} size={160} stageHeight={184} say={say} onGreet={onGreet} />
+      {/* 윤슬 뒤에 지금 장면 띠 (빛 무대 대신). 발밑에서 바탕색이 된다 */}
+      <SceneBand height={STAGE_H} />
+      <Hero mood={mood} size={160} stageHeight={STAGE_H} say={say} onGreet={onGreet} halo={!banded} />
       <View style={styles.line}>
         <Text style={[fType.heading, styles.center]} accessibilityRole="header">
           {line}
@@ -65,7 +71,10 @@ export function PlanHero({ mood, line, when, gains, say, onGreet, label }: Props
   );
 }
 
-const styles = StyleSheet.create({
+/** 윤슬 무대 높이 */
+const STAGE_H = 184;
+
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   root: {
     backgroundColor: fColors.paper,
     paddingBottom: fSpace.sm,

@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { LineIcon } from '@/components/f/LineIcon';
 import { WardrobeProp } from '@/components/wardrobe/WardrobeProp';
-import { fColors, fFonts, fLayout, fRadius, fSpace, fType } from '@/theme/f';
+import { fFonts, fLayout, fRadius, fSpace } from '@/theme/f';
+import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 
 /** 캐릭터 시트 맨 위 (시안 .sheet-top): 이름 + Lv·직업, 오른쪽에 옷장 버튼과 대표 칭호 칩. */
@@ -29,6 +30,8 @@ export function SheetTop({
   /** 장면 위에 뜬다 — 이름과 옷장에 반투명 종이 알약을 깐다 */
   onScene?: boolean;
 }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
   const { words } = useTheme().text;
   return (
     <View style={styles.top}>
@@ -72,7 +75,7 @@ export function SheetTop({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   top: {
     flexDirection: 'row',
     alignItems: 'center',
