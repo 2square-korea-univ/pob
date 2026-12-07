@@ -62,8 +62,8 @@
 - `claude` 프로바이더는 `LLM_PROVIDER=claude`와 `ANTHROPIC_API_KEY`가 **둘 다** 설정돼야 활성화된다(`server/src/env.ts`의 `isClaudeEnabled()`). 하나라도 없으면 자동으로 mock으로 동작한다.
 - `ANTHROPIC_MODEL`(기본 `claude-opus-4-8`)로 실제 호출에 사용할 모델명을 지정한다. `LLM_PROVIDER=claude`일 때만 사용되며, 값만 바꾸면 재빌드 없이(서버 재시작만으로) 적용된다.
 - `local` 프로바이더(`server/src/llm/localProvider.ts`)는 `LOCAL_LLM_BASE_URL`(기본 `http://localhost:8766/v1`)의 OpenAI 호환 서버(mlx-lm / llama.cpp / LM Studio 등)를 호출한다. 과금·API 키 없음. `LOCAL_LLM_MODEL`을 비우면 `GET /v1/models`의 첫 모델을 자동 사용한다. 로컬 소형 모델의 enum 이탈(예: rarity를 "희귀"로 응답)은 zod 검증 전에 `normalizeLocalOutput()`이 관대하게 복구한다.
-- LLM 호출이 실패해도(`openai`/`claude`/`local` 공통) `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 자동 폴백해 API 응답 자체는 항상 정상적으로 내려간다. OpenAI가 `401`이나 `429 insufficient_quota`(크레딧 만료)를 돌려주면 서버 로그에 경고를 한 번 남기고 10분 동안은 부르지 않고 바로 넘긴다(`docs/GAME_SYSTEM.md` 13절).
-- 응답의 `generatedBy`(와 `adventures.generated_by`)는 그 이야기를 실제로 만든 프로바이더(`mock` | `openai` | `claude` | `local`)다. 폴백했으면 `mock`이다 (2026-12-04부터. 그 전에는 폴백해도 설정한 프로바이더 이름이 남았다).
+- LLM 호출이 실패해도(`openai`/`claude`/`local` 공통) `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 자동 폴백해 API 응답 자체는 항상 정상적으로 내려간다. `openai`는 그 사이에 번역 묶음(`server/translations/<테마>/library.jsonl[.gz]`, 미리 만든 판타지 번역)을 거친다: 사용자 기록에 가장 가까운 씨앗의 변주 중 그 사용자가 최근에 받지 않은 것을 쓰고, 맞는 씨앗이 없으면 mock이다(`docs/GAME_SYSTEM.md` 14절). `LLM_PROVIDER=library`면 처음부터 묶음 → mock이고, `LLM_PROVIDER=openai`에 키가 없을 때도 그렇다. OpenAI가 `401`이나 `429 insufficient_quota`(크레딧 만료)를 돌려주면 서버 로그에 경고를 한 번 남기고 10분 동안은 부르지 않고 바로 넘긴다(`docs/GAME_SYSTEM.md` 13절).
+- 응답의 `generatedBy`(와 `adventures.generated_by`)는 그 이야기를 실제로 만든 프로바이더(`mock` | `openai` | `claude` | `local` | `library`)다. 번역 묶음에서 골랐으면 `library`(2026-12-07부터), 폴백했으면 `mock`이다 (2026-12-04부터. 그 전에는 폴백해도 설정한 프로바이더 이름이 남았다).
 
 ### 능력치 결정 (`STAT_DECIDER`)
 

@@ -32,7 +32,7 @@ import { createStarterData } from './game/starter.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
 import { MockAdventureProvider } from './llm/mockProvider.js';
-import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT } from './llm/provider.js';
+import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_TITLE_LIMIT } from './llm/provider.js';
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
 
@@ -385,8 +385,9 @@ export function createApp({
     const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
     // 같은 사용자의 최근 이야기 — 번역이 같은 장면을 되풀이하지 않게 (판타지 필드만, 원문은 넣지 않는다).
+    // 프롬프트에는 앞의 RECENT_STORY_LIMIT개만, 번역 묶음은 제목 RECENT_TITLE_LIMIT개로 최근에 준 변주를 가린다.
     // 스타터 팩 예시 기록은 사용자가 쓴 이야기가 아니라서 뺀다.
-    const recentStories = db
+    const recentRows = db
       .select({ title: adventures.title, narrativeJson: adventures.narrativeJson })
       .from(adventures)
       .innerJoin(entries, eq(entries.id, adventures.entryId))
@@ -397,8 +398,10 @@ export function createApp({
         ),
       )
       .orderBy(desc(adventures.createdAt))
-      .limit(RECENT_STORY_LIMIT)
-      .all()
+      .limit(RECENT_TITLE_LIMIT)
+      .all();
+    const recentStories = recentRows
+      .slice(0, RECENT_STORY_LIMIT)
       .map((r) => ({ title: r.title, narrative: JSON.parse(r.narrativeJson) as string[] }));
     const generationInput: AdventureGenerationInput = {
       rawText: entryRow.rawText,
@@ -414,6 +417,7 @@ export function createApp({
       },
       theme: 'normal',
       recentStories,
+      recentTitles: recentRows.map((r) => r.title),
     };
     // early: 키워드 엔진 값으로 먼저 저장·응답하고, 능력치와 이야기는 끝나는 대로 그 칸을 고친다.
     // 보상(경험치·별가루)이 키워드 엔진 값인 프로바이더(openai·mock)만 이렇게 나눌 수 있다.
