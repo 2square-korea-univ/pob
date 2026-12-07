@@ -243,11 +243,14 @@ export default function AdventureResultScreen() {
   const skill = skillForLine(sentText);
   const gains = [
     { key: 'xp', label: `+${adventure.xpGained} XP`, xp: true as const },
-    ...adventure.statDeltas.map((d) => ({
-      key: d.key,
-      label: `${recordTheme.text.stats[d.key]} ${sign(d.delta)}`,
-      stat: d.key,
-    })),
+    // 피로도는 기록으로 계산하는 수라(캐릭터 화면) 엔진의 애쓴 흔적 칩(+1·+2)은 띄우지 않는다 — 두 수가 엇갈리지 않게
+    ...adventure.statDeltas
+      .filter((d) => d.key !== 'fatigue')
+      .map((d) => ({
+        key: d.key,
+        label: `${recordTheme.text.stats[d.key]} ${sign(d.delta)}`,
+        stat: d.key,
+      })),
   ];
   const at = scene.revealAt;
 

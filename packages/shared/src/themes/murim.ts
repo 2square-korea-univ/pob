@@ -127,7 +127,7 @@ export const MURIM_THEME: ThemeText = {
       alt: '보따리를 멘 채 어깨가 축 처진 윤슬',
     },
     recover: {
-      line: '땀 흘리고 나니 기혈이 뚫렸어요!',
+      line: '숨 고르고 나니 기혈이 뚫렸어요!',
       hi: '개운해! 어서 와!',
       alt: '수건을 두르고 기지개를 쭉 켜는 윤슬',
     },

@@ -110,7 +110,7 @@ export const NORMAL_THEME: ThemeText = {
       alt: '빈 그릇 옆에 앉아 배를 토닥이며 꾸벅 조는 윤슬',
     },
     tired: { line: '오늘은 조금 지쳤어요', hi: '와 줘서 고마워', alt: '어깨가 축 처진 채 천천히 숨 쉬는 윤슬' },
-    recover: { line: '땀 흘리고 나니 개운해요!', hi: '개운해! 안녕!', alt: '수건을 두르고 기지개를 쭉 켜는 윤슬' },
+    recover: { line: '한결 개운해졌어요!', hi: '개운해! 안녕!', alt: '수건을 두르고 기지개를 쭉 켜는 윤슬' },
   },
   quests: {
     word: '의뢰',

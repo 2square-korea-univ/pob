@@ -42,7 +42,7 @@ export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose
           </Text>
           <Text style={styles.lede}>
             모습은 윤슬의 그림과 한 줄 제안만 바꿔요. 경험치와 능력치는 그대로예요. 겹치면 위에 있는 모습이 먼저예요.{' '}
-            {fatigueName}{josa(fatigueName, '은', '는')} 애쓴 기록에 오르고, 자거나 쉬거나 시간이 지나면 내려가요.
+            {josa(fatigueName, '은', '는')} 애쓴 기록에 오르고, 자거나 쉬거나 시간이 지나면 내려가요.
           </Text>
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
             {moodConditions(fatigueName).map(({ mood, when }) => (

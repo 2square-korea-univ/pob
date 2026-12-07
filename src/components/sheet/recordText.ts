@@ -199,7 +199,7 @@ export function quote(text: string): string {
  */
 export function moodConditions(fatigueName = '피로도'): { mood: HeroMood; when: string }[] {
   const r = HERO_MOOD_RULES;
-  const fatigueIs = `${fatigueName}${josa(fatigueName, '이', '가')}`;
+  const fatigueIs = josa(fatigueName, '이', '가');
   return [
     { mood: 'rest', when: `아직 기록이 없거나, 마지막 기록 뒤 ${r.awayAfterDays}일 넘게 지났을 때` },
     {
