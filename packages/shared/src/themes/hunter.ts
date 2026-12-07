@@ -129,7 +129,7 @@ export const HUNTER_THEME: ThemeText = {
   },
   engine: {
     places: {
-      rain: { name: '빗속 출근 게이트', verb: '돌파한' },
+      rain: { name: '빗속 게이트', verb: '돌파한' },
       workout: { name: '단련 게이트', verb: '클리어한' },
       friend: { name: '파티 라운지', verb: '누빈' },
       rest: { name: '절전 구역', verb: '지나온' },
@@ -145,7 +145,7 @@ export const HUNTER_THEME: ThemeText = {
       work: '길드 헌터',
     },
     narratives: {
-      rain: '빗방울이 쏟아져도 흔들림 없이 출근 게이트를 통과했어요.',
+      rain: '빗줄기가 쏟아져도 흔들림 없이 오늘의 게이트를 통과했어요.',
       commute: '오늘도 이동 게이트를 지나 맡은 자리까지 무사히 도착했어요.',
       meeting: '회의 던전에서 정신력 게이지가 흔들렸지만, 끝까지 자리를 지켰어요.',
       meal: '따뜻한 한 끼가 회복 아이템처럼 체력 게이지를 채워 줬어요.',
@@ -164,7 +164,7 @@ export const HUNTER_THEME: ThemeText = {
     defaultPlaces: [
       { name: '조용한 골목 구역', verb: '거닌' },
       { name: '불 켜진 보급 구역', verb: '지나온' },
-      { name: '퇴근길 다리 게이트', verb: '건넌' },
+      { name: '노을빛 다리 게이트', verb: '건넌' },
     ],
     defaultActor: '평범한 각성자',
     closings: {
