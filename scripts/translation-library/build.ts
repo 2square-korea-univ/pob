@@ -4,16 +4,18 @@
  *   tsx scripts/translation-library/build.ts --work <폴더> [--theme normal] [--out server/translations]
  *
  * 거르기는 서버 번역기의 검사를 그대로 쓰고(응답 스키마·길이, 원문 민감 표현 누출), 묶음은 다른 사람 기록에도
- * 다시 쓰이니 몇 가지를 더 본다: 번역문 자체의 의료·회사·돈·주소 낱말, 닳은 표현('왕국의 ○○' 등), 현실 낱말 남음,
- * 아라비아 숫자. 걸러진 이유별 수는 <작업 폴더>/build-<테마>.json에 남긴다.
+ * 다시 쓰이니 몇 가지를 더 본다: 묶음 파일 테스트와 같은 테마 검사(금지어·테마가 막은 낱말·번역문의 개인정보,
+ * server/src/llm/library/check.ts), 닳은 표현('왕국의 ○○' 등), 현실 낱말 남음, 아라비아 숫자.
+ * 걸러진 이유별 수는 <작업 폴더>/build-<테마>.json에 남긴다.
  */
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-import { extractActivities, findPrivacyMatches } from '../../packages/shared/src/index.js';
+import { extractActivities } from '../../packages/shared/src/index.js';
 import { type TranslationOutput, translationOutputSchema } from '../../server/src/llm/openai/translationPrompt.js';
 import { leakedPrivacyKinds } from '../../server/src/llm/openai/translator.js';
+import { storyProblems } from '../../server/src/llm/library/check.js';
 import type { LibraryEntry } from '../../server/src/llm/library/types.js';
 import { batchCost, type BatchOutputLine, GENERATED_ON, splitCustomId } from './batch.js';
 import { arg, readJson, readJsonl, REPO_ROOT, type Seed, usd, workDir, writeJson } from './common.js';
@@ -87,15 +89,10 @@ export function screen(
   const leaked = leakedPrivacyKinds(seed.text, shared);
   if (leaked.length) return { ok: false, reason: '원문 민감 표현 누출', detail: leaked.join(',') };
 
-  // 판타지 문구에는 지어낸 높임 이름(정령님·이장님)이 많아 이름 감지는 원문 누출로만 본다.
-  // 숫자를 그대로 두는 테마는 "수련길 5km"가 주소("○○길 5")로 읽혀 주소도 원문 누출로만 본다 (씨앗에는 주소가 없다)
+  // 금지어·테마가 막은 낱말·번역문의 개인정보 — 묶음 파일 테스트와 같은 검사
+  const problem = storyProblems(story, theme)[0];
+  if (problem) return { ok: false, reason: problem.kind, detail: problem.detail };
   const fantasy = [story.title, ...story.narrative, story.titleBadge ?? '', story.shareCardText].join('\n');
-  const sensitive = findPrivacyMatches(fantasy).filter(
-    (m) => m.kind !== 'name' && !(theme !== 'normal' && m.kind === 'address'),
-  );
-  if (sensitive.length) {
-    return { ok: false, reason: '번역문에 개인정보·의료 낱말', detail: sensitive.map((m) => m.text).join(',') };
-  }
   const cliche = CLICHES.find((c) => fantasy.includes(c));
   if (cliche) return { ok: false, reason: '닳은 표현', detail: cliche };
   if (/\S+ 자$/.test(story.title.trim())) return { ok: false, reason: '닳은 표현', detail: `칭호형 제목 ${story.title}` };
@@ -105,13 +102,15 @@ export function screen(
     if (/\d/.test(fantasy)) return { ok: false, reason: '아라비아 숫자', detail: fantasy.match(/\S*\d\S*/)?.[0] };
     return { ok: true, story };
   }
-  // 상태창·하루강호는 숫자를 원문 그대로 살리는 테마다. 상태창은 무대가 지금 도시라 현실 낱말을 보지 않는다
+  // 상태창·하루강호는 숫자를 원문 그대로 살리는 테마다. 서버에 아직 블록이 없는 테마는 기획 초안의 거르기를 더 본다
   const block = THEME_BLOCKS[theme];
-  const banned = fantasy.match(block.banned);
-  if (banned) return { ok: false, reason: '테마 금지 낱말', detail: banned[0] };
-  if (block.checkLiteral) {
-    const literal = fantasy.replace(/km|kg/gi, '').match(LITERAL);
-    if (literal) return { ok: false, reason: '현실 낱말 남음', detail: literal[0] };
+  if (block) {
+    const banned = fantasy.match(block.banned);
+    if (banned) return { ok: false, reason: '테마 금지 낱말', detail: banned[0] };
+    if (block.checkLiteral) {
+      const literal = fantasy.replace(/km|kg/gi, '').match(LITERAL);
+      if (literal) return { ok: false, reason: '현실 낱말 남음', detail: literal[0] };
+    }
   }
   return { ok: true, story };
 }

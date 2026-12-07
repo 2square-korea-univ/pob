@@ -33,7 +33,7 @@ import {
   workDir,
   writeJson,
 } from './common.js';
-import { THEME_BLOCKS, themeInstructions } from './themeBlocks.js';
+import { serverTheme, THEME_BLOCKS, themeInstructions } from './themeBlocks.js';
 
 export const MODEL = arg('model') ?? 'gpt-6.2-sol';
 const BASE_URL = 'https://api.openai.com/v1';
@@ -83,7 +83,8 @@ function shuffled<T>(items: readonly T[], key: string): T[] {
 
 export function variantSeed(seedId: string, variant: number, theme: string) {
   const openings = shuffled(OPENINGS, `${seedId}:openings`);
-  const themeProps = theme === 'normal' ? getThemePrompt('normal').props : THEME_BLOCKS[theme].props;
+  const registered = serverTheme(theme);
+  const themeProps = registered ? getThemePrompt(registered).props : THEME_BLOCKS[theme].props;
   const props = shuffled(themeProps, `${seedId}:${theme}:props`);
   const v = variant - 1;
   return {
@@ -191,11 +192,11 @@ function plan() {
         date: GENERATED_ON,
         locale: 'ko-KR',
         profile: { displayName: '모험가', level: 1, className: '탐험가', streakDays: 0 },
-        theme: 'normal',
+        theme: serverTheme(theme) ?? 'normal',
         recentStories: recent,
       };
       const body = provider.buildRequest(input, scene);
-      if (theme !== 'normal') body.instructions = themeInstructions(theme);
+      if (!serverTheme(theme)) body.instructions = themeInstructions(theme);
       const customId = `${theme}__${seed.id}__v${String(variant).padStart(2, '0')}`;
       lines.push(JSON.stringify({ custom_id: customId, method: 'POST', url: '/v1/responses', body }));
       plans.push({

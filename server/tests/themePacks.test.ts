@@ -16,6 +16,7 @@ import {
   type ThemeText,
   TITLE_SLOTS,
 } from '../../packages/shared/src/index.js';
+import { bannedWordsIn } from '../src/llm/bannedWords.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { buildThemeBlock } from '../src/llm/openai/translationPrompt.js';
 import { THEME_PROMPTS } from '../src/llm/prompts/themes/index.js';
@@ -41,23 +42,9 @@ function strings(value: unknown, at = ''): [string, string][] {
   return [];
 }
 
-/**
- * 금지어 — docs/PRIVACY_AND_SAFETY.md 감정 안전 규칙 + framework 2.7.
- * 장르 관습(헌터의 등급, 무협의 일류·삼류)이 바로 걸리는 자리라 테마 기획 때도 이 목록을 쓴다.
- */
-const BANNED: Record<string, readonly string[]> = {
-  진단: ['우울', '무기력증', '번아웃', '불안장애', '공황', '조울', '진단', '정신병', '트라우마'],
-  비교·서열: ['등급', 'S급', 'A급', 'B급', 'C급', 'D급', 'E급', 'F급', '일류', '이류', '삼류', '순위', '랭킹', '서열', '꼴찌', '상위', '하위'],
-  다침·깎임: ['내상', '부상', '패배', '강등', '사망', '감점', '벌점', '페널티', '디버프', '레벨이 낮', '레벨 다운'],
-  벌주는_피로: ['게으', '나태', '한심', '무능', '낙오', '실패자', '생산성이 부족', '쓸모없'],
-};
-
+/** 금지어(server/src/llm/bannedWords.ts)를 글 경로와 함께 */
 function bannedHits(texts: [string, string][]): string[] {
-  return texts.flatMap(([at, text]) =>
-    Object.entries(BANNED).flatMap(([kind, words]) =>
-      words.filter((w) => text.includes(w)).map((w) => `${at}: "${w}" (${kind})`),
-    ),
-  );
+  return texts.flatMap(([at, text]) => bannedWordsIn(text).map((hit) => `${at}: "${hit.word}" (${hit.kind})`));
 }
 
 /** 화면 자리 길이 (띄어쓰기 포함). 지금 가장 긴 노말 값 기준: 김밥의 회복 두루마리, 마감의 용을 상대한 자, 피로도 */
