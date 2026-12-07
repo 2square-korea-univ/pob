@@ -28,8 +28,11 @@ async function shrink(asset: ImagePicker.ImagePickerAsset, i: number): Promise<L
   return { key: `${Date.now()}-${i}`, uri: saved.uri, base64: saved.base64, width: saved.width, height: saved.height };
 }
 
-/** limit장까지. 고르지 않고 닫으면 빈 목록 */
-export async function pickPhotos(limit: number): Promise<LocalPhoto[]> {
+/**
+ * limit장까지. 고르지 않고 닫으면 빈 목록.
+ * 큰 사진(HEIC 4032px 등)은 줄이는 데 몇 초 걸리므로, 고른 장 수를 onPicked로 먼저 알려 화면이 "준비 중"을 보이게 한다.
+ */
+export async function pickPhotos(limit: number, onPicked?: (count: number) => void): Promise<LocalPhoto[]> {
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     allowsMultipleSelection: limit > 1,
@@ -38,5 +41,7 @@ export async function pickPhotos(limit: number): Promise<LocalPhoto[]> {
     exif: false,
   });
   if (result.canceled) return [];
-  return Promise.all(result.assets.slice(0, limit).map(shrink));
+  const assets = result.assets.slice(0, limit);
+  onPicked?.(assets.length);
+  return Promise.all(assets.map(shrink));
 }

@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
@@ -48,6 +48,8 @@ export default function PlazaWriteScreen() {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [form, setForm] = useState<WriteForm>(() => emptyForm('meetup', null));
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
+  /** 고른 뒤 줄이는 중인 사진 수 — 큰 사진은 몇 초 걸려서 자리를 먼저 보여 준다 */
+  const [preparing, setPreparing] = useState(0);
   const [regionOpen, setRegionOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +78,7 @@ export default function PlazaWriteScreen() {
 
   const patch = (p: Partial<WriteForm>) => setForm((f) => ({ ...f, ...p }));
   const check = checkForm(form);
-  const canSend = !!check.draft && check.problems.length === 0 && !sending;
+  const canSend = !!check.draft && check.problems.length === 0 && !sending && preparing === 0;
   const timed = form.kind === 'meetup' || form.kind === 'race';
   const canOnline = form.kind !== 'used';
 
@@ -87,10 +89,12 @@ export default function PlazaWriteScreen() {
 
   const addPhotos = async () => {
     try {
-      const picked = await pickPhotos(PLAZA_LIMITS.photos - photos.length);
+      const picked = await pickPhotos(PLAZA_LIMITS.photos - photos.length, setPreparing);
       setPhotos((p) => [...p, ...picked.map((local): PhotoItem => ({ kind: 'local', key: local.key, local }))].slice(0, PLAZA_LIMITS.photos));
     } catch {
       showToast('사진을 불러오지 못했어요. 다른 사진으로 해 볼까요?');
+    } finally {
+      setPreparing(0);
     }
   };
 
@@ -282,7 +286,12 @@ export default function PlazaWriteScreen() {
                       </Pressable>
                     </View>
                   ))}
-                  {photos.length < PLAZA_LIMITS.photos ? (
+                  {Array.from({ length: preparing }, (_, i) => (
+                    <View key={`preparing-${i}`} style={[styles.thumb, styles.addThumb]} accessible accessibilityLabel="사진을 준비하는 중">
+                      <ActivityIndicator color={fColors.ink2} />
+                    </View>
+                  ))}
+                  {preparing === 0 && photos.length < PLAZA_LIMITS.photos ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="사진 더하기"
@@ -347,6 +356,8 @@ export default function PlazaWriteScreen() {
               <Text style={styles.boxText} accessibilityRole="alert">
                 {error}
               </Text>
+            ) : preparing > 0 ? (
+              <Text style={styles.hint}>사진을 준비하고 있어요</Text>
             ) : check.missing ? (
               <Text style={styles.hint}>{check.missing}</Text>
             ) : null}
