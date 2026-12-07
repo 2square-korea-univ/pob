@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useMemo } from 'react';
 
 import { isThemeId, type ThemeId } from '../../packages/shared/src';
+import { LAST_THEME_KEY } from './firstPaint';
 import { getThemePack, type ThemePack } from './packs';
 import { preloadScenes } from './sceneArt';
 import { sceneTimeNow } from './sceneClock';
@@ -19,7 +20,6 @@ import { sceneLightOf } from '../../packages/shared/src';
  * 서버 프로필이 오기 전의 프로필 테마로 쓴다 (readLastThemeId) — 첫 화면에 노말 윤슬이 비쳤다가 바뀌지 않게.
  */
 
-const LAST_THEME_KEY = 'haru.theme.id';
 /** 기기 저장소가 응답하지 않아도 스플래시가 이보다 오래 붙잡지 않는다 */
 const READ_LIMIT_MS = 800;
 
