@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { LevelPill } from '@/components/f';
-import { fColors, fSpace, fType } from '@/theme/f';
+import { fColors, fRadius, fSpace, fType } from '@/theme/f';
 
 import { LineIcon } from '@/components/f/LineIcon';
 
@@ -12,19 +12,21 @@ interface TodayTopProps {
   progress: number;
   onCalendar: () => void;
   onLevel: () => void;
+  /** 장면 위에 뜬다 — 날짜와 달력에 반투명 종이 알약을 깐다 */
+  onScene?: boolean;
 }
 
 /** 오늘 위쪽 (시안 .top): 날짜, 달력(계획으로), 레벨 알약(캐릭터로) — 그 밖엔 없다 */
-export function TodayTop({ heading, level, progress, onCalendar, onLevel }: TodayTopProps) {
+export function TodayTop({ heading, level, progress, onCalendar, onLevel, onScene = false }: TodayTopProps) {
   return (
     <View style={styles.top}>
-      <Text style={styles.date}>{heading}</Text>
+      <Text style={[styles.date, onScene && styles.datePill]}>{heading}</Text>
       <View style={styles.go}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="오늘 계획 보기"
           onPress={onCalendar}
-          style={({ pressed }) => [styles.cal, pressed && styles.calPressed]}
+          style={({ pressed }) => [styles.cal, onScene && styles.glass, pressed && styles.calPressed]}
         >
           <LineIcon name="calendar" size={24} />
         </Pressable>
@@ -45,6 +47,18 @@ const styles = StyleSheet.create({
   date: {
     ...fType.label,
     color: fColors.ink2,
+  },
+  // 장면 위: 종이색 알약 (장면이 비쳐도 글이 읽히게)
+  datePill: {
+    color: fColors.ink,
+    paddingHorizontal: fSpace.sm,
+    paddingVertical: fSpace.xs,
+    borderRadius: fRadius.pill,
+    overflow: 'hidden',
+    backgroundColor: fColors.glass,
+  },
+  glass: {
+    backgroundColor: fColors.glass,
   },
   go: {
     flexDirection: 'row',

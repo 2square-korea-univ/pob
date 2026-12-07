@@ -97,3 +97,19 @@ export function isNearestUpscale(small: RgbaImage, big: RgbaImage): boolean {
   }
   return true;
 }
+
+/** WebP 머리에서 가로·세로를 읽는다 (VP8 손실·VP8L 무손실·VP8X 확장) */
+export function webpSize(path: string): { width: number; height: number } {
+  const buf = readFileSync(path);
+  if (buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WEBP') {
+    throw new Error(`${path}: WebP가 아니에요`);
+  }
+  const chunk = buf.toString('latin1', 12, 16);
+  if (chunk === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+  if (chunk === 'VP8L') {
+    const bits = buf.readUInt32LE(21);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+  }
+  if (chunk === 'VP8X') return { width: buf.readUIntLE(24, 3) + 1, height: buf.readUIntLE(27, 3) + 1 };
+  throw new Error(`${path}: 모르는 WebP 조각 ${chunk}`);
+}

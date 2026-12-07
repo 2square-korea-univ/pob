@@ -15,6 +15,7 @@ export { mix } from './fColor';
 export const fColors = {
   paper: oklch(97.2, 0.004, 255), // 화면 바탕
   card: oklch(99.6, 0.002, 255), // 카드·탭바·입력칸
+  glass: oklch(99.6, 0.002, 255, 0.86), // 장면 위에 뜨는 알약 바탕 (카드색 86%)
   desk: oklch(91, 0.006, 255),
   ink: oklch(19, 0.012, 260), // 글자, 진한 버튼
   ink2: oklch(36, 0.012, 260),

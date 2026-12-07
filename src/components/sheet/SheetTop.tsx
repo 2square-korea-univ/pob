@@ -16,6 +16,7 @@ export function SheetTop({
   onTitlePress,
   wardrobeLocked,
   onWardrobe,
+  onScene = false,
 }: {
   name: string;
   level: number;
@@ -25,11 +26,13 @@ export function SheetTop({
   /** 튜토리얼 전 — 옷장은 열리지만(미리보기) 잠금 표시를 단다 */
   wardrobeLocked: boolean;
   onWardrobe: () => void;
+  /** 장면 위에 뜬다 — 이름과 옷장에 반투명 종이 알약을 깐다 */
+  onScene?: boolean;
 }) {
   const { words } = useTheme().text;
   return (
     <View style={styles.top}>
-      <View style={styles.who} accessible accessibilityRole="header" accessibilityLabel={`${name}, 레벨 ${level} ${className}`}>
+      <View style={[styles.who, onScene && styles.whoPill]} accessible accessibilityRole="header" accessibilityLabel={`${name}, 레벨 ${level} ${className}`}>
         <Text style={fType.name}>{name}</Text>
         <Text style={styles.cls}>
           <Text style={[fType.figure, styles.lv]}>Lv {level}</Text> {className}
@@ -41,7 +44,7 @@ export function SheetTop({
           accessibilityLabel={wardrobeLocked ? '옷장, 튜토리얼을 마치면 열려요' : '옷장'}
           accessibilityHint="테마를 미리 입어 보고 갈아입어요"
           onPress={onWardrobe}
-          style={({ pressed }) => [styles.wardrobe, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.wardrobe, onScene && styles.glass, pressed && styles.pressed]}
         >
           <WardrobeProp cell={2} />
           {wardrobeLocked ? (
@@ -82,6 +85,16 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     gap: fSpace.xs,
     flexShrink: 0,
+  },
+  // 장면 위: 종이색 알약 (장면이 비쳐도 글이 읽히게)
+  whoPill: {
+    paddingHorizontal: fSpace.sm,
+    paddingVertical: fSpace['2xs'],
+    borderRadius: fRadius.pill,
+    backgroundColor: fColors.glass,
+  },
+  glass: {
+    backgroundColor: fColors.glass,
   },
   cls: {
     ...fType.label,

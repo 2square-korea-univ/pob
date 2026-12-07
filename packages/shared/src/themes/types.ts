@@ -64,7 +64,10 @@ export interface ThemeText {
   loot: Record<LootSlot, { name: string; description: string; flavorText: string }>;
   /** 칭호 칸 문구. 12자 이하 */
   titles: Record<TitleSlot, string>;
-  /** 모습 큰 한 줄·누르면 하는 인사·그림 대체 텍스트. 모습 이름·돌아오는 길·움직임은 고정이라 여기 없다 */
+  /**
+   * 모습 큰 한 줄·누르면 하는 인사·그림 대체 텍스트. 모습 이름·돌아오는 길·움직임은 고정이라 여기 없다.
+   * 한 줄은 장면(바깥·안 × 아침·낮·저녁·밤) 위에 뜨므로 장소와 때를 말하지 않는다 (GAME_SYSTEM 17절)
+   */
   mood: Record<HeroMood, { line: string; hi: string; alt: string }>;
   /** 오프라인·mock 서사 문장표. 어느 활동이 잡히는지, 무엇을 주는지는 엔진에 고정이다 */
   engine: {

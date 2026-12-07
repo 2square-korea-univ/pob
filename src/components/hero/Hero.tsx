@@ -6,13 +6,14 @@ import {
   StyleProp,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
-import type { HeroMood } from '../../../packages/shared/src';
-import { HERO_MOOD_COPY } from '../../../packages/shared/src';
+import type { HeroMood, LootSlot, ScenePlace, SceneTime } from '../../../packages/shared/src';
+import { HERO_MOOD_COPY, SCENE_ASPECT, SCENE_FOOT_LINE, scenePlaceFor } from '../../../packages/shared/src';
 import { fColors, fFonts, moodTheme, statColors } from '@/theme/f';
 import type { ThemeLook } from '@/theme/packs';
 import { useAppTheme } from '@/theme/ThemeContext';
@@ -29,9 +30,43 @@ import {
   useTrackStyle,
 } from './motion';
 import { PixelBubble, PixelSprite } from './PixelParts';
+import { NIGHT_SHADE, SceneLayer } from './SceneLayer';
 import { drop, floor, haloInner, haloOuter, puff, spark } from './sprites';
 
 export type HeroVariant = 'stage' | 'mini' | 'tile';
+
+/** 장면 무대 (오늘·캐릭터) — 테마에 장면이 있으면 빛 무대 대신 장면이 위쪽을 채운다 */
+export interface HeroScene {
+  /** 하루의 때 (useSceneTime) */
+  time: SceneTime;
+  /** 장면에 놓을 최근 주운 전리품 칸 (최근 것부터) */
+  loot: readonly LootSlot[];
+  /** 무대 위쪽부터 화면 맨 위까지 (pt) — 장면이 거기까지 덮는다 */
+  reachTop: number;
+  /**
+   * 윤슬을 숨기고 장면만 이 장소로 그린다 (기록을 받는 중 — 첫 그림부터 장면이 있게).
+   * 숨김이 풀리면 깜박임 없이 그때의 모습으로 나타난다.
+   */
+  hiddenPlace?: ScenePlace;
+}
+
+/** 장면 무대: 발 줄에서 무대 아래 끝(종이색)까지 — 아래 흐림이 이 안에서 끝난다 */
+export const SCENE_FADE_ROOM = 84;
+/** 윤슬 상자 아래 끝에서 발 줄까지 */
+const FOOT_IN_BOX = 8;
+/** 장면 무대에서 윤슬 상자 아래 끝 높이 (옷장처럼 발 줄에 놓는 것도 이 높이) */
+export const SCENE_WALKER_BOTTOM = SCENE_FADE_ROOM - FOOT_IN_BOX;
+/** 넓은 화면에서도 장면 높이는 이 폭 기준으로 잡는다 (넘치는 위쪽은 잘린다) */
+const SCENE_MAX_WIDTH = 440;
+
+/**
+ * 장면 무대 높이 — 장면이 화면 맨 위에서 시작할 때 발 줄이 장면 높이 82%에 오게.
+ * reachTop은 무대 위쪽이 화면 맨 위에서 떨어진 거리(머리말 높이)다.
+ */
+export function sceneStageHeight(width: number, reachTop: number): number {
+  const height = Math.min(width, SCENE_MAX_WIDTH) / SCENE_ASPECT;
+  return Math.max(320 + SCENE_WALKER_BOTTOM, Math.round(SCENE_FOOT_LINE * height - reachTop + SCENE_FADE_ROOM));
+}
 
 interface Flick {
   from: HeroMood;
@@ -78,6 +113,8 @@ export interface HeroProps {
   hopKey?: number;
   /** 움직임 끄기. 기본은 시스템 '동작 줄이기' 설정을 따른다 */
   still?: boolean;
+  /** stage에서 빛 무대 대신 테마 장면 (테마에 장면이 없으면 빛 무대) */
+  scene?: HeroScene | null;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -124,11 +161,14 @@ export function Hero({
   say: sayProp,
   hopKey = 0,
   still,
+  scene,
   style,
 }: HeroProps) {
   const { look, text } = useAppTheme();
   const reduced = useReducedMotion();
   const moving = !(still ?? reduced);
+  const { width: screenW } = useWindowDimensions();
+  const hidden = variant === 'stage' && !!scene?.hiddenPlace;
 
   const box = variant === 'stage' ? snapHeroBox(size ?? 320) : (size ?? (variant === 'mini' ? 80 : 64));
   const metrics = stageMetrics(box);
@@ -154,12 +194,16 @@ export function Hero({
     onChangedRef.current = onChanged;
   }, [onChanged]);
 
+  // 숨김(기록을 받는 중)에서 막 나왔으면 깜박이지 않고 그때 모습으로 나타난다
+  const [wasHidden, setWasHidden] = useState(hidden);
+  if (hidden !== wasHidden) setWasHidden(hidden);
+
   // mood prop이나 테마가 바뀌면 (계획 칸 미리보기, 옷장) — 렌더 중에 다음 상태를 정한다
   const lookChanged = look !== targetLook;
   if (mood !== target || lookChanged) {
     setTarget(mood);
     setTargetLook(look);
-    if (moving && variant !== 'tile' && (lookChanged || flickOnChange)) {
+    if (moving && variant !== 'tile' && !hidden && !wasHidden && (lookChanged || flickOnChange)) {
       setFlick({ from: shown, to: mood, fromLook: shownLook, at: FLICK_LEAD_MS, id: (flick?.id ?? 0) + 1 });
     } else {
       setFlick(null);
@@ -244,20 +288,24 @@ export function Hero({
 
   const copy = HERO_MOOD_COPY[shown];
   const theme = moodTheme[shown];
+  // 장면 (무대에서, 지금 그려진 옷의 테마에 장면이 있을 때). 장소는 지금 그려진 모습이 고른다 —
+  // 모습·옷이 바뀌는 순간(깜박임의 바뀜 순간)에 장면도 같이 바뀐다
+  const sceneOn = variant === 'stage' && !!scene && !!shownLook.scenes;
+  const shade = sceneOn && scene?.time === 'night';
   // 윤슬 그림·말·무대 빛·배경은 지금 테마 (기록 결과 화면에서도 — 윤슬은 "지금의 나")
   const halo = shownLook.halo?.[shown] ?? theme;
 
   const art = flick ? (
     <>
       <Animated.View style={[StyleSheet.absoluteFill, fromStyle]}>
-        <HeroArt mood={flick.from} box={box} look={flick.fromLook} />
+        <HeroArt mood={flick.from} box={box} look={flick.fromLook} shade={shade} />
       </Animated.View>
       <Animated.View style={[StyleSheet.absoluteFill, toStyle]}>
-        <HeroArt mood={flick.to} box={box} look={look} />
+        <HeroArt mood={flick.to} box={box} look={look} shade={shade} />
       </Animated.View>
     </>
   ) : (
-    <HeroArt mood={shown} box={box} look={shownLook} />
+    <HeroArt mood={shown} box={box} look={shownLook} shade={shade} />
   );
 
   const body = (
@@ -339,6 +387,32 @@ export function Hero({
   }
 
   // ── 무대 ──
+  if (sceneOn && scene) {
+    const footY = stageHeight - SCENE_FADE_ROOM;
+    return (
+      <View style={[styles.stage, styles.sceneStage, { height: stageHeight }, style]}>
+        <SceneLayer
+          look={shownLook}
+          place={scene.hiddenPlace ?? scenePlaceFor(shown)}
+          time={scene.time}
+          width={screenW}
+          footY={footY}
+          reachTop={scene.reachTop}
+          bottom={stageHeight}
+          loot={scene.loot}
+        />
+        {burst > 0 && moving ? (
+          <View style={[styles.spray, styles.passThrough, { top: stageHeight * 0.56 }]}>
+            {SPRAY.map((s, i) => (
+              <SprayBit key={`${burst}-${i}`} x={s.x * u} y={s.y * u} color={s.color} />
+            ))}
+          </View>
+        ) : null}
+        {hidden ? null : <View style={[styles.center, { bottom: SCENE_WALKER_BOTTOM }]}>{walker}</View>}
+      </View>
+    );
+  }
+
   // 테마에 무대 배경 그림이 있으면 빛 대신 그것을 윤슬 상자 크기로, 빛과 같은 가운데에 둔다 (배경 안쪽이 불투명해서 빛을 덮는다)
   const haloSize = haloOuter.cols * metrics.haloCell;
   return (
@@ -372,16 +446,30 @@ export function Hero({
   );
 }
 
-/** 640×640 투명 PNG. @2x는 원본(320pt 상자에서 1:1), @3x는 최근접 확대본(960). */
-function HeroArt({ mood, box, look }: { mood: HeroMood; box: number; look: ThemeLook }) {
+/**
+ * 640×640 투명 PNG. @2x는 원본(320pt 상자에서 1:1), @3x는 최근접 확대본(960).
+ * shade(밤 장면): 같은 그림을 푸른색 한 빛으로 칠한 겹을 옅게 얹는다 — 윤슬이 밤빛 안에 선 것처럼.
+ */
+function HeroArt({ mood, box, look, shade }: { mood: HeroMood; box: number; look: ThemeLook; shade?: boolean }) {
   return (
-    <Image
-      source={look.hero[mood]}
-      style={{ width: box, height: box }}
-      resizeMode="contain"
-      fadeDuration={0}
-      accessibilityIgnoresInvertColors
-    />
+    <View style={{ width: box, height: box }}>
+      <Image
+        source={look.hero[mood]}
+        style={{ width: box, height: box }}
+        resizeMode="contain"
+        fadeDuration={0}
+        accessibilityIgnoresInvertColors
+      />
+      {shade ? (
+        <Image
+          source={look.hero[mood]}
+          style={[StyleSheet.absoluteFill, { opacity: NIGHT_SHADE.opacity }]}
+          tintColor={NIGHT_SHADE.color}
+          resizeMode="contain"
+          fadeDuration={0}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -431,6 +519,10 @@ const styles = StyleSheet.create({
   stage: {
     alignSelf: 'stretch',
     overflow: 'hidden',
+  },
+  // 장면은 무대 위로 화면 맨 위까지 올라간다 (머리말은 무대보다 위 층에 둔다)
+  sceneStage: {
+    overflow: 'visible',
   },
   center: {
     position: 'absolute',

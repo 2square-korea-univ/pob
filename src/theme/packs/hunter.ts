@@ -1,4 +1,6 @@
 import { oklch } from '../fColor';
+import type { SceneInfo } from '../../../packages/shared/src';
+import { LOOT_FOOT_CELLS } from './lootFeet';
 import type { ThemeLook } from './types';
 
 /**
@@ -44,4 +46,18 @@ export const HUNTER_LOOK: ThemeLook = {
     recover: { haloA: oklch(95.5, 0.05, 185), haloB: oklch(95.5, 0.04, 215) },
   },
   backdrop: require('../../../assets/themes/hunter/backdrop.png'),
+  lootFootCells: LOOT_FOOT_CELLS.hunter!,
+  scenes: {
+    art: {
+      outdoor: {
+        day: require('../../../assets/themes/hunter/scenes/outdoor-day.webp'),
+        night: require('../../../assets/themes/hunter/scenes/outdoor-night.webp'),
+      },
+      indoor: {
+        day: require('../../../assets/themes/hunter/scenes/indoor-day.webp'),
+        night: require('../../../assets/themes/hunter/scenes/indoor-night.webp'),
+      },
+    },
+    info: require('../../../assets/themes/hunter/scenes/scene.json') as SceneInfo,
+  },
 };

@@ -1,3 +1,5 @@
+import type { SceneInfo } from '../../../packages/shared/src';
+import { LOOT_FOOT_CELLS } from './lootFeet';
 import type { ThemeLook } from './types';
 
 /**
@@ -30,5 +32,19 @@ export const NORMAL_LOOK: ThemeLook = {
   currency: {
     stardust: require('../../../assets/themes/normal/currency/stardust.png'),
     memoryStones: require('../../../assets/themes/normal/currency/memoryStones.png'),
+  },
+  lootFootCells: LOOT_FOOT_CELLS.normal!,
+  scenes: {
+    art: {
+      outdoor: {
+        day: require('../../../assets/themes/normal/scenes/outdoor-day.webp'),
+        night: require('../../../assets/themes/normal/scenes/outdoor-night.webp'),
+      },
+      indoor: {
+        day: require('../../../assets/themes/normal/scenes/indoor-day.webp'),
+        night: require('../../../assets/themes/normal/scenes/indoor-night.webp'),
+      },
+    },
+    info: require('../../../assets/themes/normal/scenes/scene.json') as SceneInfo,
   },
 };

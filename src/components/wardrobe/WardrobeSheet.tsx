@@ -16,12 +16,15 @@ import type { LootItem } from '@/types';
 import { useAppState } from '@/state/AppState';
 import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
 import { getThemePack, THEME_LOOKS, type ThemePack } from '@/theme/packs';
+import { preloadScenes } from '@/theme/sceneArt';
+import { sceneTimeNow } from '@/theme/sceneClock';
 import { ThemePreview, useAppTheme } from '@/theme/ThemeContext';
 import {
   classNameFor,
   isThemeReady,
   lootInTheme,
   type LootSlot,
+  sceneLightOf,
   type StatKey,
   THEME_ACCESS,
   THEME_IDS,
@@ -77,6 +80,10 @@ export function WardrobeSheet({
   const preview = getThemePack(selected);
   const wearing = selected === profile.themeId;
   const owned = ownedIds.includes(selected);
+  // 입을 수 있는 옷을 고르면 그 테마 장면을 미리 풀어 둔다 — 갈아입는 순간 장면이 윤슬과 같이 바뀌게
+  useEffect(() => {
+    if (visible && owned && !wearing) void preloadScenes(preview.look, sceneLightOf(sceneTimeNow()));
+  }, [visible, owned, wearing, preview]);
 
   const wear = () => {
     onClose();

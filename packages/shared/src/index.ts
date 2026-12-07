@@ -14,3 +14,4 @@ export * from './themes/index';
 export * from './themes/wardrobe';
 export * from './josa';
 export * from './tutorial';
+export * from './scene';
