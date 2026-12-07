@@ -9,3 +9,5 @@ export * from './adventureEngine';
 export * from './date';
 export * from './heroMood';
 export * from './heroMoodText';
+export * from './themes/slots';
+export * from './themes/types';

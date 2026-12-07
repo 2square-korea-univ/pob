@@ -1,0 +1,28 @@
+import type { ImageSourcePropType } from 'react-native';
+
+import type { CurrencyKey, HeroMood, LootSlot, ThemeId } from '../../../packages/shared/src';
+
+/**
+ * 테마 묶음의 그림 조각 (앱만). 글은 packages/shared의 ThemeText다.
+ * 모든 테마 그림을 앱에 같이 싣는다 — 광장에서 남의 테마 카드를, 결과 화면에서 지난 기록의 테마를 그린다.
+ *
+ * 그림 규격 (묶음 검사가 본다):
+ * - 윤슬: 640×640 투명 PNG. 파일 이름은 모습 id(lively.png …), @3x는 최근접 확대본
+ * - 전리품·재화: 256×256 투명 PNG (64칸 격자 ×4). 전리품 파일 이름은 칸 id
+ * 바탕·잉크·연두·능력치 색은 모든 테마가 같다. 테마가 바꾸는 색은 윤슬 무대 빛뿐이다.
+ */
+export interface ThemeLook {
+  id: ThemeId;
+  /** 윤슬 여섯 모습 */
+  hero: Record<HeroMood, ImageSourcePropType>;
+  /** 발 위치 보정 — 그림마다 발이 상자 가운데가 아니라서 바닥 그림자를 옮긴다 (상자 대비 %) */
+  heroFootX: Record<HeroMood, number>;
+  /** 전리품 칸 그림 */
+  loot: Record<LootSlot, ImageSourcePropType>;
+  /** 재화 그림 */
+  currency: Record<CurrencyKey, ImageSourcePropType>;
+  /** 모습별 무대 빛 (안쪽 haloA, 바깥 haloB). 빠진 모습은 노말 값 */
+  halo?: Partial<Record<HeroMood, { haloA: string; haloB: string }>>;
+  /** 윤슬 뒤 무대 그림 (선택) */
+  backdrop?: ImageSourcePropType;
+}
