@@ -14,7 +14,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { Hero } from '@/components/hero';
-import type { PlanIconName, PlanScope, PlanTone } from '@/data/planMock';
+import type { PlanIconName, PlanScope, PlanTone } from '@/data/planActs';
 import type { HeroMood } from '@/services/heroMood';
 import type { StatKey } from '@/types';
 import { fFonts, fMotion, fRadius, fSpace, type FPalette } from '@/theme/f';

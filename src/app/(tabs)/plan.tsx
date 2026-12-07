@@ -1,51 +1,90 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Page } from '@/components/common/Page';
-import { FButton } from '@/components/f';
-import { clockDigits, makeBase, makeToday, makeWeek, monthDay, TURN_SAY, WEEKDAY_FULL, WeekTip } from '@/components/plan/model';
+import { clockDigits, makeBase, makeToday, makeWeek, minuteNow, monthDay, planRange, TURN_SAY, WEEKDAY_FULL, WeekTip, type PlanSlot } from '@/components/plan/model';
 import { SAY_MS, ScopeSwitch } from '@/components/plan/parts';
 import { PlanHero } from '@/components/plan/PlanHero';
-import { AskCard, RetroCard, Timeline } from '@/components/plan/TodayPlan';
+import { AddPlanCard, AskCard, DoneCard, LastAnswer, PlanStateCard, RetroCard, Timeline } from '@/components/plan/TodayPlan';
 import { ActPicker, WeekCard } from '@/components/plan/WeekPlan';
-import { ACTS, ActKey, AnswerKey, ANSWERS, ASK, PLAN_NOW_MIN, PlanSlot, usePlanState, WEEK_COPY } from '@/data/planMock';
+import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
+import { ACTS, ASK_COPY, PlanScope, WEEK_COPY } from '@/data/planActs';
 import { computeHeroMood } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
+import { usePlans } from '@/state/Plans';
 import { useTutorial } from '@/state/Tutorial';
-import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fSpace } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';
 import { todayIso } from '@/utils/date';
+import { PLAN_PART_TIMES, planRecordLine, type NewPlan, type PlanActKey } from '../../../packages/shared/src';
+
+/** 개발용 ?now=21:40 → 그날 분 */
+function parseDevNow(value?: string): number | null {
+  const m = value ? /^(\d{1,2}):(\d{2})$/.exec(value) : null;
+  if (!m) return null;
+  const min = Number(m[1]) * 60 + Number(m[2]);
+  return min >= 0 && min < 24 * 60 ? min : null;
+}
 
 /**
- * 계획 탭 — 시안 F planner.html(오늘) / planner-week.html(이번 주).
- * 위쪽 윤슬이 고정되고, 지금 모습은 오늘 탭과 같다(앱 heroMood). 계획 칸을 누르면 그 계획을
- * 가짜 기록으로 더해 계산한 모습으로 미리 바뀐다. 계획 API가 없어 시간표·저녁 칸은 목업
- * (src/data/planMock.ts)이고 상태는 이 화면 안에만 있다. 이번 주 예상도 지금 모습 규칙 그대로다.
- * 묻기 카드에 답해도 실제 기록(generateAdventure)은 만들지 않는다.
+ * 계획 탭 — 시안 F planner.html(오늘) / planner-week.html(이번 주), 계획은 서버에 저장된다 (usePlans).
+ * 위쪽 윤슬이 고정되고, 지금 모습은 오늘 탭과 같다(앱 heroMood). 계획 칸을 누르면 그 계획까지 했을 때의 모습을
+ * 미리 본다. 끝 시각이 지난 계획은 위쪽 묻기 카드로 묻는다 — 그대로 했어·바꿔서 했어는 기록이 되어 결과 화면으로,
+ * 못 했어는 시간표에 쉰 시간으로 남는다. 이번 주 저녁 칸은 고르면 바로 저장되고, 주말 모습은 저장된 계획으로 계산한다.
  *
- * 개발 때만: /plan?scope=week 로 이번 주를, &date=2026-12-03 으로 기준 날짜를 고를 수 있다 (시안 비교 스크린샷용).
+ * 개발 때만: ?scope=week, &date=2026-12-03 (기준 날짜), &now=21:40 (시계 흉내 — 끝난 계획 묻기 확인용).
  */
 export default function PlanScreen() {
   const styles = useFStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const params = useLocalSearchParams<{ scope?: string; date?: string }>();
+  const params = useLocalSearchParams<{ scope?: string; date?: string; now?: string }>();
   const { heroRecords, heroMood, showToast } = useAppState();
   const tutorial = useTutorial();
-  const [state, dispatch] = usePlanState(params.scope === 'week' ? 'week' : 'today');
+  const plans = usePlans();
 
-  const today = __DEV__ && params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : todayIso();
+  const [scope, setScope] = useState<PlanScope>(params.scope === 'week' ? 'week' : 'today');
+  /** 오늘: 눌러서 미리 보는 계획 칸 */
+  const [pressed, setPressed] = useState<string | null>(null);
+  const [altOpen, setAltOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [last, setLast] = useState<LastAnswer | null>(null);
+  const [adding, setAdding] = useState(false);
+  /** 이번 주: 고르고 있는 요일 (null이면 남은 첫 빈 칸) */
+  const [dayPick, setDayPick] = useState<number | null>(null);
+  const [pop, setPop] = useState<{ day: number; n: number } | null>(null);
+
+  // ── 시계: 30초마다 (끝난 계획이 묻기로 올라오게) ──
+  const [tick, setTick] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setTick(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const devDate = __DEV__ && params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : null;
+  const today = devDate ?? todayIso();
+  const nowMin = (__DEV__ ? parseDevNow(params.now) : null) ?? minuteNow(tick);
+
+  const range = useMemo(() => planRange(today), [today]);
+  const { load } = plans;
+  useFocusEffect(
+    useCallback(() => {
+      void load(range.from, range.to);
+    }, [load, range.from, range.to]),
+  );
+
   // 지금 모습은 오늘 탭과 같은 heroMood. 개발용 ?date=로 날짜를 바꾸면 그날 기준으로 다시 계산한다
-  const now = useMemo(
+  const nowMood = useMemo(
     () => (today === todayIso() ? heroMood : computeHeroMood({ records: heroRecords, today })),
     [heroMood, heroRecords, today],
   );
-  const base = useMemo(() => makeBase(heroRecords, today, now), [heroRecords, today, now]);
-  const day = useMemo(() => makeToday(base, state.answer), [base, state.answer]);
-  const week = useMemo(() => makeWeek(base, state.picks, day.now.mood), [base, state.picks, day.now.mood]);
+  const base = useMemo(
+    () => makeBase({ plans: plans.plans, records: heroRecords, today, nowMin, now: nowMood, unsent: plans.unsent }),
+    [plans.plans, plans.unsent, heroRecords, today, nowMin, nowMood],
+  );
+  const day = useMemo(() => makeToday(base), [base]);
+  const week = useMemo(() => makeWeek(base), [base]);
 
   // ── 윤슬이 하는 말 ──
   const [say, setSay] = useState<{ text: string; key: number } | null>(null);
@@ -78,49 +117,102 @@ export default function PlanScreen() {
   };
 
   // ── 오늘 ──
+  const ask = day.asks[0] ?? null;
   const pressSlot = (slot: PlanSlot) => {
-    const turningOn = state.pressed !== slot.id;
-    dispatch({ type: 'press', id: slot.id });
+    const turningOn = pressed !== slot.id;
+    setPressed(turningOn ? slot.id : null);
     if (!turningOn) return;
-    speak(slot.say);
+    speak(ACTS[slot.plan.act].say);
     tutorial.complete('plan'); // 이번 주 저녁 칸이 없는 일요일에도 할 수 있게, 오늘 칸을 눌러 봐도 된다
-    if (slot.ask && !state.answer) showAsk();
+    if (slot.ask) showAsk();
   };
-  const answer = (key: AnswerKey) => {
-    dispatch({ type: 'answer', key });
-    speak(ANSWERS[key].say);
+
+  const answer = async (result: 'kept' | 'changed' | 'skipped', text?: string) => {
+    if (!ask || busy) return;
+    const plan = ask;
+    setBusy(true);
+    const outcome = await plans.check(plan.id, result, text);
+    setBusy(false);
+    setAltOpen(false);
+    setPressed(null);
+    switch (outcome.kind) {
+      case 'generated':
+        setLast({ kind: 'generated', plan, line: result === 'kept' ? planRecordLine(plan) : (text ?? ''), adventure: outcome.adventure });
+        speak(result === 'kept' ? ASK_COPY.keptSay : ASK_COPY.changedSay);
+        router.push(`/adventure/${outcome.adventure.id}`);
+        return;
+      case 'linked':
+        setLast({ kind: 'linked', plan });
+        speak(ASK_COPY.linkedSay);
+        return;
+      case 'skipped':
+        setLast({ kind: 'skipped', plan });
+        speak(ASK_COPY.skippedSay);
+        return;
+      case 'queued':
+        setLast({ kind: 'queued', plan, result: result === 'changed' ? 'changed' : 'kept' });
+        speak(ASK_COPY.queuedSay);
+        return;
+      case 'already':
+        showToast('이미 답한 계획이에요');
+        return;
+      case 'failed':
+        showToast(outcome.message);
+    }
   };
   const toggleAlt = () => {
-    if (!state.altOpen) speak(ASK.altSay);
-    dispatch({ type: 'toggleAlt' });
+    if (!altOpen) speak(ASK_COPY.altSay);
+    setAltOpen((v) => !v);
+  };
+  const undoSkip = () => {
+    if (last?.kind !== 'skipped') return;
+    plans.update(last.plan.id, { status: 'planned' });
+    setLast(null);
+  };
+
+  const addPlan = (input: Omit<NewPlan, 'id'>) => {
+    const plan = plans.add(input);
+    setAdding(false);
+    setPressed(plan.id);
+    speak(ACTS[input.act].say);
+    tutorial.complete('plan');
+  };
+  const removePlan = (slot: PlanSlot) => {
+    plans.remove(slot.id);
+    setPressed(null);
+    showToast(`${slot.label} 계획을 지웠어요`);
   };
   const carry = () => {
-    if (state.carried) return;
-    dispatch({ type: 'carry' });
-    speak(ASK.carrySay);
+    if (!day.carry || day.carry.done) return;
+    plans.add(day.carry.target);
+    speak('내일 같이 하자!');
   };
 
   // ── 이번 주 ──
-  const selectedDay = state.day ?? week.ahead[0] ?? null;
-  const pick = (d: number, act: ActKey) => {
-    const next = makeWeek(base, { ...state.picks, [d]: act }, day.now.mood).forecast.mood;
-    dispatch({ type: 'pick', day: d, act });
+  const selectedDay = dayPick ?? week.ahead.find((i) => week.days[i].open) ?? week.ahead[0] ?? null;
+  const pick = (d: number, act: PlanActKey) => {
+    const next = makeWeek(base, { [d]: act }).forecast.mood;
+    const target = week.days[d];
+    if (target.plan && target.plan.status === 'planned') plans.update(target.plan.id, { act, title: ACTS[act].name });
+    else plans.add({ date: target.date, ...PLAN_PART_TIMES.evening, part: 'evening', act, title: ACTS[act].name });
+    setDayPick(d);
+    setPop((p) => ({ day: d, n: (p?.n ?? 0) + 1 }));
     speak(next !== week.forecast.mood ? TURN_SAY[next] : ACTS[act].say);
     tutorial.complete('plan');
   };
-  const tip = (t: WeekTip) => pick(t.day, t.act);
-  const settle = () => {
-    dispatch({ type: 'scope', scope: 'today' });
-    scroll.current?.scrollTo({ y: 0, animated: false });
-    showToast(WEEK_COPY.goToast);
+  const clearDay = (d: number) => {
+    const plan = week.days[d].plan;
+    if (plan) plans.remove(plan.id);
   };
+  const tip = (t: WeekTip) => pick(t.day, t.act);
 
-  const isWeek = state.scope === 'week';
-  // 튜토리얼: 할 말이 없을 때 윤슬이 이번 주 저녁 칸을 청한다
+  const isWeek = scope === 'week';
+  // 튜토리얼: 할 말이 없을 때 윤슬이 계획 한 칸을 청한다
   const sayNow =
     say ?? (tutorial.hint('plan') ? { text: isWeek ? TUTORIAL_SAY.planWeek : TUTORIAL_SAY.planToday, key: 0 } : null);
-  const preview = state.pressed ? day.preview(state.pressed) : day.now;
-  const answered = state.answer ? ANSWERS[state.answer] : null;
+  const preview = pressed ? day.preview(pressed) : day.now;
+  const firstLoad = plans.status === 'loading' && plans.plans.length === 0;
+  const retry = () => void load(range.from, range.to);
 
   return (
     <Page style={{ paddingTop: insets.top }}>
@@ -129,14 +221,13 @@ export default function PlanScreen() {
         stickyHeaderIndices={[1]}
         onScroll={onScroll}
         scrollEventThrottle={32}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.top}>
-          <ScopeSwitch scope={state.scope} onChange={(scope) => dispatch({ type: 'scope', scope })} />
-          <Text style={styles.date}>
-            {isWeek ? `${monthDay(week.weekStart)}부터` : `${monthDay(today)} ${clockDigits(PLAN_NOW_MIN)}`}
-          </Text>
+          <ScopeSwitch scope={scope} onChange={setScope} />
+          <Text style={styles.date}>{isWeek ? `${monthDay(week.weekStart)}부터` : `${monthDay(today)} ${clockDigits(nowMin)}`}</Text>
         </View>
 
         <View onLayout={(e) => (heroH.current = e.nativeEvent.layout.height)}>
@@ -162,47 +253,61 @@ export default function PlanScreen() {
         </View>
 
         <View style={styles.main} onLayout={(e) => (mainY.current = e.nativeEvent.layout.y)}>
-          {isWeek ? (
+          {plans.status === 'offline' ? (
+            <Text style={styles.note} accessibilityLiveRegion="polite">
+              오프라인이에요. 바꾼 계획은 연결되면 보낼게요.
+            </Text>
+          ) : null}
+          {plans.status === 'error' ? <PlanStateCard state="error" onRetry={retry} /> : null}
+          {firstLoad ? (
+            <PlanStateCard state="loading" onRetry={retry} />
+          ) : isWeek ? (
             <>
-              <WeekCard
-                model={week}
-                day={selectedDay}
-                pop={state.pop}
-                onChoose={(d) => dispatch({ type: 'chooseDay', day: d })}
-                onTip={tip}
-              />
+              <WeekCard model={week} day={selectedDay} pop={pop} onChoose={setDayPick} onTip={tip} />
               {selectedDay !== null ? (
                 <ActPicker
                   day={selectedDay}
-                  current={week.days[selectedDay].act ?? ACTS.rest.key}
+                  current={week.days[selectedDay].plan?.act ?? null}
                   onPick={(act) => pick(selectedDay, act)}
+                  onClear={week.days[selectedDay].plan ? () => clearDay(selectedDay) : undefined}
                 />
               ) : null}
               <RetroCard title={WEEK_COPY.retroTitle} text={week.retro} mood={day.now.mood} />
-              {week.ahead.length > 0 ? <FButton label={WEEK_COPY.go} onPress={settle} style={styles.go} /> : null}
             </>
           ) : (
             <>
-              <View onLayout={(e) => (askY.current = e.nativeEvent.layout.y)}>
-                <AskCard
-                  answer={state.answer}
-                  altOpen={state.altOpen}
-                  onAnswer={answer}
-                  onToggleAlt={toggleAlt}
-                  onUndo={() => dispatch({ type: 'undo' })}
-                  onWrite={() => router.navigate('/(tabs)')}
-                />
+              {last || ask ? (
+              <View onLayout={(e) => (askY.current = e.nativeEvent.layout.y)} style={styles.asks}>
+                {last ? <DoneCard answer={last} onUndo={last.kind === 'skipped' ? undoSkip : undefined} /> : null}
+                {ask ? (
+                  <AskCard
+                    key={ask.id}
+                    plan={ask}
+                    today={today}
+                    altOpen={altOpen}
+                    busy={busy}
+                    more={day.asks.length - 1}
+                    onAnswer={(r) => void answer(r)}
+                    onChanged={(text) => void answer('changed', text)}
+                    onToggleAlt={toggleAlt}
+                  />
+                ) : null}
               </View>
-              <Timeline model={day} pressed={state.pressed} answered={!!state.answer} onPress={pressSlot} />
+              ) : null}
+              {adding ? <AddPlanCard today={today} nowMin={nowMin} onSave={addPlan} onClose={() => setAdding(false)} /> : null}
+              <Timeline
+                model={day}
+                pressed={pressed}
+                onPress={pressSlot}
+                onAdd={() => setAdding(true)}
+                onRemove={removePlan}
+                adding={adding}
+              />
               <RetroCard
                 title="오늘 돌아보기"
-                text={answered ? answered.retro : ASK.retro}
+                text={day.retro}
                 mood={day.now.mood}
-                carry={
-                  answered?.carry
-                    ? { done: state.carried, onPress: carry, label: ASK.carry, doneLabel: ASK.carried }
-                    : undefined
-                }
+                carry={day.carry ? { done: day.carry.done, onPress: carry, label: day.carry.label, doneLabel: day.carry.doneLabel } : undefined}
               />
             </>
           )}
@@ -233,7 +338,12 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     gap: fSpace.sm,
     paddingHorizontal: fSpace.md,
   },
-  go: {
-    marginTop: fSpace['2xs'],
+  asks: {
+    gap: fSpace.sm,
+  },
+  note: {
+    ...fType.caption,
+    color: fColors.ink2,
+    textAlign: 'center',
   },
 });

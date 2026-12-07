@@ -290,6 +290,38 @@ export const themeEntitlements = sqliteTable(
   (t) => [uniqueIndex('theme_entitlements_user_theme').on(t.userId, t.themeId)],
 );
 
+/**
+ * 계획 한 칸 (계획 탭, packages/shared/src/plan.ts). 시각은 그날 0시부터 분(기기 시각) — 끝났는지는 앱이 정한다.
+ * 그대로 했어·바꿔서 했어면 entry_id에 남긴(또는 같은 날 같은 활동이라 이어 붙인) 기록이 있다.
+ * 보상은 그 기록의 보통 흐름에서만 나온다 — 계획 행에는 보상 값이 없다.
+ */
+export const plans = sqliteTable(
+  'plans',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    date: text('date').notNull(), // yyyy-mm-dd (기기 날짜)
+    startMin: integer('start_min').notNull(),
+    endMin: integer('end_min').notNull(),
+    /** morning | day | evening | null (시각을 정한 계획) */
+    part: text('part'),
+    /** PlanActKey */
+    act: text('act').notNull(),
+    title: text('title').notNull(),
+    /** planned | kept | changed | skipped */
+    status: text('status').notNull().default('planned'),
+    entryId: text('entry_id').references(() => entries.id),
+    /** 퀘스트를 붙일 자리 — 아직 쓰지 않는다 */
+    questId: text('quest_id'),
+    checkedAt: text('checked_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('plans_user_date_idx').on(t.userId, t.date)],
+);
+
 export const worldAreas = sqliteTable('world_areas', {
   id: id(),
   key: text('key').notNull().unique(),

@@ -39,7 +39,7 @@
 | 버킷 | 대상 엔드포인트 | 제한 | 키 기준 |
 | --- | --- | --- | --- |
 | `auth` | `POST /auth/anonymous` | 5분당 10회 | 클라이언트 IP |
-| `generate` | `POST /adventures/generate` | 1분당 8회 | userId(인증 후) |
+| `generate` | `POST /adventures/generate`, `POST /me/plans/:id/check` (같은 버킷) | 1분당 8회 | userId(인증 후) |
 | `reaction` | `POST /feed/:postId/reactions` | 1분당 60회 | userId |
 | `comment` | `POST /feed/:postId/comments` | 1분당 20회 | userId |
 
@@ -188,6 +188,77 @@ zod: `z.object({ themeId: z.string().max(40) })`
 
 ### `POST /me/quests/:id/hide`
 인증: 필요. 숨기기 — 언제든. 그 자리는 오늘 비워 두고 다음 날 다른 것으로 채운다(숨긴 칸은 14일 동안 다시 주지 않는다). 응답 200: `QuestBoard`. 오류는 swap과 같다(`swap_used` 없음).
+
+### 계획 (`/me/plans`)
+계획 탭(`docs/PRODUCT_SPEC.md` 6.3, 규칙은 `docs/GAME_SYSTEM.md` 20절). 인증: 모두 필요. 남의 계획은 없는 계획처럼 404 `not_found`.
+
+계획 한 칸 (`packages/shared/src/plan.ts`의 `Plan`):
+```json
+{
+  "id": "uuid",
+  "date": "2026-12-08",
+  "startMin": 1260,
+  "endMin": 1290,
+  "part": null,
+  "act": "guitar",
+  "title": "통기타",
+  "status": "planned",
+  "entryId": null,
+  "questId": null,
+  "checkedAt": null,
+  "createdAt": "...",
+  "updatedAt": "..."
+}
+```
+- `date`·`startMin`·`endMin`은 기기 시각이다(그날 0시부터 분, 끝은 24:00 = 1440까지, 끝이 시작보다 10분 이상 뒤). 계획이 끝났는지는 앱이 기기 시각으로 정한다.
+- `part`: 칸으로 고른 계획이면 `morning`(7–9시)·`day`(12–14시)·`evening`(19–21시). 이번 주 저녁 칸은 `evening`.
+- `act`: `run`·`walk`·`stretch`·`guitar`·`cook`·`meal`·`study`·`work`·`meet`·`rest`·`sleep`·`other`.
+- `status`: `planned`(계획됨) → 묻기 답 `kept`(그대로 했어)·`changed`(바꿔서 했어)·`skipped`(못 했어).
+- `entryId`: 그대로 했어·바꿔서 했어로 남긴 기록, 또는 이어 붙인 같은 날 같은 활동 기록.
+- `questId`: 퀘스트를 붙일 자리. 지금은 늘 `null`이다.
+- 계획 행에는 보상 값이 없다. 보상은 묻기 답으로 남긴 기록의 보통 흐름에서만 나온다.
+
+#### `GET /me/plans?from=yyyy-mm-dd&to=yyyy-mm-dd`
+`from`부터 `to`까지(두 날 포함, 62일 안) 계획을 날짜·시작 시각 순으로. 응답 200: `{ "plans": Plan[] }`. 날짜가 틀리거나 범위가 넘치면 400 `validation_error`.
+
+#### `POST /me/plans`
+요청 body:
+```json
+{ "id": "앱이 만든 uuid (선택)", "date": "2026-12-08", "startMin": 1260, "endMin": 1290, "act": "guitar", "title": "통기타" }
+{ "date": "2026-12-10", "part": "evening", "act": "run", "title": "러닝" }
+```
+- `id`를 보내면 같은 id로 다시 보내도 한 칸만 생긴다(오프라인 대기열). 이미 있으면 200으로 그 칸을 돌려준다. 다른 계정의 id면 409 `plan_id_taken`.
+- 시각 없이 `part`만 보내면 그 칸의 기본 시각이 들어간다.
+- `title`은 1–40자, `questId`는 선택(80자).
+- 저장하면 튜토리얼 `plan` 단계도 적는다(앱도 따로 보낸다).
+
+응답 201: `{ "plan": Plan }`. 시각이 틀리면 400 `validation_error`.
+
+#### `PATCH /me/plans/:id`
+`date`·`startMin`·`endMin`·`part`·`act`·`title`·`questId` 중 바꿀 것만. `status: "planned"`는 "못 했어"를 되돌릴 때만 쓴다. 기록으로 남긴 계획(`kept`·`changed`)은 409 `plan_recorded`. 응답 200: `{ "plan": Plan }`.
+
+#### `DELETE /me/plans/:id`
+계획만 지운다. 그 계획으로 남긴 기록은 그대로 둔다. 응답 200: `{ "ok": true }`.
+
+#### `POST /me/plans/:id/check`
+끝난 계획 묻기에 답한다. 요청 제한은 `generate` 버킷을 같이 쓴다.
+
+요청 body:
+```json
+{ "result": "kept", "early": true }
+{ "result": "changed", "text": "소파에서 쉬었다", "early": true }
+{ "result": "skipped" }
+{ "result": "kept", "autoSave": true }
+```
+- `planned`에서 한 번만 바뀐다. 이미 답한 계획이면(동시에 두 번, 대기열이 다시 보냄) 200 `{ "plan": Plan, "alreadyChecked": true }`이고 기록·보상은 더 생기지 않는다.
+- `skipped` — 기록도 보상도 깎기도 없다. 200 `{ "plan": Plan }`. 시간표에 쉰 시간으로 남는다.
+- `kept` — 같은 날 같은 활동 기록(예시 기록 빼고, 가장 이른 것)이 있으면 새로 만들지 않고 그 기록에 잇는다: 200 `{ "plan": Plan, "linked": true }`. 없으면 계획 제목으로 한 줄(`"기타 연습 30분"`, 칸 계획이나 숫자가 든 제목은 제목 그대로)을 기록으로 남긴다. 기록 태그 `["plan", "plan:<act>"]`(+ 러닝·걷기·스트레칭은 `workout`, 모임은 `friend`).
+- `changed` — `text`(1–2000자)가 필요하다. 그 한 줄을 기록으로 남긴다(태그 `["plan"]`).
+- 기록을 남기면 보통 기록 흐름(`POST /adventures/generate`와 같은 함수 — 번역·능력치·전리품, 프라이버시 경고)을 지난다. 응답 201 `{ "plan": Plan, "generated": GenerateResponse }`. `early: true`면 결과 화면이 먼저 뜨고 늦은 결정은 `GET /adventures/:id/wait`로 받는다. 보상은 `POST /adventures/:id/save` 때 한 번(떠나면 저장).
+- `autoSave: true`(오프라인 대기열이 다시 보낼 때) — 결과 화면 없이 바로 나만 보기로 저장한다. 응답 201 `{ "plan", "generated", "saved": { "adventure", "profileDelta", "inventoryDelta" } }`(`saved`는 `POST /adventures/:id/save` 응답과 같다).
+- 기록을 만들다 실패하면 계획은 `planned`로 돌아가고(다시 답할 수 있다) 모험이 안 생긴 기록은 지운다.
+
+오류: 400 `validation_error`(바꿔서 했어인데 `text` 없음 등), 404 `not_found`.
 
 ### `POST /entries`
 인증: 필요. rawText는 **작성자 본인만** 이후 조회 가능.

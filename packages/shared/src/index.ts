@@ -16,3 +16,4 @@ export * from './josa';
 export * from './tutorial';
 export * from './scene';
 export * from './quests';
+export * from './plan';

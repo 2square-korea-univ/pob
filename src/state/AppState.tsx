@@ -99,6 +99,13 @@ interface AppState {
     attachmentCount: number,
     options?: { firstRecord?: boolean },
   ) => Promise<AdventureResult>;
+  /**
+   * 서버가 이미 만든 기록 결과를 결과 화면에 띄운다 — 계획 "그대로 했어·바꿔서 했어"(POST /me/plans/:id/check).
+   * 한 줄로 만든 결과와 같게 모습 바뀜·늦게 오는 번역을 따라간다. tags는 그 기록의 activityTags
+   */
+  openServerResult: (adventure: AdventureResult, rawText: string, tags: string[]) => void;
+  /** 서버에서 프로필·일지·기록을 다시 받는다 (오프라인 대기열이 기록을 남긴 뒤). 오프라인이면 아무것도 안 한다 */
+  refresh: () => Promise<void>;
   findAdventure: (id: string) => AdventureResult | undefined;
   savePrivate: (id: string) => void;
   /** 광장에 올리기 — sanitize된 판타지 요약만 나간다. 원문은 절대 나가지 않는다. */
@@ -443,6 +450,18 @@ export function AppStateProvider({
     [heroRecords],
   );
 
+  const openServerResult = useCallback(
+    (adventure: AdventureResult, rawText: string, tags: string[]) => {
+      pendingSource.current = 'server';
+      setPendingAdventure(adventure);
+      noteRecord(adventure, rawText, tags);
+      setMode('online');
+      void flushRetryQueue(); // 서버가 다시 응답한다는 신호 — 밀린 저장/공유를 조용히 재시도
+      void followLate(adventure); // 능력치·번역이 아직이면 끝나는 대로 받아 붙인다
+    },
+    [noteRecord, flushRetryQueue, followLate],
+  );
+
   const generateAdventure = useCallback(
     async (rawText: string, moodTagIds: string[], attachmentCount: number, options?: { firstRecord?: boolean }) => {
       const generateOnServer = async () => {
@@ -452,12 +471,7 @@ export function AppStateProvider({
           moodTags: moodTagIds,
           date: todayIso(),
         });
-        pendingSource.current = 'server';
-        setPendingAdventure(res.adventure);
-        noteRecord(res.adventure, rawText, moodTagIds);
-        setMode('online');
-        void flushRetryQueue(); // 서버가 다시 응답한다는 신호 — 밀린 저장/공유를 조용히 재시도
-        void followLate(res.adventure); // 능력치·번역이 아직이면 끝나는 대로 받아 붙인다
+        openServerResult(res.adventure, rawText, moodTagIds);
         return res.adventure;
       };
 
@@ -487,8 +501,13 @@ export function AppStateProvider({
       noteRecord(result, rawText, moodTagIds);
       return result;
     },
-    [mode, generateLocally, showToast, flushRetryQueue, noteRecord, followLate],
+    [mode, generateLocally, showToast, noteRecord, openServerResult],
   );
+
+  const refresh = useCallback(async () => {
+    if (mode === 'offline') return;
+    await refreshFromServer();
+  }, [mode, refreshFromServer]);
 
   const findAdventure = useCallback(
     (id: string) => {
@@ -736,6 +755,8 @@ export function AppStateProvider({
       freshLootIds,
       clearFreshLoot,
       generateAdventure,
+      openServerResult,
+      refresh,
       findAdventure,
       savePrivate,
       shareToPlaza,
@@ -760,6 +781,8 @@ export function AppStateProvider({
       freshLootIds,
       clearFreshLoot,
       generateAdventure,
+      openServerResult,
+      refresh,
       findAdventure,
       savePrivate,
       shareToPlaza,

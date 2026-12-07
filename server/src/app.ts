@@ -51,6 +51,7 @@ import { MockAdventureProvider } from './llm/mockProvider.js';
 import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_TITLE_LIMIT } from './llm/provider.js';
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
+import { registerPlanRoutes } from './routes/plans.js';
 
 const SERVICE_VERSION = '0.1.0';
 
@@ -203,6 +204,8 @@ export function createApp({
   // 인증(userId 확정) 이후에만 유저 단위 레이트리밋을 걸 수 있다 — 라우트별로 메서드를 좁혀 등록한다.
   if (limits) {
     app.post('/adventures/generate', rateLimit('generate', limits.generate, byUserOrIp));
+    // 계획 "그대로 했어·바꿔서 했어"도 기록을 만든다 — 같은 상한을 나눠 쓴다
+    app.post('/me/plans/:id/check', rateLimit('generate', limits.generate, byUserOrIp));
     app.post('/feed/:postId/reactions', rateLimit('reaction', limits.reaction, byUserOrIp));
     app.post('/feed/:postId/comments', rateLimit('comment', limits.comment, byUserOrIp));
   }
@@ -465,32 +468,14 @@ export function createApp({
     }
   };
 
-  app.post('/adventures/generate', async (c) => {
-    const parsed = await parseBody(c, generateSchema);
-    if (!parsed.ok) return parsed.response;
-    const userId = currentUserId(c);
-    const data = parsed.data;
+  type EntryRow = typeof entries.$inferSelect;
+  type GenerateBody = ReturnType<typeof generateResponse>;
 
-    // 1) 기록 확보 (기존 entry 로드 또는 신규 생성)
-    let entryRow: typeof entries.$inferSelect;
-    if (data.entryId) {
-      const row = await db.select().from(entries).where(eq(entries.id, data.entryId)).get();
-      if (!row || row.userId !== userId) {
-        return errorResponse(c, 404, 'not_found', '기록을 찾을 수 없어요.');
-      }
-      entryRow = row;
-    } else {
-      const { row } = await insertEntry(userId, {
-        rawText: data.rawText!,
-        moodTags: data.moodTags,
-        activityTags: data.activityTags,
-        attachmentMetadata: data.attachmentMetadata,
-        date: data.date,
-        visibility: 'private',
-      });
-      entryRow = row;
-    }
-
+  /**
+   * 기록 한 건으로 모험을 만든다 — 보통 기록 흐름 (POST /adventures/generate, 계획 "그대로 했어·바꿔서 했어").
+   * 보상은 아직이다 (저장·공유 때). early면 키워드 엔진 값으로 먼저 저장·응답하고 능력치·이야기는 이어서 채운다.
+   */
+  async function generateForEntry(userId: string, entryRow: EntryRow, early: boolean): Promise<GenerateBody> {
     // 2) 생성 전 프라이버시 감지 (서버가 단일 진실 공급원)
     const privacyWarnings = detectPrivacyWarnings(entryRow.rawText);
 
@@ -543,7 +528,7 @@ export function createApp({
     };
     // early: 키워드 엔진 값으로 먼저 저장·응답하고, 능력치와 이야기는 끝나는 대로 그 칸을 고친다.
     // 보상(경험치·별가루)이 키워드 엔진 값인 프로바이더(openai·mock)만 이렇게 나눌 수 있다.
-    if (data.early && provider.storyOnly) {
+    if (early && provider.storyOnly) {
       const base = await keywordEngine.generate(generationInput);
       const adventureId = crypto.randomUUID();
       const toResult = (output: typeof base) =>
@@ -608,7 +593,7 @@ export function createApp({
 
       await Promise.race([allDone, delay(EARLY_GRACE_MS)]);
       const row = await db.select().from(adventures).where(eq(adventures.id, adventureId)).get();
-      return c.json(generateResponse(row!), 201);
+      return generateResponse(row!);
     }
 
     const [{ output, generatedBy }, statDecision] = await Promise.all([
@@ -661,21 +646,47 @@ export function createApp({
     if (questTouches.length > 0) adventure.quests = questTouches;
 
     // 보상은 저장/공유 시점에 적용 — 여기서는 예상치(projection)만 응답
-    return c.json(
-      {
-        adventure,
-        profileDelta: { xpGained: adventure.xpGained, currencyGained: adventure.currencyGained },
-        inventoryDelta: adventure.loot.map((l) => ({
-          itemId: l.id,
-          name: l.name,
-          quantityAdded: l.quantity,
-        })),
-        privacyWarnings,
-        generatedBy,
-        statsDecidedBy: statDecision.record.decidedBy,
-      },
-      201,
-    );
+    return {
+      adventure,
+      profileDelta: { xpGained: adventure.xpGained, currencyGained: adventure.currencyGained },
+      inventoryDelta: adventure.loot.map((l) => ({
+        itemId: l.id,
+        name: l.name,
+        quantityAdded: l.quantity,
+      })),
+      privacyWarnings,
+      generatedBy,
+      statsDecidedBy: statDecision.record.decidedBy,
+    };
+  }
+
+  app.post('/adventures/generate', async (c) => {
+    const parsed = await parseBody(c, generateSchema);
+    if (!parsed.ok) return parsed.response;
+    const userId = currentUserId(c);
+    const data = parsed.data;
+
+    // 1) 기록 확보 (기존 entry 로드 또는 신규 생성)
+    let entryRow: EntryRow;
+    if (data.entryId) {
+      const row = await db.select().from(entries).where(eq(entries.id, data.entryId)).get();
+      if (!row || row.userId !== userId) {
+        return errorResponse(c, 404, 'not_found', '기록을 찾을 수 없어요.');
+      }
+      entryRow = row;
+    } else {
+      const { row } = await insertEntry(userId, {
+        rawText: data.rawText!,
+        moodTags: data.moodTags,
+        activityTags: data.activityTags,
+        attachmentMetadata: data.attachmentMetadata,
+        date: data.date,
+        visibility: 'private',
+      });
+      entryRow = row;
+    }
+
+    return c.json(await generateForEntry(userId, entryRow, data.early), 201);
   });
 
   app.get('/adventures', async (c) => {
@@ -770,16 +781,19 @@ export function createApp({
     return res.changes > 0;
   }
 
+  /** 나만 보기로 저장 — 처음 저장하는 요청만 보상한다. 번역이 끝난 행으로 부른다 */
+  function saveAdventureOnce(row: AdventureRow) {
+    const result = adventureRowToResult({ ...row, isSaved: true });
+    if (!flipSavedOnce(row.id)) return { adventure: result, profileDelta: null, inventoryDelta: null };
+    const { profileDelta, inventoryDelta } = applyAdventureRewards(db, row.userId, result);
+    return { adventure: result, profileDelta, inventoryDelta };
+  }
+
   app.post('/adventures/:id/save', async (c) => {
     // 전리품이 번역에서 정해지므로, 번역이 끝난 뒤의 값으로 보상한다
     const row = await settledAdventure(c);
     if (!row) return errorResponse(c, 404, 'not_found', '모험을 찾을 수 없어요.');
-    if (!flipSavedOnce(row.id)) {
-      return c.json({ adventure: adventureRowToResult({ ...row, isSaved: true }), profileDelta: null, inventoryDelta: null });
-    }
-    const result = adventureRowToResult({ ...row, isSaved: true });
-    const { profileDelta, inventoryDelta } = applyAdventureRewards(db, row.userId, result);
-    return c.json({ adventure: result, profileDelta, inventoryDelta });
+    return c.json(saveAdventureOnce(row));
   });
 
   app.post('/adventures/:id/share', async (c) => {
@@ -845,6 +859,9 @@ export function createApp({
       inventoryDelta,
     });
   });
+
+  // ── 계획 (계획 탭) — 묻기 답은 위 보통 기록 흐름을 그대로 탄다 ──
+  registerPlanRoutes(app, { db, insertEntry, generateForEntry, saveAdventureOnce });
 
   // ── 피드 — sanitize된 콘텐츠만, rawText 절대 노출 금지 ───────
 
