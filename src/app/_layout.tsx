@@ -1,7 +1,9 @@
 import { Stack, useGlobalSearchParams } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
+import { BootSplash } from '@/components/common/BootSplash';
 import { Toast } from '@/components/common/Toast';
 import { AppStateProvider, useAppState } from '@/state/AppState';
 import { TutorialProvider } from '@/state/Tutorial';
@@ -20,34 +22,37 @@ const SCENE_PRELOAD_LIMIT_MS = 1200;
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFFonts();
-  // 기기에 적어 둔 마지막 테마를 스플래시 동안 읽는다 — 첫 그림부터 그 테마 윤슬 (undefined = 아직 읽는 중).
-  // 같은 자리에서 마지막 장소를 읽고, 그 테마의 두 장소 장면을 지금 때 그림으로 풀어 둔다 — 첫 그림부터 장면
+  // 기기에 적어 둔 마지막 테마를 스플래시 동안 읽는다 (undefined = 아직 읽는 중). 읽자마자 BootSplash가 그 테마 ×
+  // 지금 때 바탕으로 옮겨 가고, 마지막 장소의 두 장면을 지금 때 그림으로 풀면 앱이 그 뒤에 뜬다 — 첫 그림부터 그 테마 윤슬·장면.
+  // 스플래시는 네이티브(기기 모드만 안다) → BootSplash(테마·때를 안다) → 앱 순으로 이어진다 (src/theme/firstPaint.ts)
   const [lastTheme, setLastTheme] = useState<ThemeId | null | undefined>(undefined);
+  const [scenesReady, setScenesReady] = useState(false);
   useEffect(() => {
     void (async () => {
       const [theme] = await Promise.all([readLastThemeId(), readLastScenePlace()]);
-      await preloadScenes(getThemePack(theme).look, sceneLightOf(sceneTimeNow()), SCENE_PRELOAD_LIMIT_MS);
       setLastTheme(theme);
+      await preloadScenes(getThemePack(theme).look, sceneLightOf(sceneTimeNow()), SCENE_PRELOAD_LIMIT_MS);
+      setScenesReady(true);
     })();
   }, []);
   useDevSceneHour();
-  const ready = (fontsLoaded || !!fontError) && lastTheme !== undefined; // 글꼴을 못 불러와도 시스템 글꼴로 뜬다
-
-  useEffect(() => {
-    if (ready) void SplashScreen.hideAsync();
-  }, [ready]);
-
-  if (!ready) return null;
+  const ready = (fontsLoaded || !!fontError) && lastTheme !== undefined && scenesReady; // 글꼴을 못 불러와도 시스템 글꼴로 뜬다
 
   return (
-    <AppStateProvider initialThemeId={lastTheme}>
-      <TutorialProvider>
-        <AppTheme>
-          <Screens />
-          <Toast />
-        </AppTheme>
-      </TutorialProvider>
-    </AppStateProvider>
+    <>
+      {ready ? (
+        <AppStateProvider initialThemeId={lastTheme}>
+          <TutorialProvider>
+            <AppTheme>
+              <Screens />
+              <Toast />
+            </AppTheme>
+          </TutorialProvider>
+        </AppStateProvider>
+      ) : null}
+      {/* 웹은 스플래시가 없다 — 첫 바탕색은 HTML 머리가 칠한다 (+html.tsx) */}
+      {Platform.OS !== 'web' ? <BootSplash themeId={lastTheme} appReady={ready} /> : null}
+    </>
   );
 }
 
