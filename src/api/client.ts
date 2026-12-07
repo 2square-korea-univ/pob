@@ -11,6 +11,7 @@ import {
   UserProfile,
   WorldArea,
 } from '@/types';
+import type { TutorialMark, TutorialState } from '../../packages/shared/src';
 
 /**
  * 하루던전 API 클라이언트.
@@ -242,6 +243,11 @@ export const api = {
 
   character() {
     return request<CharacterResponse>('/character');
+  },
+
+  /** 튜토리얼 단계 하나(또는 옷장 연출을 봄)를 적는다. 여러 번 보내도 같다 */
+  tutorial(mark: TutorialMark) {
+    return request<{ tutorial: TutorialState }>('/me/tutorial', { method: 'POST', body: mark });
   },
 
   inventory() {

@@ -12,6 +12,8 @@ import { ActPicker, WeekCard } from '@/components/plan/WeekPlan';
 import { ACTS, ActKey, AnswerKey, ANSWERS, ASK, PLAN_NOW_MIN, PlanSlot, usePlanState, WEEK_COPY } from '@/data/planMock';
 import { computeHeroMood } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
+import { useTutorial } from '@/state/Tutorial';
+import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fColors, fSpace, fType } from '@/theme/f';
 import { todayIso } from '@/utils/date';
 
@@ -29,6 +31,7 @@ export default function PlanScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ scope?: string; date?: string }>();
   const { heroRecords, heroMood, showToast } = useAppState();
+  const tutorial = useTutorial();
   const [state, dispatch] = usePlanState(params.scope === 'week' ? 'week' : 'today');
 
   const today = __DEV__ && params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : todayIso();
@@ -77,6 +80,7 @@ export default function PlanScreen() {
     dispatch({ type: 'press', id: slot.id });
     if (!turningOn) return;
     speak(slot.say);
+    tutorial.complete('plan'); // 이번 주 저녁 칸이 없는 일요일에도 할 수 있게, 오늘 칸을 눌러 봐도 된다
     if (slot.ask && !state.answer) showAsk();
   };
   const answer = (key: AnswerKey) => {
@@ -99,6 +103,7 @@ export default function PlanScreen() {
     const next = makeWeek(base, { ...state.picks, [d]: act }, day.now.mood).forecast.mood;
     dispatch({ type: 'pick', day: d, act });
     speak(next !== week.forecast.mood ? TURN_SAY[next] : ACTS[act].say);
+    tutorial.complete('plan');
   };
   const tip = (t: WeekTip) => pick(t.day, t.act);
   const settle = () => {
@@ -108,6 +113,9 @@ export default function PlanScreen() {
   };
 
   const isWeek = state.scope === 'week';
+  // 튜토리얼: 할 말이 없을 때 윤슬이 이번 주 저녁 칸을 청한다
+  const sayNow =
+    say ?? (tutorial.hint('plan') ? { text: isWeek ? TUTORIAL_SAY.planWeek : TUTORIAL_SAY.planToday, key: 0 } : null);
   const preview = state.pressed ? day.preview(state.pressed) : day.now;
   const answered = state.answer ? ANSWERS[state.answer] : null;
 
@@ -134,7 +142,7 @@ export default function PlanScreen() {
               mood={week.forecast.mood}
               line={week.line}
               gains={week.gains}
-              say={say}
+              say={sayNow}
               onGreet={hush}
               label={`${WEEKDAY_FULL[6]} 밤 윤슬의 예상 모습, 칸을 채우면 바뀌어요`}
             />
@@ -143,7 +151,7 @@ export default function PlanScreen() {
               mood={preview.mood}
               line={preview.line}
               when={preview.when}
-              say={say}
+              say={sayNow}
               onGreet={hush}
               label="윤슬의 모습, 계획 칸을 고르면 미리 바뀌어요"
             />

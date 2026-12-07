@@ -18,7 +18,7 @@
 ## 인증 흐름 (익명 → JWT)
 
 1. 클라이언트가 `POST /auth/anonymous`를 호출하면 서버가 새 익명 계정(UUID)을 즉시 생성한다. 로그인/회원가입 화면 없음 — 토큰 자체가 계정 열쇠다.
-2. 계정 생성 직후 `createStarterData()`(`server/src/game/starter.ts`)가 Lv.12 프로필/인벤토리/월드 진행도/시드 모험일지 3건을 채운다. 데모가 첫 화면부터 풍성하도록 하기 위함이며, 실서비스 전환 시 Lv.1 온보딩으로 교체될 자리다.
+2. 계정 생성 직후 `createStarterData()`(`server/src/game/starter.ts`)가 Lv 1 프로필(빈 가방, 모은 칭호 없음, 튜토리얼 처음부터)/월드 진행도/예시 기록 3건을 채운다. 첫 경험은 튜토리얼 "윤슬과 첫 하루"다(`docs/GAME_SYSTEM.md` 16절).
 3. 서버가 `hono/jwt`로 서명한 JWT(HS256, `sub`=userId, `sid`=sessionId, 30일 만료)를 발급하고, `sessions` 테이블에 `tokenHash`(SHA-256)를 저장한다. 원문 토큰은 저장하지 않는다(향후 무효화/revocation 대비).
 4. 클라이언트는 토큰을 `AsyncStorage`(`src/api/client.ts`)에 저장하고, 이후 모든 인증 필요 요청에 `Authorization: Bearer <token>`을 붙인다.
 5. `requireUser` 미들웨어가 토큰을 검증해 `c.set('userId', payload.sub)`로 신뢰된 userId를 심는다. **클라이언트가 body로 보낸 userId는 절대 신뢰하지 않는다** — 모든 소유권 검사는 JWT의 `sub`만 기준.
@@ -102,7 +102,7 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 {
   "token": "eyJhbGciOi...",
   "user": { "id": "uuid", "displayName": "모험가", "avatarKey": "🧑‍🎓", "authProvider": "anonymous", "createdAt": "...", "updatedAt": "..." },
-  "profile": { "id": "uuid", "name": "모험가", "level": 12, "stats": [ /* Stat[] */ ], "inventory": [ /* LootItem[] */ ], "worldAreas": [ /* WorldArea[] */ ], "...": "UserProfile 전체" }
+  "profile": { "id": "uuid", "name": "모험가", "level": 1, "stats": [ /* Stat[] */ ], "inventory": [], "worldAreas": [ /* WorldArea[] */ ], "tutorial": { "steps": {}, "completedAt": null, "unlockSeenAt": null }, "...": "UserProfile 전체" }
 }
 ```
 
@@ -112,6 +112,22 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 응답 200: `{ "user": {...}, "profile": UserProfile }` (구조는 `/auth/anonymous`의 `profile`과 동일).
 
 `profile.themeId`는 지금 테마(`normal`·`hunter`·`murim`, 기본 `normal`)다. `profile.titleKeys`는 모은 칭호 키(칭호 칸 id, 칸에 맞추지 못한 옛 칭호는 문장 그대로)이고, `profile.titles`는 그 키를 프로필 테마 문구로 바꾼 것(옛 앱 호환)이다. 테마를 바꾸는 API(`PUT /me/theme`)는 테마 3단계에서 만든다.
+
+`profile.tutorial`은 튜토리얼 진행 `{ steps: { [단계]: ISO 시각 }, completedAt: string | null, unlockSeenAt: string | null }`이다. 단계는 `record`·`result`·`plan`·`plaza`·`journal`·`shelf`(`docs/GAME_SYSTEM.md` 16절). `completedAt`이 있으면 무료 테마가 `theme_entitlements`에 들어가 있다.
+
+### `POST /me/tutorial`
+인증: 필요.
+
+앱이 판정한 튜토리얼 단계 하나, 또는 옷장이 열리는 연출을 봤다는 표시를 적는다. 같은 표시를 여러 번 보내도 결과가 같다(처음 시각 그대로). `record`는 서버가 `POST /adventures/generate` 때 스스로 적지만, 오프라인에서 한 기록을 위해 앱이 보내도 된다.
+
+요청 body (둘 중 하나):
+```json
+{ "step": "plaza" }
+{ "unlockSeen": true }
+```
+zod: `z.union([z.object({ step: z.enum(TUTORIAL_STEPS) }), z.object({ unlockSeen: z.literal(true) })])`. 모르는 단계는 400 `validation_error`. `unlockSeen`은 여섯 단계를 다 끝내기 전에는 아무것도 바꾸지 않는다.
+
+응답 200: `{ "tutorial": { "steps": {...}, "completedAt": "...", "unlockSeenAt": null } }`. 이 요청으로 여섯째가 채워지면 `completedAt`이 생기고, 같은 트랜잭션에서 무료 테마(`hunter`·`murim`)가 `theme_entitlements`(source `tutorial`)에 들어간다.
 
 ### `PUT /me/profile`
 인증: 필요.

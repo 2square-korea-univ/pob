@@ -1,5 +1,6 @@
 import type { LootSlot, TitleKey, TitleSlot } from './themes/slots';
 import type { ThemeId } from './themes/types';
+import type { TutorialState } from './tutorial';
 
 /**
  * 스탯/태그/아이템에 쓰는 색 역할.
@@ -99,6 +100,8 @@ export interface UserProfile {
   titles: string[];
   inventory: LootItem[];
   worldAreas: WorldArea[];
+  /** 튜토리얼 "윤슬과 첫 하루" 진행 (tutorial.ts). 다 끝내면(completedAt) 옷장이 열린다 */
+  tutorial: TutorialState;
 }
 
 export type Visibility = 'private' | 'shared';

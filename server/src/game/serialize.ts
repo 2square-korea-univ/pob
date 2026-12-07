@@ -16,6 +16,7 @@ import {
   isLootSlot,
   isThemeId,
   LOOT_SLOT_DEFS,
+  parseTutorial,
   themedLoot,
   timeAgoLabel,
   titleText,
@@ -187,5 +188,6 @@ export async function loadUserProfile(db: DB, userId: string): Promise<UserProfi
     titles: titleKeys.map((key) => titleText(key, theme)),
     inventory,
     worldAreas: areas,
+    tutorial: parseTutorial(JSON.parse(profile.tutorialJson)),
   };
 }

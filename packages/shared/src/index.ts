@@ -12,3 +12,4 @@ export * from './themes/slots';
 export * from './themes/types';
 export * from './themes/index';
 export * from './josa';
+export * from './tutorial';

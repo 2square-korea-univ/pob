@@ -5,10 +5,12 @@ import { FlatList, ListRenderItem, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton, FCard } from '@/components/f';
-import { Hero } from '@/components/hero';
+import { Hero, PixelBubble } from '@/components/hero';
 import { JournalDayRow } from '@/components/journal/JournalDayRow';
 import { buildJournal, JournalWeek } from '@/components/journal/journalWeeks';
 import { useAppState } from '@/state/AppState';
+import { useTutorial } from '@/state/Tutorial';
+import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fColors, fSpace, fType, statColors } from '@/theme/f';
 import { todayIso } from '@/utils/date';
 
@@ -19,7 +21,9 @@ import { todayIso } from '@/utils/date';
 export default function JournalScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, heroRecords, heroRecordsStatus, adventures, pendingAdventure } = useAppState();
+  const { profile, heroMood, heroRecords, heroRecordsStatus, adventures, pendingAdventure } = useAppState();
+  const tutorial = useTutorial();
+  const completeTutorial = tutorial.complete;
 
   const today = todayIso();
   const weeks = useMemo(
@@ -27,7 +31,14 @@ export default function JournalScreen() {
     [heroRecords, adventures, pendingAdventure, today],
   );
 
-  const open = useCallback((id: string) => router.push(`/adventure/${id}`), [router]);
+  // 튜토리얼: 기록 줄을 눌러 다시 열어 보면 "일지" 단계 끝
+  const open = useCallback(
+    (id: string) => {
+      completeTutorial('journal');
+      router.push(`/adventure/${id}`);
+    },
+    [router, completeTutorial],
+  );
 
   const renderWeek: ListRenderItem<JournalWeek> = useCallback(
     ({ item }) => (
@@ -69,6 +80,14 @@ export default function JournalScreen() {
         <Ionicons name="lock-closed-outline" size={16} color={fColors.muted} />
         <Text style={styles.mineText}>쓴 문장은 나만 봐요. 광장에는 판타지 요약만 올라가요.</Text>
       </View>
+      {tutorial.hint('journal') && weeks.length > 0 ? (
+        <View style={styles.buddy}>
+          <PixelBubble tail popKey={TUTORIAL_SAY.journal}>
+            {TUTORIAL_SAY.journal}
+          </PixelBubble>
+          <Hero mood={heroMood.mood} variant="mini" size={64} />
+        </View>
+      ) : null}
     </View>
   );
 
@@ -152,6 +171,13 @@ const styles = StyleSheet.create({
   mineText: {
     ...fType.caption,
     flexShrink: 1,
+  },
+  buddy: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'flex-end',
+    gap: fSpace['3xs'],
+    marginBottom: -fSpace.xs,
   },
   week: {
     gap: fSpace.xs,

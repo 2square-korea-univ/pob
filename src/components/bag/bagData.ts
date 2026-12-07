@@ -1,8 +1,8 @@
 import type { AdventureResult, LootItem } from '@/types';
 
 /**
- * 선반에 놓을 최근 전리품: 최근 기록에서 얻은 순서로, 같은 것은 한 번만.
- * 개수는 가방(inventory)의 것을 쓴다. 모자라면 가방에서 채운다.
+ * 선반에 놓을 최근 전리품: 가방(inventory)에 있는 것만, 최근 기록에서 얻은 순서로, 같은 것은 한 번만.
+ * 모자라면 가방에서 채운다. 예시 기록의 전리품처럼 가방에 없는 것은 놓지 않는다.
  */
 export function recentLoot(
   adventures: readonly AdventureResult[],
@@ -10,17 +10,15 @@ export function recentLoot(
   limit: number,
 ): LootItem[] {
   const owned = new Map(inventory.map((i) => [i.id, i]));
-  const picked: LootItem[] = [];
-  const seen = new Set<string>();
-  const add = (item: LootItem) => {
-    if (seen.has(item.id) || picked.length >= limit) return;
-    seen.add(item.id);
-    picked.push(owned.get(item.id) ?? item);
+  const picked = new Map<string, LootItem>();
+  const add = ({ id }: LootItem) => {
+    const item = owned.get(id);
+    if (item && picked.size < limit) picked.set(id, item);
   };
   const newestFirst = [...adventures].sort((a, b) => b.date.localeCompare(a.date));
   for (const adventure of newestFirst) adventure.loot.forEach(add);
   inventory.forEach(add);
-  return picked;
+  return [...picked.values()];
 }
 
 /** 받침이 있으면 '을', 없으면 '를' */

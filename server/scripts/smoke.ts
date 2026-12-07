@@ -241,9 +241,19 @@ async function main() {
     {
       const { status, body } = await authed('/character');
       assert(
-        'GET /character — xp가 스타터보다 크다',
-        status === 200 && body.profile.xp > 1250,
-        `xp=${body.profile.xp}`,
+        'GET /character — Lv 1 새 계정에서 경험치가 쌓였다',
+        status === 200 && (body.profile.level > 1 || body.profile.xp > 0),
+        `level=${body.profile.level}, xp=${body.profile.xp}`,
+      );
+    }
+
+    // 10-1) 튜토리얼 — 기록을 만들었으니 record는 서버가 적었고, 앱이 보낸 단계가 더해진다
+    {
+      const { status, body } = await authed('/me/tutorial', { method: 'POST', body: JSON.stringify({ step: 'plan' }) });
+      assert(
+        'POST /me/tutorial — record(서버) + plan(앱)',
+        status === 200 && !!body.tutorial?.steps?.record && !!body.tutorial?.steps?.plan && body.tutorial.completedAt === null,
+        JSON.stringify(body.tutorial?.steps),
       );
     }
 

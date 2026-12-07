@@ -36,6 +36,8 @@ import {
   plazaOpeningLine,
 } from '@/data/plazaMock';
 import { useAppState } from '@/state/AppState';
+import { useTutorial } from '@/state/Tutorial';
+import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fColors, fSpace, fType } from '@/theme/f';
 import { todayIso } from '@/utils/date';
 
@@ -66,6 +68,9 @@ function isView(v: unknown): v is PlazaView {
  */
 export default function PlazaScreen() {
   const { heroMood, feedPosts, showToast } = useAppState();
+  // 튜토리얼: 윤슬이 카드 하나 눌러 보라고 청하고, 광고가 아닌 카드를 누르면 "광장" 단계 끝
+  const tutorial = useTutorial();
+  const looked = () => tutorial.complete('plaza');
   const router = useRouter();
   const params = useLocalSearchParams<{ view?: string }>();
   const forced = __DEV__ && isView(params.view) ? params.view : null;
@@ -84,7 +89,12 @@ export default function PlazaScreen() {
 
   // ── 윤슬의 말 ──
   const mood = heroMood.mood;
-  const baseLine = view === 'full' ? plazaOpeningLine(heroMood) : PLAZA_VIEW_LINE[view];
+  const baseLine =
+    view !== 'full'
+      ? PLAZA_VIEW_LINE[view]
+      : tutorial.hint('plaza')
+        ? TUTORIAL_SAY.plaza
+        : plazaOpeningLine(heroMood);
   const [said, setSaid] = useState<string | null>(null);
   const [hopKey, setHopKey] = useState(0);
   const [seenView, setSeenView] = useState(view);
@@ -126,6 +136,7 @@ export default function PlazaScreen() {
   const onListing = (item: PlazaListing) => {
     if (item.quip) say(item.quip, true);
     showToast(SOON[item.kind]);
+    looked();
   };
 
   const renderRow = (row: PlazaRow) => {
@@ -144,10 +155,17 @@ export default function PlazaScreen() {
             onPress={() => {
               if (row.item.quip) say(row.item.quip, true);
               showToast(SOON.race);
+              looked();
             }}
           />
         ) : (
-          <GatheringCard item={row.item} onAction={() => showToast(SOON.join)} />
+          <GatheringCard
+            item={row.item}
+            onAction={() => {
+              showToast(SOON.join);
+              looked();
+            }}
+          />
         );
     }
   };

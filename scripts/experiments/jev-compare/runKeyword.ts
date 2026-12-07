@@ -3,7 +3,7 @@
  *
  *   server/node_modules/.bin/tsx scripts/experiments/jev-compare/runKeyword.ts
  */
-import { generateAdventureFromEntry, UserProfile } from '../../../packages/shared/src/index.js';
+import { EMPTY_TUTORIAL, generateAdventureFromEntry, UserProfile } from '../../../packages/shared/src/index.js';
 import { EXPERIMENT_DATE, outPath, PROFILE, writeJson } from './common.js';
 import { RECORDS } from './records.js';
 
@@ -25,6 +25,7 @@ const profile: UserProfile = {
   themeId: 'normal',
   inventory: [],
   worldAreas: [],
+  tutorial: EMPTY_TUTORIAL,
 };
 
 const results = RECORDS.map((record) => {

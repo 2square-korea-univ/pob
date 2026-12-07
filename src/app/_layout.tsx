@@ -5,6 +5,7 @@ import React, { useEffect } from 'react';
 
 import { Toast } from '@/components/common/Toast';
 import { AppStateProvider, useAppState } from '@/state/AppState';
+import { TutorialProvider } from '@/state/Tutorial';
 import { fColors } from '@/theme/f';
 import { useFFonts } from '@/theme/fFonts';
 import { ThemeProvider } from '@/theme/ThemeContext';
@@ -23,20 +24,22 @@ export default function RootLayout() {
 
   return (
     <AppStateProvider>
-      <AppTheme>
-        <StatusBar style="dark" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: fColors.paper },
-          }}
-        >
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="adventure/[id]" />
-          <Stack.Screen name="dev/hero" />
-        </Stack>
-        <Toast />
-      </AppTheme>
+      <TutorialProvider>
+        <AppTheme>
+          <StatusBar style="dark" />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: fColors.paper },
+            }}
+          >
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="adventure/[id]" />
+            <Stack.Screen name="dev/hero" />
+          </Stack>
+          <Toast />
+        </AppTheme>
+      </TutorialProvider>
     </AppStateProvider>
   );
 }

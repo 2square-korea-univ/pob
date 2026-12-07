@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-import type { LootSlot, TitleKey, TitleSlot } from '../../../packages/shared/src/index.js';
+import type { LootSlot, TitleSlot } from '../../../packages/shared/src/index.js';
 import {
   LOOT_SLOT_DEFS,
   LOOT_SLOTS,
@@ -13,50 +13,36 @@ import {
   entries,
   inventoryItems,
   profiles,
-  userInventory,
   userWorldProgress,
   worldAreas,
 } from '../db/schema.js';
 import { type StoredStat, statsToJson } from './store.js';
+import { NEW_ACCOUNT_TUTORIAL_JSON } from './tutorial.js';
 
 /**
  * 신규 익명 계정의 "스타터 팩".
- * 데모가 첫 화면부터 풍성하도록, 새 모험가는 Lv.12 탐험가의 여정 중간에서 시작한다.
- * (실서비스 전환 시 Lv.1 신규 온보딩으로 교체할 자리)
+ * 새 모험가는 Lv 1, 빈 가방, 모은 칭호 없이 시작하고, 튜토리얼 "윤슬과 첫 하루"가 첫 경험이다 (game/tutorial.ts).
+ * 첫 기록으로 경험치·전리품이 처음 쌓이는 것이 보상이다.
+ * 예시 기록 3개는 일지가 비어 보이지 않게 남긴다 — 모습 계산·선반에서는 빠지고, 보상은 가방에 들어 있지 않다.
  */
 
-/** 능력치 이름은 저장하지 않는다 — 그릴 때 프로필 테마에서 */
+/** 처음 능력치 — 모두 같은 값에서 시작한다. 이름은 저장하지 않는다 (그릴 때 프로필 테마에서) */
+const START_STAT = 10;
 export const STARTER_STATS: StoredStat[] = [
-  { key: 'health', value: 82, icon: 'heart', colorRole: 'health' },
-  { key: 'intellect', value: 76, icon: 'book', colorRole: 'mind' },
-  { key: 'emotion', value: 64, icon: 'moon', colorRole: 'fatigue' },
-  { key: 'social', value: 58, icon: 'people', colorRole: 'social' },
-  { key: 'will', value: 71, icon: 'shield-half', colorRole: 'will' },
-  { key: 'recovery', value: 69, icon: 'leaf', colorRole: 'recovery' },
-  { key: 'luck', value: 45, icon: 'sparkles', colorRole: 'luck' },
+  { key: 'health', value: START_STAT, icon: 'heart', colorRole: 'health' },
+  { key: 'intellect', value: START_STAT, icon: 'book', colorRole: 'mind' },
+  { key: 'emotion', value: START_STAT, icon: 'moon', colorRole: 'fatigue' },
+  { key: 'social', value: START_STAT, icon: 'people', colorRole: 'social' },
+  { key: 'will', value: START_STAT, icon: 'shield-half', colorRole: 'will' },
+  { key: 'recovery', value: START_STAT, icon: 'leaf', colorRole: 'recovery' },
+  { key: 'luck', value: START_STAT, icon: 'sparkles', colorRole: 'luck' },
 ];
 
-/**
- * 스타터 칭호 (최근순). '철벽의 수련자'는 엔진 칭호가 아니라 칸이 없다 — 대표 칭호 자리라 화면을 그대로 두려고
- * 옛 칭호(문장 그대로)로 둔다. 새 계정 시작점(Lv 1)을 바꾸는 2단계에서 정리한다.
- */
-export const STARTER_TITLE_KEYS: TitleKey[] = ['철벽의 수련자', 'rain-commute', 'friend'];
-
-const STARTER_INVENTORY: [LootSlot, number][] = [
-  ['cafe', 1],
-  ['rain', 2],
-  ['meeting', 4],
-  ['meal', 2],
-  ['workout', 3],
-  ['rest', 1],
-  ['friend', 7],
-  ['done', 2],
-];
-
+/** 월드 지역과 새 계정의 진행도 (처음엔 모두 0) */
 export const WORLD_AREA_DEFS = [
-  { key: 'iron-castle', name: '철의 성채', theme: 'castle', sortOrder: 1, progress: 100, locked: false },
-  { key: 'training-mountains', name: '단련의 산맥', theme: 'mountain', sortOrder: 2, progress: 68, locked: false },
-  { key: 'moonsleep-forest', name: '달잠의 숲', theme: 'forest', sortOrder: 3, progress: 32, locked: false },
+  { key: 'iron-castle', name: '철의 성채', theme: 'castle', sortOrder: 1, progress: 0, locked: false },
+  { key: 'training-mountains', name: '단련의 산맥', theme: 'mountain', sortOrder: 2, progress: 0, locked: false },
+  { key: 'moonsleep-forest', name: '달잠의 숲', theme: 'forest', sortOrder: 3, progress: 0, locked: false },
   { key: 'starlight-sea', name: '별빛 바다', theme: 'sea', sortOrder: 4, progress: 0, locked: true },
 ] as const;
 
@@ -191,33 +177,24 @@ export async function ensureCatalog(db: DB) {
 export async function createStarterData(db: DB, userId: string) {
   const now = new Date().toISOString();
 
+  // 레벨·경험치 곡선은 열 기본값 (Lv 1, 다음 레벨까지 300 XP — rewards.ts가 레벨마다 1.15배)
   await db.insert(profiles).values({
     userId,
     themeId: 'normal',
-    level: 12,
-    streakDays: 7,
-    xp: 1250,
-    nextLevelXp: 1800,
-    stardust: 1240,
-    memoryStones: 18,
+    level: 1,
+    streakDays: 0,
+    xp: 0,
+    nextLevelXp: 300,
+    stardust: 0,
+    memoryStones: 0,
     statsJson: statsToJson(STARTER_STATS),
     titlesJson: '[]',
-    titleKeysJson: JSON.stringify(STARTER_TITLE_KEYS),
+    titleKeysJson: '[]',
+    tutorialJson: NEW_ACCOUNT_TUTORIAL_JSON,
     settingsJson: '{}',
     createdAt: now,
     updatedAt: now,
   });
-
-  for (const [key, quantity] of STARTER_INVENTORY) {
-    await db.insert(userInventory).values({
-      id: crypto.randomUUID(),
-      userId,
-      itemId: key,
-      quantity,
-      firstAcquiredAt: now,
-      updatedAt: now,
-    });
-  }
 
   for (const area of WORLD_AREA_DEFS) {
     await db.insert(userWorldProgress).values({

@@ -1,56 +1,52 @@
 import type { HeroRecord } from '@/services/heroMood';
 import { AdventureResult, Stat, UserProfile, WorldArea } from '@/types';
 import { shiftIsoDate } from '@/utils/date';
-import { type LootSlot, NORMAL_THEME, themedLoot } from '../../packages/shared/src';
+import { EMPTY_TUTORIAL, type LootSlot, NORMAL_THEME, themedLoot } from '../../packages/shared/src';
 
 /** 오프라인 데모 전리품 — 칸으로 두고 노말 이름을 채운다 (화면은 그릴 때 지금 테마 이름으로 다시 찾는다) */
 const loot = (slot: LootSlot, quantity = 1) => themedLoot(slot, quantity, NORMAL_THEME);
 
-export const USER_STATS: Stat[] = [
-  { key: 'health', label: '체력', value: 82, icon: 'heart', colorRole: 'health' },
-  { key: 'intellect', label: '지성', value: 76, icon: 'book', colorRole: 'mind' },
-  { key: 'emotion', label: '감성', value: 64, icon: 'moon', colorRole: 'fatigue' },
-  { key: 'social', label: '사교', value: 58, icon: 'people', colorRole: 'social' },
-  { key: 'will', label: '의지', value: 71, icon: 'shield-half', colorRole: 'will' },
-  { key: 'recovery', label: '회복', value: 69, icon: 'leaf', colorRole: 'recovery' },
-  { key: 'luck', label: '행운', value: 45, icon: 'sparkles', colorRole: 'luck' },
+/** 새 계정의 처음 능력치 — 모두 같은 값 (서버 스타터 팩 server/src/game/starter.ts와 같게) */
+const START_STAT = 10;
+const USER_STATS: Stat[] = [
+  { key: 'health', label: '체력', value: START_STAT, icon: 'heart', colorRole: 'health' },
+  { key: 'intellect', label: '지성', value: START_STAT, icon: 'book', colorRole: 'mind' },
+  { key: 'emotion', label: '감성', value: START_STAT, icon: 'moon', colorRole: 'fatigue' },
+  { key: 'social', label: '사교', value: START_STAT, icon: 'people', colorRole: 'social' },
+  { key: 'will', label: '의지', value: START_STAT, icon: 'shield-half', colorRole: 'will' },
+  { key: 'recovery', label: '회복', value: START_STAT, icon: 'leaf', colorRole: 'recovery' },
+  { key: 'luck', label: '행운', value: START_STAT, icon: 'sparkles', colorRole: 'luck' },
 ];
 
-export const WORLD_AREAS: WorldArea[] = [
-  { id: 'iron-castle', name: '철의 성채', progress: 100, locked: false, theme: 'castle' },
-  { id: 'training-mountains', name: '단련의 산맥', progress: 68, locked: false, theme: 'mountain' },
-  { id: 'moonsleep-forest', name: '달잠의 숲', progress: 32, locked: false, theme: 'forest' },
+const WORLD_AREAS: WorldArea[] = [
+  { id: 'iron-castle', name: '철의 성채', progress: 0, locked: false, theme: 'castle' },
+  { id: 'training-mountains', name: '단련의 산맥', progress: 0, locked: false, theme: 'mountain' },
+  { id: 'moonsleep-forest', name: '달잠의 숲', progress: 0, locked: false, theme: 'forest' },
   { id: 'starlight-sea', name: '별빛 바다', progress: 0, locked: true, theme: 'sea' },
 ];
 
-
+/**
+ * 서버에 닿기 전(연결 중)과 오프라인 데모의 프로필 — 서버의 새 계정과 같은 Lv 1 시작점.
+ * 연결 중에 잠깐 보여도 새 계정 화면과 어긋나지 않게 한다.
+ */
 export const INITIAL_PROFILE: UserProfile = {
   id: 'user-1',
   name: '모험가',
   avatar: '🧑‍🎓',
-  level: 12,
+  level: 1,
   className: '탐험가',
-  streakDays: 7,
-  xp: 1250,
-  nextLevelXp: 1800,
-  stardust: 1240,
-  memoryStones: 18,
+  streakDays: 0,
+  xp: 0,
+  nextLevelXp: 300,
+  stardust: 0,
+  memoryStones: 0,
   stats: USER_STATS,
   themeId: 'normal',
-  // 스타터 전용 '철벽의 수련자'는 칸이 없는 옛 칭호로 둔다 (서버 스타터 팩과 같게)
-  titleKeys: ['철벽의 수련자', 'rain-commute', 'friend'],
-  titles: ['철벽의 수련자', '비를 뚫고 출근한 자', '모닥불의 동료'],
-  inventory: [
-    loot('cafe', 1),
-    loot('rain', 2),
-    loot('meeting', 4),
-    loot('meal', 2),
-    loot('workout', 3),
-    loot('rest', 1),
-    loot('friend', 7),
-    loot('done', 2),
-  ],
+  titleKeys: [],
+  titles: [],
+  inventory: [],
   worldAreas: WORLD_AREAS,
+  tutorial: EMPTY_TUTORIAL,
 };
 
 /** 오프라인 데모 일지 — 데모 기록(seedHeroRecords)과 entryId·날짜가 짝이 맞는 모험 */
