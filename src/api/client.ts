@@ -111,7 +111,7 @@ export interface GenerateResponse {
   inventoryDelta: { itemId: string; name: string; quantityAdded: number }[];
   privacyWarnings: PrivacyWarning[];
   /** 이야기를 실제로 쓴 프로바이더. 아직 채우는 중이면(adventure.pending에 story) null */
-  generatedBy: 'mock' | 'claude' | 'local' | 'openai' | null;
+  generatedBy: 'mock' | 'claude' | 'local' | 'openai' | 'library' | null;
   /** 능력치를 OpenAI·Jev가 정했는지, generatedBy 프로바이더 값으로 넘겼는지 (서버 진단용, 화면에는 쓰지 않음). 채우는 중이면 null */
   statsDecidedBy?: 'openai' | 'jev' | 'fallback' | null;
 }

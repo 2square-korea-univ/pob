@@ -22,6 +22,9 @@ export type AdventureThemeId = 'normal';
 /** 프롬프트에 넣는 최근 이야기 수. 많을수록 겹침을 잘 피하지만 입력 토큰이 는다 */
 export const RECENT_STORY_LIMIT = 4;
 
+/** 번역 묶음이 "최근에 받은 것"으로 보는 이야기 수. 같은 일을 매일 적어도 한참 동안 같은 번역이 다시 오지 않게 */
+export const RECENT_TITLE_LIMIT = 60;
+
 /** 같은 사용자의 최근 이야기 — 번역이 같은 무대·문장을 되풀이하지 않게 프롬프트에 넣는다 */
 export interface RecentStory {
   title: string;
@@ -44,6 +47,11 @@ export interface AdventureGenerationInput {
   theme?: AdventureThemeId;
   /** 최신 것이 앞. OpenAI 번역만 읽는다 */
   recentStories?: RecentStory[];
+  /**
+   * 같은 사용자가 최근에 받은 이야기 제목 (최신 것이 앞, RECENT_TITLE_LIMIT개까지).
+   * 번역 묶음이 최근에 준 변주를 다시 주지 않으려고 읽는다. 없으면 recentStories의 제목을 쓴다
+   */
+  recentTitles?: string[];
 }
 
 export const statKeySchema = z.enum([
@@ -99,7 +107,7 @@ export type AdventureGenerationOutput = z.infer<typeof adventureGenerationOutput
 /** 지어낸 전리품을 대신할 아이템을 고를 때 보는 원래 기록 */
 export type LootSourceRecord = Pick<AdventureGenerationInput, 'rawText' | 'moodTags' | 'activityTags'>;
 
-export type ProviderName = 'mock' | 'claude' | 'local' | 'openai';
+export type ProviderName = 'mock' | 'claude' | 'local' | 'openai' | 'library';
 
 export interface AdventureGeneration {
   output: AdventureGenerationOutput;

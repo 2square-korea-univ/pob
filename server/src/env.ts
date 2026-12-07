@@ -12,7 +12,7 @@ import { z } from 'zod';
 /** 빈 값(FOO=)은 설정하지 않은 것으로 본다 — .env에 빈 줄이 있어도 기본값이 살아 있게 */
 const blankAsUnset = (v: unknown) => (v === '' ? undefined : v);
 export const envSchema = z.object({
-  LLM_PROVIDER: z.enum(['mock', 'claude', 'local', 'openai']).default('mock'),
+  LLM_PROVIDER: z.enum(['mock', 'claude', 'local', 'openai', 'library']).default('mock'),
   ANTHROPIC_API_KEY: z.string().optional(),
   ANTHROPIC_MODEL: z.string().default('claude-opus-4-8'),
   // 로컬 OpenAI 호환 서버(mlx-lm/llama.cpp/LM Studio 등) — LLM_PROVIDER=local일 때만 사용.
@@ -26,6 +26,9 @@ export const envSchema = z.object({
   // 기본 모델은 2026-12-04 평가(scripts/experiments/openai-eval)로 골랐다. 바꾸면 평가를 다시 돌릴 것.
   OPENAI_TRANSLATION_MODEL: z.preprocess(blankAsUnset, z.string().default('gpt-6.2-sol')),
   OPENAI_STAT_MODEL: z.preprocess(blankAsUnset, z.string().default('gpt-6.1-terra')),
+  // 미리 만들어 둔 판타지 번역 묶음 폴더 (서버 작업 폴더 기준, 그 아래 <테마>/library.jsonl[.gz]).
+  // LLM_PROVIDER=openai에서 OpenAI가 안 될 때, LLM_PROVIDER=library면 처음부터 여기서 고르고, 없으면 mock.
+  TRANSLATION_LIBRARY_DIR: z.preprocess(blankAsUnset, z.string().default('./translations')),
   // 능력치 결정 경로. 비워 두면 OPENAI_API_KEY가 있을 때 openai, 없으면 keyword(프로바이더 statDeltas).
   STAT_DECIDER: z.preprocess(blankAsUnset, z.enum(['openai', 'jev', 'keyword']).optional()),
   // Jev 호출 경로. 기본 off(2026-12-04부터 꺼 둠). treg|openrouter로 켜면 STAT_DECIDER=jev의 결정기,
@@ -75,7 +78,7 @@ if (env.LLM_PROVIDER === 'claude' && !env.ANTHROPIC_API_KEY) {
 }
 
 if (env.LLM_PROVIDER === 'openai' && !env.OPENAI_API_KEY) {
-  console.warn('[env] LLM_PROVIDER=openai 이지만 OPENAI_API_KEY가 없어 mock 프로바이더로 동작합니다.');
+  console.warn('[env] LLM_PROVIDER=openai 이지만 OPENAI_API_KEY가 없어 번역 묶음(없으면 mock)으로 동작합니다.');
 }
 
 // 테스트(vitest)에서는 NODE_ENV가 'test'거나 미설정일 수 있다 — 아래 프로덕션 전용 검증은
