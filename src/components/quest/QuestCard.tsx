@@ -112,7 +112,7 @@ export function QuestCard({
               accessibilityState={{ disabled: locked || !swapAvailable }}
               accessibilityLabel={`${name}, 다른 걸로 바꾸기`}
               accessibilityHint={
-                locked ? '연결되면 바꿀 수 있어요' : swapAvailable ? '같은 결의 다른 것으로 바꿔요. 하루에 한 번' : '다른 걸로는 하루에 한 번이에요. 내일 또 바꿀 수 있어요'
+                locked ? '연결되면 바꿀 수 있어요' : swapAvailable ? '다른 것으로 바꿔요. 하루에 한 번' : '다른 걸로는 하루에 한 번이에요. 내일 또 바꿀 수 있어요'
               }
               disabled={locked || !swapAvailable}
               onPress={onSwap}

@@ -165,7 +165,9 @@ export function QuestsProvider({ children }: { children: React.ReactNode }) {
   const hide = useCallback((id: string) => act(() => api.hideQuest(id)), [act]);
 
   const value = useMemo<Quests>(() => {
-    const open = tutorial.completed && !!board && !board.locked;
+    // 서버에 닿지 못한 채 켜지면 앱은 기기 데모 프로필이라 튜토리얼이 처음 상태로 보인다.
+    // 그래도 이 계정이 서버에서 받아 둔 판(서버가 튜토리얼 뒤에만 준다)이면 보여 준다
+    const open = !!board && !board.locked && (tutorial.completed || shownStale);
     return {
       quests: open ? board.quests : [],
       ready: open,
