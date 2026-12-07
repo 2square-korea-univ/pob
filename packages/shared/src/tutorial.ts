@@ -1,3 +1,8 @@
+import { themedLoot } from './themes';
+import type { LootSlot } from './themes/slots';
+import type { ThemeText } from './themes/types';
+import type { LootItem } from './types';
+
 /**
  * 튜토리얼 "윤슬과 첫 하루" — 새 계정이 여섯 단계를 한 번씩 해 보면 옷장(테마 고르기)이 열린다.
  * 서버(profiles.tutorial_json, POST /me/tutorial)와 앱(오프라인에서 한 단계)이 같은 모양·같은 규칙을 쓴다.
@@ -102,4 +107,75 @@ export function parseTutorial(value: unknown): TutorialState {
   }
   const time = (v: unknown) => (typeof v === 'string' && v ? v : null);
   return settle(steps, time(raw.completedAt), time(raw.unlockSeenAt));
+}
+
+// ── 첫 기록 전리품 ─────────────────────────────────────────────
+
+/**
+ * 튜토리얼 첫 기록(아직 record를 끝내지 않은 사람의 한 줄)에는 전리품이 꼭 하나 떨어진다 — 다음 단계가 "줍기"라서.
+ * 활동이 맞지 않아 빈손이면 이 칸을 준다. 어느 테마에서도 "아무도 모르게 해낸 하루"의 물건이라 어떤 한 줄에도 맞고,
+ * 쉼(rest)처럼 그 사람이 하지 않았을 수도 있는 일을 말하지 않는다.
+ */
+export const FIRST_RECORD_LOOT_SLOT: LootSlot = 'done';
+
+/** 튜토리얼 첫 기록의 전리품 — 떨어진 게 있으면 그대로, 빈손이면 FIRST_RECORD_LOOT_SLOT 하나 */
+export function withFirstRecordLoot(loot: LootItem[], theme: ThemeText): LootItem[] {
+  return loot.length > 0 ? loot : [themedLoot(FIRST_RECORD_LOOT_SLOT, 1, theme)];
+}
+
+// ── 앱이 못 보낸 표시 (계정별) ──────────────────────────────────
+
+/**
+ * 앱이 아직 서버에 보내지 못한 표시 하나와, 그 표시를 한 계정(서버 사용자 id).
+ * 표시는 그 계정으로 로그인해 있을 때만 보낸다 — 로그아웃하거나 다른 계정으로 바꿔도 앞 계정이 한 일이 새 계정으로 가지 않는다.
+ * account가 null이면 계정이 생기기 전(처음부터 서버에 닿지 못함)에 한 것이고, 처음 닿는 계정이 받는다.
+ */
+export interface PendingTutorialMark {
+  account: string | null;
+  mark: TutorialMark;
+}
+
+function parseMark(value: unknown): TutorialMark | null {
+  const raw = value as { step?: unknown; unlockSeen?: unknown } | null;
+  if (raw?.unlockSeen === true) return { unlockSeen: true };
+  return isTutorialStep(raw?.step) ? { step: raw.step } : null;
+}
+
+const sameMark = (a: TutorialMark, b: TutorialMark) =>
+  'step' in a ? 'step' in b && a.step === b.step : 'unlockSeen' in b;
+
+/**
+ * 기기에 적어 둔 대기열을 읽는다. 계정을 적기 전 모양(표시만 있는 배열)은 계정을 모르는 표시(null)로 읽는다.
+ * 모르는 표시는 버린다.
+ */
+export function parsePendingTutorialMarks(value: unknown): PendingTutorialMark[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): PendingTutorialMark[] => {
+    const owned = item as { account?: unknown; mark?: unknown } | null;
+    if (owned && typeof owned === 'object' && 'mark' in owned) {
+      const mark = parseMark(owned.mark);
+      const account = typeof owned.account === 'string' && owned.account ? owned.account : null;
+      return mark ? [{ account, mark }] : [];
+    }
+    const mark = parseMark(item);
+    return mark ? [{ account: null, mark }] : [];
+  });
+}
+
+/** 대기열 끝에 표시를 더한다. 같은 계정의 같은 표시가 이미 있으면 그대로 둔다 */
+export function queueTutorialMark(
+  queue: readonly PendingTutorialMark[],
+  account: string | null,
+  mark: TutorialMark,
+): PendingTutorialMark[] {
+  if (queue.some((p) => p.account === account && sameMark(p.mark, mark))) return [...queue];
+  return [...queue, { account, mark }];
+}
+
+/** 이 계정으로 보낼(이 계정 화면에 보일) 표시 — 그 계정이 한 것과 계정이 생기기 전에 한 것. 다른 계정 것은 빼고 차례는 그대로 */
+export function pendingTutorialMarksFor(
+  queue: readonly PendingTutorialMark[],
+  account: string | null,
+): PendingTutorialMark[] {
+  return queue.filter((p) => p.account === null || p.account === account);
 }

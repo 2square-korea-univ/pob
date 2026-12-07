@@ -56,7 +56,8 @@ export default function TodayScreen() {
     if (busy) return false;
     setBusy(true);
     try {
-      const result = await generateAdventure(line, [], 0);
+      // 튜토리얼 첫 기록이면 전리품이 꼭 하나 떨어진다 (서버에 닿지 못해 이 기기에서 만들 때도)
+      const result = await generateAdventure(line, [], 0, { firstRecord: !tutorial.state.steps.record });
       tutorial.complete('record');
       router.push(`/adventure/${result.id}`);
       return true;
