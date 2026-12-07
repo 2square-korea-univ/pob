@@ -14,6 +14,7 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 import type { HeroMood } from '../../../packages/shared/src';
 import { HERO_MOOD_COPY } from '../../../packages/shared/src';
 import { fColors, fFonts, moodTheme, statColors } from '@/theme/f';
+import type { ThemeLook } from '@/theme/packs';
 import { useAppTheme } from '@/theme/ThemeContext';
 
 import {
@@ -35,6 +36,8 @@ export type HeroVariant = 'stage' | 'mini' | 'tile';
 interface Flick {
   from: HeroMood;
   to: HeroMood;
+  /** 옛 모습의 옷 (옷장에서 갈아입을 때는 옛 테마, 아니면 지금 테마) */
+  fromLook: ThemeLook;
   /** 만든 뒤 몇 ms에 새 모습으로 바뀌는지 */
   at: number;
   id: number;
@@ -61,7 +64,7 @@ export interface HeroProps {
   change?: { from: HeroMood; at?: number };
   /** 바뀌는 순간 한 번 */
   onChanged?: () => void;
-  /** mood가 바뀌면 깜박이며 바꾼다 (계획 칸 미리보기). 기본 true */
+  /** mood가 바뀌면 깜박이며 바꾼다 (계획 칸 미리보기). 기본 true. 테마(옷)가 바뀔 때는 늘 깜박인다 */
   flickOnChange?: boolean;
   /** 누르면 인사. stage·mini 기본 true, tile은 항상 false */
   interactive?: boolean;
@@ -134,11 +137,15 @@ export function Hero({
 
   // ── 모습 바뀜 ──
   // flick: 옛 모습(from)과 새 모습(to)이 통째로 깜박이다가, 만든 뒤 at(ms)에 새 모습으로 바뀐다.
+  // 옷장에서 갈아입으면(테마가 바뀌면) 같은 깜박임으로 옛 옷에서 새 옷으로 바뀐다.
   const [flick, setFlick] = useState<Flick | null>(() =>
-    change && moving ? { from: change.from, to: mood, at: change.at ?? 1500, id: 1 } : null,
+    change && moving ? { from: change.from, to: mood, fromLook: look, at: change.at ?? 1500, id: 1 } : null,
   );
   const [shown, setShown] = useState<HeroMood>(flick ? flick.from : mood);
   const [target, setTarget] = useState<HeroMood>(mood);
+  /** 지금 그려진 옷 — 깜박임 중에는 바뀌기 전까지 옛 옷 (무대 빛·배경도 이것을 따른다) */
+  const [shownLook, setShownLook] = useState<ThemeLook>(look);
+  const [targetLook, setTargetLook] = useState<ThemeLook>(look);
   const [fxHidden, setFxHidden] = useState(false);
   const [burst, setBurst] = useState(0);
   const [hop, setHop] = useState(0);
@@ -147,14 +154,17 @@ export function Hero({
     onChangedRef.current = onChanged;
   }, [onChanged]);
 
-  // mood prop이 바뀌면 (계획 칸 미리보기 등) — 렌더 중에 다음 상태를 정한다
-  if (mood !== target) {
+  // mood prop이나 테마가 바뀌면 (계획 칸 미리보기, 옷장) — 렌더 중에 다음 상태를 정한다
+  const lookChanged = look !== targetLook;
+  if (mood !== target || lookChanged) {
     setTarget(mood);
-    if (moving && flickOnChange && variant !== 'tile') {
-      setFlick({ from: shown, to: mood, at: FLICK_LEAD_MS, id: (flick?.id ?? 0) + 1 });
+    setTargetLook(look);
+    if (moving && variant !== 'tile' && (lookChanged || flickOnChange)) {
+      setFlick({ from: shown, to: mood, fromLook: shownLook, at: FLICK_LEAD_MS, id: (flick?.id ?? 0) + 1 });
     } else {
       setFlick(null);
       setShown(mood);
+      setShownLook(look);
     }
   }
 
@@ -167,6 +177,7 @@ export function Hero({
     later(flickAt, () => setFxHidden(true));
     later(flick.at, () => {
       setShown(flick.to);
+      setShownLook(look);
       setFxHidden(false);
       if (variant === 'stage') setBurst((n) => n + 1);
       onChangedRef.current?.();
@@ -174,6 +185,8 @@ export function Hero({
     later(flick.at + 260, () => setHop((n) => n + 1));
     later(Math.max(flickAt + FLICK_MS, flick.at + 300), () => setFlick((f) => (f?.id === flick.id ? null : f)));
     return () => ts.forEach(clearTimeout);
+    // look은 깜박임을 만들 때 targetLook으로 함께 정해진다 — look만 바뀌면 새 깜박임이 생긴다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flick, variant]);
 
   // 동작 줄이기: 연출 없이 바로 새 모습, 바뀜 알림만 한 번
@@ -231,20 +244,20 @@ export function Hero({
 
   const copy = HERO_MOOD_COPY[shown];
   const theme = moodTheme[shown];
-  // 윤슬 그림·말·무대 빛은 지금 테마 (기록 결과 화면에서도 — 윤슬은 "지금의 나")
-  const halo = look.halo?.[shown] ?? theme;
+  // 윤슬 그림·말·무대 빛·배경은 지금 테마 (기록 결과 화면에서도 — 윤슬은 "지금의 나")
+  const halo = shownLook.halo?.[shown] ?? theme;
 
   const art = flick ? (
     <>
       <Animated.View style={[StyleSheet.absoluteFill, fromStyle]}>
-        <HeroArt mood={flick.from} box={box} />
+        <HeroArt mood={flick.from} box={box} look={flick.fromLook} />
       </Animated.View>
       <Animated.View style={[StyleSheet.absoluteFill, toStyle]}>
-        <HeroArt mood={flick.to} box={box} />
+        <HeroArt mood={flick.to} box={box} look={look} />
       </Animated.View>
     </>
   ) : (
-    <HeroArt mood={shown} box={box} />
+    <HeroArt mood={shown} box={box} look={shownLook} />
   );
 
   const body = (
@@ -279,7 +292,7 @@ export function Hero({
             width: floorW,
             height: floorH,
             bottom: variant === 'mini' ? 2 : 4,
-            left: box / 2 - floorW / 2 + (look.heroFootX[shown] / 100) * box,
+            left: box / 2 - floorW / 2 + (shownLook.heroFootX[shown] / 100) * box,
           },
           floorStyle,
         ]}
@@ -326,14 +339,26 @@ export function Hero({
   }
 
   // ── 무대 ──
+  // 테마에 무대 배경 그림이 있으면 빛 대신 그것을 윤슬 상자 크기로, 빛과 같은 가운데에 둔다 (배경 안쪽이 불투명해서 빛을 덮는다)
   const haloSize = haloOuter.cols * metrics.haloCell;
   return (
     <View style={[styles.stage, { height: stageHeight }, style]}>
       <View style={[styles.center, styles.passThrough, { bottom: metrics.haloBottom }]}>
-        <View style={{ width: haloSize, height: haloSize }}>
-          <PixelSprite sprite={haloOuter} color={halo.haloB} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
-          <PixelSprite sprite={haloInner} color={halo.haloA} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
-        </View>
+        {shownLook.backdrop ? (
+          <View style={[styles.backdropBox, { width: haloSize, height: haloSize }]}>
+            <Image
+              source={shownLook.backdrop}
+              style={{ width: box, height: box }}
+              fadeDuration={0}
+              accessibilityIgnoresInvertColors
+            />
+          </View>
+        ) : (
+          <View style={{ width: haloSize, height: haloSize }}>
+            <PixelSprite sprite={haloOuter} color={halo.haloB} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
+            <PixelSprite sprite={haloInner} color={halo.haloA} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
+          </View>
+        )}
       </View>
       {burst > 0 && moving ? (
         <View style={[styles.spray, styles.passThrough, { top: stageHeight * 0.56 }]}>
@@ -348,8 +373,7 @@ export function Hero({
 }
 
 /** 640×640 투명 PNG. @2x는 원본(320pt 상자에서 1:1), @3x는 최근접 확대본(960). */
-function HeroArt({ mood, box }: { mood: HeroMood; box: number }) {
-  const { look } = useAppTheme();
+function HeroArt({ mood, box, look }: { mood: HeroMood; box: number; look: ThemeLook }) {
   return (
     <Image
       source={look.hero[mood]}
@@ -416,6 +440,10 @@ const styles = StyleSheet.create({
   },
   floor: {
     position: 'absolute',
+  },
+  backdropBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   passThrough: {
     pointerEvents: 'none',

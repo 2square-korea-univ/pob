@@ -666,7 +666,7 @@ export function AppStateProvider({
 
   const changeTheme = useCallback(
     async (themeId: ThemeId) => {
-      if (!profile.ownedThemeIds.includes(themeId)) return false;
+      // 가진 테마인지는 옷장(useWardrobeGate)과 서버가 본다 — 튜토리얼을 막 마친 때는 프로필의 권리 표가 아직 옛 값이다
       const previous = profile.themeId;
       pendingTheme.current = themeId;
       setProfile((prev) => ({ ...prev, themeId }));
@@ -680,7 +680,7 @@ export function AppStateProvider({
       if (sent === 'sent') void refreshCharacter(); // 직업·칭호 이름을 서버 값으로
       return true;
     },
-    [profile.ownedThemeIds, profile.themeId, mode, sendTheme, setProfile, showToast, refreshCharacter],
+    [profile.themeId, mode, sendTheme, setProfile, showToast, refreshCharacter],
   );
 
   /** 서버 인벤토리를 새로고침해 profile.inventory에 반영 — 오프라인이면 안전한 no-op */

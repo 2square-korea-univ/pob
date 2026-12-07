@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
@@ -11,6 +11,9 @@ import { StatsFold } from '@/components/today/StatsFold';
 import { TodayTop } from '@/components/today/TodayTop';
 import { FirstDayCard } from '@/components/tutorial/FirstDayCard';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
+import { useWardrobeGate } from '@/components/wardrobe/useWardrobeGate';
+import { WardrobeProp } from '@/components/wardrobe/WardrobeProp';
+import { WardrobeSheet } from '@/components/wardrobe/WardrobeSheet';
 import { formatDayLong } from '@/components/sheet/recordText';
 import { computeHeroMood, moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
@@ -50,6 +53,14 @@ export default function TodayScreen() {
     : tutorial.hint('result') && !sentEntryId
       ? { text: TUTORIAL_SAY.again, key: 2 }
       : null;
+  // 튜토리얼을 마치면 한 번(4.3절): 윤슬 옆에 옷장이 툭 놓이고 말을 건다. 누르면 옷장이 열린다
+  const wardrobe = useWardrobeGate();
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const unlock = wardrobe.showUnlock && !waiting && !sentEntryId;
+  const openWardrobe = () => {
+    setWardrobeOpen(true);
+    wardrobe.seeUnlock();
+  };
   const progress = profile.nextLevelXp > 0 ? profile.xp / profile.nextLevelXp : 0;
 
   const send = async (line: string): Promise<boolean> => {
@@ -99,7 +110,19 @@ export default function TodayScreen() {
             <View style={[styles.stage, { height: 412 }]} />
           ) : (
             // 모습 바뀜 연출은 기록 결과의 몫 — 결과를 닫고 돌아오면 깜박임 없이 글과 함께 새 모습이다
-            <Hero mood={mood.mood} stageHeight={412} flickOnChange={false} say={say} style={styles.stage} />
+            <View style={styles.stage}>
+              <Hero mood={mood.mood} stageHeight={412} flickOnChange={false} say={unlock ? UNLOCK_SAY : say} />
+              {unlock ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="옷장 열기. 새 옷이 왔어요"
+                  onPress={openWardrobe}
+                  style={({ pressed }) => [styles.wardrobe, pressed && styles.wardrobePressed]}
+                >
+                  <WardrobeProp dropDelay={300} />
+                </Pressable>
+              ) : null}
+            </View>
           )}
 
           <View style={[styles.mood, waiting && styles.hidden]} accessibilityElementsHidden={waiting}>
@@ -128,9 +151,12 @@ export default function TodayScreen() {
           />
         </View>
       </View>
+      <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} intro />
     </KeyboardAvoidingView>
   );
 }
+
+const UNLOCK_SAY = { text: '새 옷이 왔어! 입어 볼래?', key: 1 };
 
 /** 입력 줄 위 흐림: 종이색 → 투명 (시안 linear-gradient(transparent, paper 30%)) */
 const PAPER_CLEAR = `${fColors.paper}00`;
@@ -149,6 +175,15 @@ const styles = StyleSheet.create({
   },
   firstDay: {
     marginTop: fSpace.xs,
+  },
+  wardrobe: {
+    position: 'absolute',
+    right: fSpace.lg,
+    bottom: fSpace.lg,
+    padding: fSpace['2xs'],
+  },
+  wardrobePressed: {
+    transform: [{ translateY: 2 }],
   },
   hidden: {
     opacity: 0,

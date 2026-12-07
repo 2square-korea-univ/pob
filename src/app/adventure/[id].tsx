@@ -349,6 +349,8 @@ export default function AdventureResultScreen() {
                     title: adventure.title,
                     narrative: adventure.narrative,
                     titleBadge: badge,
+                    themeNote:
+                      recordTheme.id === appTheme.id ? undefined : `${recordTheme.text.name} 테마로 쓴 기록`,
                   }
             }
             run={scene.run}

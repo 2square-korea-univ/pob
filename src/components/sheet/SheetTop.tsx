@@ -2,22 +2,29 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { LineIcon } from '@/components/f/LineIcon';
+import { WardrobeProp } from '@/components/wardrobe/WardrobeProp';
 import { fColors, fFonts, fLayout, fRadius, fSpace, fType } from '@/theme/f';
 import { useTheme } from '@/theme/ThemeContext';
 
-/** 캐릭터 시트 맨 위 (시안 .sheet-top): 이름 + Lv·직업, 오른쪽에 대표 칭호 칩. */
+/** 캐릭터 시트 맨 위 (시안 .sheet-top): 이름 + Lv·직업, 오른쪽에 옷장 버튼과 대표 칭호 칩. */
 export function SheetTop({
   name,
   level,
   className,
   title,
   onTitlePress,
+  wardrobeLocked,
+  onWardrobe,
 }: {
   name: string;
   level: number;
   className: string;
   title?: string;
   onTitlePress: () => void;
+  /** 튜토리얼 전 — 옷장은 열리지만(미리보기) 잠금 표시를 단다 */
+  wardrobeLocked: boolean;
+  onWardrobe: () => void;
 }) {
   const { words } = useTheme().text;
   return (
@@ -29,6 +36,20 @@ export function SheetTop({
         </Text>
       </View>
       <View style={styles.right}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={wardrobeLocked ? '옷장, 튜토리얼을 마치면 열려요' : '옷장'}
+          accessibilityHint="테마를 미리 입어 보고 갈아입어요"
+          onPress={onWardrobe}
+          style={({ pressed }) => [styles.wardrobe, pressed && styles.pressed]}
+        >
+          <WardrobeProp cell={2} />
+          {wardrobeLocked ? (
+            <View style={styles.lock}>
+              <LineIcon name="lock" size={14} color={fColors.ink} />
+            </View>
+          ) : null}
+        </Pressable>
         {title ? (
           <Pressable
             accessibilityRole="button"
@@ -90,6 +111,21 @@ const styles = StyleSheet.create({
   pressed: {
     backgroundColor: fColors.track,
     transform: [{ translateY: 1 }],
+  },
+  wardrobe: {
+    width: fLayout.hit,
+    height: fLayout.hit,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: fRadius.chip,
+  },
+  lock: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    padding: 1,
+    borderRadius: fRadius.chip,
+    backgroundColor: fColors.paper,
   },
   titleText: {
     fontFamily: fFonts.bold,
