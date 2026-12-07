@@ -9,6 +9,7 @@ import {
   type ThemeId,
   type ThemeText,
   titleText,
+  TUTORIAL_STEPS,
 } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
@@ -211,6 +212,28 @@ describe('옷장 (PUT /me/theme)', () => {
     }
     expect(rewards[1]).toEqual(rewards[0]);
     expect(rewards[2]).toEqual(rewards[0]);
+  });
+
+  it('튜토리얼 여섯 단계를 끝내면(POST /me/tutorial) 상태창·하루강호를 고를 수 있다', async () => {
+    const res = await ctx.app.request('/auth/anonymous', { method: 'POST' });
+    const fresh = (await res.json()) as { token: string };
+    const as = (path: string, init: RequestInit) =>
+      ctx.app.request(path, {
+        ...init,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${fresh.token}` },
+      });
+    const wear = () => as('/me/theme', { method: 'PUT', body: JSON.stringify({ themeId: 'hunter' }) });
+
+    for (const step of TUTORIAL_STEPS.slice(0, -1)) {
+      await as('/me/tutorial', { method: 'POST', body: JSON.stringify({ step }) });
+    }
+    expect((await wear()).status).toBe(403); // 다섯 단계로는 아직
+    await as('/me/tutorial', { method: 'POST', body: JSON.stringify({ step: TUTORIAL_STEPS.at(-1) }) });
+    const worn = await wear();
+    expect(worn.status).toBe(200);
+    const profile = ((await worn.json()) as { profile: { themeId: string; ownedThemeIds: string[] } }).profile;
+    expect(profile.themeId).toBe('hunter');
+    expect(profile.ownedThemeIds).toEqual(['normal', 'hunter', 'murim']);
   });
 
   it('다른 계정의 권리 표는 내 옷장을 열지 않는다', async () => {
