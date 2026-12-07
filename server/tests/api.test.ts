@@ -80,13 +80,16 @@ describe('하루던전 API', () => {
     expect(body.token.length).toBeGreaterThan(0);
   });
 
-  it('익명 인증이 스타터 프로필을 만든다', async () => {
+  it('익명 인증이 Lv 1 새 프로필을 만든다 — 빈 가방, 모은 칭호 없음, 튜토리얼 처음부터', async () => {
     const res = await authed(tokenA, '/me');
     expect(res.status).toBe(200);
     const body = await json(res);
-    expect(body.profile.level).toBe(12);
+    expect(body.profile.level).toBe(1);
+    expect(body.profile.xp).toBe(0);
     expect(body.profile.stats).toHaveLength(7);
-    expect(body.profile.inventory.length).toBeGreaterThan(0);
+    expect(body.profile.inventory).toEqual([]);
+    expect(body.profile.titleKeys).toEqual([]);
+    expect(body.profile.tutorial).toEqual({ steps: {}, completedAt: null, unlockSeenAt: null });
   });
 
   it('스타터 팩 예시 기록에는 starter 태그가 붙어, 새 계정의 첫 모습은 푹 쉬는 중이다', async () => {

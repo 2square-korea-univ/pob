@@ -14,6 +14,7 @@ import {
   STARTER_RECORD_TAG,
   themedLoot,
   todayIso,
+  TUTORIAL_STEPS,
 } from '../../packages/shared/src/index.js';
 import { AnonymousAuthProvider, currentUserId, issueToken, requireUser } from './auth.js';
 import type { DB } from './db/index.js';
@@ -38,6 +39,7 @@ import {
 import { lootTagsFor, lootToJson, statDeltasToJson, statTagsFor } from './game/store.js';
 import { applyAdventureRewards } from './game/rewards.js';
 import { createStarterData } from './game/starter.js';
+import { recordTutorialMark } from './game/tutorial.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
 import { MockAdventureProvider } from './llm/mockProvider.js';
@@ -223,6 +225,19 @@ export function createApp({
     return c.json({ user, profile });
   });
 
+  // 튜토리얼 "윤슬과 첫 하루" — 앱이 판정한 단계(또는 옷장 연출을 봄)를 적는다. 여러 번 보내도 같다.
+  // 앱 판정을 그대로 믿는다: 속여서 얻는 건 무료 테마 고르기뿐이다 (docs/GAME_SYSTEM.md 16절)
+  app.post('/me/tutorial', async (c) => {
+    const parsed = await parseBody(
+      c,
+      z.union([z.object({ step: z.enum(TUTORIAL_STEPS) }), z.object({ unlockSeen: z.literal(true) })]),
+    );
+    if (!parsed.ok) return parsed.response;
+    const tutorial = recordTutorialMark(db, currentUserId(c), parsed.data);
+    if (!tutorial) return errorResponse(c, 404, 'not_found', '모험가를 찾을 수 없어요.');
+    return c.json({ tutorial });
+  });
+
   // ── 기록 (entries) — rawText는 소유자 전용 ──────────────────
 
   const attachmentSchema = z.object({
@@ -360,6 +375,12 @@ export function createApp({
     };
   }
 
+  /** 내 한 줄로 기록 결과가 생겼다 — 튜토리얼 첫 단계. 예시 기록으로 만든 결과는 세지 않는다 */
+  const markRecordStep = (userId: string, entryRow: typeof entries.$inferSelect) => {
+    const tags = JSON.parse(entryRow.activityTagsJson) as string[];
+    if (!tags.includes(STARTER_RECORD_TAG)) recordTutorialMark(db, userId, { step: 'record' });
+  };
+
   app.post('/adventures/generate', async (c) => {
     const parsed = await parseBody(c, generateSchema);
     if (!parsed.ok) return parsed.response;
@@ -466,6 +487,7 @@ export function createApp({
         createdAt: now,
         updatedAt: now,
       });
+      markRecordStep(userId, entryRow);
 
       const work: LateWork = {
         stats: finishPart(adventureId, 'stats', async () => {
@@ -540,6 +562,7 @@ export function createApp({
       createdAt: now,
       updatedAt: now,
     });
+    markRecordStep(userId, entryRow);
 
     // 보상은 저장/공유 시점에 적용 — 여기서는 예상치(projection)만 응답
     return c.json(

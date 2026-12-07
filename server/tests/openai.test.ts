@@ -675,8 +675,8 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
     expect(saved.adventure.pending).toBeUndefined();
     expect(saved.adventure.loot.map((l: any) => l.id)).toEqual(['study']);
     const owned = db.select().from(userInventory).all();
-    expect(owned.find((r) => r.itemId === 'study')?.quantity).toBe(1); // 스타터 가방에 없던 칸
-    expect(owned.find((r) => r.itemId === 'workout')?.quantity).toBe(3); // 스타터 그대로
+    expect(owned.find((r) => r.itemId === 'study')?.quantity).toBe(1);
+    expect(owned.find((r) => r.itemId === 'workout')).toBeUndefined(); // 키워드 엔진이 고른 칸은 들어가지 않는다
   });
 
   it('번역 중에 공유해도 광장 카드는 번역된 이야기로 만든다', async () => {
