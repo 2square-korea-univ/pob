@@ -3,15 +3,23 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
 import { extractActivities } from '../../../../packages/shared/src/index.js';
+import { conceptsOf, expandSlang, plainWordsOf, relatedConcepts } from './concepts.js';
 import type { LibraryEntry } from './types.js';
 
 /**
  * 번역 묶음에서 사용자 기록에 맞는 번역을 고른다.
  *
+ * 0. 중심 활동 (concepts.ts): 기록의 줄임말을 풀고("오운완" → 운동했다) 활동들을 찾아, 표 순서가 앞선 것을 중심 활동으로 본다 —
+ *    몸을 쓴 일이 '퇴근' 같은 배경보다, 그날의 일이 '뿌듯' 같은 기분보다 앞선다. 중심 활동이 있으면 그 활동(또는 그 넓은 활동)이
+ *    있는 씨앗만 고르고, 씨앗의 중심 활동도 기록에 있어야 한다. 그런 씨앗이 없으면 mock이다 — 달리기 기록에 '퇴근' 이야기를 주지 않게.
+ *    점수는 중심 활동 일치 → 기록의 활동을 얼마나 덮는지 → 기록에 없는 활동이 씨앗에 있으면 감점 → 낱말 담김 순이고,
+ *    길이 보정으로 기록 쪽에서 본 담김(기록 낱말 중 씨앗에 있는 비율)에 무게를 둔다 — 한 낱말짜리 씨앗이 긴 기록을 이기지 않게.
+ *    낱말 담김은 활동의 흔한 표현을 덧붙인 글로 잰다 ("5km 뛰었다"는 "러닝함"을 통째로 담는다).
+ *    활동을 하나도 못 찾은 기록은 아래 1의 낱말 맞추기만 쓴다.
  * 1. 가장 가까운 씨앗: 씨앗 원문이 사용자 기록에 얼마나 들어 있는지(담김)가 기준이다 — 씨앗의 낱말마다 사용자 기록에 있는지
  *    보고(두 글자씩 쪼갠 조각의 절반 이상, 한 글자 낱말은 낱말째) 낱말 길이로 무게를 단 비율. '오늘·그냥·너무' 같은 군말은 뺀다.
  *    씨앗을 만든 모델이 고른 핵심 낱말(군말 빼고)이 하나는 있어야 하고, 키워드 엔진 활동이 둘 다 잡혔는데 하나도 겹치지 않으면
- *    다른 일이라 보고 뺀다. 순서는 담김 → 두 글의 글자 겹침 → 활동 겹침.
+ *    다른 일이라 보고 뺀다. 기록이 길면(낱말 LONG_RECORD_WORDS개 이상) 기록 낱말의 LONG_MIN_IN_SEED는 씨앗에 있어야 한다.
  * 2. 그 씨앗의 변주 중 이 사용자가 최근에 받지 않은 것(제목으로 가린다). 다 받았으면 비슷하게 가까운 씨앗,
  *    그것도 없으면 가장 오래전에 받은 변주.
  *    짧은 기록("낮잠 잤다")은 씨앗보다 짧아서 담김이 낮다 — 기록이 통째로 씨앗 안에 있고 씨앗도 SHORT_MIN_CONTAINMENT만큼
@@ -47,6 +55,9 @@ export const FULL_CONTAINMENT = 0.8;
 export const SHORT_MIN_CONTAINMENT = 0.5;
 /** 가장 가까운 씨앗 점수의 이 비율 안이면 "비슷하게 가까운" 씨앗이다 */
 const NEAR_TIER = 0.9;
+/** 활동을 못 찾은 기록이 이만큼 길면 짧은 씨앗 하나로 고르지 않는다 */
+const LONG_RECORD_WORDS = 5;
+const LONG_MIN_IN_SEED = 0.2;
 
 /** 씨앗을 쪼갤 때 빼는 군말 — 어느 기록에나 들어가서 같은 일인지 가르지 못한다 */
 const FILLERS = new Set([
@@ -61,6 +72,8 @@ interface SeedGroup {
   /** 씨앗의 낱말 (군말 뺀 것) */
   words: string[];
   activities: Set<string>;
+  /** 씨앗의 활동 (중심성 순서) */
+  concepts: string[];
   numbers: Set<number>;
   grams: Set<string>;
   entries: LibraryEntry[];
@@ -166,6 +179,9 @@ const ENDING_VOWELS = new Set([0, 1, 4, 5, 6, 18, 20]);
 const FINAL_M = 16; // ㅁ — 놓침·먹음 같은 명사형
 const FINAL_SS = 20; // ㅆ — 했·었 같은 과거형
 
+/** 활용 글자 뒤에 오는 어미 첫 글자 ("먹어서", "그려도", "보내고") */
+const ENDING_FOLLOW = '다서고요니며도야라면는던기지게자';
+
 /** 활용처럼 보이지만 이음말인 것 — "그림"이 "그래도"·"그리고"에 있다고 보지 않게 */
 const CONNECTIVES = ['그래', '그러', '그런', '그렇', '그럼', '그리고'];
 
@@ -183,7 +199,10 @@ export function keywordIn(text: string, keyword: string): boolean {
   for (let i = text.indexOf(keyword[0]); i >= 0; i = text.indexOf(keyword[0], i + 1)) {
     const next = text[i + 1];
     if (CONNECTIVES.some((w) => text.startsWith(w, i))) continue;
-    if (initialOf(next) === initialOf(keyword[1]) && ENDING_VOWELS.has(vowelOf(next))) return true;
+    if (initialOf(next) !== initialOf(keyword[1]) || !ENDING_VOWELS.has(vowelOf(next))) continue;
+    // 활용이면 그 글자가 과거형(받침 ㅆ)이거나 낱말이 끝나거나 어미가 이어진다 — "심심"이 "점심시간"에 있다고 보지 않게
+    const after = text[i + 2];
+    if (finalOf(next) === FINAL_SS || finalOf(after) < 0 || ENDING_FOLLOW.includes(after)) return true;
   }
   return false;
 }
@@ -206,6 +225,7 @@ export class TranslationLibrary {
           keywords: entry.keywords,
           words: wordsOf(entry.seed),
           activities: new Set(entry.activities),
+          concepts: conceptsOf(entry.seed),
           numbers: numbersIn(entry.seed),
           grams: bigrams(entry.seed),
           entries: [],
@@ -227,27 +247,49 @@ export class TranslationLibrary {
 
   /** 맞는 씨앗이 없으면 null — 그때는 키워드 엔진(mock)으로 넘긴다 */
   pick(query: LibraryQuery, random: () => number = Math.random): LibraryPick | null {
-    const text = query.rawText;
-    const userGrams = bigrams(text);
-    const userNumbers = numbersIn(text);
-    const userActivities = new Set(extractActivities(text, query.tags ?? []).map((h) => h.id));
-    const userWords = wordsOf(text);
+    const userConcepts = conceptsOf(query.rawText);
+    const central = userConcepts[0];
+    // 줄임말 풀이와 활동의 흔한 표현을 덧붙인 글로 낱말을 맞춘다
+    const text = `${expandSlang(query.rawText)} ${plainWordsOf(userConcepts)}`.trim();
+    const userGrams = bigrams(query.rawText);
+    const userNumbers = numbersIn(query.rawText);
+    const userActivities = new Set(extractActivities(query.rawText, query.tags ?? []).map((h) => h.id));
+    const userWords = wordsOf(query.rawText);
     const recent = query.recentTitles ?? [];
+    const coveredByUser = (concept: string) => userConcepts.some((u) => relatedConcepts(u, concept));
 
     const candidates: { group: SeedGroup; score: number; full: boolean }[] = [];
     for (const group of this.groups) {
+      const contained = containment(text, group.words);
+      const inSeed = userWords.length ? containment(group.seed, userWords) : 0;
+      const numbersOk = [...group.numbers].every((n) => userNumbers.has(n));
+      const closeness = dice(userGrams, group.grams);
+
+      if (central) {
+        // 중심 활동이 같은 씨앗만, 그리고 씨앗이 기록에 없는 일 이야기가 아니게
+        if (!group.concepts.some((c) => relatedConcepts(central, c))) continue;
+        if (!coveredByUser(group.concepts[0])) continue;
+        const exact = group.concepts.includes(central) ? 1 : 0.7;
+        const covered = userConcepts.filter((u) => group.concepts.some((c) => relatedConcepts(u, c))).length / userConcepts.length;
+        const extras = group.concepts.filter((c) => !coveredByUser(c)).length;
+        const full = extras === 0 && numbersOk && contained >= FULL_CONTAINMENT;
+        const score =
+          exact + 0.5 * covered - 0.4 * extras + 0.6 * contained + 0.8 * inSeed + 0.3 * closeness + (numbersOk ? 0.1 : 0) + (full ? 0.2 : 0);
+        candidates.push({ group, score, full });
+        continue;
+      }
+
       const anchors = group.keywords.filter((k) => !FILLERS.has(k));
       if (anchors.length > 0 && !anchors.some((k) => keywordIn(text, k))) continue;
-      const contained = containment(text, group.words);
       // 짧은 기록: 사용자 기록이 통째로 씨앗 안에 있고, 씨앗도 절반 가까이 기록 안에 있으면 brief로 쓴다
-      const inSeed = userWords.length ? containment(group.seed, userWords) : 0;
       const shortFit = inSeed >= FULL_CONTAINMENT && contained >= SHORT_MIN_CONTAINMENT;
       if (contained < MIN_CONTAINMENT && !shortFit) continue;
+      // 긴 기록을 한 낱말짜리 씨앗이 가져가지 않게
+      if (userWords.length >= LONG_RECORD_WORDS && inSeed < LONG_MIN_IN_SEED) continue;
       const sharedActivities = [...group.activities].filter((a) => userActivities.has(a)).length;
       if (group.activities.size > 0 && userActivities.size > 0 && sharedActivities === 0) continue;
-      const numbersOk = [...group.numbers].every((n) => userNumbers.has(n));
       const score =
-        contained + 0.5 * inSeed + 0.5 * dice(userGrams, group.grams) + (sharedActivities > 0 ? 0.2 : 0) + (numbersOk ? 0.1 : 0);
+        contained + 0.5 * inSeed + 0.5 * closeness + (sharedActivities > 0 ? 0.2 : 0) + (numbersOk ? 0.1 : 0);
       candidates.push({ group, score, full: contained >= FULL_CONTAINMENT && numbersOk });
     }
     if (candidates.length === 0) return null;
