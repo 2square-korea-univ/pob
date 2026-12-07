@@ -6,12 +6,13 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, Vi
 
 import { FButton, FCard, GainChip } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
+import { QuestChips } from '@/components/quest/QuestChips';
 import { ACTS, ASK_COPY, DURATIONS, PlanIconName, TODAY_ACT_ORDER } from '@/data/planActs';
 import type { HeroMood } from '@/services/heroMood';
 import type { AdventureResult } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
-import { josa, PLAN_TITLE_MAX, type NewPlan, type Plan, type PlanActKey } from '../../../packages/shared/src';
+import { josa, PLAN_TITLE_MAX, type NewPlan, type Plan, type PlanActKey, type QuestTouch } from '../../../packages/shared/src';
 
 import { ActualBlock, clockDigits, clockLabel, durationLabel, Lane, PlanSlot, TimeBlock, TodayModel } from './model';
 import { HeroFace, IconTile, SecHead, toneInk, toneWash, Unfold, useGainLabel } from './parts';
@@ -104,7 +105,7 @@ export function AskCard({ plan, today, altOpen, busy, more, onAnswer, onChanged,
 /** 방금 답한 것 (시안 "기록했어요" 줄) */
 export type LastAnswer =
   | { kind: 'generated'; plan: Plan; line: string; adventure: AdventureResult }
-  | { kind: 'linked'; plan: Plan }
+  | { kind: 'linked'; plan: Plan; quests: readonly QuestTouch[] }
   | { kind: 'skipped'; plan: Plan }
   | { kind: 'queued'; plan: Plan; result: 'kept' | 'changed' };
 
@@ -144,6 +145,7 @@ export function DoneCard({ answer, onUndo }: { answer: LastAnswer; onUndo?: () =
             ) : null}
           </View>
         ) : null}
+        {answer.kind === 'linked' ? <QuestChips touches={answer.quests} /> : null}
       </View>
     </FCard>
   );
@@ -211,8 +213,14 @@ function Field({
 /** 1시간 칸 높이 (planner.css --hour) — 30분이 25로 그려진다 */
 const HOUR = 56;
 
+/** 판에 있는 퀘스트 (계획의 questId → 진행 중·오늘 달성). 퀘스트가 지나가면 빠져 표시도 조용히 빠진다 */
+export type QuestMarks = ReadonlyMap<string, 'active' | 'done'>;
+
 interface TimelineProps {
   model: TodayModel;
+  questMarks?: QuestMarks;
+  /** 퀘스트 표시의 읽어 주는 말 ("의뢰") */
+  questWord?: string;
   pressed: string | null;
   onPress: (slot: PlanSlot) => void;
   onAdd: () => void;
@@ -220,7 +228,7 @@ interface TimelineProps {
   adding: boolean;
 }
 
-export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding }: TimelineProps) {
+export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding, questMarks, questWord = '퀘스트' }: TimelineProps) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   const top = (min: number) => ((min - model.dayStart) * HOUR) / 60;
@@ -257,7 +265,15 @@ export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding }: T
             <View style={styles.hourCol} />
             <View style={styles.lane} accessibilityLabel="계획">
               {model.slots.map((slot) => (
-                <PlanBlock key={slot.id} slot={slot} box={box(slot)} on={pressed === slot.id} onPress={() => onPress(slot)} />
+                <PlanBlock
+                  key={slot.id}
+                  slot={slot}
+                  box={box(slot)}
+                  on={pressed === slot.id}
+                  onPress={() => onPress(slot)}
+                  quest={slot.plan.questId ? (questMarks?.get(slot.plan.questId) ?? null) : null}
+                  questWord={questWord}
+                />
               ))}
             </View>
             <View style={styles.lane} accessibilityLabel="실제로 한 일">
@@ -316,7 +332,21 @@ export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding }: T
   );
 }
 
-function PlanBlock({ slot, box, on, onPress }: { slot: PlanSlot; box: object; on: boolean; onPress: () => void }) {
+function PlanBlock({
+  slot,
+  box,
+  on,
+  onPress,
+  quest,
+  questWord,
+}: {
+  slot: PlanSlot;
+  box: object;
+  on: boolean;
+  onPress: () => void;
+  quest: 'active' | 'done' | null;
+  questWord: string;
+}) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
   const status =
@@ -329,7 +359,8 @@ function PlanBlock({ slot, box, on, onPress }: { slot: PlanSlot; box: object; on
           : slot.ask
             ? '아직 답하지 않았어요'
             : '';
-  const label = `계획 ${clockLabel(slot.start)} ${slot.label} ${durationLabel(slot.dur)}${status ? `, ${status}` : ''}${slot.unsent ? ', 연결되면 보내요' : ''}`;
+  const questNote = quest === 'active' ? `, ${questWord} 계획` : quest === 'done' ? `, ${questWord} 달성` : '';
+  const label = `계획 ${clockLabel(slot.start)} ${slot.label} ${durationLabel(slot.dur)}${questNote}${status ? `, ${status}` : ''}${slot.unsent ? ', 연결되면 보내요' : ''}`;
   return (
     <Pressable
       accessibilityRole="button"
@@ -354,8 +385,20 @@ function PlanBlock({ slot, box, on, onPress }: { slot: PlanSlot; box: object; on
       <Text numberOfLines={1} style={[styles.blkText, on ? styles.blkTextOn : styles.blkTextPlan]}>
         {slot.label}
       </Text>
+      {quest ? <QuestMark done={quest === 'done'} /> : null}
       {slot.unsent ? <LineIcon name="clock" size={12} color={fColors.muted} /> : null}
     </Pressable>
+  );
+}
+
+/** 계획 칸의 작은 퀘스트 표시 — 진행 중은 잉크 깃발, 오늘 달성은 강조색 체크 (오늘 얻은 것) */
+export function QuestMark({ done, size = 12 }: { done: boolean; size?: number }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
+  return (
+    <View style={[styles.questMark, { width: size + 6, height: size + 6, borderRadius: (size + 6) / 2 }, done && styles.questMarkDone]}>
+      <LineIcon name={done ? 'check' : 'flag'} size={size} color={done ? fColors.accentInk : fColors.ink} />
+    </View>
   );
 }
 
@@ -386,6 +429,46 @@ function nextHalfHour(nowMin: number, dur: number): number {
   return Math.min(Math.ceil((nowMin + 1) / 30) * 30, 24 * 60 - dur);
 }
 
+/**
+ * 시작(30분씩 앞뒤로)과 길이 고르기 — 계획 더하기와 퀘스트 "계획에 넣기"(오늘 남은 시간)가 같이 쓴다.
+ * minStart가 있으면 그보다 앞으로는 못 간다 (지난 시각에 넣지 않게).
+ */
+export function PlanTimeFields({
+  start,
+  dur,
+  minStart = 0,
+  onChange,
+}: {
+  start: number;
+  dur: number;
+  minStart?: number;
+  onChange: (next: { start: number; dur: number }) => void;
+}) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
+  const clamp = (s: number, d: number) => Math.max(minStart, Math.min(24 * 60 - d, s));
+  const move = (by: number) => onChange({ start: clamp(start + by, dur), dur });
+  const chooseDur = (d: number) => onChange({ start: clamp(start, d), dur: d });
+  return (
+    <>
+      <View style={styles.timeRow}>
+        <Text style={[styles.label, styles.timeLabel]}>시작</Text>
+        <Step label="30분 앞으로" glyph="−" onPress={() => move(-30)} />
+        <Text style={[fType.figure, styles.clock]} accessibilityLabel={`시작 ${clockLabel(start)}`}>
+          {clockDigits(start)}
+        </Text>
+        <Step label="30분 뒤로" glyph="+" onPress={() => move(30)} />
+      </View>
+      <Text style={styles.label}>얼마나</Text>
+      <View style={styles.pills}>
+        {DURATIONS.map((d) => (
+          <Pill key={d} label={durationLabel(d)} on={d === dur} onPress={() => chooseDur(d)} />
+        ))}
+      </View>
+    </>
+  );
+}
+
 export function AddPlanCard({
   today,
   nowMin,
@@ -398,23 +481,18 @@ export function AddPlanCard({
   onClose: () => void;
 }) {
   const styles = useFStyles(makeStyles);
-  const { fColors, fType } = useF();
+  const { fColors } = useF();
   const [act, setAct] = useState<PlanActKey>('run');
   const [title, setTitle] = useState(ACTS.run.name);
   const [edited, setEdited] = useState(false);
-  const [dur, setDur] = useState<number>(30);
-  const [start, setStart] = useState(() => nextHalfHour(nowMin, 30));
+  const [time, setTime] = useState(() => ({ start: nextHalfHour(nowMin, 30), dur: 30 }));
+  const { start, dur } = time;
   const name = title.trim();
   const fits = start + dur <= 24 * 60;
 
   const chooseAct = (key: PlanActKey) => {
     setAct(key);
     if (!edited) setTitle(ACTS[key].name);
-  };
-  const move = (by: number) => setStart((s) => Math.max(0, Math.min(24 * 60 - dur, s + by)));
-  const chooseDur = (d: number) => {
-    setDur(d);
-    setStart((s) => Math.min(s, 24 * 60 - d));
   };
 
   return (
@@ -445,20 +523,7 @@ export function AddPlanCard({
           maxLength={PLAN_TITLE_MAX}
           accessibilityLabel="계획 이름"
         />
-        <View style={styles.timeRow}>
-          <Text style={[styles.label, styles.timeLabel]}>시작</Text>
-          <Step label="30분 앞으로" glyph="−" onPress={() => move(-30)} />
-          <Text style={[fType.figure, styles.clock]} accessibilityLabel={`시작 ${clockLabel(start)}`}>
-            {clockDigits(start)}
-          </Text>
-          <Step label="30분 뒤로" glyph="+" onPress={() => move(30)} />
-        </View>
-        <Text style={styles.label}>얼마나</Text>
-        <View style={styles.pills}>
-          {DURATIONS.map((d) => (
-            <Pill key={d} label={durationLabel(d)} on={d === dur} onPress={() => chooseDur(d)} />
-          ))}
-        </View>
+        <PlanTimeFields start={start} dur={dur} onChange={setTime} />
         <View style={styles.addRow}>
           <FButton size="md" tone="line" label="닫기" onPress={onClose} style={styles.flex} />
           <FButton
@@ -560,6 +625,14 @@ const BLOCK_RADIUS = 9;
 const FIELD_H = 44;
 
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
+  questMark: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: fColors.track,
+  },
+  questMarkDone: {
+    backgroundColor: fColors.accent,
+  },
   flex: {
     flex: 1,
     minWidth: 0,

@@ -7,16 +7,18 @@ import { Page } from '@/components/common/Page';
 import { clockDigits, makeBase, makeToday, makeWeek, minuteNow, monthDay, planRange, TURN_SAY, WEEKDAY_FULL, WeekTip, type PlanSlot } from '@/components/plan/model';
 import { SAY_MS, ScopeSwitch } from '@/components/plan/parts';
 import { PlanHero } from '@/components/plan/PlanHero';
-import { AddPlanCard, AskCard, DoneCard, LastAnswer, PlanStateCard, RetroCard, Timeline } from '@/components/plan/TodayPlan';
+import { AddPlanCard, AskCard, DoneCard, LastAnswer, PlanStateCard, QuestMarks, RetroCard, Timeline } from '@/components/plan/TodayPlan';
 import { ActPicker, WeekCard } from '@/components/plan/WeekPlan';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { ACTS, ASK_COPY, PlanScope, WEEK_COPY } from '@/data/planActs';
 import { computeHeroMood } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { usePlans } from '@/state/Plans';
+import { useQuests } from '@/state/Quests';
 import { useTutorial } from '@/state/Tutorial';
 import { fSpace } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';
+import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
 import { PLAN_PART_TIMES, planRecordLine, type NewPlan, type PlanActKey } from '../../../packages/shared/src';
 
@@ -44,6 +46,8 @@ export default function PlanScreen() {
   const { heroRecords, heroMood, showToast } = useAppState();
   const tutorial = useTutorial();
   const plans = usePlans();
+  const quests = useQuests();
+  const questWord = useAppTheme().text.quests.word;
 
   const [scope, setScope] = useState<PlanScope>(params.scope === 'week' ? 'week' : 'today');
   /** 오늘: 눌러서 미리 보는 계획 칸 */
@@ -68,10 +72,17 @@ export default function PlanScreen() {
 
   const range = useMemo(() => planRange(today), [today]);
   const { load } = plans;
+  const refreshQuests = quests.refresh;
   useFocusEffect(
     useCallback(() => {
       void load(range.from, range.to);
-    }, [load, range.from, range.to]),
+      void refreshQuests();
+    }, [load, range.from, range.to, refreshQuests]),
+  );
+  // 계획에 걸린 퀘스트 표시 — 판에 있는 것만. 바뀌거나 숨기거나 기간이 지난 퀘스트는 판에서 빠져 표시도 조용히 빠진다
+  const questMarks = useMemo<QuestMarks>(
+    () => new Map(quests.quests.map((q) => [q.id, q.status === 'completed' ? 'done' : 'active'] as const)),
+    [quests.quests],
   );
 
   // 지금 모습은 오늘 탭과 같은 heroMood. 개발용 ?date=로 날짜를 바꾸면 그날 기준으로 다시 계산한다
@@ -142,8 +153,9 @@ export default function PlanScreen() {
         router.push(`/adventure/${outcome.adventure.id}`);
         return;
       case 'linked':
-        setLast({ kind: 'linked', plan });
+        setLast({ kind: 'linked', plan, quests: outcome.quests });
         speak(ASK_COPY.linkedSay);
+        if (outcome.quests.length) void refreshQuests();
         return;
       case 'skipped':
         setLast({ kind: 'skipped', plan });
@@ -193,7 +205,11 @@ export default function PlanScreen() {
   const pick = (d: number, act: PlanActKey) => {
     const next = makeWeek(base, { [d]: act }).forecast.mood;
     const target = week.days[d];
-    if (target.plan && target.plan.status === 'planned') plans.update(target.plan.id, { act, title: ACTS[act].name });
+    if (target.plan && target.plan.status === 'planned') {
+      // 퀘스트로 넣은 저녁을 다른 활동으로 바꾸면 그 퀘스트와는 떨어진다 (다른 일을 하기로 했으니)
+      const unlink = target.plan.questId && act !== target.plan.act ? { questId: null } : {};
+      plans.update(target.plan.id, { act, title: ACTS[act].name, ...unlink });
+    }
     else plans.add({ date: target.date, ...PLAN_PART_TIMES.evening, part: 'evening', act, title: ACTS[act].name });
     setDayPick(d);
     setPop((p) => ({ day: d, n: (p?.n ?? 0) + 1 }));
@@ -263,7 +279,7 @@ export default function PlanScreen() {
             <PlanStateCard state="loading" onRetry={retry} />
           ) : isWeek ? (
             <>
-              <WeekCard model={week} day={selectedDay} pop={pop} onChoose={setDayPick} onTip={tip} />
+              <WeekCard model={week} day={selectedDay} pop={pop} onChoose={setDayPick} onTip={tip} questMarks={questMarks} />
               {selectedDay !== null ? (
                 <ActPicker
                   day={selectedDay}
@@ -302,6 +318,8 @@ export default function PlanScreen() {
                 onAdd={() => setAdding(true)}
                 onRemove={removePlan}
                 adding={adding}
+                questMarks={questMarks}
+                questWord={questWord}
               />
               <RetroCard
                 title="오늘 돌아보기"

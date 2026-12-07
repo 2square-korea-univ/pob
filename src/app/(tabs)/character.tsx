@@ -9,6 +9,7 @@ import { LootShelf } from '@/components/bag/LootShelf';
 import { Ornament } from '@/components/common/Ornament';
 import { Page } from '@/components/common/Page';
 import { Hero, MoodTag, SceneStatusBar, useHeroScene } from '@/components/hero';
+import { planRange } from '@/components/plan/model';
 import { QuestNowCard } from '@/components/quest/QuestNowCard';
 import { QuestSheet } from '@/components/quest/QuestSheet';
 import { LevelCard } from '@/components/sheet/LevelCard';
@@ -24,6 +25,7 @@ import { WardrobeSheet } from '@/components/wardrobe/WardrobeSheet';
 import { SKILLS } from '@/data/fMock';
 import { moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
+import { usePlans } from '@/state/Plans';
 import { useQuests } from '@/state/Quests';
 import { useTutorial } from '@/state/Tutorial';
 import { FirstDayLine } from '@/components/tutorial/FirstDayCard';
@@ -76,14 +78,19 @@ export default function CharacterScreen() {
   const wardrobe = useWardrobeGate();
   const quests = useQuests();
   const refreshQuests = quests.refresh;
-  const [questsOpen, setQuestsOpen] = useState(false);
+  /** 퀘스트 시트 — planFor면 그 퀘스트의 언제 할지 고르기로 연다 */
+  const [questSheet, setQuestSheet] = useState<{ planFor: string | null } | null>(null);
+  const { load: loadPlans } = usePlans();
 
   useFocusEffect(
     useCallback(() => {
       void refreshCharacter();
       void refreshInventory();
       void refreshQuests();
-    }, [refreshCharacter, refreshInventory, refreshQuests]),
+      // 지금 퀘스트 카드가 "계획에 있어요"를 알게
+      const range = planRange(todayIso());
+      void loadPlans(range.from, range.to);
+    }, [refreshCharacter, refreshInventory, refreshQuests, loadPlans]),
   );
 
   const today = todayIso();
@@ -171,7 +178,12 @@ export default function CharacterScreen() {
         />
 
         {quests.ready && quests.quests.length > 0 ? (
-          <QuestNowCard quests={quests.quests} onOpen={() => setQuestsOpen(true)} />
+          <QuestNowCard
+            quests={quests.quests}
+            locked={quests.stale}
+            onOpen={() => setQuestSheet({ planFor: null })}
+            onPlan={(id) => setQuestSheet({ planFor: id })}
+          />
         ) : null}
 
         <WhyCard mood={mood} steps={trail} onMore={() => setRulesOpen(true)} />
@@ -202,7 +214,7 @@ export default function CharacterScreen() {
 
       <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
       <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
-      <QuestSheet visible={questsOpen} onClose={() => setQuestsOpen(false)} />
+      <QuestSheet visible={!!questSheet} planFor={questSheet?.planFor ?? null} onClose={() => setQuestSheet(null)} />
       <BagSheet
         visible={bagOpen}
         onClose={() => {

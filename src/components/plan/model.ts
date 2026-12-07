@@ -492,6 +492,7 @@ export function makeToday(base: Base): TodayModel {
           part: skipped.part,
           act: skipped.act,
           title: skipped.title,
+          questId: skipped.questId, // 퀘스트로 넣은 계획이면 내일 것도 그 퀘스트 계획 (판에 없으면 표시만 빠진다)
         };
         return {
           plan: skipped,

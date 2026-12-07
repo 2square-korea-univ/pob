@@ -13,6 +13,7 @@ import {
   hasRecoveryDrop,
   isLootSlot,
   isThemeReady,
+  questIdsOfTags,
   questSignalsOf,
   STARTER_RECORD_TAG,
   THEME_ACCESS,
@@ -468,7 +469,9 @@ export function createApp({
     if (tags.includes(STARTER_RECORD_TAG)) return [];
     try {
       const signals = questSignalsOf({ rawText: entryRow.rawText, tags, statDeltas });
-      return progressQuests(db, userId, { adventureId, date: entryRow.date, signals }, today());
+      // 퀘스트를 넣은 계획을 그대로 했다고 답한 기록이면 그 퀘스트는 맞는 기록이다
+      const planned = questIdsOfTags(tags);
+      return progressQuests(db, userId, { adventureId, date: entryRow.date, signals, planned }, today());
     } catch (error) {
       console.error(`[quests] 세기 실패: ${error instanceof Error ? error.message : String(error)}`);
       return [];
@@ -874,7 +877,7 @@ export function createApp({
   });
 
   // ── 계획 (계획 탭) — 묻기 답은 위 보통 기록 흐름을 그대로 탄다 ──
-  registerPlanRoutes(app, { db, insertEntry, generateForEntry, saveAdventureOnce });
+  registerPlanRoutes(app, { db, insertEntry, generateForEntry, saveAdventureOnce, today });
 
   // ── 피드 — sanitize된 콘텐츠만, rawText 절대 노출 금지 ───────
 

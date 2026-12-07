@@ -16,6 +16,7 @@ import {
   isTutorialComplete,
   parseTutorial,
   QUEST_BONUS,
+  questBonusOf,
   QUEST_KINDS,
   QUEST_RULES,
   QUEST_SLOT_DEFS,
@@ -27,6 +28,7 @@ import {
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, profiles, quests } from '../db/schema.js';
+import { applyQuestBonusInTx } from './rewards.js';
 import { storedThemeId } from './serialize.js';
 import { questTouchesFromJson } from './store.js';
 
@@ -62,8 +64,10 @@ export interface PickInput {
   occupied: readonly { slot: QuestSlot; kind: QuestKind }[];
   /** 몇 자리 채울지 */
   open: number;
-  /** 다시 주지 않는 칸 (최근에 숨김·바꿈·기간 지남) */
+  /** 사용자가 물린 칸 (최근에 숨김·바꿈) — 다른 후보가 하나도 없을 때만 다시 준다 */
   cooling: ReadonlySet<QuestSlot>;
+  /** 쉬는 칸 (최근에 달성·기간 지남) — 결을 섞을 다른 길이 없으면 다시 줄 수 있다 */
+  rested?: ReadonlySet<QuestSlot>;
   /** 같은 날 같은 사람에게 같은 판이 나오게 (사용자 id + 날짜) */
   seed: string;
   /** 다른 걸로: 이 결을 먼저 */
@@ -79,13 +83,8 @@ export interface QuestPick {
 const PLAN_STEADY: readonly QuestKind[] = ['continue', 'care', 'widen'];
 const PLAN_FEW: readonly QuestKind[] = ['easy', 'care', 'easy'];
 
-/** 그 결에 맞는 후보가 없을 때 차례로 볼 결 */
-const FALLBACK: Readonly<Record<QuestKind, readonly QuestKind[]>> = {
-  continue: ['continue', 'care', 'easy'],
-  widen: ['widen', 'care', 'easy'],
-  care: ['care', 'easy'],
-  easy: ['easy', 'care'],
-};
+/** 계획 밖의 결을 볼 차례 (점수가 같을 때) */
+const FILL_ORDER: readonly QuestKind[] = ['continue', 'widen', 'care', 'easy'];
 
 function hash(text: string): number {
   let h = 2166136261;
@@ -173,10 +172,64 @@ function candidates(kind: QuestKind, input: PickInput): QuestPick[] {
   }
 }
 
+interface Candidate extends QuestPick {
+  kind: QuestKind;
+  /** 그 결 후보 안의 차례 (작을수록 좋다 — 바탕이 짙은 것, seed 차례, 업무가 몰렸으면 푹 쉬기 먼저) */
+  rank: number;
+  /** 사용자가 물린 칸 */
+  cooled: boolean;
+  /** 쉬는 칸 */
+  resting: boolean;
+}
+
+/** 판 고르기의 점수 — 앞의 것부터 견준다 (클수록 좋다) */
+function scoreOf(picks: readonly Candidate[], boardKinds: readonly QuestKind[], wanted: readonly QuestKind[]): number[] {
+  const kinds = [...boardKinds, ...picks.map((p) => p.kind)];
+  const left = [...wanted];
+  let planned = 0;
+  for (const p of picks) {
+    const at = left.indexOf(p.kind);
+    if (at >= 0) {
+      left.splice(at, 1);
+      planned += 1;
+    }
+  }
+  return [
+    -picks.filter((p) => p.cooled).length,
+    new Set(kinds).size,
+    -picks.filter((p) => p.resting).length,
+    planned,
+    -picks.reduce((sum, p) => sum + p.rank, 0),
+  ];
+}
+
+function better(a: readonly number[], b: readonly number[]): boolean {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return false;
+}
+
+/** items에서 n개 고르는 모든 묶음 (판은 세 칸이라 작다) */
+function* combinations<T>(items: readonly T[], n: number, from = 0): Generator<T[]> {
+  if (n === 0) {
+    yield [];
+    return;
+  }
+  for (let i = from; i <= items.length - n; i++) {
+    for (const rest of combinations(items, n - 1, i + 1)) yield [items[i], ...rest];
+  }
+}
+
 /**
- * 빈 자리를 채울 퀘스트를 고른다. 판에 이미 있는 결을 빼고 계획(기록이 많으면 이어 가기·돌보기·넓히기,
- * 적으면 첫걸음·돌보기·첫걸음)의 남은 결부터, 후보가 없으면 FALLBACK 차례로.
- * 최근에 숨기거나 바꾼 칸은 다른 후보가 없을 때만 다시 준다.
+ * 빈 자리를 채울 퀘스트를 고른다. 판의 결(이어 가기·돌보기·넓히기·첫걸음)은 되도록 겹치지 않게 —
+ * 빈 자리 수만큼 후보를 고르는 모든 묶음을 견주어 가장 좋은 것을 준다 (후보는 스무 개 안팎이라 다 본다). 견주는 차례:
+ *  1. 빈 자리를 다 채운다
+ *  2. 물린 칸(최근 숨김·바꿈)은 쓰지 않는다 — 다른 후보로 못 채울 때만
+ *  3. 판의 결이 많이 다르다
+ *  4. 쉬는 칸(최근 달성·기간 지남)은 적게 — 결을 섞으려면 다시 줄 수 있다
+ *  5. 계획한 결(기록이 많으면 이어 가기·돌보기·넓히기, 적으면 첫걸음·돌보기·첫걸음, 다른 걸로면 그 결 먼저)에 가깝다
+ *  6. 결마다 좋은 후보 (바탕이 짙은 것, 업무가 몰렸으면 푹 쉬기)
+ * 그래서 결이 겹치는 것은 판에 없는 결의 후보가 없거나 물린 칸뿐일 때다 — 기록이 적어 이어 가기·넓히기의 바탕이
+ * 없거나, 사용자가 그 결을 물렸을 때. 같은 기록 하나로 둘이 함께 끝나는 짝(sameNeeds)은 한 판에 두지 않는다.
  */
 export function pickQuests(input: PickInput): QuestPick[] {
   const few = daysWith(input.history, input.today, QUEST_RULES.fewWindowDays) < QUEST_RULES.fewBelowDays;
@@ -186,29 +239,38 @@ export function pickQuests(input: PickInput): QuestPick[] {
     if (at >= 0) plan.splice(at, 1);
   }
   const wanted = input.kind ? [input.kind, ...plan.filter((k) => k !== input.kind)] : plan;
-  while (wanted.length < input.open) wanted.push('care', 'easy');
+  const rested = input.rested ?? new Set<QuestSlot>();
+  const board = input.occupied.map((q) => q.slot);
 
-  const board: QuestSlot[] = input.occupied.map((q) => q.slot);
-  const picks: QuestPick[] = [];
-  const fits = (slot: QuestSlot, ignoreCooling: boolean) =>
-    !board.includes(slot) && !board.some((b) => sameNeeds(b, slot)) && (ignoreCooling || !input.cooling.has(slot));
-
-  for (const kind of wanted) {
-    if (picks.length >= input.open) break;
-    let chosen: QuestPick | undefined;
-    for (const ignoreCooling of [false, true]) {
-      for (const k of FALLBACK[kind]) {
-        chosen = candidates(k, input).find((c) => fits(c.slot, ignoreCooling));
-        if (chosen) break;
-      }
-      if (chosen) break;
-    }
-    if (!chosen) continue;
-    picks.push(chosen);
-    board.push(chosen.slot);
+  const pool: Candidate[] = [];
+  for (const kind of [...new Set<QuestKind>([...wanted, ...FILL_ORDER])]) {
+    candidates(kind, input).forEach((c, rank) => {
+      if (pool.some((p) => p.slot === c.slot)) return; // 바탕이 둘인 칸은 짙은 쪽 하나만
+      if (board.includes(c.slot) || board.some((b) => sameNeeds(b, c.slot))) return;
+      pool.push({ ...c, kind, rank, cooled: input.cooling.has(c.slot), resting: rested.has(c.slot) });
+    });
   }
-  return picks;
+  const boardKinds = input.occupied.map((q) => q.kind);
+  for (let n = Math.min(input.open, pool.length); n > 0; n--) {
+    let best: { picks: Candidate[]; score: number[] } | null = null;
+    for (const picks of combinations(pool, n)) {
+      if (picks.some((a, i) => picks.some((b, j) => i < j && sameNeeds(a.slot, b.slot)))) continue;
+      const score = scoreOf(picks, boardKinds, wanted);
+      if (!best || better(score, best.score)) best = { picks, score };
+    }
+    if (best) {
+      // 계획한 결 차례로 늘어놓는다 (판의 차례는 판이 다시 정한다)
+      const order = [...wanted, ...FILL_ORDER];
+      return [...best.picks]
+        .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.rank - b.rank)
+        .map(({ slot, basis }) => ({ slot, basis }));
+    }
+  }
+  return [];
 }
+
+/** 시험용: 결 하나의 후보 (판 고르기 점수의 1~6 차례를 시험에서 다시 셀 때) */
+export const kindCandidates = (kind: QuestKind, input: PickInput): QuestPick[] => candidates(kind, input);
 
 // ── 판 (DB) ──────────────────────────────────────────────────
 
@@ -354,14 +416,17 @@ function fillBoard(tx: Tx, userId: string, today: string, now: string, pickFor?:
   const open = QUEST_RULES.boardSize - occupied.length;
   if (open > 0) {
     const coolFrom = (days: number) => shiftIsoDate(today, -(days - 1));
-    const cooling = new Set(
-      rows
-        .filter((r) =>
-          r.status === 'completed'
-            ? (r.closedOn ?? '') >= coolFrom(QUEST_RULES.completedCooldownDays)
-            : r.status !== 'active' && (r.closedOn ?? '') >= coolFrom(QUEST_RULES.cooldownDays),
-        )
-        .flatMap((r) => (isQuestSlot(r.slot) ? [r.slot] : [])),
+    const slotsWhere = (keep: (r: QuestRow) => boolean) =>
+      new Set(rows.filter(keep).flatMap((r) => (isQuestSlot(r.slot) ? [r.slot] : [])));
+    // 사용자가 물린 칸 (숨김·바꿈)
+    const cooling = slotsWhere(
+      (r) => (r.status === 'hidden' || r.status === 'swapped') && (r.closedOn ?? '') >= coolFrom(QUEST_RULES.cooldownDays),
+    );
+    // 쉬는 칸 (달성은 이틀, 기간 지남은 14일)
+    const rested = slotsWhere((r) =>
+      r.status === 'completed'
+        ? (r.closedOn ?? '') >= coolFrom(QUEST_RULES.completedCooldownDays)
+        : r.status === 'expired' && (r.closedOn ?? '') >= coolFrom(QUEST_RULES.cooldownDays),
     );
     const picks = pickQuests({
       today,
@@ -369,6 +434,7 @@ function fillBoard(tx: Tx, userId: string, today: string, now: string, pickFor?:
       occupied: occupied.map((r) => ({ slot: r.slot as QuestSlot, kind: r.kind as QuestKind })),
       open,
       cooling,
+      rested,
       seed: `${userId}:${today}`,
       kind: pickFor?.kind,
     });
@@ -450,6 +516,10 @@ export interface QuestRecord {
   /** 기록한 날 (yyyy-mm-dd) — 하루에 한 번까지 센다 */
   date: string;
   signals: readonly QuestSignal[];
+  /** 계획대로 했다고 답한 퀘스트 (기록 꼬리표 quest:<id>) — 신호와 상관없이 맞는 기록으로 센다 */
+  planned?: readonly string[];
+  /** 이 퀘스트만 센다 (계획 답을 이미 있는 기록에 이을 때) */
+  only?: string;
 }
 
 
@@ -459,48 +529,85 @@ export interface QuestRecord {
  * 기간이 지난 퀘스트는 세지 않는다 (다음 판 채우기가 정리한다).
  */
 export function progressQuests(db: DB, userId: string, record: QuestRecord, today: string, now = new Date().toISOString()) {
-  return db.transaction((tx): QuestTouch[] => {
+  return db.transaction((tx) => progressInTx(tx, userId, record, today, now));
+}
+
+function progressInTx(tx: Tx, userId: string, record: QuestRecord, today: string, now: string): QuestTouch[] {
+  const adventure = tx
+    .select({ questsJson: adventures.questsJson })
+    .from(adventures)
+    .where(eq(adventures.id, record.adventureId))
+    .get();
+  if (!adventure) return [];
+  const touches = questTouchesFromJson(adventure.questsJson);
+  const active = tx
+    .select()
+    .from(quests)
+    .where(and(eq(quests.userId, userId), eq(quests.status, 'active')))
+    .all();
+  let changed = false;
+  for (const row of active) {
+    if (!isQuestSlot(row.slot) || row.endsOn < today || row.issuedOn > record.date) continue;
+    if (record.only && row.id !== record.only) continue;
+    if (!record.planned?.includes(row.id) && !questMatches(row.slot, record.signals)) continue;
+    const counted = parseCounted(row.progressJson);
+    if (counted.some((c) => c.adventureId === record.adventureId || c.date === record.date)) continue;
+    const next = [...counted, { adventureId: record.adventureId, date: record.date }];
+    const completed = next.length >= row.target;
+    tx.update(quests)
+      .set({
+        progressJson: JSON.stringify(next),
+        ...(completed ? { status: 'completed', completedAt: now, closedOn: today } : {}),
+        updatedAt: now,
+      })
+      .where(eq(quests.id, row.id))
+      .run();
+    touches.push({
+      questId: row.id,
+      slot: row.slot,
+      themeId: storedThemeId(row.themeId),
+      progress: next.length,
+      target: row.target,
+      completed,
+      bonus: completed ? { xp: row.bonusXp, stardust: row.bonusStardust } : { xp: 0, stardust: 0 },
+    });
+    changed = true;
+  }
+  if (changed) {
+    tx.update(adventures).set({ questsJson: JSON.stringify(touches) }).where(eq(adventures.id, record.adventureId)).run();
+  }
+  return touches;
+}
+
+/**
+ * 퀘스트를 넣은 계획을 "그대로 했어"로 답했는데 같은 날 같은 활동 기록이 이미 있어 그 기록에 이었을 때 (새 기록 없음).
+ * 그 퀘스트 하나만 이어 붙인 기록으로 센다. 그 기록을 이미 저장했으면(보상이 나간 뒤) 달성 보너스를 지금 넣는다 —
+ * 아직이면 저장 때 기록 보상과 함께 들어간다. 어느 쪽이든 한 번이다 (퀘스트는 active에서 한 번만 달성된다).
+ */
+export function progressPlannedQuest(
+  db: DB,
+  userId: string,
+  link: { questId: string; entryId: string; date: string },
+  today: string,
+  now = new Date().toISOString(),
+): QuestTouch[] {
+  return db.transaction((tx) => {
     const adventure = tx
-      .select({ questsJson: adventures.questsJson })
+      .select({ id: adventures.id, isSaved: adventures.isSaved })
       .from(adventures)
-      .where(eq(adventures.id, record.adventureId))
+      .where(and(eq(adventures.entryId, link.entryId), eq(adventures.userId, userId)))
       .get();
     if (!adventure) return [];
-    const touches = questTouchesFromJson(adventure.questsJson);
-    const active = tx
-      .select()
-      .from(quests)
-      .where(and(eq(quests.userId, userId), eq(quests.status, 'active')))
-      .all();
-    let changed = false;
-    for (const row of active) {
-      if (!isQuestSlot(row.slot) || row.endsOn < today || row.issuedOn > record.date) continue;
-      if (!questMatches(row.slot, record.signals)) continue;
-      const counted = parseCounted(row.progressJson);
-      if (counted.some((c) => c.adventureId === record.adventureId || c.date === record.date)) continue;
-      const next = [...counted, { adventureId: record.adventureId, date: record.date }];
-      const completed = next.length >= row.target;
-      tx.update(quests)
-        .set({
-          progressJson: JSON.stringify(next),
-          ...(completed ? { status: 'completed', completedAt: now, closedOn: today } : {}),
-          updatedAt: now,
-        })
-        .where(eq(quests.id, row.id))
-        .run();
-      touches.push({
-        questId: row.id,
-        slot: row.slot,
-        themeId: storedThemeId(row.themeId),
-        progress: next.length,
-        target: row.target,
-        completed,
-        bonus: completed ? { xp: row.bonusXp, stardust: row.bonusStardust } : { xp: 0, stardust: 0 },
-      });
-      changed = true;
-    }
-    if (changed) {
-      tx.update(adventures).set({ questsJson: JSON.stringify(touches) }).where(eq(adventures.id, record.adventureId)).run();
+    const touches = progressInTx(
+      tx,
+      userId,
+      { adventureId: adventure.id, date: link.date, signals: [], planned: [link.questId], only: link.questId },
+      today,
+      now,
+    ).filter((t) => t.questId === link.questId);
+    if (adventure.isSaved) {
+      const bonus = questBonusOf(touches);
+      if (bonus.xp > 0 || bonus.stardust > 0) applyQuestBonusInTx(tx, userId, bonus, now);
     }
     return touches;
   });

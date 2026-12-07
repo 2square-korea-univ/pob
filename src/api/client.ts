@@ -19,6 +19,7 @@ import type {
   PlanPatch,
   QuestBoard,
   QuestBonus,
+  QuestTouch,
   TutorialMark,
   TutorialState,
 } from '../../packages/shared/src';
@@ -172,6 +173,8 @@ export interface PlanCheckResponse {
   alreadyChecked?: boolean;
   /** 같은 날 같은 활동 기록에 이어 붙였다 — 새 기록·보상 없음 */
   linked?: boolean;
+  /** 이어 붙인 계획에 퀘스트가 걸려 있었다면 그 퀘스트가 움직인 것 (달성 보너스는 서버가 한 번 넣었다) */
+  quests?: QuestTouch[];
   /** 새로 남긴 기록의 결과 (보통 기록 흐름) */
   generated?: GenerateResponse;
   /** autoSave로 바로 저장했을 때의 보상 */

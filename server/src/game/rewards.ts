@@ -54,6 +54,35 @@ export function applyAdventureRewards(
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 
+/** 경험치를 더한다 — 레벨업은 넘친 만큼 이월 */
+function gainXp(profile: { xp: number; level: number; nextLevelXp: number }, gained: number) {
+  let xp = profile.xp + gained;
+  let level = profile.level;
+  let nextLevelXp = profile.nextLevelXp;
+  let leveledUp = false;
+  while (xp >= nextLevelXp) {
+    xp -= nextLevelXp;
+    level += 1;
+    nextLevelXp = Math.round(nextLevelXp * 1.15);
+    leveledUp = true;
+  }
+  return { xp, level, nextLevelXp, leveledUp };
+}
+
+/**
+ * 퀘스트 달성 보너스만 넣는다 — 이미 저장(보상)한 기록에 계획 답을 이어 퀘스트가 끝났을 때 (quests.ts progressPlannedQuest).
+ * 보통은 기록을 저장할 때 applyAdventureRewards가 함께 넣는다. 능력치는 건드리지 않는다.
+ */
+export function applyQuestBonusInTx(db: Tx, userId: string, bonus: QuestBonus, now = new Date().toISOString()) {
+  const profile = db.select().from(profiles).where(eq(profiles.userId, userId)).get();
+  if (!profile) return;
+  const { xp, level, nextLevelXp } = gainXp(profile, bonus.xp);
+  db.update(profiles)
+    .set({ xp, level, nextLevelXp, stardust: profile.stardust + bonus.stardust, updatedAt: now })
+    .where(eq(profiles.userId, userId))
+    .run();
+}
+
 function applyRewardsInTx(
   db: Tx,
   userId: string,
@@ -69,16 +98,7 @@ function applyRewardsInTx(
   const currencyGained = adventure.currencyGained + questBonus.stardust;
 
   // XP / 레벨업
-  let xp = profile.xp + xpGained;
-  let level = profile.level;
-  let nextLevelXp = profile.nextLevelXp;
-  let leveledUp = false;
-  while (xp >= nextLevelXp) {
-    xp -= nextLevelXp;
-    level += 1;
-    nextLevelXp = Math.round(nextLevelXp * 1.15);
-    leveledUp = true;
-  }
+  const { xp, level, nextLevelXp, leveledUp } = gainXp(profile, xpGained);
 
   // 스탯 반영 (피로도 제외, 0~100 클램프). 이름은 저장하지 않는다 (그릴 때 테마에서)
   const stats = JSON.parse(profile.statsJson) as StoredStat[];

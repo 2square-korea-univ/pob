@@ -18,6 +18,7 @@ import {
   type PlanCheckResult,
   type PlanOp,
   type PlanPatch,
+  type QuestTouch,
 } from '../../packages/shared/src';
 
 /**
@@ -38,7 +39,8 @@ export type PlansStatus = 'loading' | 'ready' | 'error' | 'offline';
 
 export type CheckOutcome =
   | { kind: 'generated'; adventure: AdventureResult }
-  | { kind: 'linked' }
+  /** 이미 남긴 기록에 이었다 — 계획에 걸린 퀘스트가 움직였으면 그것 */
+  | { kind: 'linked'; quests: QuestTouch[] }
   | { kind: 'skipped' }
   | { kind: 'queued' }
   | { kind: 'already' }
@@ -306,10 +308,10 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
         const res = await api.checkPlan(id, { result, text, early: true });
         applySent(accountRef.current, { kind: 'check', id, result }, res.plan);
         if (res.alreadyChecked) return { kind: 'already' };
-        if (res.linked) return { kind: 'linked' };
+        if (res.linked) return { kind: 'linked', quests: res.quests ?? [] };
         if (res.generated) {
           const rawText = result === 'kept' ? planRecordLine(plan) : (text ?? '');
-          openServerResult(res.generated.adventure, rawText, planRecordTags(plan.act, result === 'kept' ? 'kept' : 'changed'));
+          openServerResult(res.generated.adventure, rawText, planRecordTags(plan.act, result === 'kept' ? 'kept' : 'changed', plan.questId));
           return { kind: 'generated', adventure: res.generated.adventure };
         }
         return { kind: 'skipped' };

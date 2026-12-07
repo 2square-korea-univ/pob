@@ -11,14 +11,16 @@ import {
   THEME_TEXTS,
   type Quest,
   type QuestBoard,
+  type QuestKind,
   type QuestSignal,
+  type QuestSlot,
   type ThemeId,
   type ThemeText,
   TUTORIAL_STEPS,
 } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { pickQuests, type PickInput, type QuestHistoryRecord } from '../src/game/quests.js';
+import { kindCandidates, pickQuests, type PickInput, type QuestHistoryRecord } from '../src/game/quests.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { bannedWordsIn } from '../src/llm/bannedWords.js';
 import type { StatDecider, StatDecision } from '../src/llm/jev/index.js';
@@ -65,7 +67,7 @@ describe('판 고르기 (pickQuests)', () => {
 
   it('기록이 적은 사람(14일에 기록한 날 3일 미만)은 첫걸음·돌보기·첫걸음', () => {
     const picks = pick({});
-    expect(kinds(picks)).toEqual(['easy', 'care', 'easy']);
+    expect(kinds(picks)).toEqual(['easy', 'easy', 'care']);
     expect(picks.map((p) => p.slot)).toEqual(expect.arrayContaining(['one-line', 'two-days']));
   });
 
@@ -89,6 +91,60 @@ describe('판 고르기 (pickQuests)', () => {
     const picks = pick({ cooling: new Set(['one-line'] as const) });
     expect(picks.map((p) => p.slot)).not.toContain('one-line');
     expect(picks).toHaveLength(3);
+  });
+
+  it('결은 겹치지 않는다 — 산책 하루만 있어도 첫걸음·돌보기·이어 가기', () => {
+    for (const seed of ['a', 'b', 'c', 'd', 'e', 'f']) {
+      const picks = pick({ seed, history: history([0, ['move']]) });
+      expect(new Set(kinds(picks)).size).toBe(3);
+      expect(kinds(picks)).toContain('continue');
+    }
+  });
+
+  it('상태창 예시(돌보기 셋): 첫걸음 둘이 쉬는 중(어제 달성·기간 지남)이어도 결을 섞는다', () => {
+    for (const seed of ['a', 'b', 'c', 'd', 'e', 'f']) {
+      const picks = pick({ seed, history: history([1, ['move']]), rested: new Set<QuestSlot>(['one-line', 'two-days']) });
+      expect(new Set(kinds(picks)).size).toBe(3);
+      // 쉬는 칸은 결을 섞는 데 필요한 하나만 다시 준다
+      expect(picks.filter((p) => p.slot === 'one-line' || p.slot === 'two-days')).toHaveLength(1);
+    }
+  });
+
+  it('겹쳐도 되는 때 ①: 기록이 하나도 없으면 결이 첫걸음·돌보기 둘뿐이라 첫걸음이 겹친다', () => {
+    expect(kinds(pick({}))).toEqual(['easy', 'easy', 'care']);
+  });
+
+  it('겹쳐도 되는 때 ②: 사용자가 물린 칸(숨김·바꿈)으로는 결을 섞지 않는다', () => {
+    const picks = pick({ cooling: new Set<QuestSlot>(['one-line', 'two-days']) });
+    expect(kinds(picks)).toEqual(['care', 'care', 'care']);
+  });
+
+  it('결이 겹치는 판은 이어 가기·넓히기 바탕이 될 기록이 없을 때뿐이다 (무작위 300판)', () => {
+    let state = 7;
+    const rand = (n: number) => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state % n;
+    };
+    const SIGNALS: QuestSignal[] = ['move', 'rest', 'meal', 'cafe', 'friend', 'study', 'tidy', 'work'];
+    let overlapped = 0;
+    for (let i = 0; i < 300; i++) {
+      const records = Array.from({ length: rand(6) }, (): [number, QuestSignal[]] => [
+        rand(30),
+        Array.from({ length: 1 + rand(2) }, () => SIGNALS[rand(SIGNALS.length)]),
+      ]);
+      const rested = new Set<QuestSlot>(QUEST_SLOTS.filter(() => rand(4) === 0));
+      const input: PickInput = { today: DAY, history: history(...records), occupied: [], open: 3, cooling: new Set(), rested, seed: `s${i}` };
+      const picks = pickQuests(input);
+      expect(picks).toHaveLength(3);
+      const picked = kinds(picks);
+      if (new Set(picked).size === 3) continue;
+      overlapped += 1;
+      // 겹쳤다면 판에 없는 결은 후보가 아예 없다 (첫걸음·돌보기는 늘 있으니 이어 가기·넓히기)
+      const missing = (['continue', 'widen', 'care', 'easy'] as QuestKind[]).filter((k) => !picked.includes(k));
+      for (const k of missing) expect(kindCandidates(k, input)).toEqual([]);
+      expect(missing.every((k) => k === 'continue' || k === 'widen')).toBe(true);
+    }
+    expect(overlapped).toBeGreaterThan(0); // 기록이 없는 판도 섞여 있다 — 시험이 빈 말이 아니게
   });
 
   it('판에 있는 결은 빼고 빈 자리만 채운다', () => {
