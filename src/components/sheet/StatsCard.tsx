@@ -3,6 +3,8 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { FCard } from '@/components/f';
 import { fColors, fFonts, fSpace, fType, statColors } from '@/theme/f';
+import { useTheme } from '@/theme/ThemeContext';
+import { josa } from '../../../packages/shared/src';
 import type { Stat, StatKey } from '@/types';
 
 import { SecHead } from './SecHead';
@@ -26,10 +28,11 @@ export function StatsCard({
   /** 프로필에 피로도 값이 없으면 null */
   fatigue: number | null;
 }) {
+  const names = useTheme().text.stats;
   const grew = stats.filter((s) => (gains[s.key] ?? 0) > 0);
   const label =
-    stats.map((s) => `${s.label} ${s.value}`).join(', ') +
-    (grew.length > 0 ? `. 이번 주 ${grew.map((s) => `${s.label} ${gains[s.key]}`).join(', ')} 올랐어요` : '');
+    stats.map((s) => `${names[s.key]} ${s.value}`).join(', ') +
+    (grew.length > 0 ? `. 이번 주 ${grew.map((s) => `${names[s.key]} ${gains[s.key]}`).join(', ')} 올랐어요` : '');
   const fat = fatigue === null ? null : fatigueCopy(fatigue);
 
   return (
@@ -45,7 +48,7 @@ export function StatsCard({
               <View style={styles.stem}>
                 <View style={[styles.fill, { height: `${v}%`, backgroundColor: statColors[s.key] }]} />
               </View>
-              <Text style={styles.key}>{s.label}</Text>
+              <Text style={styles.key}>{names[s.key]}</Text>
               {up > 0 ? (
                 <View style={styles.up}>
                   <Text style={[fType.figure, styles.upText]}>+{up}</Text>
@@ -63,14 +66,14 @@ export function StatsCard({
           <Text style={[fType.figure, styles.fatNum]}>{fatigue === null ? '–' : fatigue}</Text>
           <View style={styles.fatBody}>
             <View style={styles.fatHead}>
-              <Text style={fType.caption}>피로도</Text>
+              <Text style={fType.caption}>{names.fatigue}</Text>
               <Text style={fType.caption}>{fat ? fat.level : '아직 없음'}</Text>
             </View>
             <View
               style={styles.track}
               accessible
               accessibilityRole="image"
-              accessibilityLabel={fatigue === null ? '피로도 아직 없음' : `피로도 ${fatigue}, 100 중`}
+              accessibilityLabel={fatigue === null ? `${names.fatigue} 아직 없음` : `${names.fatigue} ${fatigue}, 100 중`}
             >
               {fatigue !== null && fatigue > 0 ? (
                 <View style={[styles.trackFill, { width: `${Math.min(100, fatigue)}%` }]} />
@@ -78,7 +81,7 @@ export function StatsCard({
             </View>
           </View>
         </View>
-        <Text style={styles.fatNote}>{fat ? fat.note : '기록이 쌓이면 여기에 피로도가 보여요.'}</Text>
+        <Text style={styles.fatNote}>{fat ? fat.note : `기록이 쌓이면 여기에 ${josa(names.fatigue, '이', '가')} 보여요.`}</Text>
       </View>
     </FCard>
   );

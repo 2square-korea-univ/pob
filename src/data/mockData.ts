@@ -1,7 +1,10 @@
-import { makeLoot } from '@/data/loot';
 import type { HeroRecord } from '@/services/heroMood';
 import { AdventureResult, Stat, UserProfile, WorldArea } from '@/types';
 import { shiftIsoDate } from '@/utils/date';
+import { type LootSlot, NORMAL_THEME, themedLoot } from '../../packages/shared/src';
+
+/** 오프라인 데모 전리품 — 칸으로 두고 노말 이름을 채운다 (화면은 그릴 때 지금 테마 이름으로 다시 찾는다) */
+const loot = (slot: LootSlot, quantity = 1) => themedLoot(slot, quantity, NORMAL_THEME);
 
 export const USER_STATS: Stat[] = [
   { key: 'health', label: '체력', value: 82, icon: 'heart', colorRole: 'health' },
@@ -33,16 +36,19 @@ export const INITIAL_PROFILE: UserProfile = {
   stardust: 1240,
   memoryStones: 18,
   stats: USER_STATS,
+  themeId: 'normal',
+  // 스타터 전용 '철벽의 수련자'는 칸이 없는 옛 칭호로 둔다 (서버 스타터 팩과 같게)
+  titleKeys: ['철벽의 수련자', 'rain-commute', 'friend'],
   titles: ['철벽의 수련자', '비를 뚫고 출근한 자', '모닥불의 동료'],
   inventory: [
-    makeLoot('coffeeGrail', 1),
-    makeLoot('wetCloak', 2),
-    makeLoot('meetingRune', 4),
-    makeLoot('gimbapScroll', 2),
-    makeLoot('strengthEmber', 3),
-    makeLoot('moonBlanket', 1),
-    makeLoot('friendshipShard', 7),
-    makeLoot('victoryFlag', 2),
+    loot('cafe', 1),
+    loot('rain', 2),
+    loot('meeting', 4),
+    loot('meal', 2),
+    loot('workout', 3),
+    loot('rest', 1),
+    loot('friend', 7),
+    loot('done', 2),
   ],
   worldAreas: WORLD_AREAS,
 };
@@ -70,7 +76,9 @@ const SEED_ADVENTURE_TEMPLATES: AdventureResult[] = [
     ],
     xpGained: 139,
     currencyGained: 160,
-    loot: [makeLoot('wetCloak'), makeLoot('meetingRune'), makeLoot('gimbapScroll'), makeLoot('strengthEmber')],
+    loot: [loot('rain'), loot('meeting'), loot('meal'), loot('workout')],
+    themeId: 'normal',
+    titleSlot: 'rain-commute',
     titleBadge: '비를 뚫고 출근한 자',
     privacyWarnings: [],
     shareCardText: '비의 성채를 통과한 견습 기사 — 빗속의 돌길을 걸으며 흔들림 없이 성채의 문을 지나갔어요.',
@@ -96,7 +104,9 @@ const SEED_ADVENTURE_TEMPLATES: AdventureResult[] = [
     ],
     xpGained: 94,
     currencyGained: 100,
-    loot: [makeLoot('gimbapScroll'), makeLoot('coffeeGrail')],
+    loot: [loot('meal'), loot('cafe')],
+    themeId: 'normal',
+    titleSlot: null, // 엔진 칸이 없는 옛 칭호
     titleBadge: '노을 골목의 미식가',
     privacyWarnings: [],
     shareCardText: '붉은 만찬과 바람의 산책자 — 노을이 내려앉은 골목에서 붉은 만찬의 향이 모험가를 불러 세웠습니다.',
@@ -121,7 +131,9 @@ const SEED_ADVENTURE_TEMPLATES: AdventureResult[] = [
     ],
     xpGained: 79,
     currencyGained: 80,
-    loot: [makeLoot('moonBlanket')],
+    loot: [loot('rest')],
+    themeId: 'normal',
+    titleSlot: 'rest',
     titleBadge: '달잠의 숲의 수호자',
     privacyWarnings: [],
     shareCardText: '달잠의 숲에서 회복한 여행자 — 달잠의 숲에서 천천히 숨을 고르며 잃었던 기력을 되찾았어요.',

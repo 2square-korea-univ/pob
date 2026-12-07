@@ -3,26 +3,17 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Stat, StatKey } from '@/types';
 import { fColors, fFonts, fRadius, fSpace, fType, statColors } from '@/theme/f';
+import { useTheme } from '@/theme/ThemeContext';
 
 const BARS: readonly StatKey[] = ['health', 'intellect', 'emotion', 'social', 'will', 'recovery', 'luck'];
 const TABLE: readonly StatKey[] = [...BARS, 'fatigue'];
-
-const NAMES: Record<StatKey, string> = {
-  health: '체력',
-  intellect: '지성',
-  emotion: '감성',
-  social: '사교',
-  will: '의지',
-  recovery: '회복',
-  luck: '행운',
-  fatigue: '피로도',
-};
 
 /**
  * 접은 능력치 (시안 .stats): 접혀 있으면 막대 일곱 개 + "능력치 보기",
  * 펼치면 4열 표(피로도 포함). 피로도가 아직 프로필에 없으면 '—'.
  */
 export function StatsFold({ stats }: { stats: Stat[] }) {
+  const names = useTheme().text.stats;
   const [open, setOpen] = useState(false);
   const valueOf = (key: StatKey) => stats.find((s) => s.key === key)?.value;
 
@@ -67,9 +58,9 @@ export function StatsFold({ stats }: { stats: Stat[] }) {
                     key={key}
                     style={styles.cell}
                     accessible
-                    accessibilityLabel={`${NAMES[key]} ${v ?? '아직 없음'}`}
+                    accessibilityLabel={`${names[key]} ${v ?? '아직 없음'}`}
                   >
-                    <Text style={styles.cellLabel}>{NAMES[key]}</Text>
+                    <Text style={styles.cellLabel}>{names[key]}</Text>
                     <Text style={[fType.figure, styles.cellValue]}>{v ?? '—'}</Text>
                   </View>
                 );

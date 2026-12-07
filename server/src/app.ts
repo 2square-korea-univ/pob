@@ -6,7 +6,15 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 
 import type { AdventurePart } from '../../packages/shared/src/index.js';
-import { detectPrivacyWarnings, STARTER_RECORD_TAG, todayIso } from '../../packages/shared/src/index.js';
+import {
+  classNameFor,
+  detectPrivacyWarnings,
+  getThemeText,
+  isLootSlot,
+  STARTER_RECORD_TAG,
+  themedLoot,
+  todayIso,
+} from '../../packages/shared/src/index.js';
 import { AnonymousAuthProvider, currentUserId, issueToken, requireUser } from './auth.js';
 import type { DB } from './db/index.js';
 import {
@@ -14,7 +22,6 @@ import {
   comments,
   entries,
   feedPosts,
-  inventoryItems,
   profiles,
   reactions,
   userInventory,
@@ -26,7 +33,9 @@ import {
   adventureRowToResult,
   feedPostRowToFeedPost,
   loadUserProfile,
+  storedThemeId,
 } from './game/serialize.js';
+import { lootTagsFor, lootToJson, statDeltasToJson, statTagsFor } from './game/store.js';
 import { applyAdventureRewards } from './game/rewards.js';
 import { createStarterData } from './game/starter.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
@@ -38,11 +47,11 @@ import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
 
 const SERVICE_VERSION = '0.1.0';
 
-/** 칭호 → 축복 효과 (캐릭터 화면 "최근 해금" 카드) */
+/** 칭호 키(칸 또는 옛 칭호 문장) → 축복 효과 (GET /character "최근 해금") */
 const TITLE_EFFECTS: Record<string, string> = {
   '철벽의 수련자': '방어력이 +5%',
-  '비를 뚫고 출근한 자': '의지가 +3%',
-  '모닥불의 동료': '회복력이 +5%',
+  'rain-commute': '의지가 +3%',
+  friend: '회복력이 +5%',
 };
 
 type AppEnv = { Variables: { userId: string } };
@@ -403,6 +412,9 @@ export function createApp({
     const recentStories = recentRows
       .slice(0, RECENT_STORY_LIMIT)
       .map((r) => ({ title: r.title, narrative: JSON.parse(r.narrativeJson) as string[] }));
+    // 기록은 지금 테마로 쓴다 — 서버 프로필이 정본이다 (요청 본문으로 받지 않는다)
+    const themeId = storedThemeId(profile?.themeId ?? 'normal');
+    const theme = getThemeText(themeId);
     const generationInput: AdventureGenerationInput = {
       rawText: entryRow.rawText,
       moodTags: JSON.parse(entryRow.moodTagsJson),
@@ -412,10 +424,10 @@ export function createApp({
       profile: {
         displayName: user?.displayName ?? '모험가',
         level: profile?.level ?? 1,
-        className: profile?.className ?? '탐험가',
+        className: classNameFor(theme, profile?.level ?? 1),
         streakDays: profile?.streakDays ?? 0,
       },
-      theme: 'normal',
+      theme: themeId,
       recentStories,
       recentTitles: recentRows.map((r) => r.title),
     };
@@ -425,7 +437,7 @@ export function createApp({
       const base = await keywordEngine.generate(generationInput);
       const adventureId = crypto.randomUUID();
       const toResult = (output: typeof base) =>
-        outputToAdventureResult({ output, record: generationInput, id: adventureId, entryId: entryRow.id, date: entryRow.date });
+        outputToAdventureResult({ output, theme, id: adventureId, entryId: entryRow.id, date: entryRow.date });
       const draft = toResult(base);
       const now = new Date().toISOString();
       await db.insert(adventures).values({
@@ -433,14 +445,16 @@ export function createApp({
         userId,
         entryId: entryRow.id,
         date: entryRow.date,
+        themeId,
         title: draft.title,
         subtitle: draft.subtitle,
         narrativeJson: JSON.stringify(draft.narrative),
-        statDeltasJson: JSON.stringify(draft.statDeltas),
+        statDeltasJson: statDeltasToJson(draft.statDeltas),
         xpGained: draft.xpGained,
         currencyGained: draft.currencyGained,
-        lootJson: JSON.stringify(draft.loot),
-        titleBadge: draft.titleBadge,
+        lootJson: lootToJson(draft.loot),
+        titleSlot: draft.titleSlot,
+        titleBadge: '',
         privacyWarningsJson: JSON.stringify(privacyWarnings),
         shareCardText: draft.shareCardText,
         heroTheme: draft.heroTheme,
@@ -457,7 +471,7 @@ export function createApp({
         stats: finishPart(adventureId, 'stats', async () => {
           const decision = await statDecider.decide(generationInput);
           const { statDeltas } = toResult({ ...base, statDeltas: decision.statDeltas ?? base.statDeltas });
-          return { statDeltasJson: JSON.stringify(statDeltas), statDecisionJson: JSON.stringify(decision.record) };
+          return { statDeltasJson: statDeltasToJson(statDeltas), statDecisionJson: JSON.stringify(decision.record) };
         }),
         story: finishPart(adventureId, 'story', async () => {
           const { output, generatedBy } = await generateAdventure(provider, generationInput);
@@ -466,8 +480,8 @@ export function createApp({
             title: story.title,
             subtitle: story.subtitle,
             narrativeJson: JSON.stringify(story.narrative),
-            lootJson: JSON.stringify(story.loot),
-            titleBadge: story.titleBadge,
+            lootJson: lootToJson(story.loot),
+            titleSlot: story.titleSlot,
             shareCardText: story.shareCardText,
             heroTheme: story.heroTheme,
             generatedBy,
@@ -493,7 +507,7 @@ export function createApp({
     const adventureId = crypto.randomUUID();
     const adventure = outputToAdventureResult({
       output: { ...output, statDeltas: statDecision.statDeltas ?? output.statDeltas },
-      record: generationInput,
+      theme,
       id: adventureId,
       entryId: entryRow.id,
       date: entryRow.date,
@@ -506,14 +520,16 @@ export function createApp({
       userId,
       entryId: entryRow.id,
       date: entryRow.date,
+      themeId,
       title: adventure.title,
       subtitle: adventure.subtitle,
       narrativeJson: JSON.stringify(adventure.narrative),
-      statDeltasJson: JSON.stringify(adventure.statDeltas),
+      statDeltasJson: statDeltasToJson(adventure.statDeltas),
       xpGained: adventure.xpGained,
       currencyGained: adventure.currencyGained,
-      lootJson: JSON.stringify(adventure.loot),
-      titleBadge: adventure.titleBadge,
+      lootJson: lootToJson(adventure.loot),
+      titleSlot: adventure.titleSlot,
+      titleBadge: '',
       privacyWarningsJson: JSON.stringify(privacyWarnings),
       shareCardText: adventure.shareCardText,
       heroTheme: adventure.heroTheme,
@@ -683,17 +699,12 @@ export function createApp({
           authorName: user?.displayName ?? '모험가',
           authorAvatar: user?.avatarKey ?? '🧑‍🎓',
           authorColorRole: 'will',
+          // 카드는 그 기록을 쓴 때의 테마로 그린다 (나중에 테마를 바꿔도 이미 올린 카드는 그대로)
+          themeId: adventure.themeId,
           adventureTitle: adventure.title,
           summaryJson: JSON.stringify(adventure.narrative.slice(0, 3)),
-          statTagsJson: JSON.stringify(
-            adventure.statDeltas
-              .filter((d) => d.tone !== 'effort')
-              .slice(0, 2)
-              .map((d) => ({ label: `${d.label} +${d.delta}`, colorRole: 'will' })),
-          ),
-          lootTagsJson: JSON.stringify(
-            adventure.loot.slice(0, 1).map((l) => ({ label: l.name, icon: l.icon })),
-          ),
+          statTagsJson: JSON.stringify(statTagsFor(adventure)),
+          lootTagsJson: JSON.stringify(lootTagsFor(adventure)),
           imageVariant: adventure.heroTheme,
           visibility: 'public',
           seedReactionsJson: JSON.stringify({ cheer: 1 }),
@@ -842,9 +853,9 @@ export function createApp({
     return c.json({
       profile,
       stats: profile.stats,
-      recentUnlocks: profile.titles.slice(0, 3).map((name) => ({
-        name,
-        effect: TITLE_EFFECTS[name] ?? '새로운 칭호!',
+      recentUnlocks: profile.titleKeys.slice(0, 3).map((key, i) => ({
+        name: profile.titles[i],
+        effect: TITLE_EFFECTS[key] ?? '새로운 칭호!',
       })),
       inventoryPreview: profile.inventory.slice(0, 4),
       worldProgress: profile.worldAreas,
@@ -857,6 +868,7 @@ export function createApp({
     return c.json({
       currency: { stardust: profile.stardust, memoryStones: profile.memoryStones },
       items: profile.inventory,
+      titleKeys: profile.titleKeys,
       titles: profile.titles,
     });
   });
@@ -864,27 +876,14 @@ export function createApp({
   app.get('/inventory/:itemId', async (c) => {
     const userId = currentUserId(c);
     const itemId = c.req.param('itemId');
-    const item = await db.select().from(inventoryItems).where(eq(inventoryItems.id, itemId)).get();
-    if (!item) return errorResponse(c, 404, 'not_found', '아이템을 찾을 수 없어요.');
+    if (!isLootSlot(itemId)) return errorResponse(c, 404, 'not_found', '아이템을 찾을 수 없어요.');
+    const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
     const owned = await db
       .select()
       .from(userInventory)
       .where(and(eq(userInventory.userId, userId), eq(userInventory.itemId, itemId)))
       .get();
-    return c.json({
-      item: {
-        id: item.id,
-        name: item.name,
-        description: item.description,
-        rarity: item.rarity,
-        icon: item.icon,
-        quantity: owned?.quantity ?? 0,
-        source: item.sourceCondition,
-        flavorText: item.flavorText,
-        category: item.category,
-        colorRole: item.colorRole,
-      },
-    });
+    return c.json({ item: themedLoot(itemId, owned?.quantity ?? 0, getThemeText(profile?.themeId)) });
   });
 
   app.get('/world', async (c) => {

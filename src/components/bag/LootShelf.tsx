@@ -9,6 +9,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { LootItem } from '@/types';
 import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+import { useTheme } from '@/theme/ThemeContext';
+import { josa, lootInTheme } from '../../../packages/shared/src';
 
 import { formatCount } from './bagData';
 import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from './LootIcon';
@@ -16,11 +18,12 @@ import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from './LootIcon';
 const COIN = 32;
 
 export function CurrencyRow({ stardust, memoryStones }: { stardust: number; memoryStones: number }) {
+  const { currency } = useTheme().text.words;
   return (
     <View
       style={styles.coins}
       accessible
-      accessibilityLabel={`별가루 ${formatCount(stardust)}, 기억석 ${formatCount(memoryStones)}`}
+      accessibilityLabel={`${currency.stardust} ${formatCount(stardust)}, ${currency.memoryStones} ${formatCount(memoryStones)}`}
     >
       <View style={styles.coin}>
         <CurrencyIcon kind="stardust" size={COIN} />
@@ -47,19 +50,22 @@ export function LootShelf({
   memoryStones: number;
   onOpen: () => void;
 }) {
+  const { text } = useTheme();
+  const w = text.words;
   const fresh = items.filter((i) => freshIds.includes(i.id)).length;
+  const names = items.map((i) => lootInTheme(i, text).name);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`최근 전리품 ${items.map((i) => i.name).join(', ')}${fresh > 0 ? `, 새로 들어온 것 ${fresh}개` : ''}`}
-      accessibilityHint="가방을 열어 모은 전리품과 칭호를 모두 봐요"
+      accessibilityLabel={`최근 ${w.loot} ${names.join(', ')}${fresh > 0 ? `, 새로 들어온 것 ${fresh}개` : ''}`}
+      accessibilityHint={`${josa(w.bag, '을', '를')} 열어 모은 ${josa(w.loot, '과', '와')} ${josa(w.title, '을', '를')} 모두 봐요`}
       onPress={onOpen}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
       <View style={styles.head}>
-        <Text style={fType.section}>최근 전리품</Text>
+        <Text style={fType.section}>최근 {w.loot}</Text>
         <View style={styles.open}>
-          <Text style={styles.openText}>가방 열기</Text>
+          <Text style={styles.openText}>{w.bag} 열기</Text>
           <Ionicons name="chevron-forward" size={16} color={fColors.muted} />
         </View>
       </View>
@@ -76,7 +82,7 @@ export function LootShelf({
           <View style={styles.board} />
         </View>
       ) : (
-        <Text style={styles.empty}>한 줄을 남기면 전리품이 하나씩 놓여요</Text>
+        <Text style={styles.empty}>한 줄을 남기면 {josa(w.loot, '이', '가')} 하나씩 놓여요</Text>
       )}
       <CurrencyRow stardust={stardust} memoryStones={memoryStones} />
     </Pressable>

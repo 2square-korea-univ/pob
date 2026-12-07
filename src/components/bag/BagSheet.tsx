@@ -10,6 +10,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FButton } from '@/components/f';
 import type { LootItem } from '@/types';
 import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
+import { useTheme } from '@/theme/ThemeContext';
+import { josa, lootInTheme, type TitleKey, titleText } from '../../../packages/shared/src';
 
 import { formatCount } from './bagData';
 import { LOOT_ICON_SIZE, LootIcon } from './LootIcon';
@@ -21,8 +23,8 @@ const RARITY = ['', '흔함', '조금 드묾', '드묾', '귀함', '전설'] as 
 export function BagSheet({
   visible,
   onClose,
-  items,
-  titles,
+  items: owned,
+  titleKeys,
   stardust,
   memoryStones,
   freshIds,
@@ -30,12 +32,17 @@ export function BagSheet({
   visible: boolean;
   onClose: () => void;
   items: LootItem[];
-  titles: string[];
+  /** 모은 칭호 (칸 또는 옛 칭호 문장) — 지금 테마 문구로 그린다 */
+  titleKeys: readonly TitleKey[];
   stardust: number;
   memoryStones: number;
   freshIds: readonly string[];
 }) {
   const insets = useSafeAreaInsets();
+  const { text } = useTheme();
+  const w = text.words;
+  const items = owned.map((item) => lootInTheme(item, text));
+  const titles = titleKeys.map((key) => titleText(key, text));
   const [selected, setSelected] = useState<LootItem | null>(null);
   const close = () => {
     setSelected(null);
@@ -45,14 +52,14 @@ export function BagSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <View style={styles.root}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="가방 닫기">
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel={`${w.bag} 닫기`}>
           <View style={styles.backdrop} />
         </Pressable>
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]} accessibilityViewIsModal>
           <View style={styles.grip} />
           <View style={styles.head}>
             <Text style={fType.screenTitle} accessibilityRole="header">
-              가방
+              {w.bag}
             </Text>
             <CurrencyRow stardust={stardust} memoryStones={memoryStones} />
           </View>
@@ -74,11 +81,13 @@ export function BagSheet({
             ) : null}
 
             <View style={styles.sec}>
-              <Text style={fType.section}>모은 전리품</Text>
+              <Text style={fType.section}>모은 {w.loot}</Text>
               <Text style={fType.caption}>{items.length}종</Text>
             </View>
             {items.length === 0 ? (
-              <Text style={styles.empty}>아직 빈 가방이에요. 한 줄을 남기면 전리품이 하나씩 들어와요.</Text>
+              <Text style={styles.empty}>
+                아직 빈 {josa(w.bag, '이에요', '예요')}. 한 줄을 남기면 {josa(w.loot, '이', '가')} 하나씩 들어와요.
+              </Text>
             ) : (
               <View style={styles.grid}>
                 {items.map((item) => {
@@ -108,7 +117,7 @@ export function BagSheet({
             {titles.length > 0 ? (
               <>
                 <View style={styles.sec}>
-                  <Text style={fType.section}>모은 칭호</Text>
+                  <Text style={fType.section}>모은 {w.title}</Text>
                   <Text style={fType.caption}>{titles.length}개</Text>
                 </View>
                 <View style={styles.titles}>

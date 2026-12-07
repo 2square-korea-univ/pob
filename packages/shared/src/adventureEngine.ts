@@ -1,5 +1,7 @@
-import { makeLoot, LootKey } from './loot';
 import { detectPrivacyWarnings } from './privacy';
+import { getThemeText, themedLoot } from './themes';
+import type { ActivityId, LootSlot, TitleSlot } from './themes/slots';
+import type { ThemeText } from './themes/types';
 import {
   AdventureResult,
   DailyEntry,
@@ -15,8 +17,10 @@ import {
  *
  * 실제 서비스에서는 이 파일 전체가 LLM 호출(프롬프트 + 구조화 출력)로 교체된다.
  * 지금은 키워드 기반의 결정적(deterministic) 규칙으로 동일한 입력에 동일한 모험을 만든다.
- * 공개 함수 시그니처는 미래의 AI 구현과 동일하게 유지한다:
- *   generateAdventureFromEntry(entry, userProfile) → AdventureResult
+ *   generateAdventureFromEntry(entry, userProfile, theme) → AdventureResult
+ *
+ * 규칙(어느 활동이 잡히는지, 무엇을 주는지, 우선순위)은 여기 고정이고 모든 테마가 같다.
+ * 문장(무대·주인공·서사·칭호·이름표)은 테마 글(ThemeText)에서 꺼낸다 — 테마가 보상을 바꿀 수 없다.
  */
 
 // ── 활동 감지 ────────────────────────────────────────────────
@@ -28,7 +32,7 @@ export interface ActivityHint {
 }
 
 interface ActivityDef {
-  id: string;
+  id: ActivityId;
   label: string;
   keywords: string[];
   /**
@@ -38,14 +42,13 @@ interface ActivityDef {
   negations?: RegExp[];
   /** 무드/활동 칩 id와 매칭 */
   chipIds?: string[];
-  /** 제목의 무대 후보: "비의 성채를 통과한 ..." */
-  place?: { name: string; verb: string; priority: number; heroTheme: HeroTheme };
-  /** 제목의 주인공 후보 */
-  actor?: { name: string; priority: number };
-  narrative?: string;
+  /** 제목의 무대 후보 ("비의 성채를 통과한 ..."). 이름·동사는 테마 engine.places */
+  place?: { priority: number; heroTheme: HeroTheme };
+  /** 제목의 주인공 후보. 이름은 테마 engine.actors */
+  actor?: { priority: number };
   deltas: Partial<Record<StatKey, number>>;
-  loot?: LootKey;
-  badge?: { text: string; priority: number };
+  loot?: LootSlot;
+  badge?: { slot: TitleSlot; priority: number };
 }
 
 const ACTIVITIES: ActivityDef[] = [
@@ -53,70 +56,63 @@ const ACTIVITIES: ActivityDef[] = [
     id: 'rain',
     label: '비',
     keywords: ['비 ', '비를', '비가', '비 맞', '우산', '장마', '소나기', '빗속'],
-    place: { name: '비의 성채', verb: '통과한', priority: 10, heroTheme: 'rain' },
-    narrative: '빗속의 돌길을 걸으며 흔들림 없이 성채의 문을 지나갔어요.',
+    place: { priority: 10, heroTheme: 'rain' },
     deltas: { will: 1 },
-    loot: 'wetCloak',
+    loot: 'rain',
   },
   {
     id: 'commute',
     label: '출퇴근',
     keywords: ['출근', '퇴근', '지하철', '버스', '통근', '출장'],
-    actor: { name: '견습 기사', priority: 10 },
-    narrative: '낯선 시선 속에서도 당신은 스스로를 믿고 나아갔죠.',
+    actor: { priority: 10 },
     deltas: { health: 1, will: 1, fatigue: 1 },
-    badge: { text: '성실한 여정의 기사', priority: 3 },
+    badge: { slot: 'commute', priority: 3 },
   },
   {
     id: 'meeting',
     label: '회의',
     keywords: ['회의', '미팅', '발표', '보고'],
-    narrative: '원탁 회의에서 정신력은 흔들렸지만, 끝까지 자리를 지켜냈습니다.',
     deltas: { fatigue: 2 },
-    loot: 'meetingRune',
-    badge: { text: '원탁을 견뎌낸 자', priority: 4 },
+    loot: 'meeting',
+    badge: { slot: 'meeting', priority: 4 },
   },
   {
     id: 'meal',
     label: '식사',
     keywords: ['저녁', '점심', '아침밥', '김밥', '맛집', '먹었', '식사', '한 끼', '야식'],
-    narrative: '따뜻한 한 끼가 회복의 두루마리처럼 몸을 데워 주었어요.',
     deltas: { recovery: 1 },
-    loot: 'gimbapScroll',
+    loot: 'meal',
   },
   {
     id: 'workout',
     label: '운동',
     keywords: ['헬스', '운동', '요가', '러닝', '달리기', '뛰었', '달렸', '조깅', '수영', '등산', '필라테스'],
     chipIds: ['workout'],
-    place: { name: '단련의 산맥', verb: '오른', priority: 6, heroTheme: 'sunset' },
-    actor: { name: '수련자', priority: 6 },
-    narrative: '밤의 단련장에서 다시 불씨를 피워냈습니다.',
+    place: { priority: 6, heroTheme: 'sunset' },
+    actor: { priority: 6 },
     deltas: { health: 1, will: 1, fatigue: 1 },
-    loot: 'strengthEmber',
-    badge: { text: '단련의 산맥을 오른 자', priority: 5 },
+    loot: 'workout',
+    badge: { slot: 'workout', priority: 5 },
   },
   {
     id: 'cafe',
     label: '카페',
     keywords: ['카페', '커피', '라떼', '아메리카노'],
     chipIds: ['cafe'],
-    narrative: '성배 가득한 따뜻한 마나가 오후의 안개를 걷어냈어요.',
     deltas: { emotion: 1, recovery: 1 },
-    loot: 'coffeeGrail',
-    badge: { text: '성배의 감별사', priority: 2 },
+    loot: 'cafe',
+    badge: { slot: 'cafe', priority: 2 },
   },
   {
     id: 'friend',
     label: '친구',
     keywords: ['친구', '동료', '모임', '수다', '만났', '만나서'],
     chipIds: ['friend'],
-    place: { name: '모닥불의 광장', verb: '거닌', priority: 5, heroTheme: 'night' },
-    actor: { name: '길동무', priority: 5 },
-    narrative: '모닥불 곁에서 나눈 웃음이 서로의 갑옷 틈을 데워 주었습니다.',
+    place: { priority: 5, heroTheme: 'night' },
+    actor: { priority: 5 },
     deltas: { social: 2, emotion: 1 },
-    loot: 'friendshipShard',
-    badge: { text: '모닥불의 동료', priority: 5 },
+    loot: 'friend',
+    badge: { slot: 'friend', priority: 5 },
   },
   {
     id: 'rest',
@@ -139,52 +135,47 @@ const ACTIVITIES: ActivityDef[] = [
       /(?:자|쉬)고 ?싶/g,
     ],
     chipIds: ['tired'],
-    place: { name: '달잠의 숲', verb: '거닌', priority: 7, heroTheme: 'forest' },
-    actor: { name: '여행자', priority: 4 },
-    narrative: '달잠의 숲에서 천천히 숨을 고르며 잃었던 기력을 되찾았어요. 회복도 성장입니다.',
+    place: { priority: 7, heroTheme: 'forest' },
+    actor: { priority: 4 },
     deltas: { recovery: 2, emotion: 1 },
-    loot: 'moonBlanket',
-    badge: { text: '달잠의 숲의 수호자', priority: 6 },
+    loot: 'rest',
+    badge: { slot: 'rest', priority: 6 },
   },
   {
     id: 'study',
     label: '공부',
     keywords: ['공부', '강의', '독서', '책 읽', '과제', '시험', '스터디'],
-    place: { name: '지혜의 서고', verb: '거닌', priority: 6, heroTheme: 'dawn' },
-    actor: { name: '서기', priority: 6 },
-    narrative: '지혜의 서고에서 한 장 한 장, 조용히 힘을 모았습니다.',
+    place: { priority: 6, heroTheme: 'dawn' },
+    actor: { priority: 6 },
     deltas: { intellect: 2, fatigue: 1 },
-    loot: 'wisdomQuill',
-    badge: { text: '서고의 필경사', priority: 4 },
+    loot: 'study',
+    badge: { slot: 'study', priority: 4 },
   },
   {
     id: 'work',
     label: '업무',
     keywords: ['야근', '업무', '마감', '프로젝트', '일이 많', '일했'],
-    place: { name: '마감의 언덕', verb: '넘어선', priority: 8, heroTheme: 'sunset' },
-    actor: { name: '서기', priority: 5 },
-    narrative: '노을의 언덕에서 마감의 용과 마주했지만, 기록은 힘이 되어 주었어요.',
+    place: { priority: 8, heroTheme: 'sunset' },
+    actor: { priority: 5 },
     deltas: { will: 2, intellect: 1, fatigue: 2 },
-    loot: 'victoryFlag',
-    badge: { text: '마감의 용을 상대한 자', priority: 7 },
+    loot: 'done',
+    badge: { slot: 'work', priority: 7 },
   },
   {
     id: 'clean',
     label: '정리',
     keywords: ['청소', '빨래', '설거지', '정리', '집안일'],
-    narrative: '어질러진 던전을 정화하자, 공간에 좋은 기운이 돌기 시작했습니다.',
     deltas: { recovery: 1, will: 1 },
-    loot: 'tidyCharm',
-    badge: { text: '정화의 손길', priority: 3 },
+    loot: 'tidy',
+    badge: { slot: 'tidy', priority: 3 },
   },
   {
     id: 'hardday',
     label: '힘든 하루',
     keywords: ['힘들', '울었', '눈물', '지쳤', '망했', '실패', '엉망', '포기'],
     chipIds: ['tired'],
-    narrative: '흔들리는 마음을 안고도 하루의 끝까지 걸어냈어요. 그것만으로 충분한 모험이었습니다.',
     deltas: { emotion: 2, recovery: 1 },
-    badge: { text: '그럼에도 걸어간 자', priority: 8 },
+    badge: { slot: 'hard-day', priority: 8 },
   },
 ];
 
@@ -203,15 +194,15 @@ export function extractActivities(rawText: string, tags: string[]): ActivityHint
   return hints;
 }
 
-/** 잡힌 활동이 떨어뜨리는 전리품 key. 활동 표 순서, 겹치지 않게. */
-export function lootKeysForActivities(hints: ActivityHint[]): LootKey[] {
-  const keys: LootKey[] = [];
+/** 잡힌 활동이 떨어뜨리는 전리품 칸. 활동 표 순서, 겹치지 않게. */
+export function lootSlotsForActivities(hints: ActivityHint[]): LootSlot[] {
+  const slots: LootSlot[] = [];
   for (const def of ACTIVITIES) {
-    if (def.loot && hints.some((h) => h.id === def.id) && !keys.includes(def.loot)) {
-      keys.push(def.loot);
+    if (def.loot && hints.some((h) => h.id === def.id) && !slots.includes(def.loot)) {
+      slots.push(def.loot);
     }
   }
-  return keys;
+  return slots;
 }
 
 // ── 무드 추론 ────────────────────────────────────────────────
@@ -244,16 +235,17 @@ export function inferMood(rawText: string, moodTags: string[]): MoodHint {
 
 // ── 보상 계산 ────────────────────────────────────────────────
 
-export const STAT_LABELS: Record<StatKey, string> = {
-  health: '체력',
-  intellect: '지성',
-  emotion: '감성',
-  social: '사교',
-  will: '의지',
-  recovery: '회복',
-  luck: '행운',
-  fatigue: '피로도',
-};
+/** 능력치 표준 순서 — 피로도는 항상 마지막 */
+export const STAT_KEYS: readonly StatKey[] = [
+  'health',
+  'intellect',
+  'emotion',
+  'social',
+  'will',
+  'recovery',
+  'luck',
+  'fatigue',
+];
 
 export interface RewardBundle {
   xpGained: number;
@@ -262,11 +254,15 @@ export interface RewardBundle {
   loot: LootItem[];
 }
 
-/** 활동/무드 힌트를 XP·재화·스탯·전리품으로 환산한다. 휴식도 동일하게 보상한다. */
+/**
+ * 활동/무드 힌트를 XP·재화·스탯·전리품으로 환산한다. 휴식도 동일하게 보상한다.
+ * 테마는 이름표(능력치 이름·전리품 이름)만 정한다 — 숫자·키·칸은 테마와 무관하다.
+ */
 export function calculateRewards(
   activityHints: ActivityHint[],
   moodHint: MoodHint,
-  userProfile: UserProfile,
+  userProfile: Pick<UserProfile, 'streakDays'>,
+  theme: ThemeText = getThemeText(null),
 ): RewardBundle {
   const totals = new Map<StatKey, number>();
   const loot: LootItem[] = [];
@@ -280,7 +276,7 @@ export function calculateRewards(
       totals.set(key, (totals.get(key) ?? 0) + amount);
     }
     if (def.loot && !loot.some((l) => l.id === def.loot)) {
-      loot.push(makeLoot(def.loot));
+      loot.push(themedLoot(def.loot, 1, theme));
     }
   }
 
@@ -295,13 +291,12 @@ export function calculateRewards(
 
   const statDeltas: StatDelta[] = [...totals.entries()].map(([key, delta]) => ({
     key,
-    label: STAT_LABELS[key],
+    label: theme.stats[key],
     delta,
     tone: key === 'fatigue' ? 'effort' : key === 'recovery' ? 'gentle' : 'gain',
   }));
   // 스탯 표준 순서로 정렬 — 피로도는 항상 마지막에, 하루의 결론이 "애썼다"로 끝나도록.
-  const order = Object.keys(STAT_LABELS) as StatKey[];
-  statDeltas.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  statDeltas.sort((a, b) => STAT_KEYS.indexOf(a.key) - STAT_KEYS.indexOf(b.key));
 
   const xpGained = 50 + defs.length * 15 + Math.min(userProfile.streakDays, 10) * 2;
   const currencyGained = 60 + defs.length * 20;
@@ -320,18 +315,8 @@ function hashString(text: string): number {
   return Math.abs(hash);
 }
 
-const DEFAULT_PLACES: { name: string; verb: string; heroTheme: HeroTheme }[] = [
-  { name: '고요한 초원', verb: '거닌', heroTheme: 'dawn' },
-  { name: '작은 별의 마을', verb: '지나온', heroTheme: 'night' },
-  { name: '바람의 다리', verb: '건넌', heroTheme: 'sunset' },
-];
-
-const CLOSING_LINES: Record<MoodTone, string> = {
-  tired: '오늘도 한 걸음, 더욱 단단한 기사가 되었습니다.',
-  bright: '반짝이는 하루의 조각들이 모험 일지에 별처럼 박혔습니다.',
-  calm: '고요한 하루도, 기록되는 순간 이야기가 됩니다.',
-  proud: '오늘의 승리는 조용했지만, 일지에는 크게 남았습니다.',
-};
+/** 무대가 잡히지 않은 날의 장면 분위기. 이름·동사는 테마 engine.defaultPlaces의 같은 자리 */
+const DEFAULT_PLACE_THEMES: readonly [HeroTheme, HeroTheme, HeroTheme] = ['dawn', 'night', 'sunset'];
 
 /** 받침 유무에 따라 목적격 조사 을/를 선택 */
 function objectParticle(word: string): '을' | '를' {
@@ -343,71 +328,79 @@ function objectParticle(word: string): '을' | '를' {
 function composeTitle(
   defs: ActivityDef[],
   seed: number,
+  theme: ThemeText,
 ): { title: string; heroTheme: HeroTheme } {
-  const place = defs
-    .map((d) => d.place)
-    .filter((p): p is NonNullable<ActivityDef['place']> => !!p)
-    .sort((a, b) => b.priority - a.priority)[0];
-  const actor = defs
-    .map((d) => d.actor)
-    .filter((a): a is NonNullable<ActivityDef['actor']> => !!a)
-    .sort((a, b) => b.priority - a.priority)[0];
+  const placeDef = defs
+    .filter((d) => d.place)
+    .sort((a, b) => b.place!.priority - a.place!.priority)[0];
+  const actorDef = defs
+    .filter((d) => d.actor)
+    .sort((a, b) => b.actor!.priority - a.actor!.priority)[0];
 
-  const fallbackPlace = DEFAULT_PLACES[seed % DEFAULT_PLACES.length];
-  const chosenPlace = place ?? fallbackPlace;
-  const chosenActor = actor?.name ?? '조용한 모험가';
+  const fallback = seed % DEFAULT_PLACE_THEMES.length;
+  const chosenPlace = placeDef
+    ? theme.engine.places[placeDef.id as keyof ThemeText['engine']['places']]
+    : theme.engine.defaultPlaces[fallback];
+  const chosenActor = actorDef
+    ? theme.engine.actors[actorDef.id as keyof ThemeText['engine']['actors']]
+    : theme.engine.defaultActor;
   return {
     title: `${chosenPlace.name}${objectParticle(chosenPlace.name)} ${chosenPlace.verb} ${chosenActor}`,
-    heroTheme: place?.heroTheme ?? fallbackPlace.heroTheme,
+    heroTheme: placeDef?.place?.heroTheme ?? DEFAULT_PLACE_THEMES[fallback],
   };
 }
 
-function composeBadge(defs: ActivityDef[], hints: ActivityHint[]): string {
-  // 특별 조합: 비 + 출퇴근 → 그날의 대표 칭호
+/** 그날의 칭호 칸. 비 + 출퇴근은 특별 조합, 아무것도 없으면 'recorded' */
+export function titleSlotForActivities(hints: ActivityHint[]): TitleSlot {
   const has = (id: string) => hints.some((h) => h.id === id);
-  if (has('rain') && has('commute')) return '비를 뚫고 출근한 자';
-  const badge = defs
-    .map((d) => d.badge)
+  if (has('rain') && has('commute')) return 'rain-commute';
+  const badge = hints
+    .map((h) => ACTIVITIES.find((a) => a.id === h.id)?.badge)
     .filter((b): b is NonNullable<ActivityDef['badge']> => !!b)
     .sort((a, b) => b.priority - a.priority)[0];
-  return badge?.text ?? '오늘을 기록한 자';
+  return badge?.slot ?? 'recorded';
 }
 
-function composeNarrative(defs: ActivityDef[], hints: ActivityHint[], mood: MoodHint): string[] {
+function composeNarrative(
+  defs: ActivityDef[],
+  hints: ActivityHint[],
+  mood: MoodHint,
+  theme: ThemeText,
+): string[] {
   const has = (id: string) => hints.some((h) => h.id === id);
   const lines: string[] = [];
   for (const def of defs) {
-    if (!def.narrative) continue;
     // 특별 조합: 회의 + 운동은 하나의 회복 서사로 잇는다.
     if (def.id === 'meeting' && has('workout')) {
-      lines.push('세 번의 원탁 회의에서 정신력은 흔들렸지만, 밤의 단련장에서 다시 불씨를 피워냈습니다.');
+      lines.push(theme.engine.meetingAndWorkout);
       continue;
     }
     if (def.id === 'workout' && has('meeting')) continue;
-    lines.push(def.narrative);
+    lines.push(theme.engine.narratives[def.id]);
   }
   if (lines.length === 0) {
-    lines.push('눈에 띄는 사건은 없었지만, 당신은 오늘이라는 길을 끝까지 걸었습니다.');
+    lines.push(theme.engine.emptyDay);
   }
 
-  // 마무리 — 기사도의 하루(출퇴근/단련)에는 기사의 다짐으로 맺는다.
+  // 마무리 — 애쓴 하루(출퇴근/단련)에는 다짐으로 맺는다.
   const closing =
     (has('commute') || has('workout')) && mood.tone !== 'bright' && mood.tone !== 'proud'
-      ? '오늘도 한 걸음, 더욱 단단한 기사가 되었습니다.'
-      : CLOSING_LINES[mood.tone];
+      ? theme.engine.effortClosing
+      : theme.engine.closings[mood.tone];
 
-  return [...lines.slice(0, 3), closing, '내일의 모험도 당신과 함께할게요.'];
+  return [...lines.slice(0, 3), closing, theme.engine.signOff];
 }
 
 // ── 메인 엔트리 ──────────────────────────────────────────────
 
 /**
- * 하루 기록 → 모험 결과.
+ * 하루 기록 → 모험 결과. theme은 문장과 이름표만 정한다 (기본 노말).
  * 미래에는 이 함수 본문이 LLM 호출로 교체된다 (시그니처 유지).
  */
 export function generateAdventureFromEntry(
   entry: DailyEntry,
-  userProfile: UserProfile,
+  userProfile: Pick<UserProfile, 'streakDays'>,
+  theme: ThemeText = getThemeText(null),
 ): AdventureResult {
   const seed = hashString(entry.rawText + entry.date);
   const hints = extractActivities(entry.rawText, [...entry.moodTags, ...entry.activityTags]);
@@ -416,16 +409,17 @@ export function generateAdventureFromEntry(
     .map((h) => ACTIVITIES.find((a) => a.id === h.id))
     .filter((d): d is ActivityDef => !!d);
 
-  const { title, heroTheme } = composeTitle(defs, seed);
-  const narrative = composeNarrative(defs, hints, mood);
-  const rewards = calculateRewards(hints, mood, userProfile);
-  const titleBadge = composeBadge(defs, hints);
+  const { title, heroTheme } = composeTitle(defs, seed, theme);
+  const narrative = composeNarrative(defs, hints, mood, theme);
+  const rewards = calculateRewards(hints, mood, userProfile, theme);
+  const titleSlot = titleSlotForActivities(hints);
   const privacyWarnings = detectPrivacyWarnings(entry.rawText);
 
   return {
     id: `adv-${entry.id}`,
     entryId: entry.id,
     date: entry.date,
+    themeId: theme.id,
     title,
     subtitle: mood.reading,
     narrative,
@@ -433,7 +427,8 @@ export function generateAdventureFromEntry(
     xpGained: rewards.xpGained,
     currencyGained: rewards.currencyGained,
     loot: rewards.loot,
-    titleBadge,
+    titleSlot,
+    titleBadge: theme.titles[titleSlot],
     privacyWarnings,
     shareCardText: `${title} — ${narrative[0]}`,
     heroTheme,

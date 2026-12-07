@@ -10,9 +10,10 @@ import { SayLine, SAY_LINE_HEIGHT } from '@/components/today/SayLine';
 import { StatsFold } from '@/components/today/StatsFold';
 import { TodayTop } from '@/components/today/TodayTop';
 import { formatDayLong } from '@/components/sheet/recordText';
-import { computeHeroMood, HERO_MOOD_COPY, moodReasonLine } from '@/services/heroMood';
+import { computeHeroMood, moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { fColors, fSpace, fType } from '@/theme/f';
+import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
 
 /**
@@ -37,7 +38,8 @@ export default function TodayScreen() {
       sentEntryId ? computeHeroMood({ records: heroRecords.filter((r) => r.id !== sentEntryId), today }) : heroMood,
     [sentEntryId, heroRecords, heroMood, today],
   );
-  const copy = HERO_MOOD_COPY[mood.mood];
+  const { text } = useAppTheme();
+  const copy = text.mood[mood.mood];
   const progress = profile.nextLevelXp > 0 ? profile.xp / profile.nextLevelXp : 0;
 
   const send = async (line: string): Promise<boolean> => {

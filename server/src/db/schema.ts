@@ -27,17 +27,27 @@ export const profiles = sqliteTable('profiles', {
   userId: text('user_id')
     .primaryKey()
     .references(() => users.id),
+  /** 지금 테마 (ThemeId). 바꾸는 API는 3단계(PUT /me/theme) */
+  themeId: text('theme_id').notNull().default('normal'),
   level: integer('level').notNull().default(1),
+  /** 쓰지 않는다 — 직업 이름은 테마와 레벨로 찾는다 (classNameFor). 옛 데이터라 열만 남긴다 */
   className: text('class_name').notNull().default('탐험가'),
   streakDays: integer('streak_days').notNull().default(0),
   xp: integer('xp').notNull().default(0),
   nextLevelXp: integer('next_level_xp').notNull().default(300),
   stardust: integer('stardust').notNull().default(0),
   memoryStones: integer('memory_stones').notNull().default(0),
-  /** Stat[] (shared 타입) */
+  /** Stat[]에서 label을 뺀 것 (이름은 그릴 때 테마에서). 옛 행에는 label이 남아 있을 수 있다 — 읽을 때 무시 */
   statsJson: text('stats_json').notNull(),
-  /** string[] — 보유 칭호 (최근순) */
+  /** 옛 칭호 문장 string[] (칸이 생기기 전). title_keys_json으로 옮긴 뒤로는 고치지 않는다 */
   titlesJson: text('titles_json').notNull().default('[]'),
+  /**
+   * 모은 칭호 TitleKey[] (최근순) — 칸 id, 칸에 맞추지 못한 옛 칭호는 문장 그대로.
+   * null이면 아직 titles_json에서 옮기지 않은 옛 행이다 (서버 시작 때 db/themeBackfill.ts가 채운다)
+   */
+  titleKeysJson: text('title_keys_json'),
+  /** 튜토리얼 진행 { steps, completedAt, unlockSeenAt } — 2단계에서 쓴다 */
+  tutorialJson: text('tutorial_json').notNull().default('{}'),
   settingsJson: text('settings_json').notNull().default('{}'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -75,16 +85,24 @@ export const adventures = sqliteTable(
       .notNull()
       .references(() => entries.id),
     date: text('date').notNull(),
+    /** 쓴 때의 테마 — 제목·서사·칭호·전리품 이름·능력치 이름을 이 테마로 그린다 */
+    themeId: text('theme_id').notNull().default('normal'),
     title: text('title').notNull(),
     subtitle: text('subtitle').notNull().default(''),
     /** string[] — 줄 단위 서사 */
     narrativeJson: text('narrative_json').notNull(),
-    /** StatDelta[] */
+    /** StatDelta[]에서 label을 뺀 것 (옛 행에는 label이 남아 있다 — 읽을 때 무시) */
     statDeltasJson: text('stat_deltas_json').notNull(),
     xpGained: integer('xp_gained').notNull().default(0),
     currencyGained: integer('currency_gained').notNull().default(0),
-    /** LootItem[] (shared 타입, 아이콘/색까지 enrich된 상태) */
+    /**
+     * {id: 칸 id, quantity}[]. 칸이 생기기 전 행은 옛 id(wet-cloak …)의 LootItem 전체라 읽을 때 LEGACY_LOOT_ID로 칸을 찾는다.
+     * 칸을 못 찾는 옛 항목은 저장된 이름 그대로 보여 준다.
+     */
     lootJson: text('loot_json').notNull(),
+    /** 칭호 칸 (TitleSlot). 칸에 맞추지 못한 옛 기록은 null이고 title_badge 문장을 쓴다 */
+    titleSlot: text('title_slot'),
+    /** 옛 칭호 문장 — 칸이 생긴 뒤 행은 빈 문자열 */
     titleBadge: text('title_badge').notNull(),
     /** PrivacyWarning[] */
     privacyWarningsJson: text('privacy_warnings_json').notNull().default('[]'),
@@ -124,10 +142,14 @@ export const feedPosts = sqliteTable(
     authorName: text('author_name').notNull(),
     authorAvatar: text('author_avatar').notNull().default('🧙'),
     authorColorRole: text('author_color_role').notNull().default('will'),
+    /** 올린 때의 테마 — 카드 이름표·아이콘을 이 테마로 그린다 */
+    themeId: text('theme_id').notNull().default('normal'),
     adventureTitle: text('adventure_title').notNull(),
     /** string[] — sanitize된 판타지 요약만. rawText 유입 금지 */
     summaryJson: text('summary_json').notNull(),
+    /** {key, delta}[] — 이름은 카드 테마에서 (옛 {label: '체력 +2'}은 db/themeBackfill.ts가 옮긴다) */
     statTagsJson: text('stat_tags_json').notNull().default('[]'),
+    /** {slot}[] — 이름·그림은 카드 테마에서 (옛 {label, icon}은 db/themeBackfill.ts가 옮긴다) */
     lootTagsJson: text('loot_tags_json').notNull().default('[]'),
     imageVariant: text('image_variant').notNull().default('dawn'),
     visibility: text('visibility').notNull().default('public'),
@@ -171,7 +193,10 @@ export const comments = sqliteTable(
   (t) => [index('comments_post_idx').on(t.postId)],
 );
 
-/** 전리품 카탈로그 — shared LOOT_LIBRARY를 시드로 채움 */
+/**
+ * 전리품 칸 목록 — id·key는 칸 id(shared themes/slots.ts), 행은 칸 정의와 노말 이름으로 채운다.
+ * 화면 이름은 이 행이 아니라 테마 글에서 찾는다. 외래키(user_inventory.item_id)가 지어낸 id를 막는 자리다.
+ */
 export const inventoryItems = sqliteTable('inventory_items', {
   id: id(),
   key: text('key').notNull().unique(),
@@ -201,6 +226,26 @@ export const userInventory = sqliteTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex('user_inventory_unique_idx').on(t.userId, t.itemId)],
+);
+
+/**
+ * 테마를 가질 권리 — 무료 해금(tutorial)·기본(default)·구매(purchase)·복원(restore)·운영 지급(grant).
+ * 1단계는 표만 만든다. 넣고 읽는 것은 2단계(튜토리얼)·3단계(옷장)·5단계(결제)에서.
+ */
+export const themeEntitlements = sqliteTable(
+  'theme_entitlements',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    themeId: text('theme_id').notNull(),
+    source: text('source').notNull(), // default | tutorial | purchase | restore | grant
+    store: text('store'), // app_store | play | null
+    storeTransactionId: text('store_transaction_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('theme_entitlements_user_theme').on(t.userId, t.themeId)],
 );
 
 export const worldAreas = sqliteTable('world_areas', {

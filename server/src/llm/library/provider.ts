@@ -1,17 +1,19 @@
+import { DEFAULT_THEME_ID } from '../../../../packages/shared/src/index.js';
 import { MockAdventureProvider } from '../mockProvider.js';
 import type {
   AdventureGenerationInput,
   AdventureGenerationOutput,
   AdventureGenerationProvider,
 } from '../provider.js';
-import { loadTranslationLibrary, type TranslationLibrary } from './library.js';
+import { type LibraryPick, loadTranslationLibrary, type TranslationLibrary } from './library.js';
 
 /**
  * 번역 묶음 프로바이더 — OpenAI 번역이 안 될 때(키 없음·401·429 크레딧 끝·시간 초과) mock 문장 대신 쓴다.
  * 미리 만들어 둔 판타지 번역 중 사용자 기록에 가장 가까운 씨앗의 변주를 고른다 (고르는 법은 library.ts).
  *
- * 이야기(제목·서사·부제·공유 문장·장면 테마)만 묶음에서 오고, 경험치·별가루·능력치·전리품·칭호는 키워드 엔진(mock)
- * 값이다 — 묶음 항목에는 전리품 id와 칭호를 박아 두지 않는다. 맞는 씨앗이 없으면 던지고, 상위 FallbackProvider가 mock으로 넘긴다.
+ * 이야기(제목·서사·부제·공유 문장·장면 테마)만 묶음에서 오고, 경험치·별가루·능력치·전리품 칸·칭호 칸은 키워드 엔진(mock)
+ * 값이다 — 묶음 항목에는 전리품 칸과 칭호 칸을 박아 두지 않는다(ref.titleBadge는 참고용, 읽지 않는다).
+ * 칸 이름은 그 기록의 테마에서 채운다. 맞는 씨앗이 없으면 던지고, 상위 FallbackProvider가 mock으로 넘긴다.
  */
 
 export class LibraryMissError extends Error {
@@ -39,19 +41,33 @@ export class LibraryAdventureProvider implements AdventureGenerationProvider {
     this.random = options.random ?? Math.random;
   }
 
+  /**
+   * 그 사용자 테마의 묶음에서 고르고, 그 테마 묶음이 없거나 맞는 씨앗이 없으면 노말 묶음에서 고른다.
+   * 노말에도 없으면 던진다 (상위 FallbackProvider가 mock으로). 고르는 법 자체는 library.ts.
+   */
+  private pick(input: AdventureGenerationInput): LibraryPick {
+    const theme = input.theme ?? DEFAULT_THEME_ID;
+    const query = {
+      rawText: input.rawText,
+      tags: [...input.moodTags, ...input.activityTags],
+      recentTitles: input.recentTitles ?? input.recentStories?.map((s) => s.title),
+    };
+    const tried: string[] = [];
+    for (const id of theme === DEFAULT_THEME_ID ? [theme] : [theme, DEFAULT_THEME_ID]) {
+      const library = this.libraryFor(id);
+      if (!library) {
+        tried.push(`${id} 묶음 없음`);
+        continue;
+      }
+      const pick = library.pick(query, this.random);
+      if (pick) return pick;
+      tried.push(`${id} 맞는 씨앗 없음`);
+    }
+    throw new LibraryMissError(`번역 묶음에서 고르지 못함 (${tried.join(', ')})`);
+  }
+
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
-    const theme = input.theme ?? 'normal';
-    const library = this.libraryFor(theme);
-    if (!library) throw new LibraryMissError(`${theme} 테마의 번역 묶음이 없음`);
-    const pick = library.pick(
-      {
-        rawText: input.rawText,
-        tags: [...input.moodTags, ...input.activityTags],
-        recentTitles: input.recentTitles ?? input.recentStories?.map((s) => s.title),
-      },
-      this.random,
-    );
-    if (!pick) throw new LibraryMissError('번역 묶음에 맞는 씨앗이 없음');
+    const pick = this.pick(input);
 
     const base = await this.base.generate(input);
     const { entry } = pick;

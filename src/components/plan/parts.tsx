@@ -20,7 +20,7 @@ import type { StatKey } from '@/types';
 import { fColors, fFonts, fMotion, fRadius, fSpace, fType, mix, statColors } from '@/theme/f';
 
 import { LineIcon } from '@/components/f/LineIcon';
-import { STAT_LABEL } from './model';
+import { useTheme } from '@/theme/ThemeContext';
 
 export function toneColor(tone: PlanTone): string {
   return tone === 'muted' ? fColors.muted : statColors[tone];
@@ -80,9 +80,13 @@ export function SecHead({ title, sub }: { title: string; sub?: string }) {
 
 // ── 얻은 것 칩 글 ("+10 XP", "체력 +3") ─────────────────────────
 
-export function gainLabel(value: number, stat?: StatKey): string {
-  const n = `${value > 0 ? '+' : ''}${value}`;
-  return stat ? `${STAT_LABEL[stat]} ${n}` : `${n} XP`;
+/** 능력치 이름은 지금 테마에서 찾는다 */
+export function useGainLabel(): (value: number, stat?: StatKey) => string {
+  const names = useTheme().text.stats;
+  return (value, stat) => {
+    const n = `${value > 0 ? '+' : ''}${value}`;
+    return stat ? `${names[stat]} ${n}` : `${n} XP`;
+  };
 }
 
 // ── 색 타일 (.tile) ─────────────────────────────────────────

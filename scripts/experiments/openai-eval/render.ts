@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { StatKey } from '../../../packages/shared/src/index.js';
-import { STAT_LABELS } from '../../../packages/shared/src/index.js';
+import { NORMAL_THEME } from '../../../packages/shared/src/index.js';
 import { lowConfidenceStats, parseJevResponse, scoresToStatDeltas } from '../../../server/src/llm/jev/decider.js';
 import { JEV_STAT_KEYS } from '../../../server/src/llm/jev/questions.js';
 import { EVAL_RECORDS, type EvalRecord } from './records.js';
@@ -41,7 +41,6 @@ const RAW = path.join(OUT, 'raw');
 
 interface Delta {
   key: StatKey;
-  label: string;
   delta: number;
 }
 interface StatRun {
@@ -109,7 +108,7 @@ const vec = (d: Delta[] | null | undefined) =>
   Object.fromEntries(JEV_STAT_KEYS.map((k) => [k, d?.find((x) => x.key === k)?.delta ?? 0])) as Record<StatKey, number>;
 const keySet = (d: Delta[] | null | undefined) => new Set((d ?? []).map((x) => x.key));
 const fmt = (d: Delta[] | null | undefined) =>
-  d && d.length ? d.map((x) => `${STAT_LABELS[x.key]}+${x.delta}`).join(' ') : '—';
+  d && d.length ? d.map((x) => `${NORMAL_THEME.stats[x.key]}+${x.delta}`).join(' ') : '—';
 const same = (a: Delta[] | null | undefined, b: Delta[] | null | undefined) => fmt(a) === fmt(b);
 
 function jaccard(a: Set<string>, b: Set<string>): number {
@@ -358,7 +357,7 @@ const esc = (s: string) =>
 
 function chips(d: Delta[] | null | undefined, gain = false): string {
   if (!d?.length) return '<span class="none">없음</span>';
-  return d.map((x) => `<span class="chip${gain ? ' chip--gain' : ''}">${esc(STAT_LABELS[x.key])} +${x.delta}</span>`).join('');
+  return d.map((x) => `<span class="chip${gain ? ' chip--gain' : ''}">${esc(NORMAL_THEME.stats[x.key])} +${x.delta}</span>`).join('');
 }
 
 function story(run: TranslationRun | null, label: string, big = false): string {

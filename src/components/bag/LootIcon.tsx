@@ -1,6 +1,6 @@
 /**
- * 전리품 그림 한 칸 — 픽셀 아이콘(assets/loot/, 전리품 id로 찾는 표 src/data/lootIcons.ts).
- * 아이콘이 없는 id(서버·LLM이 카탈로그 밖 이름을 준 경우)는 카탈로그 이모지(LootItem.icon)로 그린다.
+ * 전리품 그림 한 칸 — 그리는 자리 테마(useTheme)의 칸 그림(assets/themes/<테마>/loot/<칸>.png).
+ * 칸이 아닌 옛 항목(칸이 생기기 전 지어낸 전리품)은 이모지(LootItem.icon)로 그린다.
  *
  * 아이콘은 64칸 격자를 4배로 키운 256px 그림이다. 64의 배수(64·128) 크기로 그려야 픽셀이 고르게 남는다
  * — iOS는 그림을 부드럽게 줄이므로 그 밖의 크기에서는 조금 흐려진다.
@@ -9,9 +9,10 @@ import { Image } from 'expo-image';
 import React from 'react';
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
-import { CURRENCY_ICONS, lootIconFor } from '@/data/lootIcons';
 import type { LootItem } from '@/types';
 import { fColors, fRadius } from '@/theme/f';
+import { useTheme } from '@/theme/ThemeContext';
+import { type CurrencyKey, toLootSlot } from '../../../packages/shared/src';
 
 /** 픽셀이 고르게 남는 그림 크기 */
 export const LOOT_ICON_SIZE = 64;
@@ -29,7 +30,9 @@ export function LootIcon({
   tile?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const source = lootIconFor(item.id);
+  const { look } = useTheme();
+  const slot = toLootSlot(item.id);
+  const source = slot ? look.loot[slot] : undefined;
   return (
     <View
       style={[styles.box, { width: size, height: size }, tile && styles.tile, style]}
@@ -45,11 +48,12 @@ export function LootIcon({
   );
 }
 
-/** 별가루·기억석 픽셀 아이콘 */
-export function CurrencyIcon({ kind, size }: { kind: keyof typeof CURRENCY_ICONS; size: number }) {
+/** 별가루·기억석 픽셀 아이콘 (그리는 자리 테마) */
+export function CurrencyIcon({ kind, size }: { kind: CurrencyKey; size: number }) {
+  const { look } = useTheme();
   return (
     <Image
-      source={CURRENCY_ICONS[kind]}
+      source={look.currency[kind]}
       style={{ width: size, height: size }}
       contentFit="contain"
       accessibilityElementsHidden

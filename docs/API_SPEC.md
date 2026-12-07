@@ -111,6 +111,8 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 
 응답 200: `{ "user": {...}, "profile": UserProfile }` (구조는 `/auth/anonymous`의 `profile`과 동일).
 
+`profile.themeId`는 지금 테마(`normal`·`hunter`·`murim`, 기본 `normal`)다. `profile.titleKeys`는 모은 칭호 키(칭호 칸 id, 칸에 맞추지 못한 옛 칭호는 문장 그대로)이고, `profile.titles`는 그 키를 프로필 테마 문구로 바꾼 것(옛 앱 호환)이다. 테마를 바꾸는 API(`PUT /me/theme`)는 테마 3단계에서 만든다.
+
 ### `PUT /me/profile`
 인증: 필요.
 
@@ -191,18 +193,22 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
     "subtitle": "...", "narrative": ["...", "..."],
     "statDeltas": [{ "key": "will", "label": "의지", "delta": 3, "tone": "gain" }],
     "xpGained": 139, "currencyGained": 160,
-    "loot": [{ "id": "wet-cloak", "name": "젖은 망토", "rarity": 1, "icon": "🧥", "quantity": 1, "...": "LootItem" }],
+    "loot": [{ "id": "rain", "name": "젖은 망토", "rarity": 1, "icon": "🧥", "quantity": 1, "...": "LootItem" }],
+    "themeId": "normal",
+    "titleSlot": "rain-commute",
     "titleBadge": "비를 뚫고 출근한 자",
     "privacyWarnings": [],
     "shareCardText": "...", "heroTheme": "rain", "visibility": "private"
   },
   "profileDelta": { "xpGained": 139, "currencyGained": 160 },
-  "inventoryDelta": [{ "itemId": "wet-cloak", "name": "젖은 망토", "quantityAdded": 1 }],
+  "inventoryDelta": [{ "itemId": "rain", "name": "젖은 망토", "quantityAdded": 1 }],
   "privacyWarnings": [],
   "generatedBy": "openai",
   "statsDecidedBy": "openai"
 }
 ```
+
+**테마 (2026-12-07, 테마 1단계)**: 저장은 키로, 이름은 그릴 때 테마에서 찾는다. `loot[].id`는 전리품 칸 id(`packages/shared/src/themes/slots.ts`의 10칸), `titleSlot`은 칭호 칸 id(12칸, 칸이 생기기 전 기록이면 `null`), `themeId`는 기록을 쓴 때의 테마다 — 지난 기록은 쓴 때의 테마로 그린다. `name`·`titleBadge`·`statDeltas[].label`은 그 테마 문구로 채워 보내는 호환 필드다(앱은 키로 다시 찾는다). 경험치·레벨·능력치 숫자·전리품 칸은 테마와 상관없이 같다.
 `statsDecidedBy`는 능력치를 OpenAI가 정했으면 `openai`, Jev가 정했으면 `jev`, 프로바이더 값으로 넘겼으면(결정기 꺼짐 포함) `fallback`이다. 넘김 이유와 점수는 응답에 싣지 않고 서버에만 저장한다.
 
 `early` 응답에서 아직인 부분이 있으면: `adventure.pending: ["stats", "story"]`, `generatedBy: null`(이야기가 아직), `statsDecidedBy: null`(능력치가 아직), `inventoryDelta: []`(전리품은 번역이 고른다).
@@ -241,7 +247,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 ```json
 {
   "adventure": AdventureResult,
-  "post": { "id": "uuid", "author": { "name": "모험가", "avatar": "🧑‍🎓", "colorRole": "will" }, "timeAgo": "방금 전", "adventureTitle": "...", "summary": ["...", "...", "..."], "statTags": [{ "label": "의지 +3", "colorRole": "will" }], "lootTags": [{ "label": "젖은 망토", "icon": "🧥" }], "reactions": [{ "type": "blessing", "label": "축복", "count": 1 }, ...], "commentsCount": 0, "imageVariant": "rain", "isMine": true },
+  "post": { "id": "uuid", "author": { "name": "모험가", "avatar": "🧑‍🎓", "colorRole": "will" }, "timeAgo": "방금 전", "adventureTitle": "...", "summary": ["...", "...", "..."], "themeId": "normal", "statTags": [{ "key": "will", "delta": 3, "label": "의지 +3", "colorRole": "will" }], "lootTags": [{ "slot": "rain", "label": "젖은 망토", "icon": "🧥" }], "reactions": [{ "type": "blessing", "label": "축복", "count": 1 }, ...], "commentsCount": 0, "imageVariant": "rain", "isMine": true },
   "profileDelta": { "...": "ProfileDelta 또는 null" },
   "inventoryDelta": [ "..." ]
 }
@@ -251,6 +257,8 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 인증: 필요(피드 자체는 공개 콘텐츠지만 라우트는 보호됨). `visibility=public`만, 최신순 50개.
 
 응답 200: `{ "posts": [FeedPost, ...] }` — `summary`/`statTags`/`lootTags`는 항상 sanitize된 판타지 필드만. rawText는 절대 포함되지 않는다(`server/tests/api.test.ts`의 공유 테스트로 검증됨).
+
+카드는 키로 저장된다: `statTags`는 `{key, delta}`, `lootTags`는 `{slot}`, 그리고 카드의 `themeId`. `label`은 카드 테마로 채운 호환 필드다. 칸이 생기기 전 카드의 `{label: '체력 +2'}`·`{label: '젖은 망토'}`는 서버가 시작할 때 키로 옮기고(`server/src/db/themeBackfill.ts`), 노말 이름표로 키를 찾지 못한 태그('인내 +2' 같은 옛 데모 태그)는 보이지 않는다.
 
 ### `POST /feed/:postId/reactions`
 인증: 필요.
@@ -296,15 +304,17 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 응답 200:
 ```json
-{ "currency": { "stardust": 1240, "memoryStones": 18 }, "items": LootItem[], "titles": string[] }
+{ "currency": { "stardust": 1240, "memoryStones": 18 }, "items": LootItem[], "titleKeys": TitleKey[], "titles": string[] }
 ```
 
+`items`는 칸 id로 저장된 가방을 가방 차례(`BAG_ORDER`)로 놓고 프로필 테마 이름으로 채운다. `titles`는 `titleKeys`를 프로필 테마 문구로 바꾼 것이다.
+
 ### `GET /inventory/:itemId`
-인증: 필요. 아이템이 카탈로그(`inventory_items`)에 없으면 404. 소유하지 않은 아이템도 조회는 가능하며 `quantity: 0`으로 응답(도감 상세 뷰용).
+인증: 필요. `itemId`는 전리품 칸 id다(옛 id `wet-cloak` 등은 404). 아이템이 카탈로그(`inventory_items`)에 없으면 404. 소유하지 않은 아이템도 조회는 가능하며 `quantity: 0`으로 응답(도감 상세 뷰용).
 
 응답 200:
 ```json
-{ "item": { "id": "wet-cloak", "name": "젖은 망토", "description": "...", "rarity": 1, "icon": "🧥", "quantity": 2, "source": "...", "flavorText": "...", "category": "equipment", "colorRole": "gold" } }
+{ "item": { "id": "rain", "name": "젖은 망토", "description": "...", "rarity": 1, "icon": "🧥", "quantity": 2, "source": "...", "flavorText": "...", "category": "equipment", "colorRole": "gold" } }
 ```
 
 ### `GET /world`

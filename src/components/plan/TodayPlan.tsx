@@ -21,7 +21,7 @@ import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
 
 import { clockDigits, clockLabel, durationLabel, TodayModel } from './model';
 import { LineIcon } from '@/components/f/LineIcon';
-import { gainLabel, HeroFace, IconTile, SecHead, toneInk, toneWash, Unfold } from './parts';
+import { HeroFace, IconTile, SecHead, toneInk, toneWash, Unfold, useGainLabel } from './parts';
 
 // ── 묻기 카드 ───────────────────────────────────────────────
 
@@ -35,6 +35,7 @@ interface AskProps {
 }
 
 export function AskCard({ answer, altOpen, onAnswer, onToggleAlt, onUndo, onWrite }: AskProps) {
+  const gainLabel = useGainLabel();
   if (answer) {
     const a = ANSWERS[answer];
     return (

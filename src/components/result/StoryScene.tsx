@@ -12,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { fColors, fFonts, fMotion, fRadius, fSpace, fType } from '@/theme/f';
+import { useTheme } from '@/theme/ThemeContext';
 
 import { Rise, STORY } from './stage';
 
@@ -77,6 +78,7 @@ function StoryReveal({
 }: Pick<StorySceneProps, 'run' | 'openedAt' | 'revealAt' | 'newBadge'> & {
   story: Story;
 }) {
+  const titleWord = useTheme().text.words.title; // 그 기록의 테마 (결과 화면이 RecordTheme으로 감싼다)
   const [open, setOpen] = useState(false);
   // 번역이 화면에 들어온 이 순간부터 제목이 풀리기까지 — 처음 그릴 때 한 번 정한다
   const [delay] = useState(() => {
@@ -106,8 +108,8 @@ function StoryReveal({
       </Rise>
       {newBadge ? (
         <Rise delay={delay + STORY.badge} run={run}>
-          <View style={styles.badge} accessible accessibilityLabel={`새 칭호, ${story.titleBadge}`}>
-            <Text style={styles.badgeLabel}>새 칭호</Text>
+          <View style={styles.badge} accessible accessibilityLabel={`새 ${titleWord}, ${story.titleBadge}`}>
+            <Text style={styles.badgeLabel}>새 {titleWord}</Text>
             <Text style={styles.badgeName} numberOfLines={1}>
               {story.titleBadge}
             </Text>

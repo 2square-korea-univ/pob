@@ -1,0 +1,92 @@
+import type { MoodTone } from '../adventureEngine';
+import type { HeroMood } from '../heroMood';
+import type { StatKey } from '../types';
+import type {
+  ActivityId,
+  ActorActivity,
+  CurrencyKey,
+  LootSlot,
+  PlaceActivity,
+  TitleSlot,
+} from './slots';
+
+/**
+ * 테마 묶음의 글 조각 (서버·앱 공용). 그림은 앱의 ThemeLook(src/theme/packs/types.ts),
+ * 서버 서사 프롬프트는 ThemePrompt(server/src/llm/prompts/themes/types.ts)다.
+ *
+ * 테마가 바꾸는 것은 이름과 말투뿐이다. 경험치·레벨·능력치 숫자·전리품 칸·칭호 칸·재화 숫자,
+ * 모습 이름·돌아오는 길, 그리고 "XP"·"Lv" 단위는 모든 테마가 같다.
+ * 모든 칸이 Record라서 하나라도 빠지면 타입 검사에서 걸린다.
+ */
+
+/** 새 테마는 여기에 한 줄. 소소동네(cozy)는 2026-12-07 결정으로 넣지 않는다 */
+export const THEME_IDS = ['normal', 'hunter', 'murim'] as const;
+export type ThemeId = (typeof THEME_IDS)[number];
+
+export const DEFAULT_THEME_ID: ThemeId = 'normal';
+
+export function isThemeId(value: unknown): value is ThemeId {
+  return typeof value === 'string' && (THEME_IDS as readonly string[]).includes(value);
+}
+
+export interface ThemePlace {
+  /** 제목의 무대 ("비의 성채") */
+  name: string;
+  /** 무대 뒤 동사 ("통과한") — 제목은 `${name}을/를 ${verb} ${주인공}` */
+  verb: string;
+}
+
+export interface ThemeText {
+  id: ThemeId;
+  /** 테마 고르기 화면의 이름 */
+  name: string;
+  /** 테마 고르기 카드의 한 줄 소개 */
+  blurb: string;
+  /** 화면 말. 문장 안에 끼워 쓰므로 조사는 화면이 받침을 보고 붙인다 */
+  words: {
+    /** '전리품' — "최근 전리품", "모은 전리품" */
+    loot: string;
+    /** '칭호' — "모은 칭호", "새 칭호", "대표 칭호" */
+    title: string;
+    /** '가방' — 가방 시트 제목, "가방 열기" */
+    bag: string;
+    /** 재화 이름 ('별가루', '기억석') */
+    currency: Record<CurrencyKey, string>;
+    /**
+     * 직업 이름 ("Lv 12 탐험가"). 레벨 구간마다 다르게 할 수 있다.
+     * fromLevel 오름차순으로 쓰고, 레벨 이하인 것 중 마지막 것을 쓴다. 첫 줄은 fromLevel 1.
+     */
+    className: readonly { fromLevel: number; name: string }[];
+  };
+  /** 능력치 이름. 3자 이하 (칩·카드에 들어가야 한다) */
+  stats: Record<StatKey, string>;
+  /** 전리품 칸의 이름(11자 이하)·설명·한 줄 이야기 */
+  loot: Record<LootSlot, { name: string; description: string; flavorText: string }>;
+  /** 칭호 칸 문구. 12자 이하 */
+  titles: Record<TitleSlot, string>;
+  /** 모습 큰 한 줄·누르면 하는 인사·그림 대체 텍스트. 모습 이름·돌아오는 길·움직임은 고정이라 여기 없다 */
+  mood: Record<HeroMood, { line: string; hi: string; alt: string }>;
+  /** 오프라인·mock 서사 문장표. 어느 활동이 잡히는지, 무엇을 주는지는 엔진에 고정이다 */
+  engine: {
+    /** 활동의 무대 (제목 앞머리) */
+    places: Record<PlaceActivity, ThemePlace>;
+    /** 활동의 주인공 (제목 끝) */
+    actors: Record<ActorActivity, string>;
+    /** 활동마다 서사 한 줄 */
+    narratives: Record<ActivityId, string>;
+    /** 회의 + 운동이 함께 잡힌 날, 두 줄 대신 쓰는 한 줄 */
+    meetingAndWorkout: string;
+    /** 활동이 하나도 잡히지 않은 날의 서사 한 줄 */
+    emptyDay: string;
+    /** 무대가 잡히지 않은 날의 무대 셋. 순서가 장면 분위기(새벽·밤·노을)와 짝이라 정확히 셋 */
+    defaultPlaces: readonly [ThemePlace, ThemePlace, ThemePlace];
+    /** 주인공이 잡히지 않은 날의 주인공 */
+    defaultActor: string;
+    /** 기분에 따른 마무리 한 줄 */
+    closings: Record<MoodTone, string>;
+    /** 출퇴근·운동한 날(밝거나 뿌듯하지 않을 때)의 마무리 */
+    effortClosing: string;
+    /** 서사 맨 끝 인사 */
+    signOff: string;
+  };
+}

@@ -16,17 +16,15 @@ export type HeroMood = 'lively' | 'rest' | 'stiff' | 'full' | 'tired' | 'recover
 
 export const HERO_MOODS: readonly HeroMood[] = ['lively', 'rest', 'stiff', 'full', 'tired', 'recover'];
 
+/**
+ * 모습마다 모든 테마가 같은 말. 큰 한 줄(line)·인사(hi)·그림 대체 텍스트(alt)는 테마 글(ThemeText.mood)에 있다 —
+ * 모습 이름은 일지·계획·결과가 같이 쓰는 공통 말이고, 돌아오는 길은 현실 행동 제안이라 세계관이 바뀌어도 같다.
+ */
 export interface HeroMoodCopy {
   /** 모습 이름 (모습 태그) */
   name: string;
-  /** 오늘 화면 큰 한 줄 */
-  line: string;
   /** 돌아오는 길 — 이 모습에서 해 볼 만한 행동 하나 */
   wayBack: string;
-  /** 그림 대체 텍스트 */
-  alt: string;
-  /** 누르면 하는 인사 */
-  hi: string;
   /** 움직임 설명 (접근성·문서용) */
   motion: string;
 }
@@ -35,50 +33,32 @@ export interface HeroMoodCopy {
 export const HERO_MOOD_COPY: Record<HeroMood, HeroMoodCopy> = {
   lively: {
     name: '활기',
-    line: '몸이 가벼워요. 오늘도 신나게!',
     wayBack: '지금처럼 지내면 그대로예요',
-    alt: '손을 흔들며 통통 뛰는 윤슬',
-    hi: '안녕! 오늘은 뭐 했어?',
     motion: '통통 뛰며 손을 흔들어요',
   },
   rest: {
     name: '푹 쉬는 중',
-    line: '담요 덮고 푹 자는 중이에요',
     wayBack: '한 줄만 남기면 바로 일어나요',
-    alt: '담요를 덮고 쿠션에서 곤히 자는 윤슬',
-    hi: '음냐… 한 줄 남겨 줄래?',
     motion: '담요 속에서 숨 쉬고, z가 떠올라요',
   },
   stiff: {
     name: '찌뿌둥',
-    line: '몸이 조금 뻐근해요',
     wayBack: '10분 걷기면 풀려요',
-    alt: '나뭇가지 지팡이를 짚고 허리를 두드리며 천천히 걷는 윤슬',
-    hi: '끙차, 그래도 안녕!',
     motion: '지팡이를 짚고 천천히 걸어요',
   },
   full: {
     name: '든든하고 느긋',
-    line: '배부르고 느긋한 저녁이에요',
     wayBack: '산책 20분이면 가뿐해져요',
-    alt: '빈 그릇 옆에 앉아 배를 토닥이며 꾸벅 조는 윤슬',
-    hi: '잘 먹었다~ 안녕!',
     motion: '배를 토닥이다 꾸벅 졸아요',
   },
   tired: {
     name: '지쳐 있음',
-    line: '오늘은 조금 지쳤어요',
     wayBack: '일찍 자는 것도 회복이에요',
-    alt: '어깨가 축 처진 채 천천히 숨 쉬는 윤슬',
-    hi: '와 줘서 고마워',
     motion: '어깨가 처지고 숨이 느려요',
   },
   recover: {
     name: '개운한 회복',
-    line: '땀 흘리고 나니 개운해요!',
     wayBack: '오늘 밤 자고 나면 활기로 돌아와요',
-    alt: '수건을 두르고 기지개를 쭉 켜는 윤슬',
-    hi: '개운해! 안녕!',
     motion: '기지개를 켜면 반짝여요',
   },
 };

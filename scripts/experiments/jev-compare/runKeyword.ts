@@ -21,6 +21,8 @@ const profile: UserProfile = {
   memoryStones: 0,
   stats: [],
   titles: [],
+  titleKeys: [],
+  themeId: 'normal',
   inventory: [],
   worldAreas: [],
 };

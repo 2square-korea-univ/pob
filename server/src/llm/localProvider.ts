@@ -1,3 +1,4 @@
+import { isTitleSlot, TITLE_SLOTS, toLootSlot } from '../../../packages/shared/src/index.js';
 import { ADVENTURE_SYSTEM_PROMPT, LOOT_KEYS, buildUserPrompt } from './prompts/adventureGenerationPrompt.js';
 import {
   AdventureGenerationInput,
@@ -24,11 +25,11 @@ export const LOCAL_JSON_FORMAT_INSTRUCTIONS = `
   "title": "문자열 (모험 제목, 40자 이내)",
   "subtitle": "문자열 (부제)",
   "narrative": ["문장1", "문장2", "문장3"],
-  "statDeltas": [{"key": "health|intellect|emotion|social|will|recovery|luck|fatigue 중 하나", "label": "한국어 스탯 이름", "delta": 2, "tone": "positive|neutral|fatigue 중 하나"}],
+  "statDeltas": [{"key": "health|intellect|emotion|social|will|recovery|luck|fatigue 중 하나", "delta": 2, "tone": "positive|neutral|fatigue 중 하나"}],
   "xpGained": 120,
   "currencyGained": 150,
-  "loot": [{"key": "${LOOT_KEYS.join('|')} 중 하나", "name": "전리품 이름", "description": "설명", "rarity": "common|rare|epic|legendary 중 하나", "quantity": 1, "flavorText": "플레이버 텍스트"}],
-  "titleBadge": "칭호 문자열",
+  "loot": [{"key": "${LOOT_KEYS.join('|')} 중 하나", "quantity": 1}],
+  "titleSlot": "${TITLE_SLOTS.join('|')} 중 하나",
   "privacyWarnings": [{"type": "종류", "message": "부드러운 안내", "severity": "low|medium 중 하나"}],
   "shareCardText": "공유 카드용 요약 문자열",
   "heroTheme": "rain|sunset|forest|night|dawn 중 하나"
@@ -56,19 +57,6 @@ export function extractJsonObject(text: string): unknown {
 // ── 관대한 정규화: 로컬 소형 모델은 enum을 자주 벗어난다 ─────────────
 // 검증 실패로 모험 전체를 버리는 대신, 복구 가능한 이탈은 고치고 못 고치는 항목만 버린다.
 // 최종 안전망은 여전히 zod 스키마 검증이다.
-
-const RARITY_SYNONYMS: Record<string, string> = {
-  uncommon: 'rare',
-  mythic: 'legendary',
-  일반: 'common',
-  노멀: 'common',
-  고급: 'rare',
-  레어: 'rare',
-  희귀: 'rare',
-  에픽: 'epic',
-  영웅: 'epic',
-  전설: 'legendary',
-};
 
 const TONE_SYNONYMS: Record<string, string> = {
   // shared 도메인 톤 이름(gain/gentle/effort)으로 답하는 경우까지 흡수
@@ -125,21 +113,19 @@ export function normalizeLocalOutput(raw: unknown): unknown {
   }
 
   if (Array.isArray(out.loot)) {
+    // 옛 key(wetCloak)·옛 id(wet-cloak)는 칸으로 고치고, 칸에 없는 것(지어낸 전리품)은 그 한 줄만 버린다
     out.loot = out.loot
       .filter((item) => item && typeof item === 'object')
       .map((item: Record<string, unknown>) => ({
-        flavorText: '',
-        description: '',
-        ...item,
-        rarity: asEnum(
-          item.rarity,
-          new Set(['common', 'rare', 'epic', 'legendary']),
-          RARITY_SYNONYMS,
-          'common',
-        ),
+        key: toLootSlot(String(item.key ?? '').trim()),
         quantity: asNumber(item.quantity, 1),
-      }));
+      }))
+      .filter((item) => item.key !== null);
   }
+
+  // 칭호 칸을 못 고르면(지어낸 칭호 문장 등) '오늘을 기록한' 칸
+  const titleSlot = String(out.titleSlot ?? '').trim().toLowerCase();
+  out.titleSlot = isTitleSlot(titleSlot) ? titleSlot : 'recorded';
 
   if (Array.isArray(out.privacyWarnings)) {
     out.privacyWarnings = out.privacyWarnings

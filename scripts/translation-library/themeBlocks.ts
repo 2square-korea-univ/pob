@@ -1,7 +1,8 @@
 /**
  * 노말이 아닌 테마(상태창 hunter·하루강호 murim)의 번역 지시. 서버에는 아직 이 테마들의 세계관 블록이 없어서,
  * 묶음을 미리 만들 때만 기획 초안(design-mockups의 _hub/themes/<테마>/narrative.md "서버 프롬프트 초안")을
- * 노말 프롬프트의 "## 세계" 절과 "## 번역 연습" 절 자리에 끼워 쓴다. 나머지(말투·개인정보·보안·출력 규칙)는 노말 그대로다.
+ * 노말 프롬프트의 테마 블록 중 "## 세계" 절과 "## 번역 연습" 절 자리에 끼워 쓴다. 나머지(말투·개인정보·보안·출력 규칙,
+ * 전리품·칭호 칸 목록)는 노말 그대로다. 서버에 이 테마의 프롬프트 묶음(server/src/llm/prompts/themes/)이 생기면 그것을 쓴다.
  * 초안의 예시에 있던 노말 금지 표현("오늘도 한 걸음")과 맺음 인사("내일 접속도 기다릴게요")는 뺐다.
  */
 import { buildTranslationInstructions } from '../../server/src/llm/openai/translationPrompt.js';
@@ -113,11 +114,11 @@ export function themeInstructions(theme: string): string {
   const block = THEME_BLOCKS[theme];
   if (!block) throw new Error(`테마 ${theme}의 지시가 없습니다`);
   const normal = buildTranslationInstructions('normal');
-  const world = /## 세계 \(아늑한 판타지\)\n[\s\S]*?\n\n## 번역하는 법/;
+  const world = /## 세계 \(아늑한 판타지\)\n[\s\S]*?\n\n(?=## 전리품 목록)/;
   const practice = /## 번역 연습[\s\S]*$/;
   if (!world.test(normal) || !practice.test(normal)) throw new Error('노말 프롬프트의 절 이름이 바뀌었습니다');
   return normal
-    .replace(world, `${block.world}\n\n## 번역하는 법`)
+    .replace(world, `${block.world}\n\n`)
     .replace(practice, block.example)
     .replace('판타지 세계의 한 장면으로 "번역"해요', '이 테마 세계의 한 장면으로 "번역"해요');
 }

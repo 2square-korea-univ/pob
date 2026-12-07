@@ -10,7 +10,8 @@ import { FCard } from '@/components/f';
 import { ACT_ORDER, ACTS, ActKey, WEEK_COPY } from '@/data/planMock';
 import { fColors, fFonts, fRadius, fSpace, fType } from '@/theme/f';
 
-import { STAT_LABEL, WEEKDAY, WEEKDAY_FULL, WeekDay, WeekModel, WeekTip } from './model';
+import { WEEKDAY, WEEKDAY_FULL, WeekDay, WeekModel, WeekTip } from './model';
+import { useTheme } from '@/theme/ThemeContext';
 import { LineIcon } from '@/components/f/LineIcon';
 import { IconTile, SecHead, toneInk, toneWash, usePop } from './parts';
 
@@ -111,6 +112,7 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
 // ── 활동 고르기 ─────────────────────────────────────────────
 
 export function ActPicker({ day, current, onPick }: { day: number; current: ActKey; onPick: (act: ActKey) => void }) {
+  const statNames = useTheme().text.stats;
   const rows: ActKey[][] = [];
   for (let i = 0; i < ACT_ORDER.length; i += 2) rows.push(ACT_ORDER.slice(i, i + 2));
   return (
@@ -123,7 +125,7 @@ export function ActPicker({ day, current, onPick }: { day: number; current: ActK
               const act = ACTS[key];
               const on = key === current;
               const sign = act.hint.value > 0 ? '+' : '';
-              const hint = `${STAT_LABEL[act.hint.stat]} ${sign}${act.hint.value}`;
+              const hint = `${statNames[act.hint.stat]} ${sign}${act.hint.value}`;
               return (
                 <Pressable
                   key={key}

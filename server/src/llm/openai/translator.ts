@@ -1,12 +1,11 @@
 import { z } from 'zod';
 
-import { findPrivacyMatches, LOOT_LIBRARY, findLootKey } from '../../../../packages/shared/src/index.js';
+import { findPrivacyMatches, isTitleSlot, type LootSlot, toLootSlot } from '../../../../packages/shared/src/index.js';
 import { MockAdventureProvider } from '../mockProvider.js';
 import {
   type AdventureGenerationInput,
   type AdventureGenerationOutput,
   type AdventureGenerationProvider,
-  rarityToString,
 } from '../provider.js';
 import { OpenAiCallError, type OpenAiResponse, type OpenAiResponsesClient } from './client.js';
 import { supportsNoReasoning } from './pricing.js';
@@ -23,7 +22,8 @@ import {
 /**
  * OpenAI 판타지 번역 프로바이더 (LLM_PROVIDER=openai).
  *
- * OpenAI는 이야기만 쓴다: 제목·서사·부제·칭호·공유 문장·전리품·장면 테마.
+ * OpenAI는 이야기만 쓴다: 제목·서사·부제·공유 문장·장면 테마, 그리고 칭호 칸·전리품 칸 고르기.
+ * 칭호·전리품 이름은 짓지 않는다 — 그 기록의 테마 글에서 채운다.
  * 경험치·별가루·능력치는 키워드 엔진(mock) 값을 그대로 쓴다 — 보상이 어느 AI 경로를 탔는지에 따라
  * 달라지면 안 되고, 능력치는 별도 결정기(STAT_DECIDER)가 정한다. 그래서 이 프로바이더가 실패해
  * mock으로 넘어가도 보상은 같다.
@@ -35,12 +35,12 @@ import {
 export const TRANSLATION_TIMEOUT_MS = 25_000;
 
 /** 어느 전리품도 맞지 않을 때의 흔한 보상. 다른 전리품과 함께 오면 뺀다 (자주 나오면 시시해진다) */
-const COMMON_LOOT_KEY = 'victoryFlag';
+const COMMON_LOOT_SLOT: LootSlot = 'done';
 
-/** 번역이 고른 전리품 key — 겹친 것과, 다른 전리품이 있을 때의 흔한 깃발을 뺀다 */
-export function pickStoryLoot(keys: readonly string[]): string[] {
-  const unique = [...new Set(keys)];
-  const specific = unique.filter((k) => k !== COMMON_LOOT_KEY);
+/** 번역이 고른 전리품 칸 — 칸 밖 값·겹친 것과, 다른 전리품이 있을 때의 흔한 깃발을 뺀다 */
+export function pickStoryLoot(keys: readonly string[]): LootSlot[] {
+  const unique = [...new Set(keys.flatMap((k) => toLootSlot(k) ?? []))];
+  const specific = unique.filter((k) => k !== COMMON_LOOT_SLOT);
   return specific.length > 0 ? specific : unique;
 }
 /** effort none 모델의 온도. 무작위 장면 재료·최근 이야기와 함께 매번 다른 장면을 만든다 */
@@ -183,28 +183,17 @@ export class OpenAiAdventureProvider implements AdventureGenerationProvider {
         ` ${trace.costMicro ?? '?'}µ$`,
     );
 
+    const loot = pickStoryLoot(story.loot);
     return {
       ...base,
       title: story.title,
       subtitle: story.subtitle,
       narrative: story.narrative,
-      titleBadge: story.titleBadge,
       shareCardText: story.shareCardText,
       heroTheme: story.heroTheme,
-      // 지어낸 key가 와도 그대로 넘긴다 — outputToAdventureResult의 카탈로그 문지기가 카탈로그 아이템으로 바꾼다.
-      // 비었으면 키워드 엔진의 전리품을 쓴다
-      loot: story.loot.length === 0 ? base.loot : pickStoryLoot(story.loot).map((key) => {
-        const found = findLootKey(key);
-        const item = found ? LOOT_LIBRARY[found] : null;
-        return {
-          key,
-          name: item?.name ?? key,
-          description: item?.description ?? '',
-          rarity: rarityToString(item?.rarity ?? 1),
-          quantity: 1,
-          flavorText: item?.flavorText ?? '',
-        };
-      }),
+      // 칸 밖 값은 버리고 키워드 엔진 값을 쓴다 (strict 스키마라 실제로는 오지 않는다)
+      titleSlot: isTitleSlot(story.titleSlot) ? story.titleSlot : base.titleSlot,
+      loot: loot.length > 0 ? loot.map((key) => ({ key, quantity: 1 })) : base.loot,
     };
   }
 
@@ -222,7 +211,6 @@ export class OpenAiAdventureProvider implements AdventureGenerationProvider {
       story.title,
       story.subtitle,
       ...story.narrative,
-      story.titleBadge,
       story.shareCardText,
     ]);
     if (leaked.length > 0) {

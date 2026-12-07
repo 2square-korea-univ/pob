@@ -32,8 +32,6 @@ import {
 
 // ── 말 ────────────────────────────────────────────────────
 
-export { STAT_LABELS as STAT_LABEL } from '../../../packages/shared/src';
-
 export const WEEKDAY = ['월', '화', '수', '목', '금', '토', '일'] as const;
 export const WEEKDAY_FULL = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'] as const;
 

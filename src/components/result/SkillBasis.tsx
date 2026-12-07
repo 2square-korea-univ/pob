@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { LineIcon } from '@/components/f/LineIcon';
 import type { StatDelta } from '@/types';
 import { fColors, fFonts, fRadius, fSpace, fType, statColors } from '@/theme/f';
+import { useTheme } from '@/theme/ThemeContext';
 
 import type { SkillToday } from './skillMock';
 import { SkillTrack } from './stage';
@@ -26,11 +27,12 @@ const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
  * 능력치는 서버의 Jev가 정하지만 그 이름은 화면에 쓰지 않는다. 문구별 밑줄은 Jev가 문구↔능력치를 돌려줄 때.
  */
 export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run }: SkillBasisProps) {
+  const { text } = useTheme(); // 그 기록의 테마 (결과 화면이 RecordTheme으로 감싼다)
   // 피로도는 위 칩에 있다 — 근거 줄은 무엇이 올랐는지만 (시안과 같음)
   const took = deltas.filter((d) => d.key !== 'fatigue');
   const quote = sentText ? `“${sentText}”` : subtitle;
   const tookWords = [
-    ...took.map((d) => `${d.label} ${sign(d.delta)}`),
+    ...took.map((d) => `${text.stats[d.key]} ${sign(d.delta)}`),
     ...(skill ? [`${skill.skill.name} ${sign(skill.gain)}`] : []),
   ];
   // 이름표가 없으니 화면 읽기에는 한 문장으로 묶어 읽힌다
@@ -73,7 +75,7 @@ export function SkillBasis({ skill, sentText, subtitle, deltas, trackDelay, run 
               <View key={d.key} style={styles.tookItem}>
                 <View style={[styles.dot, { backgroundColor: statColors[d.key] }]} />
                 <Text style={styles.tookText}>
-                  {d.label} {sign(d.delta)}
+                  {text.stats[d.key]} {sign(d.delta)}
                   {skill && skill.skill.stat === d.key ? `, ${skill.skill.name} ${sign(skill.gain)}` : ''}
                 </Text>
               </View>

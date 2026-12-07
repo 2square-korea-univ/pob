@@ -18,8 +18,9 @@ import path from 'node:path';
 
 import { OpenAiResponsesClient } from '../../server/src/llm/openai/client.js';
 import { OpenAiAdventureProvider } from '../../server/src/llm/openai/translator.js';
-import { OPENINGS, themeFor } from '../../server/src/llm/openai/themes.js';
-import type { AdventureGenerationInput, AdventureThemeId, RecentStory } from '../../server/src/llm/provider.js';
+import { OPENINGS } from '../../server/src/llm/openai/translationPrompt.js';
+import { getThemePrompt } from '../../server/src/llm/prompts/themes/index.js';
+import type { AdventureGenerationInput, RecentStory } from '../../server/src/llm/provider.js';
 import { RECENT_STORY_LIMIT } from '../../server/src/llm/provider.js';
 import {
   apiKey,
@@ -80,9 +81,9 @@ function shuffled<T>(items: readonly T[], key: string): T[] {
   return out;
 }
 
-export function variantSeed(seedId: string, variant: number, theme: AdventureThemeId | string) {
+export function variantSeed(seedId: string, variant: number, theme: string) {
   const openings = shuffled(OPENINGS, `${seedId}:openings`);
-  const themeProps = theme === 'normal' ? themeFor(theme as AdventureThemeId).props : THEME_BLOCKS[theme].props;
+  const themeProps = theme === 'normal' ? getThemePrompt('normal').props : THEME_BLOCKS[theme].props;
   const props = shuffled(themeProps, `${seedId}:${theme}:props`);
   const v = variant - 1;
   return {

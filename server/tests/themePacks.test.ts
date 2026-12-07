@@ -1,0 +1,210 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+import {
+  CURRENCY_KEYS,
+  type DailyEntry,
+  generateAdventureFromEntry,
+  HERO_MOODS,
+  LOOT_SLOTS,
+  THEME_IDS,
+  THEME_TEXTS,
+  type ThemeId,
+  type ThemeText,
+  TITLE_SLOTS,
+} from '../../packages/shared/src/index.js';
+import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { buildThemeBlock } from '../src/llm/openai/translationPrompt.js';
+import { THEME_PROMPTS } from '../src/llm/prompts/themes/index.js';
+
+/**
+ * 묶음 검사 (framework 2.7) — 테마 묶음을 새로 넣으면 이 파일이 그 묶음을 자동으로 훑는다.
+ * 키 빠짐은 타입이 막고, 여기서는 말투·길이·그림·보상 무관을 본다.
+ */
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ASSETS = path.resolve(HERE, '../../assets/themes');
+
+const PACKS = Object.entries(THEME_TEXTS) as [ThemeId, ThemeText][];
+
+/** 묶음 안의 모든 글 (경로와 함께) */
+function strings(value: unknown, at = ''): [string, string][] {
+  if (typeof value === 'string') return [[at, value]];
+  if (Array.isArray(value)) return value.flatMap((v, i) => strings(v, `${at}[${i}]`));
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([k, v]) => strings(v, at ? `${at}.${k}` : k));
+  }
+  return [];
+}
+
+/**
+ * 금지어 — docs/PRIVACY_AND_SAFETY.md 감정 안전 규칙 + framework 2.7.
+ * 장르 관습(헌터의 등급, 무협의 일류·삼류)이 바로 걸리는 자리라 테마 기획 때도 이 목록을 쓴다.
+ */
+const BANNED: Record<string, readonly string[]> = {
+  진단: ['우울', '무기력증', '번아웃', '불안장애', '공황', '조울', '진단', '정신병', '트라우마'],
+  비교·서열: ['등급', 'S급', 'A급', 'B급', 'C급', 'D급', 'E급', 'F급', '일류', '이류', '삼류', '순위', '랭킹', '서열', '꼴찌', '상위', '하위'],
+  다침·깎임: ['내상', '부상', '패배', '강등', '사망', '감점', '벌점', '페널티', '레벨이 낮', '레벨 다운'],
+  벌주는_피로: ['게으', '나태', '한심', '무능', '낙오', '실패자', '생산성이 부족', '쓸모없'],
+};
+
+function bannedHits(texts: [string, string][]): string[] {
+  return texts.flatMap(([at, text]) =>
+    Object.entries(BANNED).flatMap(([kind, words]) =>
+      words.filter((w) => text.includes(w)).map((w) => `${at}: "${w}" (${kind})`),
+    ),
+  );
+}
+
+/** 화면 자리 길이 (띄어쓰기 포함). 지금 가장 긴 노말 값 기준: 김밥의 회복 두루마리, 마감의 용을 상대한 자, 피로도 */
+const MAX_LENGTH = { loot: 11, title: 12, stat: 3 } as const;
+
+/** PNG 머리에서 가로·세로·색 형식을 읽는다 (투명 = 색 형식 6 RGBA) */
+function png(file: string): { width: number; height: number; rgba: boolean } {
+  const buf = readFileSync(file);
+  expect(buf.subarray(1, 4).toString('latin1'), file).toBe('PNG');
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), rgba: buf[25] === 6 };
+}
+
+function entry(rawText: string, activityTags: string[] = []): DailyEntry {
+  return {
+    id: 'pack-check',
+    date: '2026-12-07',
+    rawText,
+    moodTags: [],
+    activityTags,
+    attachments: [],
+    visibility: 'private',
+    createdAt: '2026-12-07T12:00:00Z',
+  };
+}
+
+const SAMPLE_RECORDS = [
+  '비 맞으면서 출근하고 회의 3개, 저녁엔 헬스장 갔어요',
+  '아무것도 안 하고 푹 쉬었어요',
+  '야근하고 너무 힘들어서 울었다',
+  '카페에서 친구 만나서 수다 떨고 책 읽었어요',
+  '방 청소하고 빨래 개고 설거지까지 끝냈다. 드디어!',
+  '오늘은 그냥 그랬다',
+];
+
+describe('묶음 등록', () => {
+  it('노말이 등록돼 있고, 등록된 id는 정해 둔 테마 id뿐이다', () => {
+    expect(THEME_TEXTS.normal).toBeDefined();
+    for (const [id, pack] of PACKS) {
+      expect(THEME_IDS).toContain(id);
+      expect(pack.id).toBe(id);
+    }
+  });
+
+  it('글 묶음이 있는 테마는 서버 프롬프트 묶음과 앱 그림 폴더도 있다', () => {
+    for (const [id] of PACKS) {
+      expect(THEME_PROMPTS[id], `${id} 프롬프트`).toBeDefined();
+      expect(THEME_PROMPTS[id]!.id).toBe(id);
+      expect(existsSync(path.join(ASSETS, id)), `assets/themes/${id}`).toBe(true);
+    }
+  });
+});
+
+describe('금지어 검사 자체', () => {
+  it('장르 관습 문구를 잡는다', () => {
+    expect(bannedHits([['titles.work', 'E급 헌터의 승급'], ['titles.rest', '삼류 무사의 내상 치료']])).toEqual([
+      'titles.work: "E급" (비교·서열)',
+      'titles.rest: "삼류" (비교·서열)',
+      'titles.rest: "내상" (다침·깎임)',
+    ]);
+  });
+});
+
+describe.each(PACKS)('묶음 검사: %s', (id, pack) => {
+  it('칸마다 글이 비어 있지 않다', () => {
+    for (const slot of LOOT_SLOTS) {
+      expect(pack.loot[slot].name.trim(), `loot.${slot}`).not.toBe('');
+      expect(pack.loot[slot].description.trim(), `loot.${slot}.description`).not.toBe('');
+    }
+    for (const slot of TITLE_SLOTS) expect(pack.titles[slot].trim(), `titles.${slot}`).not.toBe('');
+    for (const key of CURRENCY_KEYS) expect(pack.words.currency[key].trim(), `currency.${key}`).not.toBe('');
+    for (const mood of HERO_MOODS) expect(pack.mood[mood].line.trim(), `mood.${mood}`).not.toBe('');
+    expect(pack.words.className.length).toBeGreaterThan(0);
+    expect(pack.words.className[0].fromLevel).toBe(1);
+  });
+
+  it('금지어가 없다 (진단·비교·서열·다침·벌주는 피로)', () => {
+    const prompt = THEME_PROMPTS[id]!;
+    const texts = [
+      ...strings(pack),
+      ...strings({ label: prompt.label, world: prompt.world, props: prompt.props, example: prompt.example }, 'prompt'),
+    ];
+    expect(bannedHits(texts)).toEqual([]);
+  });
+
+  it(`길이: 전리품 ${MAX_LENGTH.loot}자, 칭호 ${MAX_LENGTH.title}자, 능력치 ${MAX_LENGTH.stat}자 이하`, () => {
+    const over = [
+      ...LOOT_SLOTS.filter((s) => pack.loot[s].name.length > MAX_LENGTH.loot).map((s) => `loot.${s}: ${pack.loot[s].name}`),
+      ...TITLE_SLOTS.filter((s) => pack.titles[s].length > MAX_LENGTH.title).map((s) => `titles.${s}: ${pack.titles[s]}`),
+      ...Object.entries(pack.stats)
+        .filter(([, label]) => label.length > MAX_LENGTH.stat)
+        .map(([k, label]) => `stats.${k}: ${label}`),
+    ];
+    expect(over).toEqual([]);
+  });
+
+  it('그림: 윤슬 640×640(@2x)·960×960(@3x), 전리품·재화 256×256, 모두 투명, 파일 이름 = 칸 id', () => {
+    const dir = path.join(ASSETS, id);
+    for (const mood of HERO_MOODS) {
+      expect(png(path.join(dir, 'hero', `${mood}@2x.png`))).toEqual({ width: 640, height: 640, rgba: true });
+      expect(png(path.join(dir, 'hero', `${mood}@3x.png`))).toEqual({ width: 960, height: 960, rgba: true });
+    }
+    for (const slot of LOOT_SLOTS) {
+      expect(png(path.join(dir, 'loot', `${slot}.png`))).toEqual({ width: 256, height: 256, rgba: true });
+    }
+    for (const key of CURRENCY_KEYS) {
+      expect(png(path.join(dir, 'currency', `${key}.png`))).toEqual({ width: 256, height: 256, rgba: true });
+    }
+  });
+
+  it('프롬프트 테마 블록이 이 테마의 전리품 이름·칭호 문구를 칸과 함께 싣는다', () => {
+    const block = buildThemeBlock(id);
+    for (const slot of LOOT_SLOTS) expect(block).toContain(`- ${slot}: ${pack.loot[slot].name} — `);
+    for (const slot of TITLE_SLOTS) expect(block).toContain(`- ${slot}: ${pack.titles[slot]} — `);
+  });
+
+  it('보상 무관: 같은 기록이면 경험치·재화·능력치 키·전리품 칸·칭호 칸이 노말과 같다', async () => {
+    const normal = THEME_TEXTS.normal!;
+    for (const rawText of SAMPLE_RECORDS) {
+      const a = generateAdventureFromEntry(entry(rawText), { streakDays: 3 }, pack);
+      const b = generateAdventureFromEntry(entry(rawText), { streakDays: 3 }, normal);
+      const pick = (r: typeof a) => ({
+        xp: r.xpGained,
+        currency: r.currencyGained,
+        stats: r.statDeltas.map((d) => [d.key, d.delta, d.tone]),
+        loot: r.loot.map((l) => [l.id, l.quantity, l.rarity]),
+        titleSlot: r.titleSlot,
+        heroTheme: r.heroTheme,
+      });
+      expect(pick(a), rawText).toEqual(pick(b));
+      expect(a.themeId).toBe(id);
+
+      const mock = new MockAdventureProvider();
+      const input = {
+        rawText,
+        moodTags: [],
+        activityTags: [],
+        date: '2026-12-07',
+        locale: 'ko-KR' as const,
+        profile: { displayName: '모험가', level: 3, className: '탐험가', streakDays: 3 },
+      };
+      const [x, y] = await Promise.all([mock.generate({ ...input, theme: id }), mock.generate({ ...input, theme: 'normal' })]);
+      const keys = (o: typeof x) => ({
+        xp: o.xpGained,
+        currency: o.currencyGained,
+        stats: o.statDeltas,
+        loot: o.loot,
+        titleSlot: o.titleSlot,
+      });
+      expect(keys(x), rawText).toEqual(keys(y));
+    }
+  });
+});

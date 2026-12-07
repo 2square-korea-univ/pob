@@ -4,6 +4,7 @@ import { env } from '../src/env.js';
 import { OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { OpenAiStatDecider } from '../src/llm/openai/statDecider.js';
 import { OpenAiAdventureProvider } from '../src/llm/openai/translator.js';
+import { isLootSlot, isTitleSlot, NORMAL_THEME } from '../../packages/shared/src/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { outputToAdventureResult, type AdventureGenerationInput } from '../src/llm/provider.js';
 
@@ -41,8 +42,12 @@ describe.runIf(LIVE)('OpenAI 라이브 (실제 호출, 과금)', () => {
     });
     for (const out of [first, second]) {
       console.log(`[openai live] 「${out.title}」 ${out.narrative.join(' ')}`);
-      const adventure = outputToAdventureResult({ output: out, record: RECORD, id: 'live', entryId: 'live', date: RECORD.date });
+      const adventure = outputToAdventureResult({ output: out, theme: NORMAL_THEME, id: 'live', entryId: 'live', date: RECORD.date });
+      console.log(`[openai live] 칭호 칸 ${out.titleSlot}(${adventure.titleBadge}) 전리품 ${adventure.loot.map((l) => `${l.id}(${l.name})`).join(' ')}`);
+      // 칸 enum 밖 값은 오지 않는다 — 고른 칸에 노말 이름이 채워진다
+      expect(isTitleSlot(out.titleSlot)).toBe(true);
       expect(adventure.loot.length).toBeGreaterThan(0);
+      expect(adventure.loot.every((l) => isLootSlot(l.id) && l.name.length > 0)).toBe(true);
       expect(adventure.narrative.length).toBeGreaterThanOrEqual(2);
     }
     expect(second.title).not.toBe(first.title);
@@ -58,7 +63,7 @@ describe.runIf(LIVE)('OpenAI 라이브 (실제 호출, 과금)', () => {
     });
     console.log(
       `[openai live] 능력치 ${record.decidedBy} ${record.model} ${record.latencyMs}ms ${record.costMicro}µ$ ` +
-        (statDeltas ?? []).map((d) => `${d.label}+${d.delta}`).join(' '),
+        (statDeltas ?? []).map((d) => `${NORMAL_THEME.stats[d.key]}+${d.delta}`).join(' '),
     );
     expect(record.decidedBy).toBe('openai');
     expect(statDeltas?.map((d) => d.key)).toContain('health');
