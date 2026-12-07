@@ -119,7 +119,7 @@ export default function TodayScreen() {
                   onPress={openWardrobe}
                   style={({ pressed }) => [styles.wardrobe, pressed && styles.wardrobePressed]}
                 >
-                  <WardrobeProp dropDelay={300} />
+                  <WardrobeProp dropDelay={300} cell={3} />
                 </Pressable>
               ) : null}
             </View>
@@ -176,9 +176,10 @@ const styles = StyleSheet.create({
   firstDay: {
     marginTop: fSpace.xs,
   },
+  // 윤슬 오른쪽 발밑 줄 (무대 바닥 24pt 위). 가장 넓은 모습(누워 자기)의 발끝과 겹치지 않는 자리
   wardrobe: {
     position: 'absolute',
-    right: fSpace.lg,
+    right: fSpace.md,
     bottom: fSpace.lg,
     padding: fSpace['2xs'],
   },

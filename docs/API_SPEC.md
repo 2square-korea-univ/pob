@@ -111,7 +111,7 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 
 응답 200: `{ "user": {...}, "profile": UserProfile }` (구조는 `/auth/anonymous`의 `profile`과 동일).
 
-`profile.themeId`는 지금 테마(`normal`·`hunter`·`murim`, 기본 `normal`)다. `profile.titleKeys`는 모은 칭호 키(칭호 칸 id, 칸에 맞추지 못한 옛 칭호는 문장 그대로)이고, `profile.titles`는 그 키를 프로필 테마 문구로 바꾼 것(옛 앱 호환)이다. 테마를 바꾸는 API(`PUT /me/theme`)는 테마 3단계에서 만든다.
+`profile.themeId`는 지금 테마(`normal`·`hunter`·`murim`, 기본 `normal`)다. `profile.titleKeys`는 모은 칭호 키(칭호 칸 id, 칸에 맞추지 못한 옛 칭호는 문장 그대로)이고, `profile.titles`는 그 키를 프로필 테마 문구로 바꾼 것(옛 앱 호환)이다. `profile.ownedThemeIds`는 갈아입을 수 있는 테마(노말 + `theme_entitlements`)다.
 
 `profile.tutorial`은 튜토리얼 진행 `{ steps: { [단계]: ISO 시각 }, completedAt: string | null, unlockSeenAt: string | null }`이다. 단계는 `record`·`result`·`plan`·`plaza`·`journal`·`shelf`(`docs/GAME_SYSTEM.md` 16절). `completedAt`이 있으면 무료 테마가 `theme_entitlements`에 들어가 있다.
 
@@ -139,6 +139,24 @@ zod: `z.union([z.object({ step: z.enum(TUTORIAL_STEPS) }), z.object({ unlockSeen
 zod: `z.object({ displayName: z.string().min(1).max(30).optional(), avatarKey: z.string().max(20).optional() })`
 
 응답 200: `{ "user": {...}, "profile": UserProfile }`
+
+### `PUT /me/theme`
+인증: 필요. 옷장에서 갈아입기 (테마 3단계).
+
+요청 body:
+```json
+{ "themeId": "hunter" }
+```
+zod: `z.object({ themeId: z.string().max(40) })`
+
+- 가진 테마(`profile.ownedThemeIds`)로만 바꾼다. 몇 번이든 바꿀 수 있다.
+- 바뀌는 것은 `profiles.theme_id` 하나다. 레벨·경험치·능력치·재화·가방 개수·모은 칭호 키는 그대로이고, 응답 프로필의 이름(능력치·전리품·칭호·클래스)이 새 테마로 나온다. 지난 기록·광장 카드는 쓴 때의 `themeId`를 그대로 지닌다.
+
+응답 200: `{ "profile": UserProfile }` (새 테마로 그린 프로필)
+
+오류:
+- 404 `theme_not_found` — 등록되지 않은 테마 id ("아직 없는 테마예요.")
+- 403 `theme_locked` — 안 가진 테마. 튜토리얼로 여는 테마는 "튜토리얼을 마치면 열려요.", 유료 자리(`THEME_ACCESS` `paid`, 아직 없음)는 "아직 준비 중인 테마예요."
 
 ### `POST /entries`
 인증: 필요. rawText는 **작성자 본인만** 이후 조회 가능.
