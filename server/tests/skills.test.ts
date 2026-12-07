@@ -49,10 +49,13 @@ describe('취미 찾기 — 사전과 규칙', () => {
     expect(hobbiesInText('필테 다녀옴')).toEqual(['yoga']);
     expect(hobbiesInText('퇴근하고 코딩 공부 1시간')).toEqual(['coding']);
     expect(hobbiesInText('김치찌개 해 먹었다')).toEqual(['cooking']);
+    expect(hobbiesInText('처음으로 된장찌개 끓여 봤다')).toEqual(['cooking']);
+    expect(hobbiesInText('미역국 끓였다')).toEqual(['cooking']);
+    expect(hobbiesInText('김밥 직접 말았다')).toEqual(['cooking']);
   });
 
   it('취미가 아닌 일상은 숙련도를 만들지 않는다 — 출근·야근·잠·식사·청소', () => {
-    for (const line of ['출근함', '야근 9시까지', '12시간 잤다', '점심 김밥 먹었다', '방 청소했다', '회의 세 개', '하루 종일 코딩', '영어 회의 준비']) {
+    for (const line of ['출근함', '야근 9시까지', '12시간 잤다', '점심 김밥 먹었다', '라면 끓여 먹었다', '국밥 먹었다', '방 청소했다', '회의 세 개', '하루 종일 코딩', '영어 회의 준비']) {
       expect(hobbiesInText(line), line).toEqual([]);
     }
   });

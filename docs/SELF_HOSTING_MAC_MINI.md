@@ -62,6 +62,7 @@ openssl rand -hex 32
 npm run db:migrate   # 마이그레이션 적용 (앱 최초 구동 전 또는 스키마 변경 후)
 npm run db:seed      # 카탈로그(전리품/월드) + 데모 NPC 피드(민지/현우/소희) 시드 — 멱등, 여러 번 실행해도 안전
 npm run db:backup    # 온라인 백업 → server/data/backups/haru-dungeon-YYYYMMDD-HHmmss.sqlite
+npm run skills:backfill  # 숙련도가 생기기 전 기록의 숙련 경험치 채우기 — 멱등, 서버 시작·db:migrate 때도 자동
 ```
 
 `db:backup`은 better-sqlite3의 온라인 백업 API(`sqlite.backup(dest)`)를 사용해 WAL 중에도 안전하게 스냅샷을 뜬다(`server/src/db/backup.ts`).

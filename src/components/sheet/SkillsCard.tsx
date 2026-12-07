@@ -115,10 +115,17 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     lineHeight: 20,
     color: fColors.ink,
   },
+  // 오늘 얻은 것 — 강조색 바탕 알약 (accentInk는 accent 위에서만 읽힌다)
   leveled: {
+    alignSelf: 'flex-start',
+    marginTop: 2,
+    paddingHorizontal: 6,
+    borderRadius: fRadius.pill,
+    overflow: 'hidden',
+    backgroundColor: fColors.accent,
     fontFamily: fFonts.bold,
     fontSize: 11,
-    lineHeight: 14,
+    lineHeight: 16,
     color: fColors.accentInk,
   },
   fig: {

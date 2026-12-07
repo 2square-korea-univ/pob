@@ -299,7 +299,7 @@ export const CONTRAST_RULES: readonly ContrastRule[] = [
   { fg: 'onSolid', bg: 'solid', min: CONTRAST_TEXT, where: '주된 단추·알림·고른 칩·광고주 표시 글 · 광장 마감·검토 중 알약·달력 고른 날' },
   { fg: 'solid', bg: 'paper', min: CONTRAST_MUTED, where: '주된 단추가 바탕에서 또렷하다' },
   { fg: 'solid', bg: 'pageDeep', min: CONTRAST_MUTED, where: '아래 단추(저장·보내기)가 바탕에서 또렷하다' },
-  { fg: 'accentInk', bg: 'accent', min: CONTRAST_TEXT, where: '오늘 얻은 것 칩 · 퀘스트 달성 표·칩 · 계획 칸의 퀘스트 달성 표 · 숙련도 "새 취미"·"레벨 업" 표' },
+  { fg: 'accentInk', bg: 'accent', min: CONTRAST_TEXT, where: '오늘 얻은 것 칩 · 퀘스트 달성 표·칩 · 계획 칸의 퀘스트 달성 표 · 숙련도 "새 취미"·"레벨 업" 표 · 숙련도 표 "오늘 레벨 업"' },
   { fg: 'accentOnSolid', bg: 'solid', min: CONTRAST_TEXT, where: '고른 광장 칩 개수 · 대회 날짜' },
   { fg: 'focus', bg: 'card', min: CONTRAST_MUTED, where: '체크·반짝 아이콘, 입력칸 테두리 · 광장 안전 안내 방패' },
   { fg: 'focus', bg: 'paper', min: CONTRAST_MUTED, where: '입력칸 테두리' },
