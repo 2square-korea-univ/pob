@@ -6,6 +6,7 @@ import { Platform } from 'react-native';
 import { BootSplash } from '@/components/common/BootSplash';
 import { Toast } from '@/components/common/Toast';
 import { AppStateProvider, useAppState } from '@/state/AppState';
+import { QuestsProvider } from '@/state/Quests';
 import { TutorialProvider } from '@/state/Tutorial';
 import { useF } from '@/theme/surface';
 import { useFFonts } from '@/theme/fFonts';
@@ -43,10 +44,12 @@ export default function RootLayout() {
       {ready ? (
         <AppStateProvider initialThemeId={lastTheme}>
           <TutorialProvider>
-            <AppTheme>
-              <Screens />
-              <Toast />
-            </AppTheme>
+            <QuestsProvider>
+              <AppTheme>
+                <Screens />
+                <Toast />
+              </AppTheme>
+            </QuestsProvider>
           </TutorialProvider>
         </AppStateProvider>
       ) : null}

@@ -158,6 +158,37 @@ zod: `z.object({ themeId: z.string().max(40) })`
 - 404 `theme_not_found` — 등록되지 않은 테마 id ("아직 없는 테마예요.")
 - 403 `theme_locked` — 안 가진 테마. 튜토리얼로 여는 테마는 "튜토리얼을 마치면 열려요.", 유료 자리(`THEME_ACCESS` `paid`, 아직 없음)는 "아직 준비 중인 테마예요."
 
+### `GET /me/quests`
+인증: 필요. 퀘스트 판 (`docs/GAME_SYSTEM.md` 19절). 부를 때마다 판을 채운다 — 기간(7일)이 지난 것은 조용히 정리하고, 빈 자리(최대 3)는 그 사람 기록을 보고 고른다. 여러 번 불러도 같은 판이다. 날짜는 서버 날짜(`todayIso`).
+
+응답 200 (`QuestBoard`, `packages/shared/src/quests.ts`):
+```json
+{
+  "quests": [
+    {
+      "id": "uuid", "slot": "again-move", "kind": "continue", "themeId": "normal",
+      "status": "active", "progress": 0, "target": 1, "basis": "move",
+      "bonus": { "xp": 20, "stardust": 30 },
+      "issuedOn": "2026-12-08", "endsOn": "2026-12-14", "completedAt": null
+    }
+  ],
+  "swapAvailable": true,
+  "locked": null,
+  "today": "2026-12-08"
+}
+```
+- 튜토리얼 전이면 `{ "quests": [], "swapAvailable": false, "locked": "tutorial" }` — 판을 만들지 않는다.
+- `quests`에는 진행 중(`active`)과 오늘 달성한 것(`completed`)만 있다. 기간이 지난 것·바꾼 것·숨긴 것은 내려가지 않는다.
+- 이름·한 줄 설명은 내려가지 않는다. 앱이 `slot`과 `themeId`(받은 때의 테마)로 테마 글에서 찾는다. 원문은 담지 않는다.
+
+### `POST /me/quests/:id/swap`
+인증: 필요. "다른 걸로" — 하루에 한 번(퀘스트 셋을 통틀어). 그 퀘스트를 닫고 같은 결의 다른 퀘스트를 바로 그 자리에 준다. 응답 200: `QuestBoard`.
+
+오류: 404 `not_found`(남의 것·없는 것), 409 `quest_closed`(이미 달성·지나감), 409 `swap_used`("오늘은 이미 하나 바꿨어요. 내일 또 바꿀 수 있어요."), 403 `quests_locked`(튜토리얼 전).
+
+### `POST /me/quests/:id/hide`
+인증: 필요. 숨기기 — 언제든. 그 자리는 오늘 비워 두고 다음 날 다른 것으로 채운다(숨긴 칸은 14일 동안 다시 주지 않는다). 응답 200: `QuestBoard`. 오류는 swap과 같다(`swap_used` 없음).
+
 ### `POST /entries`
 인증: 필요. rawText는 **작성자 본인만** 이후 조회 가능.
 
@@ -249,6 +280,8 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 **튜토리얼 첫 기록 (2026-12-07)**: 아직 튜토리얼 `record`를 끝내지 않은 사용자의 내 한 줄(예시 기록 제외)이면 `adventure.loot`가 비지 않는다 — 프로바이더·키워드 엔진이 고른 전리품이 없으면 `done` 칸 하나를 더한다. 번역이 뒤에 채워 전리품을 다시 골라도 같다. 보상 수치는 그대로다(`docs/GAME_SYSTEM.md` 16절).
 
+**퀘스트 (2026-12-08)**: 서버가 기록을 받을 때 그 사람의 진행 중 퀘스트에 맞춰 보고(하루에 한 번까지 센다), 이 기록이 움직인 퀘스트를 `adventure.quests`에 싣는다 — `[{ "questId", "slot", "themeId", "progress", "target", "completed", "bonus": { "xp", "stardust" } }]`(움직인 것이 없으면 칸이 없다). `early`면 능력치가 뒤이어 온 때 한 번 더 맞춰 보고, 더해진 것은 `GET /adventures/:id/wait`의 `adventure.quests`로 받는다(거두지 않는다). 달성 보너스는 저장·공유 때 기록 보상과 함께 들어간다.
+
 ### `GET /adventures/:id/wait?pending=stats,story&timeoutMs=20000`
 인증: 필요. 타인 소유면 404. 긴 기다림(long-poll): `pending`에 적은 부분 중 하나라도 끝나면, 또는 `timeoutMs`(0~30000, 기본 20000)가 지나면 그때의 모험을 준다. 앱이 아직이라고 아는 부분이 이미 끝났으면 바로 준다. 앱은 돌아온 `adventure.pending`이 빌 때까지 다시 부른다.
 
@@ -271,8 +304,9 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 응답 200(신규 저장):
 ```json
-{ "adventure": AdventureResult, "profileDelta": { "xpGained": 139, "currencyGained": 160, "leveledUp": false, "level": 12, "newTitle": "비를 뚫고 출근한 자" }, "inventoryDelta": [InventoryDelta, ...] }
+{ "adventure": AdventureResult, "profileDelta": { "xpGained": 159, "currencyGained": 190, "questBonus": { "xp": 20, "stardust": 30 }, "leveledUp": false, "level": 12, "newTitle": "비를 뚫고 출근한 자" }, "inventoryDelta": [InventoryDelta, ...] }
 ```
+`profileDelta.xpGained`·`currencyGained`는 실제로 들어간 값(기록 보상 + 이 기록이 달성한 퀘스트 보너스 `questBonus`)이다. 퀘스트는 능력치를 올리지 않는다.
 
 ### `POST /adventures/:id/share`
 인증: 필요. 피드에 공개 게시물 생성(`feed_posts`). 번역을 채우는 중이면 끝날 때까지 기다렸다가 번역된 제목·서사로 카드를 만든다(키워드 엔진 자리값은 광장에 나가지 않는다). 최초 저장이 안 된 모험이면 이 시점에 **1회만** 보상 적용 후 `isSaved=true, isShared=true`로 갱신. 이미 저장된 모험을 공유하면 `profileDelta: null`(중복 지급 방지).

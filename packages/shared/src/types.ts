@@ -1,5 +1,6 @@
 import type { LootSlot, TitleKey, TitleSlot } from './themes/slots';
 import type { ThemeId } from './themes/types';
+import type { QuestTouch } from './quests';
 import type { TutorialState } from './tutorial';
 
 /**
@@ -159,6 +160,11 @@ export interface AdventureResult {
    * 경험치·별가루·프라이버시 경고는 처음부터 확정이다.
    */
   pending?: AdventurePart[];
+  /**
+   * 이 기록이 움직인 퀘스트 (진행·달성, GAME_SYSTEM 19절). 서버가 기록을 받을 때 정하고, 능력치가 뒤이어 오면 더해질 수 있다.
+   * 이 기기에서 만든 기록(오프라인)과 퀘스트가 생기기 전 기록은 없다
+   */
+  quests?: QuestTouch[];
 }
 
 /** 기록 결과 중 서버가 뒤이어 채우는 부분 (POST /adventures/generate의 early) */

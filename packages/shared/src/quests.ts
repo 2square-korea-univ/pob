@@ -1,0 +1,289 @@
+import { extractActivities } from './adventureEngine';
+import { classifyRecord } from './heroMood';
+import type { ThemeId, ThemeText } from './themes/types';
+import type { StatKey } from './types';
+
+/**
+ * 퀘스트 — 기록을 보고 주는 작고 다정한 다음 걸음 (docs/GAME_SYSTEM.md 19절).
+ * 서버(판 고르기·달성 판정)와 앱(그리기)이 같은 칸·같은 신호를 쓴다.
+ *
+ * 저장은 칸 id(QuestSlot)로, 이름·한 줄 설명은 그릴 때 받은 때의 테마(ThemeText.quests)에서 찾는다.
+ * 칸 id는 저장 키라 이름을 바꾸거나 지우지 않는다.
+ */
+
+// ── 결 ────────────────────────────────────────────────────────
+
+/** continue 이어 가기, care 돌보기, widen 넓히기, easy 첫걸음 (기록이 적은 사람) */
+export const QUEST_KINDS = ['continue', 'care', 'widen', 'easy'] as const;
+export type QuestKind = (typeof QUEST_KINDS)[number];
+
+/** 결 이름 — 모든 테마가 같은 공통 말 (모습 이름처럼) */
+export const QUEST_KIND_NAME: Readonly<Record<QuestKind, string>> = {
+  continue: '이어 가기',
+  care: '돌보기',
+  widen: '넓히기',
+  easy: '첫걸음',
+};
+
+// ── 신호: 기록 한 건이 무엇을 한 날인지 ──────────────────────────
+
+/**
+ * move 몸을 움직임, rest 쉼·잠, meal 끼니, cafe 카페·차, friend 사람과 함께, study 공부·독서, tidy 정리,
+ * work 업무·회의 (판을 고를 때 "업무가 몰렸는지"만 본다 — 퀘스트로 권하지 않는다)
+ */
+export const QUEST_SIGNALS = ['move', 'rest', 'meal', 'cafe', 'friend', 'study', 'tidy', 'work'] as const;
+export type QuestSignal = (typeof QUEST_SIGNALS)[number];
+
+/** 키워드 엔진 활동 → 신호 */
+const ACTIVITY_SIGNAL: Readonly<Record<string, QuestSignal>> = {
+  workout: 'move',
+  rest: 'rest',
+  meal: 'meal',
+  cafe: 'cafe',
+  friend: 'friend',
+  study: 'study',
+  clean: 'tidy',
+  work: 'work',
+  meeting: 'work',
+};
+
+/** 모습 분류(걷기·산책·밥 같은 엔진 밖 낱말도 본다) → 신호 */
+const MOOD_KIND_SIGNAL: Readonly<Record<string, QuestSignal>> = {
+  exercise: 'move',
+  meal: 'meal',
+  work: 'work',
+  rest: 'rest',
+};
+
+/**
+ * 키워드 엔진의 친구 낱말(친구·동료·모임·수다·만났)에 없는 "누군가와 함께". 넓히기 퀘스트가 둘이 함께 한 일을 권해서
+ * 가족·짝과 한 일도 알아보게 둔다. 보상 계산은 건드리지 않으려고 여기 따로 둔다 (모습 분류의 EXTRA와 같은 까닭).
+ */
+const TOGETHER = /같이|함께|가족|엄마|아빠|동생|언니|오빠|누나|형이랑|형하고|데이트|애인|남자친구|여자친구|남친|여친/;
+
+/** 능력치 결정 값이 이만큼 오르면 그 신호로 본다 (결정기가 키워드 밖의 쉼·걷기·만남을 알아본 날) */
+export const QUEST_STAT_SIGNAL_MIN = 3;
+const STAT_SIGNAL: Partial<Record<StatKey, QuestSignal>> = {
+  health: 'move',
+  recovery: 'rest',
+  social: 'friend',
+};
+
+export interface QuestRecordInput {
+  /** 원문 — 소유자 기기·서버 안에서만 읽는다 */
+  rawText: string;
+  /** moodTags + activityTags */
+  tags?: readonly string[];
+  /** 그 기록의 능력치 증감 (결정기 값, 넘겼으면 키워드 엔진 값) */
+  statDeltas?: readonly { key: StatKey; delta: number }[];
+}
+
+/** 기록 한 건의 신호 (겹치지 않게, QUEST_SIGNALS 차례) */
+export function questSignalsOf(record: QuestRecordInput): QuestSignal[] {
+  const tags = [...(record.tags ?? [])];
+  const found = new Set<QuestSignal>();
+  for (const hint of extractActivities(record.rawText, tags)) {
+    const signal = ACTIVITY_SIGNAL[hint.id];
+    if (signal) found.add(signal);
+  }
+  for (const kind of classifyRecord({ id: '', date: '', rawText: record.rawText, tags }).kinds) {
+    const signal = MOOD_KIND_SIGNAL[kind];
+    if (signal) found.add(signal);
+  }
+  if (TOGETHER.test(record.rawText)) found.add('friend');
+  for (const { key, delta } of record.statDeltas ?? []) {
+    const signal = STAT_SIGNAL[key];
+    if (signal && delta >= QUEST_STAT_SIGNAL_MIN) found.add(signal);
+  }
+  return QUEST_SIGNALS.filter((s) => found.has(s));
+}
+
+// ── 칸 ────────────────────────────────────────────────────────
+
+export const QUEST_SLOTS = [
+  // 첫걸음
+  'one-line',
+  'two-days',
+  // 이어 가기
+  'again-move',
+  'again-study',
+  'again-friend',
+  'again-cafe',
+  'again-tidy',
+  // 돌보기
+  'rest-well',
+  'short-walk',
+  'warm-meal',
+  'cafe-break',
+  'talk-friend',
+  // 넓히기
+  'move-together',
+  'learn-together',
+  'cafe-reading',
+  'meal-together',
+  'tidy-then-rest',
+] as const;
+export type QuestSlot = (typeof QUEST_SLOTS)[number];
+
+export interface QuestSlotDef {
+  kind: QuestKind;
+  /** 맞는 기록의 신호 — 모두 있어야 한다. 비었으면 어떤 기록이든 */
+  needs: readonly QuestSignal[];
+  /** 몇 날 맞는 기록이 있어야 달성인지 (하루에 한 번까지 센다) */
+  target: number;
+  /** 이어 가기·넓히기: 이 신호를 한 사람에게 준다 */
+  bases?: readonly QuestSignal[];
+}
+
+export const QUEST_SLOT_DEFS: Readonly<Record<QuestSlot, QuestSlotDef>> = {
+  'one-line': { kind: 'easy', needs: [], target: 1 },
+  'two-days': { kind: 'easy', needs: [], target: 2 },
+  'again-move': { kind: 'continue', needs: ['move'], target: 1, bases: ['move'] },
+  'again-study': { kind: 'continue', needs: ['study'], target: 1, bases: ['study'] },
+  'again-friend': { kind: 'continue', needs: ['friend'], target: 1, bases: ['friend'] },
+  'again-cafe': { kind: 'continue', needs: ['cafe'], target: 1, bases: ['cafe'] },
+  'again-tidy': { kind: 'continue', needs: ['tidy'], target: 1, bases: ['tidy'] },
+  'rest-well': { kind: 'care', needs: ['rest'], target: 1 },
+  'short-walk': { kind: 'care', needs: ['move'], target: 1 },
+  'warm-meal': { kind: 'care', needs: ['meal'], target: 1 },
+  'cafe-break': { kind: 'care', needs: ['cafe'], target: 1 },
+  'talk-friend': { kind: 'care', needs: ['friend'], target: 1 },
+  'move-together': { kind: 'widen', needs: ['move', 'friend'], target: 1, bases: ['move', 'friend'] },
+  'learn-together': { kind: 'widen', needs: ['study', 'friend'], target: 1, bases: ['study'] },
+  'cafe-reading': { kind: 'widen', needs: ['cafe', 'study'], target: 1, bases: ['cafe'] },
+  'meal-together': { kind: 'widen', needs: ['meal', 'friend'], target: 1, bases: ['meal'] },
+  'tidy-then-rest': { kind: 'widen', needs: ['tidy', 'rest'], target: 1, bases: ['tidy'] },
+};
+
+export function isQuestSlot(value: unknown): value is QuestSlot {
+  return typeof value === 'string' && (QUEST_SLOTS as readonly string[]).includes(value);
+}
+
+/** 이 신호의 기록이 이 칸에 맞는지 */
+export function questMatches(slot: QuestSlot, signals: readonly QuestSignal[]): boolean {
+  return QUEST_SLOT_DEFS[slot].needs.every((s) => signals.includes(s));
+}
+
+// ── 숫자 ──────────────────────────────────────────────────────
+
+export interface QuestBonus {
+  xp: number;
+  stardust: number;
+}
+
+/** 달성 보너스 — 모든 퀘스트가 같다 (쉬기와 달리기가 같은 값). 능력치는 올리지 않는다 */
+export const QUEST_BONUS: QuestBonus = { xp: 20, stardust: 30 };
+
+/** 숫자는 여기서만 고친다 */
+export const QUEST_RULES = {
+  /** 한 번에 보이는 퀘스트 수 */
+  boardSize: 3,
+  /** 기간 (받은 날 포함) */
+  days: 7,
+  /** 기록이 적은지 보는 창과, 그 안에서 기록한 날이 이보다 적으면 첫걸음 */
+  fewWindowDays: 14,
+  fewBelowDays: 3,
+  /** 이어 가기 바탕을 보는 창 */
+  continueWindowDays: 7,
+  /** 넓히기 바탕을 보는 창과, 그 안에서 이만큼 한 일 */
+  widenWindowDays: 30,
+  widenMinDays: 2,
+  /** 업무가 몰렸는지 보는 창과, 그 안 업무 기록한 날 (그리고 기록한 날의 절반 넘음) */
+  workWindowDays: 7,
+  workMinDays: 2,
+  /** 숨기거나 바꾸거나 기간이 지난 칸을 다시 주지 않는 날 수 */
+  cooldownDays: 14,
+  /** 달성한 칸을 다시 주지 않는 날 수 (다음 날은 새 것으로) */
+  completedCooldownDays: 2,
+} as const;
+
+// ── API 모양 ─────────────────────────────────────────────────
+
+/** 판에 보이는 퀘스트 하나 (GET /me/quests) */
+export interface Quest {
+  id: string;
+  slot: QuestSlot;
+  kind: QuestKind;
+  /** 받은 때의 테마 — 이름·한 줄은 이 테마로 그린다 */
+  themeId: ThemeId;
+  /** 판에는 진행 중이거나 오늘 달성한 것만 보인다 */
+  status: 'active' | 'completed';
+  /** 맞는 기록을 센 날 수 */
+  progress: number;
+  target: number;
+  /** 이어 가기·넓히기를 준 까닭 (그 사람이 해 온 일). 첫걸음·돌보기는 null */
+  basis: QuestSignal | null;
+  bonus: QuestBonus;
+  /** 받은 날·마지막 날 (yyyy-mm-dd, 마지막 날 포함 7일) */
+  issuedOn: string;
+  endsOn: string;
+  completedAt: string | null;
+}
+
+export interface QuestBoard {
+  quests: Quest[];
+  /** 오늘 "다른 걸로"를 아직 안 썼다 (하루에 한 번) */
+  swapAvailable: boolean;
+  /** 퀘스트가 아직 열리지 않은 까닭. 튜토리얼 전이면 'tutorial' */
+  locked: 'tutorial' | null;
+  /** 서버 날짜 (yyyy-mm-dd) */
+  today: string;
+}
+
+/** 기록 한 건이 움직인 퀘스트 (adventure.quests) — 기록 결과 칩 */
+export interface QuestTouch {
+  questId: string;
+  slot: QuestSlot;
+  themeId: ThemeId;
+  /** 이 기록까지 센 날 수 */
+  progress: number;
+  target: number;
+  /** 이 기록으로 달성했다 */
+  completed: boolean;
+  /** 달성했으면 그 보너스, 아니면 0 */
+  bonus: QuestBonus;
+}
+
+/** 기록이 달성한 퀘스트 보너스의 합 */
+export function questBonusOf(touches: readonly QuestTouch[] | undefined): QuestBonus {
+  return (touches ?? []).reduce(
+    (sum, t) => (t.completed ? { xp: sum.xp + t.bonus.xp, stardust: sum.stardust + t.bonus.stardust } : sum),
+    { xp: 0, stardust: 0 },
+  );
+}
+
+// ── 그리기 ────────────────────────────────────────────────────
+
+/** 칸 → 그 테마의 이름과 한 줄 */
+export function questText(slot: QuestSlot, theme: ThemeText): { name: string; line: string } {
+  return theme.quests.slots[slot];
+}
+
+/** 까닭 한 줄에 쓰는 신호 말 ("요즘 움직인 기록이 이어지고 있어요") */
+const BASIS_PHRASE: Readonly<Record<QuestSignal, string>> = {
+  move: '움직인',
+  rest: '쉬어 간',
+  meal: '끼니를 챙긴',
+  cafe: '카페에 들른',
+  friend: '사람을 만난',
+  study: '공부한',
+  tidy: '정리한',
+  work: '일한',
+};
+
+/**
+ * 왜 이 퀘스트인지 한 줄 — 모든 테마가 같다. 소유자 화면에서만 쓴다.
+ * 돌보기는 몰린 까닭(업무 등)을 짚지 않고 돌아오는 길로만 말한다 (모습 이유와 같은 원칙).
+ */
+export function questReason(quest: Pick<Quest, 'kind' | 'basis'>): string {
+  switch (quest.kind) {
+    case 'continue':
+      return quest.basis ? `요즘 ${BASIS_PHRASE[quest.basis]} 기록이 이어지고 있어요` : '한 번 더면 충분해요';
+    case 'widen':
+      return quest.basis ? `${BASIS_PHRASE[quest.basis]} 기록에서 이어지는 길이에요` : '해 보던 일의 옆길이에요';
+    case 'care':
+      return '쉬어 가는 것도 한 걸음이에요';
+    case 'easy':
+      return '한 줄이면 충분해요';
+  }
+}

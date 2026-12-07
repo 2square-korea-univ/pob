@@ -38,6 +38,7 @@ import {
   adventureTitle,
   lootFromJson,
   profileTitleKeys,
+  questTouchesFromJson,
   statDeltasFromJson,
   statsFromJson,
   upgradeLootTag,
@@ -65,6 +66,7 @@ export function adventureRowToResult(row: AdventureRow): AdventureResult {
     ...(row.storyPending ? (['story'] as const) : []),
   ];
   const theme = getThemeText(row.themeId);
+  const questTouches = questTouchesFromJson(row.questsJson);
   return {
     id: row.id,
     entryId: row.entryId,
@@ -83,6 +85,7 @@ export function adventureRowToResult(row: AdventureRow): AdventureResult {
     heroTheme: row.heroTheme as AdventureResult['heroTheme'],
     visibility: row.isShared ? 'shared' : 'private',
     ...(pending.length > 0 ? { pending } : {}),
+    ...(questTouches.length > 0 ? { quests: questTouches } : {}),
   };
 }
 

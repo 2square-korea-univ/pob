@@ -2,19 +2,23 @@ import { and, eq, sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
 import type { AdventureResult } from '../../../packages/shared/src/index.js';
-import { isLootSlot } from '../../../packages/shared/src/index.js';
+import { isLootSlot, questBonusOf, type QuestBonus } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { profiles, userInventory, userWorldProgress } from '../db/schema.js';
 import { profileTitleKeys, type StoredStat, statsToJson, titleKeyOf } from './store.js';
 
 /**
- * 모험 보상 적용 — 저장/공유 시점에 한 번만 실행된다 (생성 시점 아님).
+ * 모험 보상 적용 — 저장/공유 시점에 한 번만 실행된다 (생성 시점 아님). 그 기록이 달성한 퀘스트 보너스도 여기서 들어간다.
  * 규칙: 레벨업은 XP overflow 이월, 스탯은 0~100 클램프, 피로도는 영구 스탯이 아니므로 미반영.
  */
 
 export interface ProfileDelta {
+  /** 들어간 경험치 — 기록 경험치 + 퀘스트 보너스 */
   xpGained: number;
+  /** 들어간 별가루 — 기록 별가루 + 퀘스트 보너스 */
   currencyGained: number;
+  /** 이 기록이 달성한 퀘스트 보너스 (없으면 0) */
+  questBonus: QuestBonus;
   leveledUp: boolean;
   level: number;
   /** 새로 모은 칭호의 이름 (그 기록 테마 문구) */
@@ -59,8 +63,13 @@ function applyRewardsInTx(
   const profile = db.select().from(profiles).where(eq(profiles.userId, userId)).get();
   if (!profile) throw new Error(`profile not found: ${userId}`);
 
+  // 이 기록이 달성한 퀘스트 보너스도 같이 (능력치는 올리지 않는다)
+  const questBonus = questBonusOf(adventure.quests);
+  const xpGained = adventure.xpGained + questBonus.xp;
+  const currencyGained = adventure.currencyGained + questBonus.stardust;
+
   // XP / 레벨업
-  let xp = profile.xp + adventure.xpGained;
+  let xp = profile.xp + xpGained;
   let level = profile.level;
   let nextLevelXp = profile.nextLevelXp;
   let leveledUp = false;
@@ -93,7 +102,7 @@ function applyRewardsInTx(
       xp,
       level,
       nextLevelXp,
-      stardust: profile.stardust + adventure.currencyGained,
+      stardust: profile.stardust + currencyGained,
       statsJson: statsToJson(stats),
       titleKeysJson: JSON.stringify(titleKeys),
       updatedAt: now,
@@ -142,8 +151,9 @@ function applyRewardsInTx(
 
   return {
     profileDelta: {
-      xpGained: adventure.xpGained,
-      currencyGained: adventure.currencyGained,
+      xpGained,
+      currencyGained,
+      questBonus,
       leveledUp,
       level,
       newTitle,
