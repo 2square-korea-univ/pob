@@ -243,6 +243,8 @@ export async function createStarterData(db: DB, userId: string) {
       shareCardText: `${seed.title} — ${seed.narrative[0]}`,
       heroTheme: seed.heroTheme,
       generatedBy: 'mock',
+      // 예시 기록은 숙련도를 기르지 않는다
+      skillGainsJson: '[]',
       isSaved: true,
       isShared: seed.isShared,
       createdAt,

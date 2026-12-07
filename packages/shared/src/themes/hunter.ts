@@ -16,6 +16,8 @@ export const HUNTER_THEME: ThemeText = {
     loot: '아이템',
     title: '칭호',
     bag: '인벤토리',
+    // 스킬 창의 말 — "러닝 스킬 Lv 3"
+    skill: '스킬',
     currency: { stardust: '마나 코인', memoryStones: '각성석' },
     className: [{ fromLevel: 1, name: '각성자' }],
   },

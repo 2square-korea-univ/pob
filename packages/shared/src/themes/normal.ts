@@ -13,6 +13,7 @@ export const NORMAL_THEME: ThemeText = {
     loot: '전리품',
     title: '칭호',
     bag: '가방',
+    skill: '숙련도',
     currency: { stardust: '별가루', memoryStones: '기억석' },
     className: [{ fromLevel: 1, name: '탐험가' }],
   },

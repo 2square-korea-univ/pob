@@ -48,6 +48,7 @@ import { lootTagsFor, lootToJson, statDeltasToJson, statTagsFor } from './game/s
 import { applyAdventureRewards } from './game/rewards.js';
 import { ensureBoard, hideQuest, progressQuests, type QuestActionError, swapQuest } from './game/quests.js';
 import { entryToHeroRecord, loadFatigue } from './game/fatigue.js';
+import { skillGainsForEntry } from './game/skills.js';
 import { createStarterData } from './game/starter.js';
 import { isFirstTutorialRecord, recordTutorialMark } from './game/tutorial.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
@@ -541,6 +542,8 @@ export function createApp({
     const firstRecord = isFirstTutorialRecord(profile?.tutorialJson, JSON.parse(entryRow.activityTagsJson));
     // 피로도가 높으면 회복 드랍(회복 칸 전리품 하나, 쉰 기록이면 회복 칭호)이 조금 더 잘 나온다.
     // 이 기록까지 센 피로도로, 기록 id 주사위로 한 번 정해 늦게 오는 이야기에도 같게 쓴다. 보상 숫자는 그대로다
+    // 취미 기록이면 숙련도가 자란다 — 원문 사전으로 지금 정하고(번역·결정기와 상관없이) 기록에 남긴다
+    const skillGains = skillGainsForEntry(db, userId, entryRow);
     const entryRecord = entryToHeroRecord(entryRow);
     const recoveryDrop = hasRecoveryDrop(loadFatigue(db, userId, { today: entryRow.date }), rollRecovery(entryRow.id));
     const withLoot = (result: AdventureResult): AdventureResult => {
@@ -591,6 +594,7 @@ export function createApp({
         shareCardText: draft.shareCardText,
         heroTheme: draft.heroTheme,
         generatedBy: keywordEngine.name,
+        skillGainsJson: JSON.stringify(skillGains),
         statsPending: true,
         storyPending: true,
         isSaved: false,
@@ -651,6 +655,7 @@ export function createApp({
       }),
     );
     adventure.privacyWarnings = privacyWarnings;
+    adventure.skillGains = skillGains;
 
     const now = new Date().toISOString();
     await db.insert(adventures).values({
@@ -673,6 +678,7 @@ export function createApp({
       heroTheme: adventure.heroTheme,
       generatedBy,
       statDecisionJson: JSON.stringify(statDecision.record),
+      skillGainsJson: JSON.stringify(skillGains),
       isSaved: false,
       isShared: false,
       createdAt: now,

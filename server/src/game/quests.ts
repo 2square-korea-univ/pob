@@ -2,6 +2,7 @@ import { and, desc, eq, gte, notLike } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
 import type {
+  HobbyId,
   Quest,
   QuestBoard,
   QuestKind,
@@ -12,6 +13,8 @@ import type {
   ThemeId,
 } from '../../../packages/shared/src/index.js';
 import {
+  hobbyOf,
+  isHobbyId,
   isQuestSlot,
   isTutorialComplete,
   parseTutorial,
@@ -24,12 +27,14 @@ import {
   questMatches,
   questSignalsOf,
   shiftIsoDate,
+  skillBook,
   STARTER_RECORD_TAG,
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, profiles, quests } from '../db/schema.js';
 import { applyQuestBonusInTx } from './rewards.js';
 import { storedThemeId } from './serialize.js';
+import { loadSkillRecords } from './skills.js';
 import { questTouchesFromJson } from './store.js';
 
 /**
@@ -72,11 +77,24 @@ export interface PickInput {
   seed: string;
   /** 다른 걸로: 이 결을 먼저 */
   kind?: QuestKind;
+  /** 내 숙련도 — 넓히기는 레벨이 높은 취미에서 먼저 잇는다 (GAME_SYSTEM 21절) */
+  skills?: readonly QuestSkillBasis[];
 }
 
 export interface QuestPick {
   slot: QuestSlot;
   basis: QuestSignal | null;
+  /** 넓히기를 그 사람의 숙련도에서 골랐으면 그 취미 */
+  skill?: HobbyId;
+}
+
+/** 넓히기 바탕이 되는 숙련도 — 넓히기 퀘스트와 이어지는 취미(신호가 있는 것)만 */
+export interface QuestSkillBasis {
+  hobbyId: HobbyId;
+  signal: QuestSignal;
+  level: number;
+  /** 넓히기 창(widenWindowDays) 안에서 자란 날 수 */
+  days: number;
 }
 
 /** 결마다 판에 하나씩 — 기록이 많은 사람과 적은 사람 */
@@ -147,19 +165,28 @@ function candidates(kind: QuestKind, input: PickInput): QuestPick[] {
           .filter((slot) => QUEST_SLOT_DEFS[slot].bases?.includes(basis))
           .map((slot) => ({ slot, basis })),
       );
-    case 'widen':
-      return basesByDays(
+    case 'widen': {
+      // 숙련도에서 먼저 (레벨 높은 취미부터, 창 안에서 widenMinDays일 넘게 자란 것), 그다음 기록 신호에서.
+      // 같은 신호는 숙련도 쪽 하나만 — 까닭 한 줄이 그 취미를 말한다
+      const fromSkills = [...(input.skills ?? [])]
+        .filter((s) => s.days >= QUEST_RULES.widenMinDays && WIDEN_BASES.includes(s.signal))
+        .sort((a, b) => b.level - a.level || b.days - a.days)
+        .map((s) => ({ basis: s.signal, skill: s.hobbyId as HobbyId | undefined }));
+      const fromRecords = basesByDays(
         history,
         today,
         QUEST_RULES.widenWindowDays,
         QUEST_RULES.widenMinDays,
         WIDEN_BASES,
         seed,
-      ).flatMap((basis) =>
+      ).map((basis) => ({ basis, skill: undefined }));
+      const bases = [...fromSkills, ...fromRecords].filter((b, i, all) => all.findIndex((x) => x.basis === b.basis) === i);
+      return bases.flatMap(({ basis, skill }) =>
         slotsOfKind('widen')
           .filter((slot) => QUEST_SLOT_DEFS[slot].bases?.includes(basis))
-          .map((slot) => ({ slot, basis })),
+          .map((slot) => ({ slot, basis, ...(skill ? { skill } : {}) })),
       );
+    }
     case 'care': {
       const recordDays = daysWith(history, today, QUEST_RULES.workWindowDays);
       const workDays = daysWith(history, today, QUEST_RULES.workWindowDays, 'work');
@@ -263,7 +290,7 @@ export function pickQuests(input: PickInput): QuestPick[] {
       const order = [...wanted, ...FILL_ORDER];
       return [...best.picks]
         .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.rank - b.rank)
-        .map(({ slot, basis }) => ({ slot, basis }));
+        .map(({ slot, basis, skill }) => ({ slot, basis, ...(skill ? { skill } : {}) }));
     }
   }
   return [];
@@ -304,6 +331,7 @@ function rowToQuest(row: QuestRow): Quest | null {
     progress: Math.min(row.target, parseCounted(row.progressJson).length),
     target: row.target,
     basis,
+    basisSkill: isHobbyId(row.basisSkill) ? row.basisSkill : null,
     bonus: { xp: row.bonusXp, stardust: row.bonusStardust },
     issuedOn: row.issuedOn,
     endsOn: row.endsOn,
@@ -354,6 +382,22 @@ function loadHistory(tx: Tx, userId: string, today: string): QuestHistoryRecord[
   }));
 }
 
+/** 넓히기 바탕이 되는 내 숙련도 — 넓히기 창 안에서 자란 날 수와 지금 레벨 */
+function loadSkillBases(tx: Tx, userId: string, today: string): QuestSkillBasis[] {
+  const records = loadSkillRecords(tx, userId);
+  const from = shiftIsoDate(today, -(QUEST_RULES.widenWindowDays - 1));
+  return skillBook(records, today).flatMap((skill) => {
+    const signal = hobbyOf(skill.hobbyId).signal;
+    if (!signal) return [];
+    const days = new Set(
+      records
+        .filter((r) => r.date >= from && r.date <= today && r.skillGains?.some((g) => g.hobbyId === skill.hobbyId))
+        .map((r) => r.date),
+    ).size;
+    return [{ hobbyId: skill.hobbyId, signal, level: skill.level, days }];
+  });
+}
+
 function insertQuest(tx: Tx, userId: string, pick: QuestPick, themeId: ThemeId, today: string, now: string) {
   const def = QUEST_SLOT_DEFS[pick.slot];
   tx.insert(quests)
@@ -367,6 +411,7 @@ function insertQuest(tx: Tx, userId: string, pick: QuestPick, themeId: ThemeId, 
       target: def.target,
       progressJson: '[]',
       basis: pick.basis,
+      basisSkill: pick.skill ?? null,
       bonusXp: QUEST_BONUS.xp,
       bonusStardust: QUEST_BONUS.stardust,
       issuedOn: today,
@@ -437,6 +482,7 @@ function fillBoard(tx: Tx, userId: string, today: string, now: string, pickFor?:
       rested,
       seed: `${userId}:${today}`,
       kind: pickFor?.kind,
+      skills: loadSkillBases(tx, userId, today),
     });
     const themeId = storedThemeId(profile.themeId);
     for (const pick of picks) insertQuest(tx, userId, pick, themeId, today, now);

@@ -1,6 +1,7 @@
 import type { LootSlot, TitleKey, TitleSlot } from './themes/slots';
 import type { ThemeId } from './themes/types';
 import type { QuestTouch } from './quests';
+import type { Skill, SkillGain } from './skills';
 import type { TutorialState } from './tutorial';
 
 /**
@@ -111,6 +112,11 @@ export interface UserProfile {
   tutorial: TutorialState;
   /** 갈아입을 수 있는 테마 (노말 + 권리 표, THEME_IDS 차례). 옷장이 이걸 보고 바꾸기를 연다 */
   ownedThemeIds: ThemeId[];
+  /**
+   * 숙련도 — 저장한 기록에서 자란 취미별 레벨 (skills.ts skillBook, 많이 자란 순). 저장하지 않고 기록에서 센다.
+   * 앱은 같은 함수로 일지 기록에서 센다 (오프라인도 같은 사전으로)
+   */
+  skills: Skill[];
 }
 
 export type Visibility = 'private' | 'shared';
@@ -171,6 +177,11 @@ export interface AdventureResult {
    * 이 기기에서 만든 기록(오프라인)과 퀘스트가 생기기 전 기록은 없다
    */
   quests?: QuestTouch[];
+  /**
+   * 이 기록이 기른 숙련도 (취미 id·숙련 경험치·그때까지의 합, GAME_SYSTEM 21절). 기록을 만들 때 정하고 바뀌지 않는다.
+   * 취미가 없는 기록은 빈 배열, 숙련도가 생기기 전 앱이 만든 기록은 없다
+   */
+  skillGains?: SkillGain[];
 }
 
 /** 기록 결과 중 서버가 뒤이어 채우는 부분 (POST /adventures/generate의 early) */

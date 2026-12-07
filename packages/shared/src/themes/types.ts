@@ -51,6 +51,8 @@ export interface ThemeText {
     title: string;
     /** '가방' — 가방 시트 제목, "가방 열기" */
     bag: string;
+    /** '숙련도' — 캐릭터 숙련도 표 제목, 기록 결과 "러닝 숙련도 Lv 3". 취미 이름은 모든 테마가 같다 (GAME_SYSTEM 21절) */
+    skill: string;
     /** 재화 이름 ('별가루', '기억석') */
     currency: Record<CurrencyKey, string>;
     /**

@@ -49,6 +49,7 @@ export const INITIAL_PROFILE: UserProfile = {
   worldAreas: WORLD_AREAS,
   tutorial: EMPTY_TUTORIAL,
   ownedThemeIds: ['normal'],
+  skills: [],
 };
 
 /** 오프라인 데모 일지 — 데모 기록(seedHeroRecords)과 entryId·날짜가 짝이 맞는 모험 */

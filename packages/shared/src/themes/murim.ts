@@ -17,6 +17,8 @@ export const MURIM_THEME: ThemeText = {
     loot: '보물',
     title: '별호',
     bag: '봇짐',
+    // 성장은 수련으로 깊어지는 것 하나뿐이다 — "러닝 수련 Lv 3"
+    skill: '수련',
     currency: { stardust: '엽전', memoryStones: '옥구슬' },
     // 레벨 구간 이름(삼류·일류, 경지 단계)을 두지 않는다 — 서열로 읽힌다
     className: [{ fromLevel: 1, name: '수련객' }],

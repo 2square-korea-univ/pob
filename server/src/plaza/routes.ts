@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, ne, notInArray, notLike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -6,7 +6,6 @@ import path from 'node:path';
 import { z } from 'zod';
 
 import {
-  HOBBIES,
   type HobbyId,
   LOCAL_DATE_TIME,
   PLAZA_LIMITS,
@@ -18,7 +17,6 @@ import {
   type PlazaPost,
   type PlazaPostDraft,
   type PlazaViewer,
-  STARTER_RECORD_TAG,
   hobbyOf,
   isHobbyId,
   isOnline,
@@ -34,7 +32,6 @@ import {
 import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
 import {
-  entries,
   plazaAds,
   plazaBlocks,
   plazaMembers,
@@ -44,6 +41,7 @@ import {
   users,
 } from '../db/schema.js';
 import { errorResponse, parseBody } from '../errors.js';
+import { loadSkills } from '../game/skills.js';
 import { type RateLimitRule, rateLimit } from '../middleware/rateLimit.js';
 import { photoExtension, stripImageMetadata } from './photos.js';
 
@@ -197,20 +195,9 @@ export function createPlazaRoutes({ db, auth, rateLimited, byUserOrIp, adminToke
     return !!row?.suspendedUntil && row.suspendedUntil > now;
   }
 
-  /** 내 기록에서 찾은 취미 (많이 나온 순). 예시 기록은 빼고, 원문은 여기서만 읽고 밖으로 내보내지 않는다 */
+  /** 내 숙련도의 취미 (많이 자란 순) — 저장한 기록에서 자란 것. 원문은 읽지 않는다 */
   function recordHobbies(userId: string): HobbyId[] {
-    const rows = db
-      .select({ rawText: entries.rawText })
-      .from(entries)
-      .where(and(eq(entries.userId, userId), notLike(entries.activityTagsJson, `%${JSON.stringify(STARTER_RECORD_TAG)}%`)))
-      .orderBy(desc(entries.createdAt))
-      .limit(200)
-      .all();
-    const counts = new Map<HobbyId, number>();
-    for (const { rawText } of rows) {
-      for (const hobby of HOBBIES) if (hobby.match.test(rawText)) counts.set(hobby.id, (counts.get(hobby.id) ?? 0) + 1);
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+    return loadSkills(db, userId).map((s) => s.hobbyId);
   }
 
   function plazaMe(userId: string): PlazaMe {
