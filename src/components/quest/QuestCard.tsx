@@ -2,6 +2,7 @@
  * 퀘스트 한 장 (docs/GAME_SYSTEM.md 19절) — 퀘스트 시트와 캐릭터 "지금 퀘스트" 카드가 같이 쓴다.
  * 이름·한 줄은 받은 때의 테마, 결 이름·까닭 한 줄은 모든 테마가 같은 말. 기간이나 남은 날은 띄우지 않는다(조르지 않게).
  * 달성 표시는 강조색(오늘 얻은 것) — 진행 중은 잉크만. 경고색은 쓰지 않는다.
+ * 계획으로 옮길 수 있는 퀘스트(questPlanOf)는 "계획에 넣기", 이미 넣었으면 "계획에 있어요 · 목 19시".
  */
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -12,7 +13,9 @@ import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 import {
   getThemeText,
+  josa,
   QUEST_KIND_NAME,
+  questPlanOf,
   questReason,
   questText,
   type Quest,
@@ -30,9 +33,12 @@ export function QuestCard({
   locked = false,
   onSwap,
   onHide,
+  onPlan,
+  onOpen,
+  plannedWhen = null,
 }: {
   quest: Quest;
-  /** 캐릭터 카드 안 한 줄 모양 (까닭·단추 없이) */
+  /** 캐릭터 카드 안 한 줄 모양 (까닭·바꾸기 단추 없이) */
   compact?: boolean;
   /** 오늘 다른 걸로를 아직 안 썼다 */
   swapAvailable?: boolean;
@@ -40,6 +46,12 @@ export function QuestCard({
   locked?: boolean;
   onSwap?: () => void;
   onHide?: () => void;
+  /** 계획에 넣기 (언제 할지 고르기) */
+  onPlan?: () => void;
+  /** 한 줄 모양을 누르면 (퀘스트 시트 펼치기) */
+  onOpen?: () => void;
+  /** 이 퀘스트로 넣은 계획이 언제인지 ("목 19시") */
+  plannedWhen?: string | null;
 }) {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
@@ -51,19 +63,47 @@ export function QuestCard({
   const otherTheme = quest.themeId !== app.id ? `${theme.name} 테마로 받은 ${theme.quests.word}` : null;
 
   const status = done ? `${theme.quests.done}` : quest.target > 1 ? `${quest.progress}/${quest.target}` : null;
+  /** 계획 자리: 넣을 수 있다 / 이미 넣었다 / 없음 (달성했거나 첫걸음처럼 아무 기록으로 끝나는 것) */
+  const plan = done || !onPlan || !questPlanOf(quest.slot) ? null : plannedWhen ? 'planned' : 'open';
+  const plannedLine = plan === 'planned' ? `계획에 있어요 · ${plannedWhen}` : null;
   const label = [
     QUEST_KIND_NAME[quest.kind],
     name,
     line,
     done ? theme.quests.done : quest.target > 1 ? `${quest.target}번 중 ${quest.progress}번` : null,
     bonusLine(quest, currency),
+    plannedLine,
   ]
     .filter(Boolean)
     .join(', ');
 
+  const planButton =
+    plan === 'open' ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: locked }}
+        accessibilityLabel={`${name}, 계획에 넣기`}
+        accessibilityHint={locked ? '연결되면 넣을 수 있어요' : '언제 할지 골라 계획에 넣어요'}
+        disabled={locked}
+        onPress={onPlan}
+        hitSlop={compact ? { top: 4, bottom: 4 } : undefined}
+        style={({ pressed }) => [
+          styles.act,
+          styles.actLine,
+          styles.actPlan,
+          compact && styles.actCompact,
+          pressed && styles.actPressed,
+          locked && styles.actOff,
+        ]}
+      >
+        <LineIcon name="calendar" size={compact ? 14 : 16} color={fColors.ink} />
+        <Text style={compact ? styles.actTextSm : styles.actText}>계획에 넣기</Text>
+      </Pressable>
+    ) : null;
+
   if (compact) {
-    return (
-      <View style={styles.row} accessible accessibilityLabel={label}>
+    const main = (
+      <>
         <View style={[styles.mark, done && styles.markDone]}>
           <LineIcon name={done ? 'check' : 'flag'} size={16} color={done ? fColors.accentInk : fColors.ink} />
         </View>
@@ -72,10 +112,30 @@ export function QuestCard({
             {name}
           </Text>
           <Text style={fType.caption} numberOfLines={1}>
-            {line}
+            {plannedLine ?? line}
           </Text>
         </View>
         {status ? <Text style={[styles.rowStatus, done && styles.rowStatusDone]}>{status}</Text> : null}
+      </>
+    );
+    return (
+      <View style={styles.row}>
+        {onOpen ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityHint={`${josa(app.text.quests.board, '을', '를')} 펼쳐요`}
+            onPress={onOpen}
+            style={({ pressed }) => [styles.rowMain, pressed && styles.rowPressed]}
+          >
+            {main}
+          </Pressable>
+        ) : (
+          <View style={styles.rowMain} accessible accessibilityLabel={label}>
+            {main}
+          </View>
+        )}
+        {planButton}
       </View>
     );
   }
@@ -102,10 +162,17 @@ export function QuestCard({
         <Text style={styles.line}>{line}</Text>
         <Text style={fType.caption}>{questReason(quest)}</Text>
         <Text style={styles.bonus}>{bonusLine(quest, currency)}</Text>
+        {plannedLine ? (
+          <View style={styles.planned}>
+            <LineIcon name="calendar" size={14} color={fColors.ink2} />
+            <Text style={styles.plannedText}>{plannedLine}</Text>
+          </View>
+        ) : null}
         {otherTheme ? <Text style={fType.micro}>{otherTheme}</Text> : null}
       </View>
-      {!done && (onSwap || onHide) ? (
+      {!done && (onSwap || onHide || planButton) ? (
         <View style={styles.actions}>
+          {planButton}
           {onSwap ? (
             <Pressable
               accessibilityRole="button"
@@ -200,8 +267,30 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   actions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: fSpace.xs,
+  },
+  actPlan: {
+    flexDirection: 'row',
+    gap: fSpace['3xs'],
+  },
+  actCompact: {
+    minHeight: 36,
+    paddingHorizontal: fSpace.xs,
+  },
+  actTextSm: {
+    ...fType.label,
+    fontFamily: fType.labelBold.fontFamily,
+  },
+  planned: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace['3xs'],
+  },
+  plannedText: {
+    ...fType.caption,
+    color: fColors.ink2,
   },
   act: {
     minHeight: 44,
@@ -230,8 +319,18 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: fSpace.xs,
+  },
+  rowMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: fSpace.sm,
     minHeight: 44,
+  },
+  rowPressed: {
+    opacity: 0.85,
   },
   mark: {
     width: 28,

@@ -13,9 +13,10 @@ import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import { WEEKDAY, WEEKDAY_FULL, WeekDay, WeekModel, WeekTip } from './model';
-import { useTheme } from '@/theme/ThemeContext';
+import { useAppTheme, useTheme } from '@/theme/ThemeContext';
 import { LineIcon } from '@/components/f/LineIcon';
 import { IconTile, SecHead, toneInk, toneWash, usePop } from './parts';
+import { QuestMark, type QuestMarks } from './TodayPlan';
 
 // ── 이번 주 저녁 ────────────────────────────────────────────
 
@@ -25,9 +26,10 @@ interface WeekCardProps {
   pop: { day: number; n: number } | null;
   onChoose: (day: number) => void;
   onTip: (tip: WeekTip) => void;
+  questMarks?: QuestMarks;
 }
 
-export function WeekCard({ model, day, pop, onChoose, onTip }: WeekCardProps) {
+export function WeekCard({ model, day, pop, onChoose, onTip, questMarks }: WeekCardProps) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   return (
@@ -41,6 +43,7 @@ export function WeekCard({ model, day, pop, onChoose, onTip }: WeekCardProps) {
             on={d.index === day}
             popKey={pop?.day === d.index ? pop.n : null}
             onPress={() => onChoose(d.index)}
+            quest={d.plan?.questId ? (questMarks?.get(d.plan.questId) ?? null) : null}
           />
         ))}
       </View>
@@ -62,12 +65,35 @@ export function WeekCard({ model, day, pop, onChoose, onTip }: WeekCardProps) {
   );
 }
 
-function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; popKey: number | null; onPress: () => void }) {
+/**
+ * 요일 저녁 한 칸 — 이번 주 카드와 퀘스트 "계획에 넣기"(이번 주 저녁 칸 고르기)가 같이 쓴다.
+ * disabled면 남은 저녁이라도 고를 수 없게 흐리게 (퀘스트 기간 밖이거나 이미 계획이 있는 저녁).
+ */
+export function DayColumn({
+  day,
+  on,
+  popKey,
+  onPress,
+  quest = null,
+  disabled = false,
+  hint = '누르면 이 저녁에 할 일을 골라요',
+}: {
+  day: WeekDay;
+  on: boolean;
+  popKey: number | null;
+  onPress: () => void;
+  /** 이 저녁 계획에 붙은 퀘스트 (판에 있을 때만) */
+  quest?: 'active' | 'done' | null;
+  disabled?: boolean;
+  hint?: string;
+}) {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const popStyle = usePop(popKey);
+  const questWord = useAppTheme().text.quests.word;
+  const questNote = quest === 'active' ? `, ${questWord} 계획` : quest === 'done' ? `, ${questWord} 달성` : '';
   const today = day.state === 'today';
-  const ahead = day.state === 'ahead';
+  const ahead = day.state === 'ahead' && !disabled;
   const icon = <LineIcon name={day.icon} size={day.open ? 18 : 22} color={day.open ? fColors.muted : toneInk(fColors, day.tone, 72)} />;
 
   return (
@@ -81,8 +107,8 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
-              accessibilityLabel={day.unsent ? `${day.label}, 연결되면 보내요` : day.label}
-              accessibilityHint="누르면 이 저녁에 할 일을 골라요"
+              accessibilityLabel={`${day.label}${questNote}${day.unsent ? ', 연결되면 보내요' : ''}`}
+              accessibilityHint={hint}
               hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
               onPress={onPress}
               style={({ pressed }) => [
@@ -103,12 +129,22 @@ function DayColumn({ day, on, popKey, onPress }: { day: WeekDay; on: boolean; po
           <View
             accessible
             accessibilityRole="image"
-            accessibilityLabel={day.label}
-            style={[styles.slot, { borderWidth: 1, borderColor: toneWash(fColors, day.tone, 45), backgroundColor: toneWash(fColors, day.tone, 22) }]}
+            accessibilityLabel={`${day.label}${questNote}`}
+            accessibilityState={disabled ? { disabled: true } : undefined}
+            style={[
+              styles.slot,
+              { borderWidth: 1, borderColor: toneWash(fColors, day.tone, 45), backgroundColor: toneWash(fColors, day.tone, 22) },
+              disabled && day.state === 'ahead' && styles.slotOff,
+            ]}
           >
             {icon}
           </View>
         )}
+        {quest ? (
+          <View style={styles.questBadge} pointerEvents="none">
+            <QuestMark done={quest === 'done'} size={10} />
+          </View>
+        ) : null}
       </View>
       <Text numberOfLines={1} style={[styles.mark, (day.state === 'past' || day.open) && styles.markPast]}>
         {day.mark}
@@ -187,6 +223,14 @@ const SLOT_RADIUS = 14;
 const ACT_RADIUS = 14;
 
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
+  questBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+  },
+  slotOff: {
+    opacity: 0.4,
+  },
   days: {
     flexDirection: 'row',
     gap: fSpace['2xs'],

@@ -217,7 +217,7 @@ zod: `z.object({ themeId: z.string().max(40) })`
 - `act`: `run`·`walk`·`stretch`·`guitar`·`cook`·`meal`·`study`·`work`·`meet`·`rest`·`sleep`·`other`.
 - `status`: `planned`(계획됨) → 묻기 답 `kept`(그대로 했어)·`changed`(바꿔서 했어)·`skipped`(못 했어).
 - `entryId`: 그대로 했어·바꿔서 했어로 남긴 기록, 또는 이어 붙인 같은 날 같은 활동 기록.
-- `questId`: 퀘스트를 붙일 자리. 지금은 늘 `null`이다.
+- `questId`: 퀘스트 시트의 "계획에 넣기"로 넣은 계획이면 그 퀘스트 id, 아니면 `null`. 퀘스트가 바뀌거나 숨겨지거나 기간이 지나도 계획에는 남는다(앱은 판에 있는 퀘스트일 때만 표시를 그린다).
 - 계획 행에는 보상 값이 없다. 보상은 묻기 답으로 남긴 기록의 보통 흐름에서만 나온다.
 
 #### `GET /me/plans?from=yyyy-mm-dd&to=yyyy-mm-dd`
@@ -231,13 +231,13 @@ zod: `z.object({ themeId: z.string().max(40) })`
 ```
 - `id`를 보내면 같은 id로 다시 보내도 한 칸만 생긴다(오프라인 대기열). 이미 있으면 200으로 그 칸을 돌려준다. 다른 계정의 id면 409 `plan_id_taken`.
 - 시각 없이 `part`만 보내면 그 칸의 기본 시각이 들어간다.
-- `title`은 1–40자, `questId`는 선택(80자).
+- `title`은 1–40자, `questId`는 선택(80자). `questId`는 그 사람의 퀘스트여야 한다 — 없거나 남의 것이면 400 `quest_not_found`.
 - 저장하면 튜토리얼 `plan` 단계도 적는다(앱도 따로 보낸다).
 
 응답 201: `{ "plan": Plan }`. 시각이 틀리면 400 `validation_error`.
 
 #### `PATCH /me/plans/:id`
-`date`·`startMin`·`endMin`·`part`·`act`·`title`·`questId` 중 바꿀 것만. `status: "planned"`는 "못 했어"를 되돌릴 때만 쓴다. 기록으로 남긴 계획(`kept`·`changed`)은 409 `plan_recorded`. 응답 200: `{ "plan": Plan }`.
+`date`·`startMin`·`endMin`·`part`·`act`·`title`·`questId` 중 바꿀 것만(`questId: null`이면 퀘스트와 떨어진다, 남의 퀘스트면 400 `quest_not_found`). `status: "planned"`는 "못 했어"를 되돌릴 때만 쓴다. 기록으로 남긴 계획(`kept`·`changed`)은 409 `plan_recorded`. 응답 200: `{ "plan": Plan }`.
 
 #### `DELETE /me/plans/:id`
 계획만 지운다. 그 계획으로 남긴 기록은 그대로 둔다. 응답 200: `{ "ok": true }`.
@@ -254,7 +254,7 @@ zod: `z.object({ themeId: z.string().max(40) })`
 ```
 - `planned`에서 한 번만 바뀐다. 이미 답한 계획이면(동시에 두 번, 대기열이 다시 보냄) 200 `{ "plan": Plan, "alreadyChecked": true }`이고 기록·보상은 더 생기지 않는다.
 - `skipped` — 기록도 보상도 깎기도 없다. 200 `{ "plan": Plan }`. 시간표에 쉰 시간으로 남는다.
-- `kept` — 같은 날 같은 활동 기록(예시 기록 빼고, 가장 이른 것)이 있으면 새로 만들지 않고 그 기록에 잇는다: 200 `{ "plan": Plan, "linked": true }`. 없으면 계획 제목으로 한 줄(`"기타 연습 30분"`, 칸 계획이나 숫자가 든 제목은 제목 그대로)을 기록으로 남긴다. 기록 태그 `["plan", "plan:<act>"]`(+ 러닝·걷기·스트레칭은 `workout`, 모임은 `friend`).
+- `kept` — 같은 날 같은 활동 기록(예시 기록 빼고, 가장 이른 것)이 있으면 새로 만들지 않고 그 기록에 잇는다: 200 `{ "plan": Plan, "linked": true }`. 계획에 퀘스트가 붙어 있으면 그 퀘스트만 이은 기록으로 세어 `quests`(`QuestTouch[]`, 움직인 것이 없으면 칸이 없다)에 싣고, 이은 기록이 이미 저장됐으면 달성 보너스를 그때 한 번 넣는다(아직이면 그 기록을 저장할 때). 없으면 계획 제목으로 한 줄(`"기타 연습 30분"`, 칸 계획이나 숫자가 든 제목은 제목 그대로)을 기록으로 남긴다. 기록 태그 `["plan", "plan:<act>"]`(+ 러닝·걷기·스트레칭은 `workout`, 모임은 `friend`, 퀘스트 계획이면 `quest:<퀘스트 id>` — 신호가 없는 한 줄이어도 그 퀘스트를 센다).
 - `changed` — `text`(1–2000자)가 필요하다. 그 한 줄을 기록으로 남긴다(태그 `["plan"]`).
 - 기록을 남기면 보통 기록 흐름(`POST /adventures/generate`와 같은 함수 — 번역·능력치·전리품, 프라이버시 경고)을 지난다. 응답 201 `{ "plan": Plan, "generated": GenerateResponse }`. `early: true`면 결과 화면이 먼저 뜨고 늦은 결정은 `GET /adventures/:id/wait`로 받는다. 보상은 `POST /adventures/:id/save` 때 한 번(떠나면 저장).
 - `autoSave: true`(오프라인 대기열이 다시 보낼 때) — 결과 화면 없이 바로 나만 보기로 저장한다. 응답 201 `{ "plan", "generated", "saved": { "adventure", "profileDelta", "inventoryDelta" } }`(`saved`는 `POST /adventures/:id/save` 응답과 같다).
