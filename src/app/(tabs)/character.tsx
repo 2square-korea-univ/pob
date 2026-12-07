@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,6 +18,9 @@ import { WhyCard } from '@/components/sheet/WhyCard';
 import { SKILLS } from '@/data/fMock';
 import { moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
+import { useTutorial } from '@/state/Tutorial';
+import { FirstDayLine } from '@/components/tutorial/FirstDayCard';
+import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fColors, fSpace, fType } from '@/theme/f';
 import { useTheme } from '@/theme/ThemeContext';
 import { classNameFor, josa, titleText } from '../../../packages/shared/src';
@@ -48,6 +51,8 @@ export default function CharacterScreen() {
     showToast,
   } = useAppState();
   const { text } = useTheme();
+  const router = useRouter();
+  const tutorial = useTutorial();
   const waiting = heroRecordsStatus === 'loading';
   const [rulesOpen, setRulesOpen] = useState(false);
   const [bagOpen, setBagOpen] = useState(false);
@@ -91,7 +96,12 @@ export default function CharacterScreen() {
           {waiting ? (
             <View style={[styles.bleed, { height: 360 }]} />
           ) : (
-            <Hero mood={mood} stageHeight={360} style={styles.bleed} />
+            <Hero
+              mood={mood}
+              stageHeight={360}
+              say={tutorial.hint('shelf') ? { text: TUTORIAL_SAY.shelf, key: 1 } : null}
+              style={styles.bleed}
+            />
           )}
           <View style={[styles.mood, waiting && styles.hidden]} accessibilityElementsHidden={waiting}>
             <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
@@ -111,7 +121,10 @@ export default function CharacterScreen() {
           freshIds={freshLootIds}
           stardust={profile.stardust}
           memoryStones={profile.memoryStones}
-          onOpen={() => setBagOpen(true)}
+          onOpen={() => {
+            setBagOpen(true);
+            tutorial.complete('shelf');
+          }}
         />
 
         <WhyCard mood={mood} steps={trail} onMore={() => setRulesOpen(true)} />
@@ -128,6 +141,16 @@ export default function CharacterScreen() {
         <StatsCard stats={stats} gains={gains} fatigue={fatigue} />
 
         <SkillsCard skills={SKILLS} />
+
+        {/* "나중에"로 접은 튜토리얼을 여기서도 다시 편다 */}
+        {tutorial.ready && tutorial.folded && !tutorial.completed ? (
+          <FirstDayLine
+            onPress={() => {
+              tutorial.unfold();
+              router.navigate('/');
+            }}
+          />
+        ) : null}
       </ScrollView>
 
       <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />

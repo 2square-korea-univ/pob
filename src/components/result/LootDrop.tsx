@@ -41,6 +41,11 @@ const DROP_FROM = -150;
 const STEP_MS = 140;
 const FLY_MS = 420;
 
+/** 떨어지기 시작해서 마지막 것까지 바닥에 닿아 통통 튀기를 마칠 때까지 (DropItem의 떨어짐 840ms) */
+export function dropsLandMs(count: number): number {
+  return (count - 1) * STEP_MS + 840;
+}
+
 export interface Drop {
   key: string;
   kind: 'loot' | 'stardust';

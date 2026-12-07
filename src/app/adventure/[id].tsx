@@ -9,7 +9,7 @@ import { FButton, GainChip } from '@/components/f';
 import { Hero, PixelBubble } from '@/components/hero';
 import { FLICK_LEAD_MS } from '@/components/hero/motion';
 import { GrowingLevelPill } from '@/components/result/GrowingLevelPill';
-import { dropsFor, LootDrop } from '@/components/result/LootDrop';
+import { dropsFor, dropsLandMs, LootDrop } from '@/components/result/LootDrop';
 import { MoodShift } from '@/components/result/MoodShift';
 import { PrivacyNote } from '@/components/result/PrivacyNote';
 import { SentLine } from '@/components/result/SentLine';
@@ -20,6 +20,8 @@ import { StoryScene } from '@/components/result/StoryScene';
 import { LineIcon } from '@/components/f/LineIcon';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
+import { useTutorial } from '@/state/Tutorial';
+import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fColors, fSpace, fType } from '@/theme/f';
 import { RecordTheme, useAppTheme, useRecordTheme } from '@/theme/ThemeContext';
 import { adventureBadge, titleKeyOf } from '../../../packages/shared/src';
@@ -153,6 +155,15 @@ export default function AdventureResultScreen() {
       clearTimeout(long);
     };
   }, [storyPending, openedAt]);
+
+  // 튜토리얼: 떨어진 것 하나를 주우면 "결과" 단계 끝. 떨어진 게 하나도 없는 기록이면 결과를 본 것으로
+  const tutorial = useTutorial();
+  const completeTutorial = tutorial.complete;
+  const resultLanded = scene.fresh && !storyPending && !(scene.changed && statsPending);
+  const nothingDropped = !!adventure && adventure.loot.length === 0 && adventure.currencyGained <= 0;
+  useEffect(() => {
+    if (resultLanded && nothingDropped) completeTutorial('result');
+  }, [resultLanded, nothingDropped, completeTutorial]);
 
   // 번역이 늦게 도착하면 화면 읽기 프로그램에 알린다
   const storyTitle = adventure?.title;
@@ -302,15 +313,29 @@ export default function AdventureResultScreen() {
             ) : null}
             {scene.fresh && lootReady ? (
               <Arrived openedAt={openedAt} run={scene.run} plan={lootAt}>
-                {(delay) => (
-                  <LootDrop
-                    drops={dropsFor(adventure.loot, adventure.currencyGained, recordTheme.text)}
-                    at={delay}
-                    run={scene.run}
-                    floorY={STAGE_H - FLOOR_FROM_BOTTOM}
-                    onPick={showToast}
-                  />
-                )}
+                {(delay) => {
+                  const drops = dropsFor(adventure.loot, adventure.currencyGained, recordTheme.text);
+                  return (
+                    <>
+                      <LootDrop
+                        drops={drops}
+                        at={delay}
+                        run={scene.run}
+                        floorY={STAGE_H - FLOOR_FROM_BOTTOM}
+                        onPick={(line) => {
+                          showToast(line);
+                          completeTutorial('result');
+                        }}
+                      />
+                      {/* 튜토리얼: 다 떨어져 바닥에 닿은 뒤 윤슬이 알려 준다 */}
+                      {tutorial.hint('result') && drops.length > 0 ? (
+                        <Rise delay={delay + dropsLandMs(drops.length)} run={scene.run} style={styles.waitRow}>
+                          <PixelBubble>{TUTORIAL_SAY.result}</PixelBubble>
+                        </Rise>
+                      ) : null}
+                    </>
+                  );
+                }}
               </Arrived>
             ) : null}
           </View>

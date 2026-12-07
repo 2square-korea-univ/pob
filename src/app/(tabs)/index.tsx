@@ -9,9 +9,12 @@ import { Hero, MoodTag } from '@/components/hero';
 import { SayLine, SAY_LINE_HEIGHT } from '@/components/today/SayLine';
 import { StatsFold } from '@/components/today/StatsFold';
 import { TodayTop } from '@/components/today/TodayTop';
+import { FirstDayCard } from '@/components/tutorial/FirstDayCard';
+import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { formatDayLong } from '@/components/sheet/recordText';
 import { computeHeroMood, moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
+import { useTutorial } from '@/state/Tutorial';
 import { fColors, fSpace, fType } from '@/theme/f';
 import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
@@ -40,6 +43,13 @@ export default function TodayScreen() {
   );
   const { text } = useAppTheme();
   const copy = text.mood[mood.mood];
+  const tutorial = useTutorial();
+  // 튜토리얼: 윤슬이 첫 한 줄을 청한다. 보냈는데 결과에서 줍지 않고 나왔으면 한 줄 더 청한다
+  const say = tutorial.hint('record')
+    ? { text: TUTORIAL_SAY.record, key: 1 }
+    : tutorial.hint('result') && !sentEntryId
+      ? { text: TUTORIAL_SAY.again, key: 2 }
+      : null;
   const progress = profile.nextLevelXp > 0 ? profile.xp / profile.nextLevelXp : 0;
 
   const send = async (line: string): Promise<boolean> => {
@@ -47,6 +57,7 @@ export default function TodayScreen() {
     setBusy(true);
     try {
       const result = await generateAdventure(line, [], 0);
+      tutorial.complete('record');
       router.push(`/adventure/${result.id}`);
       return true;
     } catch (error) {
@@ -80,12 +91,14 @@ export default function TodayScreen() {
             onLevel={() => router.navigate('/(tabs)/character')}
           />
 
+          <FirstDayCard style={styles.firstDay} />
+
           {/* 서버 기록을 받기 전에는 빈 무대 — 푹 쉬는 중이 잠깐 비쳤다 바뀌지 않게 */}
           {waiting ? (
             <View style={[styles.stage, { height: 412 }]} />
           ) : (
             // 모습 바뀜 연출은 기록 결과의 몫 — 결과를 닫고 돌아오면 깜박임 없이 글과 함께 새 모습이다
-            <Hero mood={mood.mood} stageHeight={412} flickOnChange={false} style={styles.stage} />
+            <Hero mood={mood.mood} stageHeight={412} flickOnChange={false} say={say} style={styles.stage} />
           )}
 
           <View style={[styles.mood, waiting && styles.hidden]} accessibilityElementsHidden={waiting}>
@@ -132,6 +145,9 @@ const styles = StyleSheet.create({
   },
   stage: {
     marginHorizontal: -fSpace.md,
+  },
+  firstDay: {
+    marginTop: fSpace.xs,
   },
   hidden: {
     opacity: 0,

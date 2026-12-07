@@ -206,4 +206,27 @@ ChatGPT Pro 구독의 OpenAI API 크레딧($200)은 **2026-12-14에 만료**된�
 - **지난 기록은 쓴 때의 테마로.** 기록(`adventures.theme_id`)과 광장 카드(`feed_posts.theme_id`)는 쓴 때의 테마를 남긴다. 기록 결과·일지·광장 카드는 그 테마로 그리고, 프로필·가방·윤슬은 지금 테마(`profiles.theme_id`, 기본 `normal`)로 그린다. 앱: `useTheme()`(그리는 자리의 테마, `RecordTheme` 안이면 기록 테마), `useAppTheme()`(지금 테마) — `src/theme/ThemeContext.tsx`.
 - **테마 묶음 = 글 + 그림 + 서사 프롬프트.** `ThemeText`(`packages/shared/src/themes/`, 서버·앱 공용), `ThemeLook`(`src/theme/packs/`, 그림은 `assets/themes/<테마>/hero|loot|currency/`), `ThemePrompt`(`server/src/llm/prompts/themes/`). 새 테마는 `THEME_TEXTS`·`THEME_LOOKS`·`THEME_PROMPTS`에 한 줄씩 넣고 그림 폴더를 만든다. 묶음 검사(`server/tests/themePacks.test.ts`)가 빠진 칸, 금지 낱말(진단·비교·서열·낙인, `server/src/llm/bannedWords.ts`), 글자 수(전리품 11자·칭호 12자·능력치 3자), 그림 규격(윤슬 640/960, 전리품·재화 256, 투명 PNG)을 본다. 번역에 나오면 안 되는 그 테마만의 낱말은 `ThemePrompt.avoid`에 적는다(프롬프트에는 싣지 않는다 — 막을 낱말을 적으면 끌려 나온다). 번역 묶음 검사가 쓴다. 아직 묶음이 없는 테마 id는 노말로 그린다.
 - **옛 데이터 옮기기**: 칸이 생기기 전 가방의 옛 id(`wet-cloak` 등)는 마이그레이션 `0004_theme_slots`가 칸 id로 옮기고, 옛 기록의 전리품·칭호, 프로필의 모은 칭호, 광장 카드의 이름표는 서버가 시작할 때 `server/src/db/themeBackfill.ts`가 키로 옮긴다(여러 번 돌아도 같다). 옮기기 전후 화면 값이 같은지 `server/tests/themeMigration.test.ts`가 본다.
-- **아직 안 한 것(2·3단계)**: 테마 바꾸기 API(`PUT /me/theme`)와 고르기 화면, 튜토리얼(`profiles.tutorial_json`), 테마 구매(`theme_entitlements`), 상태창·하루강호 묶음.
+- **아직 안 한 것(3단계 뒤)**: 테마 바꾸기 API(`PUT /me/theme`)와 고르기 화면, 테마 구매(`theme_entitlements`의 purchase·restore), 상태창·하루강호 묶음. 튜토리얼은 16절.
+
+## 16. 튜토리얼 "윤슬과 첫 하루" (2026-12-07)
+
+새 계정의 첫 경험이다. 여섯 단계를 한 번씩 해 보면 옷장(테마 고르기)이 열린다. 날짜를 넘기거나 연속 기록을 요구하지 않는다(기록 부담 최소화). 다 하는 데 3분 안팎.
+
+| 키 | 단계 (어디서) | 끝나는 때 |
+|---|---|---|
+| `record` | 한 줄 남기기 (오늘) | 내 한 줄로 기록 결과가 만들어짐. 서버가 생성 때 적는다(예시 기록으로 만든 결과는 세지 않음) |
+| `result` | 떨어진 것 줍기 (기록 결과) | 발밑에 떨어진 전리품·별가루 하나 줍기. 떨어진 게 없는 기록이면 결과를 본 것으로 |
+| `plan` | 계획 한 칸 채우기 (계획) | 이번 주 저녁 칸 고르기, 또는 오늘 계획 칸 눌러 미리 보기 (남은 저녁이 없는 일요일에도 되게) |
+| `plaza` | 광장 둘러보기 (광장) | 모임·대회·중고 카드 하나 누르기. 광고는 세지 않는다 |
+| `journal` | 일지 보기 (일지) | 기록 줄 눌러 다시 열기 |
+| `shelf` | 가방 열어 보기 (캐릭터) | 최근 전리품 선반 눌러 가방 열기 |
+
+- `record` → `result`는 기록 한 번에 차례대로 일어난다. 나머지 넷은 차례가 없다. 안내(윤슬 말풍선·탭 점)는 앞의 둘을 먼저 하고, 둘이 끝나면 넷을 한꺼번에 연다. 안내 전에 해 둔 단계도 끝난 것으로 센다.
+- 오늘 탭 맨 위에 "윤슬과 첫 하루" 카드(여섯 줄 체크 목록, 두 줄 세 칸). 끝낸 줄은 잉크 체크, 연두는 쓰지 않는다. 다른 탭에서 하는 줄을 누르면 그 탭으로 간다.
+- 각 단계는 그 자리의 윤슬이 픽셀 말풍선으로 알려 준다(오늘·결과·계획·캐릭터의 큰 윤슬, 광장 제목 줄의 윤슬, 일지 머리의 작은 윤슬). 화면을 덮는 가림막은 쓰지 않는다. 해 볼 것이 남은 탭에는 작은 잉크 점.
+- "나중에"를 누르면 한 줄("윤슬과 첫 하루 2/6")로 접히고 말풍선·탭 점이 멈춘다. 다시 조르지 않는다. 그 한 줄이나 캐릭터 화면 맨 아래 한 줄로 다시 편다. 접어 둔 동안 해도 단계는 끝난다. 접은 것은 그 기기의 설정이다.
+- **저장**: `profiles.tutorial_json` = `{ steps: { [키]: 처음 끝낸 시각 }, completedAt, unlockSeenAt }`(`packages/shared/src/tutorial.ts`). `completedAt`은 여섯이 다 찼을 때만, `unlockSeenAt`(옷장 연출을 본 때)은 `completedAt`이 있을 때만 값이 있다. 앱 판정 단계는 `POST /me/tutorial { step }`, 옷장 연출을 봤으면 `{ unlockSeen: true }`. 같은 표시를 여러 번 보내도 같다. 앱 판정은 그대로 믿는다 — 속여서 얻는 건 무료 테마 고르기뿐이다.
+- **오프라인**: 앱은 단계를 바로 끝낸 것으로 보이고, 서버에 못 보낸 표시는 기기(`haru.tutorial.outbox`)에 쌓았다가 다시 닿을 때 보낸다 — 단계를 하나 더 끝낼 때, 프로필을 새로 받을 때, 앱이 앞으로 올 때, 다음 실행 때.
+- **다 끝내면**: 서버가 `completedAt`을 적는 순간 무료 테마(노말을 뺀 `THEME_IDS`, 지금은 상태창·하루강호)를 `theme_entitlements`(source `tutorial`)에 넣는다. 옷장이 열리는 연출과 테마 고르기는 3단계(`PUT /me/theme`)의 몫이고, 앱은 `useTutorial()`(`src/state/Tutorial.tsx`)의 `completed`·`state.unlockSeenAt`·`seeUnlock()`으로 연출을 한 번만 띄운다.
+- **새 계정 시작점**: Lv 1(다음 레벨까지 300 XP), 경험치·별가루·기억석 0, 능력치 모두 10, 빈 가방, 모은 칭호 없음, 월드 진행 0. 예시 기록 3개는 일지가 비어 보이지 않게 남긴다 — 모습 계산·선반에서 빠지고 보상은 가방에 들어 있지 않다. 앱이 서버에 닿기 전(연결 중)·오프라인 데모의 프로필도 같은 Lv 1이다(`src/data/mockData.ts`).
+- **튜토리얼 전 계정**: 서버가 시작할 때 `tutorial_json`이 열 기본값 `'{}'`인 계정을 채운다(`server/src/game/tutorial.ts`의 `backfillTutorial`, 여러 번 돌아도 같다). 내 기록(예시 기록 제외)이 있으면 여섯 단계를 다 끝낸 것으로 채우고 무료 테마를 열며, `unlockSeenAt`을 비워 다음 실행 때 옷장 연출을 한 번 본다. 예시 기록만 있으면 새 계정처럼 처음부터. 레벨·가방은 건드리지 않는다.
