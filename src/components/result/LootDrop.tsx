@@ -22,6 +22,7 @@ import { objectParticle } from '@/components/bag/bagData';
 import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from '@/components/bag/LootIcon';
 import type { LootItem } from '@/types';
 import { fColors } from '@/theme/f';
+import { lootInTheme, type ThemeText } from '../../../packages/shared/src';
 
 // 반짝이 (sprites.ts의 spark와 같은 모양, 3×3)
 const SPARK = {
@@ -48,20 +49,21 @@ export interface Drop {
   item?: LootItem;
 }
 
-/** 바닥에 놓을 것: 전리품 앞에서부터, 별가루가 있으면 한 자리는 별가루. 자리가 모자라 못 놓은 것도 가방에는 들어간다 */
-export function dropsFor(loot: readonly LootItem[], stardust: number): Drop[] {
+/**
+ * 바닥에 놓을 것: 전리품 앞에서부터, 별가루가 있으면 한 자리는 별가루. 자리가 모자라 못 놓은 것도 가방에는 들어간다.
+ * 이름은 그 기록 테마(theme)에서 찾는다.
+ */
+export function dropsFor(loot: readonly LootItem[], stardust: number, theme: ThemeText): Drop[] {
   const room = stardust > 0 ? SLOTS.length - 1 : SLOTS.length;
-  const drops: Drop[] = loot.slice(0, room).map((item, i) => ({
-    key: `${item.id}-${i}`,
-    kind: 'loot',
-    name: item.name,
-    item,
-  }));
+  const drops: Drop[] = loot.slice(0, room).map((raw, i) => {
+    const item = lootInTheme(raw, theme);
+    return { key: `${item.id}-${i}`, kind: 'loot', name: item.name, item };
+  });
   if (stardust > 0)
     drops.push({
       key: 'stardust',
       kind: 'stardust',
-      name: `별가루 ${stardust}개`,
+      name: `${theme.words.currency.stardust} ${stardust}개`,
     });
   return drops;
 }

@@ -3,11 +3,13 @@ import { eq } from 'drizzle-orm';
 import { env } from '../env.js';
 import { ensureCatalog } from '../game/starter.js';
 import { createDb, runMigrations, type DB } from './index.js';
+import { backfillThemeKeys } from './themeBackfill.js';
 import { comments, feedPosts, users } from './schema.js';
 
 /**
  * 데모 시드 — NPC 모험가들(민지/현우/소희)과 그들의 공유 모험을 피드에 채운다.
  * 고정 ID + onConflictDoNothing으로 몇 번을 실행해도 안전하다 (멱등).
+ * 능력치·전리품 태그는 키·칸으로 넣는다 (이름은 응답할 때 카드 테마로). 지금 앱은 내 카드만 보여 줘서 화면에는 안 나온다.
  */
 
 const NPC_USERS = [
@@ -49,10 +51,10 @@ export async function seedDemoFeed(db: DB) {
         '다음엔 더 깊은 곳으로!',
       ],
       statTags: [
-        { label: '인내 +2', colorRole: 'will' },
-        { label: '사교 +1', colorRole: 'health' },
+        { key: 'will', delta: 2 },
+        { key: 'social', delta: 1 },
       ],
-      lootTags: [{ label: '커피의 성배', icon: '☕' }],
+      lootTags: [{ slot: 'cafe' }],
       imageVariant: 'night',
       seedReactions: { blessing: 27, potion: 18, cheer: 34, comment: 4 },
     },
@@ -67,10 +69,10 @@ export async function seedDemoFeed(db: DB) {
         '오늘도 한 줄의 역사를 새겨봅니다.',
       ],
       statTags: [
-        { label: '지식 +2', colorRole: 'mind' },
-        { label: '민첩 +1', colorRole: 'recovery' },
+        { key: 'intellect', delta: 2 },
+        { key: 'health', delta: 1 },
       ],
-      lootTags: [{ label: '용의 비늘 조각', icon: '🐉' }],
+      lootTags: [{ slot: 'done' }],
       imageVariant: 'sunset',
       seedReactions: { blessing: 41, potion: 23, cheer: 52, comment: 11 },
     },
@@ -85,10 +87,10 @@ export async function seedDemoFeed(db: DB) {
         '회복도 성장입니다.',
       ],
       statTags: [
-        { label: '회복 +3', colorRole: 'recovery' },
-        { label: '감성 +1', colorRole: 'fatigue' },
+        { key: 'recovery', delta: 3 },
+        { key: 'emotion', delta: 1 },
       ],
-      lootTags: [{ label: '달빛 담요', icon: '🌙' }],
+      lootTags: [{ slot: 'rest' }],
       imageVariant: 'forest',
       seedReactions: { blessing: 19, potion: 31, cheer: 25, comment: 3 },
     },
@@ -104,6 +106,7 @@ export async function seedDemoFeed(db: DB) {
         authorName: post.npc.name,
         authorAvatar: post.npc.avatar,
         authorColorRole: post.npc.colorRole,
+        themeId: 'normal',
         adventureTitle: post.title,
         summaryJson: JSON.stringify(post.summary),
         statTagsJson: JSON.stringify(post.statTags),
@@ -149,6 +152,7 @@ export async function isDemoFeedSeeded(db: DB): Promise<boolean> {
 if (process.argv[1]?.endsWith('seed.ts') || process.argv[1]?.endsWith('seed.js')) {
   const { db, dbPath } = createDb(env.DATABASE_URL);
   runMigrations(db);
+  backfillThemeKeys(db);
   await ensureCatalog(db);
   await seedDemoFeed(db);
   console.log(`[seed] 데모 데이터 시드 완료 → ${dbPath}`);

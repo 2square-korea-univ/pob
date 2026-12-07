@@ -1,13 +1,12 @@
 import { z } from 'zod';
 
-import type { AdventureResult, HeroTheme, LootItem, StatDelta } from '../../../packages/shared/src/index.js';
+import type { AdventureResult, HeroTheme, LootItem, StatDelta, ThemeId, ThemeText } from '../../../packages/shared/src/index.js';
 import {
-  LOOT_LIBRARY,
-  LootKey,
-  extractActivities,
-  findLootKey,
-  lootKeysForActivities,
-  makeLoot,
+  isLootSlot,
+  LOOT_SLOTS,
+  LootSlot,
+  themedLoot,
+  TITLE_SLOTS,
 } from '../../../packages/shared/src/index.js';
 
 /**
@@ -15,9 +14,6 @@ import {
  * LLM 경계의 JSON 스키마는 제품 스펙을 따르고(rarity 문자열 등),
  * 저장/응답에는 shared AdventureResult 타입으로 매핑해 쓴다.
  */
-
-/** 판타지 번역 테마. 지금은 normal 하나 — 테마가 늘면 여기와 llm/openai/themes.ts에 더한다 */
-export type AdventureThemeId = 'normal';
 
 /** 프롬프트에 넣는 최근 이야기 수. 많을수록 겹침을 잘 피하지만 입력 토큰이 는다 */
 export const RECENT_STORY_LIMIT = 4;
@@ -40,11 +36,12 @@ export interface AdventureGenerationInput {
   profile: {
     displayName: string;
     level: number;
+    /** 그 테마의 직업 이름 (classNameFor) */
     className: string;
     streakDays: number;
   };
-  /** 기본 normal. OpenAI 번역만 읽는다 */
-  theme?: AdventureThemeId;
+  /** 기록을 쓰는 테마 (프로필의 지금 테마). 기본 normal. 프롬프트의 세계관 블록과 mock 문장표를 고른다 */
+  theme?: ThemeId;
   /** 최신 것이 앞. OpenAI 번역만 읽는다 */
   recentStories?: RecentStory[];
   /**
@@ -65,7 +62,15 @@ export const statKeySchema = z.enum([
   'fatigue',
 ]);
 
-/** LLM이 반환해야 하는 구조화 출력 스키마 (제품 스펙의 JSON 계약) */
+/** 전리품 칸 id — AI는 칸만 고르고, 이름·설명은 테마 글에서 채운다 (지어낸 전리품이 저장까지 갈 수 없다) */
+export const lootSlotSchema = z.enum(LOOT_SLOTS);
+/** 칭호 칸 id — 칭호 문구는 테마 글에서 채운다 */
+export const titleSlotSchema = z.enum(TITLE_SLOTS);
+
+/**
+ * LLM이 반환해야 하는 구조화 출력 스키마.
+ * 이름(능력치·전리품·칭호)은 받지 않는다 — 키·칸만 받고 이름은 그 기록의 테마로 그릴 때 찾는다.
+ */
 export const adventureGenerationOutputSchema = z.object({
   title: z.string(),
   subtitle: z.string(),
@@ -73,24 +78,14 @@ export const adventureGenerationOutputSchema = z.object({
   statDeltas: z.array(
     z.object({
       key: statKeySchema,
-      label: z.string(),
       delta: z.number(),
       tone: z.enum(['positive', 'neutral', 'fatigue']),
     }),
   ),
   xpGained: z.number(),
   currencyGained: z.number(),
-  loot: z.array(
-    z.object({
-      key: z.string(),
-      name: z.string(),
-      description: z.string(),
-      rarity: z.enum(['common', 'rare', 'epic', 'legendary']),
-      quantity: z.number(),
-      flavorText: z.string(),
-    }),
-  ),
-  titleBadge: z.string(),
+  loot: z.array(z.object({ key: lootSlotSchema, quantity: z.number() })),
+  titleSlot: titleSlotSchema,
   privacyWarnings: z.array(
     z.object({
       type: z.string(),
@@ -104,8 +99,6 @@ export const adventureGenerationOutputSchema = z.object({
 
 export type AdventureGenerationOutput = z.infer<typeof adventureGenerationOutputSchema>;
 
-/** 지어낸 전리품을 대신할 아이템을 고를 때 보는 원래 기록 */
-export type LootSourceRecord = Pick<AdventureGenerationInput, 'rawText' | 'moodTags' | 'activityTags'>;
 
 export type ProviderName = 'mock' | 'claude' | 'local' | 'openai' | 'library';
 
@@ -118,7 +111,7 @@ export interface AdventureGeneration {
 export interface AdventureGenerationProvider {
   readonly name: ProviderName;
   /**
-   * true면 이 프로바이더가 정하는 것은 이야기(제목·부제·서사·칭호·공유 문장·전리품·장면 테마)뿐이고,
+   * true면 이 프로바이더가 정하는 것은 이야기(제목·부제·서사·칭호 칸·공유 문장·전리품 칸·장면 테마)뿐이고,
    * 경험치·별가루·능력치는 키워드 엔진(mock) 값과 같다. 그래서 서버가 보상을 먼저 응답하고
    * 이야기는 뒤이어 채울 수 있다 (POST /adventures/generate의 early). claude·local은 보상도 LLM이 정해서 false.
    */
@@ -142,42 +135,8 @@ export async function generateAdventure(
 const TONE_TO_SHARED = { positive: 'gain', neutral: 'gentle', fatigue: 'effort' } as const;
 export const TONE_FROM_SHARED = { gain: 'positive', gentle: 'neutral', effort: 'fatigue' } as const;
 
-export function rarityToString(n: number): 'common' | 'rare' | 'epic' | 'legendary' {
-  if (n >= 4) return 'legendary';
-  if (n === 3) return 'epic';
-  if (n === 2) return 'rare';
-  return 'common';
-}
-
 function clampInt(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(n)));
-}
-
-/** 지어낸 전리품을 채울 활동 전리품이 남지 않았을 때. 어떤 하루에도 맞는 "아무도 모르게 이겨낸 하루"의 깃발. */
-const FALLBACK_LOOT_KEY: LootKey = 'victoryFlag';
-
-/**
- * 출력 loot → 카탈로그 LootItem. 카탈로그 밖 id는 저장 때 user_inventory 외래키에 걸려
- * 기록 저장이 통째로 실패하므로 여기서 카탈로그 id로만 받는다.
- * 지어낸 key는 버리지 않고, 그 기록의 활동이 떨어뜨리는 아이템(없으면 FALLBACK_LOOT_KEY) 중
- * 아직 안 나온 것으로 바꾼다 — AI가 준 보상 수가 줄지 않게.
- */
-function catalogLoot(
-  loot: AdventureGenerationOutput['loot'],
-  record: LootSourceRecord,
-): LootItem[] {
-  const items = loot.slice(0, 4).map((item) => ({ item, key: findLootKey(item.key) }));
-  const chosen = new Set(items.flatMap(({ key }) => (key ? [key] : [])));
-  const hints = extractActivities(record.rawText, [...record.moodTags, ...record.activityTags]);
-  const spare = [...lootKeysForActivities(hints), FALLBACK_LOOT_KEY].filter((k) => !chosen.has(k));
-
-  const result: LootItem[] = [];
-  for (const { item, key } of items) {
-    const finalKey = key ?? spare.shift();
-    if (!finalKey || result.some((l) => l.id === LOOT_LIBRARY[finalKey].id)) continue;
-    result.push(makeLoot(finalKey, clampInt(item.quantity, 1, 9)));
-  }
-  return result;
 }
 
 /** 제목/스탯에서 히어로 테마 추정 (LLM이 생략했을 때의 폴백) */
@@ -190,18 +149,32 @@ function inferHeroTheme(output: AdventureGenerationOutput): HeroTheme {
   return 'dawn';
 }
 
+/** 출력 전리품 칸 → 화면용 LootItem (겹친 칸은 한 번, 최대 4개) */
+function slotLoot(loot: AdventureGenerationOutput['loot'], theme: ThemeText): LootItem[] {
+  const seen = new Set<LootSlot>();
+  const result: LootItem[] = [];
+  for (const item of loot) {
+    // 스키마가 칸 enum이라 칸 밖 값은 오지 않지만, 검증을 건너뛴 프로바이더가 있어도 저장까지 가지 않게 한 번 더
+    if (!isLootSlot(item.key) || seen.has(item.key) || result.length >= 4) continue;
+    seen.add(item.key);
+    result.push(themedLoot(item.key, clampInt(item.quantity, 1, 9), theme));
+  }
+  return result;
+}
+
 /**
- * 검증된 LLM 출력 → 저장/응답용 shared AdventureResult.
+ * 검증된 LLM 출력 → 저장/응답용 shared AdventureResult. theme은 이 기록을 쓰는 테마다 —
+ * 능력치·전리품·칭호 이름을 여기서 채운다(옛 앱 호환). 저장은 키·칸만 한다(game/store.ts).
  * 보상 수치는 서버가 상한을 강제한다 (LLM이 과한 값을 줘도 게임 밸런스 유지).
  */
 export function outputToAdventureResult(params: {
   output: AdventureGenerationOutput;
-  record: LootSourceRecord;
+  theme: ThemeText;
   id: string;
   entryId: string;
   date: string;
 }): AdventureResult {
-  const { output, record, id, entryId, date } = params;
+  const { output, theme, id, entryId, date } = params;
   // 능력치는 오르기만 한다. 1 미만(0·음수)을 1로 끌어올리면 "피로가 풀렸다(−5)"가
   // "피로도 +1"로 뒤집히므로, 클램프 전에 버린다.
   const statDeltas: StatDelta[] = output.statDeltas
@@ -209,7 +182,7 @@ export function outputToAdventureResult(params: {
     .slice(0, 6)
     .map((d) => ({
       key: d.key,
-      label: d.label,
+      label: theme.stats[d.key],
       delta: clampInt(d.delta, 1, 5),
       tone: TONE_TO_SHARED[d.tone],
     }));
@@ -217,17 +190,20 @@ export function outputToAdventureResult(params: {
     id,
     entryId,
     date,
+    themeId: theme.id,
     title: output.title.slice(0, 40),
     subtitle: output.subtitle.slice(0, 80),
     narrative: output.narrative.slice(0, 5),
     statDeltas,
     xpGained: clampInt(output.xpGained, 10, 300),
     currencyGained: clampInt(output.currencyGained, 10, 400),
-    loot: catalogLoot(output.loot, record),
-    titleBadge: output.titleBadge.slice(0, 30),
+    loot: slotLoot(output.loot, theme),
+    titleSlot: output.titleSlot,
+    titleBadge: theme.titles[output.titleSlot],
     privacyWarnings: [], // 프라이버시 경고는 서버 감지기가 단일 진실 공급원
     shareCardText: output.shareCardText.slice(0, 200),
     heroTheme: output.heroTheme ?? inferHeroTheme(output),
     visibility: 'private',
   };
 }
+

@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { fColors, fFonts, fLayout, fRadius, fSpace, fType } from '@/theme/f';
+import { useTheme } from '@/theme/ThemeContext';
 
 /** 캐릭터 시트 맨 위 (시안 .sheet-top): 이름 + Lv·직업, 오른쪽에 대표 칭호 칩. */
 export function SheetTop({
@@ -18,6 +19,7 @@ export function SheetTop({
   title?: string;
   onTitlePress: () => void;
 }) {
+  const { words } = useTheme().text;
   return (
     <View style={styles.top}>
       <View style={styles.who} accessible accessibilityRole="header" accessibilityLabel={`${name}, 레벨 ${level} ${className}`}>
@@ -30,7 +32,7 @@ export function SheetTop({
         {title ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`대표 칭호 ${title}, 바꾸기`}
+            accessibilityLabel={`대표 ${words.title} ${title}, 바꾸기`}
             hitSlop={(fLayout.hit - 36) / 2}
             onPress={onTitlePress}
             style={({ pressed }) => [styles.titleChip, pressed && styles.pressed]}

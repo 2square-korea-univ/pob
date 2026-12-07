@@ -27,20 +27,11 @@ const VALID_OUTPUT = {
   title: '비의 성채를 통과한 견습 기사',
   subtitle: '세 번의 원탁 회의를 견뎌낸 날',
   narrative: ['빗속을 걸었어요.', '회의를 지켜냈어요.', '내일도 함께할게요.'],
-  statDeltas: [{ key: 'will', label: '의지', delta: 3, tone: 'positive' }],
+  statDeltas: [{ key: 'will', delta: 3, tone: 'positive' }],
   xpGained: 120,
   currencyGained: 150,
-  loot: [
-    {
-      key: 'wetCloak',
-      name: '젖은 망토',
-      description: '비를 견딘 증표',
-      rarity: 'common',
-      quantity: 1,
-      flavorText: '아직 마르지 않았다.',
-    },
-  ],
-  titleBadge: '비를 뚫고 출근한 자',
+  loot: [{ key: 'rain', quantity: 1 }],
+  titleSlot: 'rain-commute',
   privacyWarnings: [],
   shareCardText: '비의 성채를 통과했어요.',
   heroTheme: 'rain',
@@ -82,33 +73,38 @@ describe('extractJsonObject', () => {
 });
 
 describe('normalizeLocalOutput', () => {
-  it('enum 변형(한국어 rarity, shared 톤 이름, 문자열 숫자)을 복구한다', () => {
+  it('enum 변형(옛 전리품 key, shared 톤 이름, 문자열 숫자, 칭호 칸 대문자)을 복구한다', () => {
     const raw = {
       ...VALID_OUTPUT,
       xpGained: '130',
       statDeltas: [
-        { key: 'will', label: '의지', delta: '3', tone: 'gain' },
-        { key: '없는스탯', label: '?', delta: 1, tone: 'positive' },
+        { key: 'will', delta: '3', tone: 'gain' },
+        { key: '없는스탯', delta: 1, tone: 'positive' },
       ],
-      loot: [{ ...VALID_OUTPUT.loot[0], rarity: '희귀', quantity: '2' }],
+      loot: [{ key: 'wetCloak', name: '젖은 망토', rarity: '희귀', quantity: '2' }],
+      titleSlot: 'Rain-Commute',
       heroTheme: '노을',
     };
     const normalized = normalizeLocalOutput(raw) as any;
     expect(normalized.xpGained).toBe(130);
     expect(normalized.statDeltas).toHaveLength(1); // 복구 불가 스탯 키는 항목만 버림
     expect(normalized.statDeltas[0]).toMatchObject({ delta: 3, tone: 'positive' });
-    expect(normalized.loot[0]).toMatchObject({ rarity: 'rare', quantity: 2 });
+    expect(normalized.loot).toEqual([{ key: 'rain', quantity: 2 }]);
+    expect(normalized.titleSlot).toBe('rain-commute');
     expect(normalized.heroTheme).toBe('sunset');
   });
 
-  it('복구 불가 rarity는 common으로, 복구 불가 heroTheme은 제거해 폴백에 맡긴다', () => {
+  it('지어낸 전리품은 그 한 줄만, 복구 불가 heroTheme은 제거해 폴백에 맡기고, 칭호 문장은 recorded로', () => {
     const raw = {
       ...VALID_OUTPUT,
-      loot: [{ ...VALID_OUTPUT.loot[0], rarity: '???' }],
+      loot: [{ key: 'rainbowUmbrella', quantity: 1 }, ...VALID_OUTPUT.loot],
+      titleBadge: '비를 뚫고 출근한 자',
+      titleSlot: undefined,
       heroTheme: 'space',
     };
     const normalized = normalizeLocalOutput(raw) as any;
-    expect(normalized.loot[0].rarity).toBe('common');
+    expect(normalized.loot).toEqual([{ key: 'rain', quantity: 1 }]);
+    expect(normalized.titleSlot).toBe('recorded');
     expect(normalized.heroTheme).toBeUndefined();
   });
 });
@@ -158,7 +154,7 @@ describe('LocalAdventureProvider (fetch 주입, 네트워크 없음)', () => {
       fetchImpl: stub,
     });
     const output = await provider.generate(INPUT);
-    expect(output.titleBadge).toBe(VALID_OUTPUT.titleBadge);
+    expect(output.titleSlot).toBe(VALID_OUTPUT.titleSlot);
   });
 
   it('스키마에 맞지 않는 JSON이면 던진다 (상위 FallbackProvider가 mock으로 폴백)', async () => {

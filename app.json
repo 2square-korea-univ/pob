@@ -30,7 +30,7 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#F4F6F8",
-          "image": "./assets/hero/pixel/lively@2x.png",
+          "image": "./assets/themes/normal/hero/lively@2x.png",
           "imageWidth": 160
         }
       ],

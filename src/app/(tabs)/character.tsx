@@ -16,9 +16,11 @@ import { SkillsCard } from '@/components/sheet/SkillsCard';
 import { StatsCard } from '@/components/sheet/StatsCard';
 import { WhyCard } from '@/components/sheet/WhyCard';
 import { SKILLS } from '@/data/fMock';
-import { HERO_MOOD_COPY, moodReasonLine } from '@/services/heroMood';
+import { moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { fColors, fSpace, fType } from '@/theme/f';
+import { useTheme } from '@/theme/ThemeContext';
+import { classNameFor, josa, titleText } from '../../../packages/shared/src';
 import { todayIso } from '@/utils/date';
 
 /** 선반에 놓는 최근 전리품 수 */
@@ -45,6 +47,7 @@ export default function CharacterScreen() {
     refreshInventory,
     showToast,
   } = useAppState();
+  const { text } = useTheme();
   const waiting = heroRecordsStatus === 'loading';
   const [rulesOpen, setRulesOpen] = useState(false);
   const [bagOpen, setBagOpen] = useState(false);
@@ -75,9 +78,13 @@ export default function CharacterScreen() {
         <SheetTop
           name={HERO_NAME}
           level={profile.level}
-          className={profile.className}
-          title={profile.titles[0]}
-          onTitlePress={() => showToast('대표 칭호 바꾸기는 곧 열려요. 모은 칭호는 가방에 있어요.')}
+          className={classNameFor(text, profile.level)}
+          title={profile.titleKeys[0] === undefined ? undefined : titleText(profile.titleKeys[0], text)}
+          onTitlePress={() =>
+            showToast(
+              `대표 ${text.words.title} 바꾸기는 곧 열려요. 모은 ${josa(text.words.title, '은', '는')} ${text.words.bag}에 있어요.`,
+            )
+          }
         />
 
         <View>
@@ -88,7 +95,7 @@ export default function CharacterScreen() {
           )}
           <View style={[styles.mood, waiting && styles.hidden]} accessibilityElementsHidden={waiting}>
             <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
-              {HERO_MOOD_COPY[mood].line}
+              {text.mood[mood].line}
             </Text>
             <View style={styles.next}>
               <MoodTag mood={mood} />
@@ -131,7 +138,7 @@ export default function CharacterScreen() {
           clearFreshLoot();
         }}
         items={profile.inventory}
-        titles={profile.titles}
+        titleKeys={profile.titleKeys}
         stardust={profile.stardust}
         memoryStones={profile.memoryStones}
         freshIds={freshLootIds}

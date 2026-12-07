@@ -49,6 +49,23 @@ export const LOOT_SLOT_DEFS: Readonly<Record<LootSlot, LootSlotDef>> = {
 };
 
 /**
+ * 가방에 놓는 차례. 칸이 생기기 전 가방은 옛 id(coffee-grail, friendship-shard, …)의 알파벳 차례로 나왔다
+ * (user_inventory 인덱스 차례). 가방 시트·캐릭터 선반이 옮기기 전과 같게 보이도록 그 차례를 그대로 적어 둔다.
+ */
+export const BAG_ORDER: readonly LootSlot[] = [
+  'cafe',
+  'friend',
+  'meal',
+  'meeting',
+  'rest',
+  'workout',
+  'tidy',
+  'done',
+  'rain',
+  'study',
+];
+
+/**
  * 옛 전리품 id(케밥)와 옛 카탈로그 key(카멜) → 칸.
  * 칸이 생기기 전 기록(adventures.loot_json)과 미리 만든 번역 묶음을 읽을 때 쓴다. 지우지 않는다.
  */

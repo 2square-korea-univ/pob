@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import type { StatKey } from '../../../../packages/shared/src/index.js';
-import { STAT_LABELS } from '../../../../packages/shared/src/index.js';
 import type { AdventureGenerationInput, AdventureGenerationOutput } from '../provider.js';
 import type { JevClient, JevRoute } from './client.js';
 import { buildJevRequest, JEV_QUESTIONS_VERSION, JEV_STAT_KEYS } from './questions.js';
@@ -161,7 +160,6 @@ export function scoresToStatDeltas(scores: Record<StatKey, JevStatScore>): Outpu
   }
   return JEV_STAT_KEYS.filter((k) => picked.includes(k)).map((k) => ({
     key: k,
-    label: STAT_LABELS[k],
     delta: Math.min(5, Math.max(1, Math.round(scores[k].score))),
     tone: TONE[k] ?? 'positive',
   }));

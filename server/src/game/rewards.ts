@@ -1,10 +1,11 @@
 import { and, eq, sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
-import type { AdventureResult, Stat } from '../../../packages/shared/src/index.js';
-import { LOOT_LIBRARY, findLootKey } from '../../../packages/shared/src/index.js';
+import type { AdventureResult } from '../../../packages/shared/src/index.js';
+import { isLootSlot } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { profiles, userInventory, userWorldProgress } from '../db/schema.js';
+import { profileTitleKeys, type StoredStat, statsToJson, titleKeyOf } from './store.js';
 
 /**
  * 모험 보상 적용 — 저장/공유 시점에 한 번만 실행된다 (생성 시점 아님).
@@ -16,6 +17,7 @@ export interface ProfileDelta {
   currencyGained: number;
   leveledUp: boolean;
   level: number;
+  /** 새로 모은 칭호의 이름 (그 기록 테마 문구) */
   newTitle: string | null;
 }
 
@@ -69,19 +71,20 @@ function applyRewardsInTx(
     leveledUp = true;
   }
 
-  // 스탯 반영 (피로도 제외, 0~100 클램프)
-  const stats = JSON.parse(profile.statsJson) as Stat[];
+  // 스탯 반영 (피로도 제외, 0~100 클램프). 이름은 저장하지 않는다 (그릴 때 테마에서)
+  const stats = JSON.parse(profile.statsJson) as StoredStat[];
   for (const delta of adventure.statDeltas) {
     if (delta.key === 'fatigue') continue;
     const stat = stats.find((s) => s.key === delta.key);
     if (stat) stat.value = Math.max(0, Math.min(100, stat.value + delta.delta));
   }
 
-  // 칭호
-  const titles = JSON.parse(profile.titlesJson) as string[];
+  // 칭호 — 칸으로 모은다 (칸이 없는 옛 미저장 기록이면 문장 그대로)
+  const titleKeys = profileTitleKeys(profile);
+  const titleKey = titleKeyOf(adventure);
   let newTitle: string | null = null;
-  if (adventure.titleBadge && !titles.includes(adventure.titleBadge)) {
-    titles.unshift(adventure.titleBadge);
+  if (titleKey && !titleKeys.includes(titleKey)) {
+    titleKeys.unshift(titleKey);
     newTitle = adventure.titleBadge;
   }
 
@@ -91,8 +94,8 @@ function applyRewardsInTx(
       level,
       nextLevelXp,
       stardust: profile.stardust + adventure.currencyGained,
-      statsJson: JSON.stringify(stats),
-      titlesJson: JSON.stringify(titles),
+      statsJson: statsToJson(stats),
+      titleKeysJson: JSON.stringify(titleKeys),
       updatedAt: now,
     })
     .where(eq(profiles.userId, userId))
@@ -101,11 +104,10 @@ function applyRewardsInTx(
   // 인벤토리 upsert
   const inventoryDelta: InventoryDelta[] = [];
   for (const item of adventure.loot) {
-    // 생성 때 카탈로그 id로 걸러지지만, 그 전에 claude·local이 만든 미저장 기록은 지어낸 id를
-    // 들고 있을 수 있다. 그런 id는 외래키에 걸려 저장 전체를 깨뜨리므로 그 한 줄만 건너뛴다.
-    const lootKey = findLootKey(item.id);
-    if (!lootKey) continue;
-    const itemId = LOOT_LIBRARY[lootKey].id;
+    // 새 기록은 늘 칸 id다. 칸이 생기기 전 claude·local이 만든 미저장 기록은 지어낸 id를 들고 있을 수 있다 —
+    // 그런 id는 외래키에 걸려 저장 전체를 깨뜨리므로 그 한 줄만 건너뛴다.
+    if (!isLootSlot(item.id)) continue;
+    const itemId = item.id;
     const existing = db
       .select()
       .from(userInventory)

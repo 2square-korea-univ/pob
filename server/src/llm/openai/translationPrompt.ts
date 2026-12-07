@@ -1,14 +1,22 @@
 import { z } from 'zod';
 
-import { LOOT_LIBRARY } from '../../../../packages/shared/src/index.js';
-import { type AdventureGenerationInput, type AdventureThemeId, RECENT_STORY_LIMIT } from '../provider.js';
-import { OPENINGS, themeFor } from './themes.js';
+import {
+  getThemeText,
+  LOOT_SLOT_DEFS,
+  LOOT_SLOTS,
+  type ThemeId,
+  TITLE_SLOT_WHEN,
+  TITLE_SLOTS,
+} from '../../../../packages/shared/src/index.js';
+import { type AdventureGenerationInput, RECENT_STORY_LIMIT } from '../provider.js';
+import { getThemePrompt } from '../prompts/themes/index.js';
 
 /**
  * 판타지 번역 프롬프트 — 하루던전의 핵심.
  * 사용자의 짧은 기록을, 본인이 "아 그거 내 얘기네" 하고 알아보며 웃을 판타지 장면으로 옮긴다.
  *
- * - 시스템 지시(instructions)는 테마마다 고정이라 프롬프트 캐시에 걸린다.
+ * - 시스템 지시(instructions)는 두 단이다: 공통 규칙(테마와 무관) 뒤에 테마 블록(세계·전리품 칸 이름·칭호 칸 문구·번역 연습).
+ *   공통 규칙이 앞에 있어 테마가 달라도 앞부분 프롬프트 캐시를 같이 쓰고, 테마 블록까지 테마마다 고정이라 통째로도 캐시에 걸린다.
  * - 매번 새로운 장면: 요청마다 서버가 장면 여는 방식과 장면 재료를 무작위로 고르고,
  *   같은 사용자의 최근 이야기를 넣어 무대·문장 첫머리·제목 모양이 겹치지 않게 한다.
  * - 길이 한도는 지금 앱 화면 기준이다. 광장 카드(StoryCard)가 제목 한 줄(19pt 굵게, 폭 약 311pt → 16자 안팎)과
@@ -20,30 +28,23 @@ export const LENGTH = {
   title: { target: 16, max: 24 },
   narrativeLine: { target: 45, max: 90 },
   subtitle: { target: 30, max: 60 },
-  titleBadge: { target: 12, max: 20 },
   shareCardText: { target: 70, max: 140 },
 } as const;
 
-export const LOOT_KEYS = Object.keys(LOOT_LIBRARY) as (keyof typeof LOOT_LIBRARY)[];
-
-const LOOT_LINES = Object.entries(LOOT_LIBRARY)
-  .map(([key, item]) => `- ${key}: ${item.name} — ${item.source}`)
-  .join('\n');
-
-export function buildTranslationInstructions(themeId: AdventureThemeId = 'normal'): string {
-  const theme = themeFor(themeId);
-  return `당신은 "하루던전"의 이야기꾼이에요. 사용자가 남긴 짧은 하루 기록을 판타지 세계의 한 장면으로 "번역"해요.
+/**
+ * 공통 규칙 — 모든 테마가 같다. "세계"는 테마 블록이 알려 준다.
+ * 칭호와 전리품은 AI가 짓지 않고 테마 블록의 목록에서 key만 고른다 (이름은 그 기록의 테마 글에서 채운다).
+ */
+export const COMMON_TRANSLATION_RULES = `당신은 "하루던전"의 이야기꾼이에요. 사용자가 남긴 짧은 하루 기록을 판타지 세계의 한 장면으로 "번역"해요.
 읽은 사람이 "아, 이거 내 얘기네" 하고 알아보면서 피식 웃게 만드는 게 목표예요.
 우선순위: ① 알아볼 수 있을 것 ② 재밌을 것 ③ 매번 새로울 것.
-
-## 세계 (${theme.label})
-${theme.world}
+세계는 맨 아래 "세계" 블록을 따르세요.
 
 ## 번역하는 법
 1. 기록의 뼈대부터 찾으세요: 무엇을 하려 했는지(바람), 어떤 애를 썼는지(애씀), 어떻게 됐는지(결과).
    한 단어짜리 기록이면 그 하나를 키우고, 여러 일이 적힌 기록이면 가장 이야기가 되는 한두 개를 고르세요.
 2. 뼈대를 판타지 세계의 사건으로 옮기세요. 낱말을 하나씩 바꿔 끼우는 게 아니라, 모양이 같은 사건을 새로 짓는 거예요.
-   - 현실의 사물·장소·사람은 같은 역할을 하는 판타지의 것으로 바꿔요. 제목·서사·칭호·공유 문장에는 현실 낱말
+   - 현실의 사물·장소·사람은 같은 역할을 하는 판타지의 것으로 바꿔요. 제목·서사·공유 문장에는 현실 낱말
      (버스, 지하철, 회사, 퇴근, 헬스장, 엑셀, km, 시 같은 것)을 그대로 쓰지 말고 판타지 세계의 말로 옮겨요.
    - 숫자·시간·횟수는 판타지 단위로 바꿔 살리면 알아보기 쉬워요. 단, 판타지 단위로 바꾸는 숫자는 한 장면에 하나뿐이에요.
      기록에 숫자가 둘 이상이면 그 일을 가장 잘 보여 주는 하나만 골라 판타지 단위로 바꾸고, 나머지는 숫자 없이
@@ -70,7 +71,7 @@ ${theme.world}
 - 번역투·가짜 한국어 금지. 소리 내 읽었을 때 자연스러워야 해요.
 
 ## 개인정보
-- 제목·서사·칭호·공유 문장은 광장에 공개될 수 있어요.
+- 제목·서사·공유 문장은 광장에 공개될 수 있어요.
 - 기록에 나온 고유명사(사람 이름, 회사·학교·가게·앱·브랜드 이름, 동네·역·강·건물 이름), 전화번호, 금액,
   병원·주사·약국·처방 같은 의료 낱말과 병명·약 이름은 어디에도 그대로 옮기지 마세요. 판타지 이름이나 일반 명사로 바꿔요
   (병원 → 치유사의 오두막, 주사 → 따끔한 물약 같은 식으로).
@@ -87,24 +88,35 @@ ${theme.world}
 - narrative: 2~3문장, 문장마다 ${LENGTH.narrativeLine.target}자 이내. 광장 카드에는 앞 두 문장만 보이니,
   두 문장 안에 무엇을 했고 어떻게 됐는지가 다 들어가야 해요. 세 번째 문장은 넣고 싶을 때만, 짧은 장면 한 컷으로.
 - subtitle: 현실의 하루를 다정하게 비춘 한 줄, ${LENGTH.subtitle.target}자 이내. 여기만 판타지 말이 아니라 담백한 현실 말로, 해요체로.
-- titleBadge: 오늘만의 칭호, 3~${LENGTH.titleBadge.target}자. 재치 있게.
+- titleSlot: 아래 "칭호 목록"에서 이 하루에 가장 맞는 key 하나. 여러 일이 적혀 있으면 가장 이야기가 되는 일의 것을 고르고,
+  어느 것도 맞지 않으면 recorded. 칭호 문장은 쓰지 않아요 (key만).
 - shareCardText: 광장 공유용 한두 문장, ${LENGTH.shareCardText.target}자 이내. 판타지 표현만.
-- loot: 기록 속 행동에 맞는 전리품 key 1~3개. 아래 목록의 key만 쓰고 지어내지 마세요. 꼭 맞지 않아도 한 일의 모양
+- loot: 기록 속 행동에 맞는 전리품 key 1~3개. 아래 "전리품 목록"의 key만 쓰고 지어내지 마세요. 꼭 맞지 않아도 한 일의 모양
   (몸을 썼는지, 머리를 썼는지, 사람과 부대꼈는지, 쉬거나 늘어졌는지, 먹었는지)이 가장 가까운 것을 고르세요.
-  victoryFlag는 어느 것도 가깝지 않을 때만, 다른 key 없이 하나만 써요. 흔한 보상이라 자주 나오면 시시해져요.
-- heroTheme: rain(비·흐림) | sunset(저녁·마무리) | forest(쉼·회복) | night(밤·늦은 시간) | dawn(아침·시작) 중 하나.
+  done은 어느 것도 가깝지 않을 때만, 다른 key 없이 하나만 써요. 흔한 보상이라 자주 나오면 시시해져요.
+- heroTheme: rain(비·흐림) | sunset(저녁·마무리) | forest(쉼·회복) | night(밤·늦은 시간) | dawn(아침·시작) 중 하나.`;
+
+/** 테마 블록 — 세계와 그 테마의 전리품 칸 이름·칭호 칸 문구, 번역 연습 */
+export function buildThemeBlock(themeId: ThemeId = 'normal'): string {
+  const prompt = getThemePrompt(themeId);
+  const text = getThemeText(themeId);
+  const lootLines = LOOT_SLOTS.map((slot) => `- ${slot}: ${text.loot[slot].name} — ${LOOT_SLOT_DEFS[slot].source}`).join('\n');
+  const titleLines = TITLE_SLOTS.map((slot) => `- ${slot}: ${text.titles[slot]} — ${TITLE_SLOT_WHEN[slot]}`).join('\n');
+  return `## 세계 (${prompt.label})
+${prompt.world}
 
 ## 전리품 목록 (key: 이름 — 떨어지는 때)
-${LOOT_LINES}
+${lootLines}
+
+## 칭호 목록 (key: 칭호 — 붙는 날)
+${titleLines}
 
 ## 번역 연습 — 문장을 따라 하지 말고 뼈대를 옮기는 방식만 보세요
-기록: "택배 상자 뜯으려고 커터칼 찾다가 10분 헤맴. 결국 열쇠로 뜯음"
-- 뼈대: 상자를 열고 싶었다 / 칼을 10분 찾아 헤맸다 / 엉뚱한 도구로 결국 열었다
-- 옮길 수 있는 사건 여럿: 봉인된 보물상자 앞에서 전설의 단검을 찾아 헤매다 성문 열쇠로 봉인을 비틀어 엶 ·
-  우편 마을에 도착한 꾸러미의 매듭을 풀 가위를 찾는 사이 종이 열 번 울림 · 용의 알 껍데기를 깰 망치를 찾다 숟가락으로 성공함
-- 그중 하나로 쓴 예:
-  title: "열쇠로 푼 봉인"
-  narrative: ["바다 건너온 상자의 봉인 앞에서 전설의 단검을 찾아 온 집을 뒤졌어요.", "모래시계가 열 번 뒤집힐 무렵, 주머니 속 성문 열쇠가 대신 봉인을 풀었어요.", "상자 안에서는 주문해 둔 물건이 얌전히 기다리고 있었고요."]`;
+${prompt.example}`;
+}
+
+export function buildTranslationInstructions(themeId: ThemeId = 'normal'): string {
+  return `${COMMON_TRANSLATION_RULES}\n\n${buildThemeBlock(themeId)}`;
 }
 
 function pickDistinct<T>(items: readonly T[], count: number, random: () => number): T[] {
@@ -121,10 +133,24 @@ export interface TranslationSeed {
   props: string[];
 }
 
-export function pickSeed(themeId: AdventureThemeId | undefined, random: () => number = Math.random): TranslationSeed {
+/**
+ * 서사 첫 문장을 여는 방식. 요청마다 하나를 골라 준다 — 매번 같은 문장 첫머리로 시작하지 않게. 테마와 무관하다.
+ */
+export const OPENINGS: readonly string[] = [
+  '소리 하나로 장면을 여세요',
+  '날씨나 빛으로 장면을 여세요',
+  '결과가 드러난 순간부터 보여 주고, 어떻게 그렇게 됐는지 거슬러 올라가세요',
+  '판타지 세계의 누군가가 건넨 짧은 말 한마디(따옴표)로 장면을 여세요',
+  '주인공이 손에 쥔 물건 하나로 장면을 여세요',
+  '가장 사소한 순간을 엄청난 사건처럼 부풀려 여세요. 과장은 그 장면만의 것으로 ("왕국의 ○○" 같은 말머리는 쓰지 말고)',
+  '장소의 첫인상으로 장면을 여세요',
+  '판타지 단위로 바꾼 숫자나 시간으로 장면을 여세요',
+];
+
+export function pickSeed(themeId: ThemeId | undefined, random: () => number = Math.random): TranslationSeed {
   return {
     opening: pickDistinct(OPENINGS, 1, random)[0],
-    props: pickDistinct(themeFor(themeId).props, 2, random),
+    props: pickDistinct(getThemePrompt(themeId).props, 2, random),
   };
 }
 
@@ -152,7 +178,7 @@ ${input.rawText}
 
 const HERO_THEMES = ['rain', 'sunset', 'forest', 'night', 'dawn'] as const;
 
-/** Responses API text.format (strict JSON 스키마). loot는 카탈로그 key의 enum이라 지어낼 수 없다 */
+/** Responses API text.format (strict JSON 스키마). loot·titleSlot은 칸 id의 enum이라 지어낼 수 없다 */
 export const TRANSLATION_JSON_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -162,7 +188,7 @@ export const TRANSLATION_JSON_SCHEMA = {
     'title',
     'narrative',
     'subtitle',
-    'titleBadge',
+    'titleSlot',
     'shareCardText',
     'loot',
     'heroTheme',
@@ -178,9 +204,9 @@ export const TRANSLATION_JSON_SCHEMA = {
     title: { type: 'string' },
     narrative: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'string' } },
     subtitle: { type: 'string' },
-    titleBadge: { type: 'string' },
+    titleSlot: { type: 'string', enum: TITLE_SLOTS },
     shareCardText: { type: 'string' },
-    loot: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', enum: LOOT_KEYS } },
+    loot: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', enum: LOOT_SLOTS } },
     heroTheme: { type: 'string', enum: HERO_THEMES },
   },
 } as const;
@@ -189,8 +215,8 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 
 /**
  * 응답 검증. 길이 상한을 넘거나 글 칸이 비면 넘김(폴백)한다.
- * loot는 일부러 아무 문자열이나 받고 비어도 받는다 — 지어낸 key는 outputToAdventureResult의 카탈로그 문지기(PR #5)가
- * 그 기록에 맞는 카탈로그 아이템으로 바꾸고, 비었으면 키워드 엔진의 전리품을 쓴다. 전리품 하나 때문에 번역 전체를 버리지 않는다.
+ * loot·titleSlot은 strict 스키마의 enum이라 칸 밖 값이 올 수 없지만, 일부러 아무 문자열이나 받는다 —
+ * 칸 밖 값은 번역기가 버리고 키워드 엔진 값을 쓴다. 전리품·칭호 하나 때문에 번역 전체를 버리지 않는다.
  */
 export const translationOutputSchema = z.object({
   structure: z.object({ want: z.string(), effort: z.string(), outcome: z.string() }),
@@ -198,7 +224,7 @@ export const translationOutputSchema = z.object({
   title: text(LENGTH.title.max),
   narrative: z.array(text(LENGTH.narrativeLine.max)).min(2).max(4),
   subtitle: text(LENGTH.subtitle.max),
-  titleBadge: text(LENGTH.titleBadge.max),
+  titleSlot: z.string(),
   shareCardText: text(LENGTH.shareCardText.max),
   loot: z.array(z.string()).max(4),
   heroTheme: z.enum(HERO_THEMES),

@@ -20,6 +20,7 @@ import { OpenAiAdventureProvider, type TranslationTrace } from '../../../server/
 import { MockAdventureProvider } from '../../../server/src/llm/mockProvider.js';
 import type { AdventureGenerationInput, RecentStory } from '../../../server/src/llm/provider.js';
 import { outputToAdventureResult, RECENT_STORY_LIMIT } from '../../../server/src/llm/provider.js';
+import { NORMAL_THEME } from '../../../packages/shared/src/index.js';
 import { EVAL_RECORDS, type EvalRecord } from './records.js';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -143,7 +144,7 @@ async function runTranslation(model: string) {
           const seen = trace as TranslationTrace | undefined;
           const adventure = outputToAdventureResult({
             output,
-            record: generationInput,
+            theme: NORMAL_THEME,
             id: 'eval',
             entryId: 'eval',
             date: DATE,
@@ -224,7 +225,7 @@ async function runMock() {
   for (const record of RECORDS) {
     const generationInput = input(record, []);
     const output = await mock.generate(generationInput);
-    const adventure = outputToAdventureResult({ output, record: generationInput, id: 'eval', entryId: 'eval', date: DATE });
+    const adventure = outputToAdventureResult({ output, theme: NORMAL_THEME, id: 'eval', entryId: 'eval', date: DATE });
     rows.push({
       recordId: record.id,
       title: adventure.title,

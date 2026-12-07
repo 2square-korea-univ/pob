@@ -219,10 +219,10 @@ describe('computeHeroMoodChange (기록 결과의 모습 바뀜)', () => {
 });
 
 describe('HERO_MOOD_COPY (카피 톤)', () => {
-  it('여섯 모습 모두 이름·한 줄·돌아오는 길·인사가 있다', () => {
+  it('여섯 모습 모두 이름·돌아오는 길·움직임이 있다 (한 줄·인사·그림 설명은 테마 글 — themePacks.test.ts)', () => {
     for (const mood of HERO_MOODS) {
       const copy = HERO_MOOD_COPY[mood];
-      expect(copy.name && copy.line && copy.wayBack && copy.hi && copy.alt).toBeTruthy();
+      expect(copy.name && copy.wayBack && copy.motion).toBeTruthy();
     }
   });
 

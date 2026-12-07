@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { FCard, LevelRing } from '@/components/f';
 import { fColors, fSpace, fType } from '@/theme/f';
+import { useTheme } from '@/theme/ThemeContext';
 
 import { formatNumber } from './recordText';
 
@@ -38,6 +39,7 @@ export function LevelCard({
   streakDays: number;
   stardust: number;
 }) {
+  const { currency } = useTheme().text.words;
   const now = nextLevelXp > 0 ? xp / nextLevelXp : 0;
   // 오늘 레벨이 올랐으면 xp가 오늘 몫보다 작다 — 그때는 고리 전체가 오늘 몫
   const before = nextLevelXp > 0 ? Math.max(0, xp - todayXp) / nextLevelXp : 0;
@@ -65,7 +67,7 @@ export function LevelCard({
             <Text style={[fType.figure, styles.dd]}>{streakDays}일</Text>
           </View>
           <View style={styles.tile}>
-            <Text style={styles.dt}>별가루</Text>
+            <Text style={styles.dt}>{currency.stardust}</Text>
             <Text style={[fType.figure, styles.dd]}>{formatNumber(stardust)}</Text>
           </View>
         </View>

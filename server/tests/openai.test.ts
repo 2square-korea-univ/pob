@@ -21,7 +21,8 @@ import {
   stageProbabilities,
   statJsonSchema,
 } from '../src/llm/openai/statDecider.js';
-import { buildTranslationInstructions, LOOT_KEYS } from '../src/llm/openai/translationPrompt.js';
+import { LOOT_SLOTS, NORMAL_THEME, TITLE_SLOTS } from '../../packages/shared/src/index.js';
+import { buildTranslationInstructions } from '../src/llm/openai/translationPrompt.js';
 import {
   leakedPrivacyKinds,
   OpenAiAdventureProvider,
@@ -60,9 +61,9 @@ const STORY = {
     '휘파람이 들리자마자 이끼 정류장까지 전속력으로 뛰어온 참이었어요.',
   ],
   subtitle: '놓칠까 봐 있는 힘껏 달린 날이에요.',
-  titleBadge: '숨찬 탑승객',
+  titleSlot: 'workout',
   shareCardText: '주전자 기차 뚜껑이 닫히기 직전에 올라탔어요.',
-  loot: ['strengthEmber'],
+  loot: ['workout'],
   heroTheme: 'dawn',
 };
 
@@ -122,14 +123,15 @@ describe('OpenAI 판타지 번역', () => {
     const [out, base] = await Promise.all([p.generate(record), new MockAdventureProvider().generate(record)]);
     expect(out.title).toBe('뚜껑 닫히기 직전');
     expect(out.narrative).toEqual(STORY.narrative);
-    expect(out.loot.map((l) => l.key)).toEqual(['strengthEmber']);
-    expect(out.loot[0].name).toBe('근력의 불씨');
+    // 칸만 고른다 — 이름은 그 기록의 테마에서 채운다
+    expect(out.loot).toEqual([{ key: 'workout', quantity: 1 }]);
+    expect(out.titleSlot).toBe('workout');
     expect(out.xpGained).toBe(base.xpGained);
     expect(out.currencyGained).toBe(base.currencyGained);
     expect(out.statDeltas).toEqual(base.statDeltas);
   });
 
-  it('요청: 구조화 출력(strict), 전리품은 카탈로그 enum, 원문 보관 안 함, 이름은 보내지 않음', async () => {
+  it('요청: 구조화 출력(strict), 전리품·칭호는 칸 enum, 원문 보관 안 함, 이름은 보내지 않음', async () => {
     const f = fakeFetch(storyReply());
     const { p } = translator(f.impl);
     await p.generate(input('출근함', { theme: 'normal', recentStories: [{ title: '구름배 막판 승선', narrative: ['뱃고동이 울렸어요.'] }] }));
@@ -140,11 +142,18 @@ describe('OpenAI 판타지 번역', () => {
       input: string;
       reasoning: { effort: string };
       temperature?: number;
-      text: { format: { type: string; strict: boolean; schema: { properties: { loot: { items: { enum: string[] } } } } } };
+      text: {
+        format: {
+          type: string;
+          strict: boolean;
+          schema: { properties: { loot: { items: { enum: string[] } }; titleSlot: { enum: string[] } } };
+        };
+      };
     };
     expect(body.store).toBe(false);
     expect(body.text.format).toMatchObject({ type: 'json_schema', strict: true });
-    expect(body.text.format.schema.properties.loot.items.enum).toEqual(LOOT_KEYS);
+    expect(body.text.format.schema.properties.loot.items.enum).toEqual([...LOOT_SLOTS]);
+    expect(body.text.format.schema.properties.titleSlot.enum).toEqual([...TITLE_SLOTS]);
     expect(body.instructions).toContain('아늑한 판타지');
     expect(body.input).toContain('<user_log>\n출근함\n</user_log>');
     expect(body.input).toContain('「구름배 막판 승선」 뱃고동이 울렸어요.');
@@ -337,7 +346,7 @@ describe('OpenAI 능력치 결정', () => {
     expect(record.scores!.emotion.score).toBe(1.5);
     expect(record.scores!.fatigue.score).toBe(3.5);
     expect(record.costMicro).toBe(costMicro('gpt-6.2-sol', { input_tokens: 2500, input_tokens_details: { cached_tokens: 2000 }, output_tokens: 300 }));
-    expect(statDeltas!.map((s) => `${s.label}+${s.delta}`).join(' ')).toBe('체력+4 감성+2 의지+3 피로도+4');
+    expect(statDeltas!.map((s) => `${NORMAL_THEME.stats[s.key]}+${s.delta}`).join(' ')).toBe('체력+4 감성+2 의지+3 피로도+4');
     expect(statDeltas!.find((s) => s.key === 'fatigue')!.tone).toBe('fatigue');
   });
 
@@ -349,7 +358,7 @@ describe('OpenAI 능력치 결정', () => {
     expect(f.calls[0].include).toBeUndefined();
     expect(JSON.stringify(f.calls[0].text)).toContain('confidence');
     expect(record.scoring).toBe('self_report');
-    expect(statDeltas!.map((s) => `${s.label}+${s.delta}`)).toEqual(['회복+5']);
+    expect(statDeltas!.map((s) => `${NORMAL_THEME.stats[s.key]}+${s.delta}`)).toEqual(['회복+5']);
   });
 
   it('올릴 능력치의 확신도가 0.4 미만이면 넘긴다', async () => {
@@ -527,15 +536,13 @@ describe('POST /adventures/generate + OpenAI', () => {
     expect(String(translations[1].input)).toContain('「뚜껑 닫히기 직전」');
   });
 
-  it('지어낸 전리품 key가 와도 카탈로그 아이템으로 바꿔 저장까지 된다 (PR #5 문지기)', async () => {
-    const f = fakeOpenAi({ ...STORY, loot: ['dragonEgg', 'strengthEmber'] });
+  it('칸 밖 전리품 key가 와도 그것만 버리고 저장까지 된다 (PR #5 문지기, 이제 칸 enum)', async () => {
+    const f = fakeOpenAi({ ...STORY, loot: ['dragonEgg', 'workout'] });
     const { c } = client(f.impl);
     const provider = new OpenAiAdventureProvider({ client: c, model: 'gpt-6.2-sol', log: () => {} });
     const { body, db, save } = await generateVia(provider, undefined, '퇴근하고 헬스장 갔다');
     const ids = body.adventure.loot.map((l) => l.id);
-    expect(ids).toContain('strength-ember');
-    expect(ids).not.toContain('dragonEgg');
-    expect(ids.length).toBe(2);
+    expect(ids).toEqual(['workout']);
     expect(save.status).toBe(200);
     expect(db.select().from(userInventory).all().length).toBeGreaterThan(0);
   });
@@ -631,7 +638,7 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
     const done = (await wait(id, 'story')).adventure;
     expect(done.pending).toBeUndefined();
     expect(done.title).toBe('뚜껑 닫히기 직전');
-    expect(done.loot.map((l: any) => l.id)).toEqual(['strength-ember']);
+    expect(done.loot.map((l: any) => l.id)).toEqual(['workout']);
     expect(done.xpGained).toBe(first.adventure.xpGained);
     const row = db.select().from(adventures).all().find((r) => r.id === id)!;
     expect(row.generatedBy).toBe('openai');
@@ -654,7 +661,8 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
   });
 
   it('번역 중에 저장하면 번역이 끝난 뒤의 전리품으로 보상한다', async () => {
-    const gate = gatedOpenAi();
+    // 키워드 엔진은 workout을 고르는 기록에 번역은 study를 고른다 — 저장된 쪽이 어느 것인지 가려진다
+    const gate = gatedOpenAi(storyReply({ ...STORY, loot: ['study'] }));
     const { provider, decider } = openAiPair(gate.impl);
     const { db, app, headers, generate } = await setup(provider, decider);
     const id = (await generate('버스를 타기 위해 열심히 뛰었다')).adventure.id;
@@ -665,8 +673,10 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
     const saved = (await (await saving).json()) as any;
     expect(saved.adventure.title).toBe('뚜껑 닫히기 직전');
     expect(saved.adventure.pending).toBeUndefined();
-    const owned = db.select().from(userInventory).all().map((r) => r.itemId);
-    expect(owned).toContain('strength-ember');
+    expect(saved.adventure.loot.map((l: any) => l.id)).toEqual(['study']);
+    const owned = db.select().from(userInventory).all();
+    expect(owned.find((r) => r.itemId === 'study')?.quantity).toBe(1); // 스타터 가방에 없던 칸
+    expect(owned.find((r) => r.itemId === 'workout')?.quantity).toBe(3); // 스타터 그대로
   });
 
   it('번역 중에 공유해도 광장 카드는 번역된 이야기로 만든다', async () => {
@@ -733,16 +743,18 @@ describe('번역 규칙 다듬기 (2026-12-04 평가의 남은 일 3·4)', () =>
   });
 
   it('작은 승리의 깃발은 다른 전리품이 있으면 빼고, 그것뿐이면 남긴다', () => {
-    expect(pickStoryLoot(['strengthEmber', 'victoryFlag'])).toEqual(['strengthEmber']);
-    expect(pickStoryLoot(['victoryFlag', 'victoryFlag'])).toEqual(['victoryFlag']);
-    expect(pickStoryLoot(['meetingRune', 'meetingRune', 'gimbapScroll'])).toEqual(['meetingRune', 'gimbapScroll']);
-    expect(buildTranslationInstructions()).toContain('victoryFlag는 어느 것도 가깝지 않을 때만');
+    expect(pickStoryLoot(['workout', 'done'])).toEqual(['workout']);
+    expect(pickStoryLoot(['done', 'done'])).toEqual(['done']);
+    expect(pickStoryLoot(['meeting', 'meeting', 'meal'])).toEqual(['meeting', 'meal']);
+    // 옛 key(번역 라이브러리 묶음 등)도 칸으로 읽고, 칸 밖 값은 버린다
+    expect(pickStoryLoot(['strengthEmber', 'victoryFlag', 'dragonEgg'])).toEqual(['workout']);
+    expect(buildTranslationInstructions()).toContain('done은 어느 것도 가깝지 않을 때만');
   });
 
   it('번역 결과의 전리품에서도 깃발이 빠진다', async () => {
-    const f = fakeFetch(storyReply({ ...STORY, loot: ['victoryFlag', 'strengthEmber'] }));
+    const f = fakeFetch(storyReply({ ...STORY, loot: ['done', 'workout'] }));
     const { p } = translator(f.impl);
     const out = await p.generate(input('퇴근하고 한강에서 5km 뛰었다. 끝까지 완주!'));
-    expect(out.loot.map((l) => l.key)).toEqual(['strengthEmber']);
+    expect(out.loot.map((l) => l.key)).toEqual(['workout']);
   });
 });

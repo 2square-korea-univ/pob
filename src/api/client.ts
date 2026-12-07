@@ -7,6 +7,7 @@ import {
   LootItem,
   PrivacyWarning,
   ReactionType,
+  TitleKey,
   UserProfile,
   WorldArea,
 } from '@/types';
@@ -247,7 +248,10 @@ export const api = {
     return request<{
       currency: { stardust: number; memoryStones: number };
       items: LootItem[];
+      /** 모은 칭호를 그 사용자 테마 문구로 (옛 앱용) */
       titles: string[];
+      /** 모은 칭호 키 (칸 또는 옛 칭호 문장) — 앱은 이것을 지금 테마로 그린다 */
+      titleKeys: TitleKey[];
     }>('/inventory');
   },
 };

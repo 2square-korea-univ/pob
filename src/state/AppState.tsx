@@ -22,6 +22,7 @@ import {
 import { sanitizeForSharing } from '@/services/privacy';
 import { AdventureResult, DailyEntry, FeedPost, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
+import { getThemeText, isLootSlot, titleKeyOf, titleText } from '../../packages/shared/src';
 
 /**
  * 전역 상태 — 서버 연동 + 오프라인 폴백.
@@ -358,7 +359,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         visibility: 'private',
         createdAt: new Date().toISOString(),
       };
-      return generateAdventureFromEntry(entry, profile);
+      return generateAdventureFromEntry(entry, profile, getThemeText(profile.themeId));
     },
     [profile],
   );
@@ -453,15 +454,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           inventory.push(item);
         }
       }
-      const titles = prev.titles.includes(result.titleBadge)
-        ? prev.titles
-        : [result.titleBadge, ...prev.titles];
+      const key = titleKeyOf(result);
+      const titleKeys = !key || prev.titleKeys.includes(key) ? prev.titleKeys : [key, ...prev.titleKeys];
+      const theme = getThemeText(prev.themeId);
       return {
         ...prev,
         xp: prev.xp + result.xpGained,
         stardust: prev.stardust + result.currencyGained,
         inventory,
-        titles,
+        titleKeys,
+        titles: titleKeys.map((k) => titleText(k, theme)),
       };
     });
   }, []);
@@ -520,6 +522,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       // 낙관적 로컬 포스트 — 서버 응답이 오면 실제 포스트로 교체된다
       const optimisticPost: FeedPost = {
         id: `post-${safe.id}`,
+        themeId: safe.themeId,
         author: { name: profile.name, avatar: profile.avatar, colorRole: 'will' },
         timeAgo: '방금 전',
         adventureTitle: safe.title,
@@ -527,8 +530,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         statTags: safe.statDeltas
           .filter((d) => d.tone !== 'effort')
           .slice(0, 2)
-          .map((d) => ({ label: `${d.label} +${d.delta}`, colorRole: 'will' as const })),
-        lootTags: safe.loot.slice(0, 1).map((l) => ({ label: l.name, icon: l.icon })),
+          .map((d) => ({ key: d.key, delta: d.delta, label: `${d.label} +${d.delta}`, colorRole: 'will' as const })),
+        lootTags: safe.loot
+          .flatMap((l) => (isLootSlot(l.id) ? [{ slot: l.id, label: l.name, icon: l.icon }] : []))
+          .slice(0, 1),
         reactions: [
           { type: 'blessing', label: '축복', count: 0 },
           { type: 'potion', label: '포션', count: 0 },
@@ -609,6 +614,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         inventory: res.items,
         titles: res.titles,
+        titleKeys: res.titleKeys,
         stardust: res.currency.stardust,
         memoryStones: res.currency.memoryStones,
       }));

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import type { StatKey } from '../../packages/shared/src/index.js';
+import { NORMAL_THEME, type StatKey } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { adventures } from '../src/db/schema.js';
@@ -62,8 +62,9 @@ function input(rawText: string, tags: Partial<Pick<AdventureGenerationInput, 'mo
   };
 }
 
-function fmt(deltas: { label: string; delta: number }[] | null): string {
-  return (deltas ?? []).map((d) => `${d.label}+${d.delta}`).join(' ');
+/** 결정기는 키만 낸다 — 보고서 표와 맞춰 보려고 노말 이름표로 읽는다 */
+function fmt(deltas: { key: StatKey; delta: number }[] | null): string {
+  return (deltas ?? []).map((d) => `${NORMAL_THEME.stats[d.key]}+${d.delta}`).join(' ');
 }
 
 /** 정해 둔 HTTP 결과를 돌려주는 가짜 클라이언트 */
@@ -187,7 +188,7 @@ describe('Jev 점수 → statDeltas 규칙 (실험에서 받은 실제 응답 20
       ['recovery', 'neutral'],
     ]);
     const r01 = scoresToStatDeltas(parseJevResponse(loadExperiment('r01').response).scores);
-    expect(r01.at(-1)).toMatchObject({ key: 'fatigue', label: '피로도', tone: 'fatigue' });
+    expect(r01.at(-1)).toEqual({ key: 'fatigue', delta: 4, tone: 'fatigue' }); // 이름표는 없다 — 그릴 때 테마에서
   });
 
   it('1.5 이상이 5개를 넘으면 점수 큰 5개만 둔다', () => {
@@ -387,9 +388,9 @@ class NegativeDeltaProvider extends MockAdventureProvider {
     return {
       ...out,
       statDeltas: [
-        { key: 'recovery', label: '회복', delta: 6, tone: 'neutral' },
-        { key: 'health', label: '체력', delta: 4, tone: 'positive' },
-        { key: 'fatigue', label: '피로도', delta: -5, tone: 'fatigue' },
+        { key: 'recovery', delta: 6, tone: 'neutral' },
+        { key: 'health', delta: 4, tone: 'positive' },
+        { key: 'fatigue', delta: -5, tone: 'fatigue' },
       ],
     };
   }
@@ -417,7 +418,7 @@ async function generateVia(statDecider: StatDecider | undefined, rawText: string
   });
   expect(res.status).toBe(201);
   const body = (await res.json()) as {
-    adventure: { id: string; title: string; statDeltas: { key: string; label: string; delta: number; tone: string }[] };
+    adventure: { id: string; title: string; statDeltas: { key: StatKey; label: string; delta: number; tone: string }[] };
     generatedBy: string;
     statsDecidedBy: string;
   };
@@ -436,7 +437,8 @@ describe('POST /adventures/generate + Jev', () => {
     expect(fmt(body.adventure.statDeltas)).toBe('체력+4 감성+2 의지+3 피로도+4');
     expect(body.adventure.statDeltas.map((s) => s.tone)).toEqual(['gain', 'gain', 'gain', 'effort']);
     expect(body.adventure.title.length).toBeGreaterThan(0);
-    expect(JSON.parse(row.statDeltasJson)).toEqual(body.adventure.statDeltas);
+    // 저장은 키로 — 이름표는 응답에서만 붙는다
+    expect(JSON.parse(row.statDeltasJson)).toEqual(body.adventure.statDeltas.map(({ label: _label, ...d }) => d));
     expect(stored).toMatchObject({ decidedBy: 'jev', route: 'treg', costMicro: 73 });
     expect(stored.scores.will).toMatchObject({ score: 3.0, confidence: 0.97 });
     // 결정 기록은 서버 내부용 — 응답의 모험 객체에는 실리지 않는다

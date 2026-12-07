@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 
-import type { Stat } from '../../../packages/shared/src/index.js';
-import { LOOT_LIBRARY, LootKey, STARTER_RECORD_TAG } from '../../../packages/shared/src/index.js';
+import type { LootSlot, TitleKey, TitleSlot } from '../../../packages/shared/src/index.js';
+import {
+  LOOT_SLOT_DEFS,
+  LOOT_SLOTS,
+  NORMAL_THEME,
+  STARTER_RECORD_TAG,
+} from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import {
   adventures,
@@ -12,6 +17,7 @@ import {
   userWorldProgress,
   worldAreas,
 } from '../db/schema.js';
+import { type StoredStat, statsToJson } from './store.js';
 
 /**
  * 신규 익명 계정의 "스타터 팩".
@@ -19,27 +25,32 @@ import {
  * (실서비스 전환 시 Lv.1 신규 온보딩으로 교체할 자리)
  */
 
-export const STARTER_STATS: Stat[] = [
-  { key: 'health', label: '체력', value: 82, icon: 'heart', colorRole: 'health' },
-  { key: 'intellect', label: '지성', value: 76, icon: 'book', colorRole: 'mind' },
-  { key: 'emotion', label: '감성', value: 64, icon: 'moon', colorRole: 'fatigue' },
-  { key: 'social', label: '사교', value: 58, icon: 'people', colorRole: 'social' },
-  { key: 'will', label: '의지', value: 71, icon: 'shield-half', colorRole: 'will' },
-  { key: 'recovery', label: '회복', value: 69, icon: 'leaf', colorRole: 'recovery' },
-  { key: 'luck', label: '행운', value: 45, icon: 'sparkles', colorRole: 'luck' },
+/** 능력치 이름은 저장하지 않는다 — 그릴 때 프로필 테마에서 */
+export const STARTER_STATS: StoredStat[] = [
+  { key: 'health', value: 82, icon: 'heart', colorRole: 'health' },
+  { key: 'intellect', value: 76, icon: 'book', colorRole: 'mind' },
+  { key: 'emotion', value: 64, icon: 'moon', colorRole: 'fatigue' },
+  { key: 'social', value: 58, icon: 'people', colorRole: 'social' },
+  { key: 'will', value: 71, icon: 'shield-half', colorRole: 'will' },
+  { key: 'recovery', value: 69, icon: 'leaf', colorRole: 'recovery' },
+  { key: 'luck', value: 45, icon: 'sparkles', colorRole: 'luck' },
 ];
 
-export const STARTER_TITLES = ['철벽의 수련자', '비를 뚫고 출근한 자', '모닥불의 동료'];
+/**
+ * 스타터 칭호 (최근순). '철벽의 수련자'는 엔진 칭호가 아니라 칸이 없다 — 대표 칭호 자리라 화면을 그대로 두려고
+ * 옛 칭호(문장 그대로)로 둔다. 새 계정 시작점(Lv 1)을 바꾸는 2단계에서 정리한다.
+ */
+export const STARTER_TITLE_KEYS: TitleKey[] = ['철벽의 수련자', 'rain-commute', 'friend'];
 
-const STARTER_INVENTORY: [LootKey, number][] = [
-  ['coffeeGrail', 1],
-  ['wetCloak', 2],
-  ['meetingRune', 4],
-  ['gimbapScroll', 2],
-  ['strengthEmber', 3],
-  ['moonBlanket', 1],
-  ['friendshipShard', 7],
-  ['victoryFlag', 2],
+const STARTER_INVENTORY: [LootSlot, number][] = [
+  ['cafe', 1],
+  ['rain', 2],
+  ['meeting', 4],
+  ['meal', 2],
+  ['workout', 3],
+  ['rest', 1],
+  ['friend', 7],
+  ['done', 2],
 ];
 
 export const WORLD_AREA_DEFS = [
@@ -49,7 +60,11 @@ export const WORLD_AREA_DEFS = [
   { key: 'starlight-sea', name: '별빛 바다', theme: 'sea', sortOrder: 4, progress: 0, locked: true },
 ] as const;
 
-/** 새 계정의 모험일지를 채우는 시드 모험 (원본 rawText 포함 — 소유자 본인 것) */
+/**
+ * 새 계정의 모험일지를 채우는 시드 모험 (원본 rawText 포함 — 소유자 본인 것).
+ * 노말 테마로 쓴 기록이다. 제목·서사는 글 그대로 남기고, 능력치·전리품·칭호는 키·칸으로 저장한다.
+ * 둘째 기록의 칭호 '노을 골목의 미식가'는 칸이 없어 옛 칭호 문장으로 둔다.
+ */
 const SEED_ADVENTURES = [
   {
     daysAgo: 2,
@@ -64,15 +79,16 @@ const SEED_ADVENTURES = [
       '내일의 모험도 당신과 함께할게요.',
     ],
     statDeltas: [
-      { key: 'health', label: '체력', delta: 2, tone: 'gain' },
-      { key: 'will', label: '의지', delta: 3, tone: 'gain' },
-      { key: 'recovery', label: '회복', delta: 1, tone: 'gentle' },
-      { key: 'fatigue', label: '피로도', delta: 4, tone: 'effort' },
+      { key: 'health', delta: 2, tone: 'gain' },
+      { key: 'will', delta: 3, tone: 'gain' },
+      { key: 'recovery', delta: 1, tone: 'gentle' },
+      { key: 'fatigue', delta: 4, tone: 'effort' },
     ],
     xpGained: 139,
     currencyGained: 160,
-    lootKeys: ['wetCloak', 'meetingRune', 'gimbapScroll', 'strengthEmber'] as LootKey[],
-    titleBadge: '비를 뚫고 출근한 자',
+    lootSlots: ['rain', 'meeting', 'meal', 'workout'] as LootSlot[],
+    titleSlot: 'rain-commute' as TitleSlot | null,
+    titleBadge: '',
     heroTheme: 'rain',
     isShared: false,
   },
@@ -88,13 +104,14 @@ const SEED_ADVENTURES = [
       '내일의 모험도 당신과 함께할게요.',
     ],
     statDeltas: [
-      { key: 'recovery', label: '회복', delta: 2, tone: 'gentle' },
-      { key: 'emotion', label: '감성', delta: 2, tone: 'gain' },
-      { key: 'health', label: '체력', delta: 1, tone: 'gain' },
+      { key: 'recovery', delta: 2, tone: 'gentle' },
+      { key: 'emotion', delta: 2, tone: 'gain' },
+      { key: 'health', delta: 1, tone: 'gain' },
     ],
     xpGained: 94,
     currencyGained: 100,
-    lootKeys: ['gimbapScroll', 'coffeeGrail'] as LootKey[],
+    lootSlots: ['meal', 'cafe'] as LootSlot[],
+    titleSlot: null as TitleSlot | null,
     titleBadge: '노을 골목의 미식가',
     heroTheme: 'sunset',
     isShared: true,
@@ -111,13 +128,14 @@ const SEED_ADVENTURES = [
       '내일의 모험도 당신과 함께할게요.',
     ],
     statDeltas: [
-      { key: 'recovery', label: '회복', delta: 3, tone: 'gentle' },
-      { key: 'emotion', label: '감성', delta: 1, tone: 'gain' },
+      { key: 'recovery', delta: 3, tone: 'gentle' },
+      { key: 'emotion', delta: 1, tone: 'gain' },
     ],
     xpGained: 79,
     currencyGained: 80,
-    lootKeys: ['moonBlanket'] as LootKey[],
-    titleBadge: '달잠의 숲의 수호자',
+    lootSlots: ['rest'] as LootSlot[],
+    titleSlot: 'rest' as TitleSlot | null,
+    titleBadge: '',
     heroTheme: 'forest',
     isShared: false,
   },
@@ -128,23 +146,28 @@ function isoDaysAgo(days: number): { date: string; createdAt: string } {
   return { date: d.toISOString().slice(0, 10), createdAt: d.toISOString() };
 }
 
-/** 전역 카탈로그(전리품/월드 지역)를 시드한다. 이미 있으면 건너뜀 (멱등). */
+/**
+ * 전역 카탈로그(전리품 칸/월드 지역)를 시드한다. 이미 있으면 건너뜀 (멱등).
+ * 전리품은 칸 행만 넣는다 — 옛 id(wet-cloak …)로 다시 넣으면 마이그레이션 0004가 지운 행이 되살아난다.
+ */
 export async function ensureCatalog(db: DB) {
   const now = new Date().toISOString();
-  for (const [key, item] of Object.entries(LOOT_LIBRARY)) {
+  for (const slot of LOOT_SLOTS) {
+    const def = LOOT_SLOT_DEFS[slot];
+    const text = NORMAL_THEME.loot[slot];
     await db
       .insert(inventoryItems)
       .values({
-        id: item.id,
-        key,
-        name: item.name,
-        description: item.description,
-        rarity: item.rarity,
-        icon: item.icon,
-        category: item.category,
-        colorRole: item.colorRole,
-        flavorText: item.flavorText,
-        sourceCondition: item.source,
+        id: slot,
+        key: slot,
+        name: text.name,
+        description: text.description,
+        rarity: def.rarity,
+        icon: def.emoji,
+        category: def.category,
+        colorRole: def.colorRole,
+        flavorText: text.flavorText,
+        sourceCondition: def.source,
         createdAt: now,
       })
       .onConflictDoNothing();
@@ -170,15 +193,16 @@ export async function createStarterData(db: DB, userId: string) {
 
   await db.insert(profiles).values({
     userId,
+    themeId: 'normal',
     level: 12,
-    className: '탐험가',
     streakDays: 7,
     xp: 1250,
     nextLevelXp: 1800,
     stardust: 1240,
     memoryStones: 18,
-    statsJson: JSON.stringify(STARTER_STATS),
-    titlesJson: JSON.stringify(STARTER_TITLES),
+    statsJson: statsToJson(STARTER_STATS),
+    titlesJson: '[]',
+    titleKeysJson: JSON.stringify(STARTER_TITLE_KEYS),
     settingsJson: '{}',
     createdAt: now,
     updatedAt: now,
@@ -188,7 +212,7 @@ export async function createStarterData(db: DB, userId: string) {
     await db.insert(userInventory).values({
       id: crypto.randomUUID(),
       userId,
-      itemId: LOOT_LIBRARY[key].id,
+      itemId: key,
       quantity,
       firstAcquiredAt: now,
       updatedAt: now,
@@ -228,13 +252,15 @@ export async function createStarterData(db: DB, userId: string) {
       userId,
       entryId,
       date,
+      themeId: 'normal',
       title: seed.title,
       subtitle: seed.subtitle,
       narrativeJson: JSON.stringify(seed.narrative),
       statDeltasJson: JSON.stringify(seed.statDeltas),
       xpGained: seed.xpGained,
       currencyGained: seed.currencyGained,
-      lootJson: JSON.stringify(seed.lootKeys.map((k) => ({ ...LOOT_LIBRARY[k] }))),
+      lootJson: JSON.stringify(seed.lootSlots.map((id) => ({ id, quantity: 1 }))),
+      titleSlot: seed.titleSlot,
       titleBadge: seed.titleBadge,
       privacyWarningsJson: '[]',
       shareCardText: `${seed.title} — ${seed.narrative[0]}`,

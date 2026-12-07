@@ -8,6 +8,7 @@ import { Hero, MoodTag, PixelBubble } from '@/components/hero';
 import { HERO_MOOD_COPY, HERO_MOODS, HeroMood } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { useAppTheme } from '@/theme/ThemeContext';
 
 /**
  * 개발용 윤슬 확인 화면 (/dev/hero) — 시안 states.html 대신.
@@ -15,6 +16,7 @@ import { fColors, fRadius, fSpace, fType } from '@/theme/f';
  * ?mood=tired 처럼 쿼리로 큰 윤슬 모습을 고를 수 있다 (웹 스크린샷용).
  */
 export default function HeroDevScreen() {
+  const { text } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { heroMood } = useAppState();
@@ -55,7 +57,7 @@ export default function HeroDevScreen() {
 
       <Hero mood={mood} stageHeight={412} style={styles.bleed} />
       <View style={styles.moodLine}>
-        <Text style={[fType.moodLine, styles.centerText]}>{HERO_MOOD_COPY[mood].line}</Text>
+        <Text style={[fType.moodLine, styles.centerText]}>{text.mood[mood].line}</Text>
         <View style={styles.row}>
           <MoodTag mood={mood} />
           <Text style={fType.bodySm}>{HERO_MOOD_COPY[mood].wayBack}</Text>

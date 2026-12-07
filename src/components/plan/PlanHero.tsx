@@ -12,7 +12,7 @@ import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';
 import { fColors, fSpace, fType } from '@/theme/f';
 
 import { WeekGain } from './model';
-import { gainLabel } from './parts';
+import { useGainLabel } from './parts';
 
 interface Props {
   mood: HeroMood;
@@ -28,6 +28,7 @@ interface Props {
 }
 
 export function PlanHero({ mood, line, when, gains, say, onGreet, label }: Props) {
+  const gainLabel = useGainLabel();
   // 한 줄이 바뀌면 화면 읽기 프로그램에도 알려 준다 (시안 aria-live)
   const first = useRef(true);
   useEffect(() => {

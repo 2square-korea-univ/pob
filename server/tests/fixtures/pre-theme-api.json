@@ -1,0 +1,1703 @@
+{
+  "note": "테마 1단계 전 코드(856115e)의 API 응답. tests/themeMigration.test.ts가 옮긴 뒤 같은 값인지 본다.",
+  "userId": "4db04b6d-ea28-4622-bbb6-abeb74e6ffb6",
+  "unsavedAdventureId": "42457b4b-80ab-4051-aefd-7bfc6c928f63",
+  "me": {
+    "user": {
+      "id": "4db04b6d-ea28-4622-bbb6-abeb74e6ffb6",
+      "displayName": "모험가",
+      "avatarKey": "🧑‍🎓",
+      "authProvider": "anonymous",
+      "createdAt": "2026-12-07T04:28:00.054Z",
+      "updatedAt": "2026-12-07T04:28:00.054Z"
+    },
+    "profile": {
+      "id": "4db04b6d-ea28-4622-bbb6-abeb74e6ffb6",
+      "name": "모험가",
+      "avatar": "🧑‍🎓",
+      "level": 12,
+      "className": "탐험가",
+      "streakDays": 7,
+      "xp": 1577,
+      "nextLevelXp": 1800,
+      "stardust": 1600,
+      "memoryStones": 18,
+      "stats": [
+        {
+          "key": "health",
+          "label": "체력",
+          "value": 84,
+          "icon": "heart",
+          "colorRole": "health"
+        },
+        {
+          "key": "intellect",
+          "label": "지성",
+          "value": 78,
+          "icon": "book",
+          "colorRole": "mind"
+        },
+        {
+          "key": "emotion",
+          "label": "감성",
+          "value": 67,
+          "icon": "moon",
+          "colorRole": "fatigue"
+        },
+        {
+          "key": "social",
+          "label": "사교",
+          "value": 60,
+          "icon": "people",
+          "colorRole": "social"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "value": 74,
+          "icon": "shield-half",
+          "colorRole": "will"
+        },
+        {
+          "key": "recovery",
+          "label": "회복",
+          "value": 73,
+          "icon": "leaf",
+          "colorRole": "recovery"
+        },
+        {
+          "key": "luck",
+          "label": "행운",
+          "value": 45,
+          "icon": "sparkles",
+          "colorRole": "luck"
+        }
+      ],
+      "titles": [
+        "달잠의 숲의 수호자",
+        "철벽의 수련자",
+        "비를 뚫고 출근한 자",
+        "모닥불의 동료"
+      ],
+      "inventory": [
+        {
+          "id": "coffee-grail",
+          "name": "커피의 성배",
+          "description": "카페에서 발견한 성유물",
+          "rarity": 3,
+          "icon": "☕",
+          "quantity": 2,
+          "source": "카페·커피와 함께한 시간에 드랍",
+          "flavorText": "흐릿한 아침의 마나를 깨우는 따뜻한 성배.",
+          "category": "consumable",
+          "colorRole": "gold"
+        },
+        {
+          "id": "friendship-shard",
+          "name": "우정의 조각",
+          "description": "동료와 보낸 시간의 결정",
+          "rarity": 3,
+          "icon": "💎",
+          "quantity": 8,
+          "source": "친구·동료와 시간을 보내면 드랍",
+          "flavorText": "함께 웃던 시간의 온도가 그대로 깃든 조각.",
+          "category": "memory",
+          "colorRole": "social"
+        },
+        {
+          "id": "gimbap-scroll",
+          "name": "김밥의 회복 두루마리",
+          "description": "든든한 한 끼의 기록",
+          "rarity": 2,
+          "icon": "📜",
+          "quantity": 3,
+          "source": "끼니를 제대로 챙기면 드랍",
+          "flavorText": "한 줄의 온기로 모험가의 기력을 되살리는 두루마리.",
+          "category": "consumable",
+          "colorRole": "recovery"
+        },
+        {
+          "id": "meeting-rune",
+          "name": "회의의 룬 조각",
+          "description": "원탁 회의에서 떨어진 파편",
+          "rarity": 2,
+          "icon": "💠",
+          "quantity": 5,
+          "source": "회의·미팅을 버텨내면 드랍",
+          "flavorText": "끝나지 않을 것 같은 원탁 회의에서 떨어진 정신력의 파편.",
+          "category": "memory",
+          "colorRole": "will"
+        },
+        {
+          "id": "moon-blanket",
+          "name": "달빛 담요",
+          "description": "달잠의 숲에서 짜인 담요",
+          "rarity": 3,
+          "icon": "🌙",
+          "quantity": 2,
+          "source": "충분히 쉬어준 날 드랍",
+          "flavorText": "달잠의 숲 밤바람을 닮은, 세상에서 가장 포근한 담요.",
+          "category": "equipment",
+          "colorRole": "fatigue"
+        },
+        {
+          "id": "strength-ember",
+          "name": "근력의 불씨",
+          "description": "단련장에서 피어난 불씨",
+          "rarity": 2,
+          "icon": "🔥",
+          "quantity": 4,
+          "source": "몸을 움직인 날 드랍",
+          "flavorText": "오늘의 땀 한 방울이 내일의 화톳불이 되는 불씨.",
+          "category": "equipment",
+          "colorRole": "health"
+        },
+        {
+          "id": "victory-flag",
+          "name": "작은 승리의 깃발",
+          "description": "조용한 성취의 증표",
+          "rarity": 2,
+          "icon": "🚩",
+          "quantity": 2,
+          "source": "해야 할 일을 해낸 날 드랍",
+          "flavorText": "아무도 모르게 이겨낸 하루에 꽂는 깃발.",
+          "category": "memory",
+          "colorRole": "health"
+        },
+        {
+          "id": "wet-cloak",
+          "name": "젖은 망토",
+          "description": "비 오는 날의 여정에서 얻는 장비",
+          "rarity": 1,
+          "icon": "🧥",
+          "quantity": 3,
+          "source": "비 오는 날 바깥 여정을 마치면 드랍",
+          "flavorText": "회색 하늘 아래에서도 목적지를 향한 자에게 주어지는 망토.",
+          "category": "equipment",
+          "colorRole": "mind"
+        },
+        {
+          "id": "wisdom-quill",
+          "name": "지혜의 깃펜",
+          "description": "배움의 시간이 남긴 깃펜",
+          "rarity": 2,
+          "icon": "🪶",
+          "quantity": 1,
+          "source": "공부·독서의 시간에 드랍",
+          "flavorText": "한 줄을 읽을 때마다 은은히 빛나는 깃펜.",
+          "category": "equipment",
+          "colorRole": "mind"
+        }
+      ],
+      "worldAreas": [
+        {
+          "id": "iron-castle",
+          "name": "철의 성채",
+          "progress": 100,
+          "locked": false,
+          "theme": "castle"
+        },
+        {
+          "id": "training-mountains",
+          "name": "단련의 산맥",
+          "progress": 70,
+          "locked": false,
+          "theme": "mountain"
+        },
+        {
+          "id": "moonsleep-forest",
+          "name": "달잠의 숲",
+          "progress": 34,
+          "locked": false,
+          "theme": "forest"
+        },
+        {
+          "id": "starlight-sea",
+          "name": "별빛 바다",
+          "progress": 0,
+          "locked": true,
+          "theme": "sea"
+        }
+      ]
+    }
+  },
+  "character": {
+    "profile": {
+      "id": "4db04b6d-ea28-4622-bbb6-abeb74e6ffb6",
+      "name": "모험가",
+      "avatar": "🧑‍🎓",
+      "level": 12,
+      "className": "탐험가",
+      "streakDays": 7,
+      "xp": 1577,
+      "nextLevelXp": 1800,
+      "stardust": 1600,
+      "memoryStones": 18,
+      "stats": [
+        {
+          "key": "health",
+          "label": "체력",
+          "value": 84,
+          "icon": "heart",
+          "colorRole": "health"
+        },
+        {
+          "key": "intellect",
+          "label": "지성",
+          "value": 78,
+          "icon": "book",
+          "colorRole": "mind"
+        },
+        {
+          "key": "emotion",
+          "label": "감성",
+          "value": 67,
+          "icon": "moon",
+          "colorRole": "fatigue"
+        },
+        {
+          "key": "social",
+          "label": "사교",
+          "value": 60,
+          "icon": "people",
+          "colorRole": "social"
+        },
+        {
+          "key": "will",
+          "label": "의지",
+          "value": 74,
+          "icon": "shield-half",
+          "colorRole": "will"
+        },
+        {
+          "key": "recovery",
+          "label": "회복",
+          "value": 73,
+          "icon": "leaf",
+          "colorRole": "recovery"
+        },
+        {
+          "key": "luck",
+          "label": "행운",
+          "value": 45,
+          "icon": "sparkles",
+          "colorRole": "luck"
+        }
+      ],
+      "titles": [
+        "달잠의 숲의 수호자",
+        "철벽의 수련자",
+        "비를 뚫고 출근한 자",
+        "모닥불의 동료"
+      ],
+      "inventory": [
+        {
+          "id": "coffee-grail",
+          "name": "커피의 성배",
+          "description": "카페에서 발견한 성유물",
+          "rarity": 3,
+          "icon": "☕",
+          "quantity": 2,
+          "source": "카페·커피와 함께한 시간에 드랍",
+          "flavorText": "흐릿한 아침의 마나를 깨우는 따뜻한 성배.",
+          "category": "consumable",
+          "colorRole": "gold"
+        },
+        {
+          "id": "friendship-shard",
+          "name": "우정의 조각",
+          "description": "동료와 보낸 시간의 결정",
+          "rarity": 3,
+          "icon": "💎",
+          "quantity": 8,
+          "source": "친구·동료와 시간을 보내면 드랍",
+          "flavorText": "함께 웃던 시간의 온도가 그대로 깃든 조각.",
+          "category": "memory",
+          "colorRole": "social"
+        },
+        {
+          "id": "gimbap-scroll",
+          "name": "김밥의 회복 두루마리",
+          "description": "든든한 한 끼의 기록",
+          "rarity": 2,
+          "icon": "📜",
+          "quantity": 3,
+          "source": "끼니를 제대로 챙기면 드랍",
+          "flavorText": "한 줄의 온기로 모험가의 기력을 되살리는 두루마리.",
+          "category": "consumable",
+          "colorRole": "recovery"
+        },
+        {
+          "id": "meeting-rune",
+          "name": "회의의 룬 조각",
+          "description": "원탁 회의에서 떨어진 파편",
+          "rarity": 2,
+          "icon": "💠",
+          "quantity": 5,
+          "source": "회의·미팅을 버텨내면 드랍",
+          "flavorText": "끝나지 않을 것 같은 원탁 회의에서 떨어진 정신력의 파편.",
+          "category": "memory",
+          "colorRole": "will"
+        },
+        {
+          "id": "moon-blanket",
+          "name": "달빛 담요",
+          "description": "달잠의 숲에서 짜인 담요",
+          "rarity": 3,
+          "icon": "🌙",
+          "quantity": 2,
+          "source": "충분히 쉬어준 날 드랍",
+          "flavorText": "달잠의 숲 밤바람을 닮은, 세상에서 가장 포근한 담요.",
+          "category": "equipment",
+          "colorRole": "fatigue"
+        },
+        {
+          "id": "strength-ember",
+          "name": "근력의 불씨",
+          "description": "단련장에서 피어난 불씨",
+          "rarity": 2,
+          "icon": "🔥",
+          "quantity": 4,
+          "source": "몸을 움직인 날 드랍",
+          "flavorText": "오늘의 땀 한 방울이 내일의 화톳불이 되는 불씨.",
+          "category": "equipment",
+          "colorRole": "health"
+        },
+        {
+          "id": "victory-flag",
+          "name": "작은 승리의 깃발",
+          "description": "조용한 성취의 증표",
+          "rarity": 2,
+          "icon": "🚩",
+          "quantity": 2,
+          "source": "해야 할 일을 해낸 날 드랍",
+          "flavorText": "아무도 모르게 이겨낸 하루에 꽂는 깃발.",
+          "category": "memory",
+          "colorRole": "health"
+        },
+        {
+          "id": "wet-cloak",
+          "name": "젖은 망토",
+          "description": "비 오는 날의 여정에서 얻는 장비",
+          "rarity": 1,
+          "icon": "🧥",
+          "quantity": 3,
+          "source": "비 오는 날 바깥 여정을 마치면 드랍",
+          "flavorText": "회색 하늘 아래에서도 목적지를 향한 자에게 주어지는 망토.",
+          "category": "equipment",
+          "colorRole": "mind"
+        },
+        {
+          "id": "wisdom-quill",
+          "name": "지혜의 깃펜",
+          "description": "배움의 시간이 남긴 깃펜",
+          "rarity": 2,
+          "icon": "🪶",
+          "quantity": 1,
+          "source": "공부·독서의 시간에 드랍",
+          "flavorText": "한 줄을 읽을 때마다 은은히 빛나는 깃펜.",
+          "category": "equipment",
+          "colorRole": "mind"
+        }
+      ],
+      "worldAreas": [
+        {
+          "id": "iron-castle",
+          "name": "철의 성채",
+          "progress": 100,
+          "locked": false,
+          "theme": "castle"
+        },
+        {
+          "id": "training-mountains",
+          "name": "단련의 산맥",
+          "progress": 70,
+          "locked": false,
+          "theme": "mountain"
+        },
+        {
+          "id": "moonsleep-forest",
+          "name": "달잠의 숲",
+          "progress": 34,
+          "locked": false,
+          "theme": "forest"
+        },
+        {
+          "id": "starlight-sea",
+          "name": "별빛 바다",
+          "progress": 0,
+          "locked": true,
+          "theme": "sea"
+        }
+      ]
+    },
+    "stats": [
+      {
+        "key": "health",
+        "label": "체력",
+        "value": 84,
+        "icon": "heart",
+        "colorRole": "health"
+      },
+      {
+        "key": "intellect",
+        "label": "지성",
+        "value": 78,
+        "icon": "book",
+        "colorRole": "mind"
+      },
+      {
+        "key": "emotion",
+        "label": "감성",
+        "value": 67,
+        "icon": "moon",
+        "colorRole": "fatigue"
+      },
+      {
+        "key": "social",
+        "label": "사교",
+        "value": 60,
+        "icon": "people",
+        "colorRole": "social"
+      },
+      {
+        "key": "will",
+        "label": "의지",
+        "value": 74,
+        "icon": "shield-half",
+        "colorRole": "will"
+      },
+      {
+        "key": "recovery",
+        "label": "회복",
+        "value": 73,
+        "icon": "leaf",
+        "colorRole": "recovery"
+      },
+      {
+        "key": "luck",
+        "label": "행운",
+        "value": 45,
+        "icon": "sparkles",
+        "colorRole": "luck"
+      }
+    ],
+    "recentUnlocks": [
+      {
+        "name": "달잠의 숲의 수호자",
+        "effect": "새로운 칭호!"
+      },
+      {
+        "name": "철벽의 수련자",
+        "effect": "방어력이 +5%"
+      },
+      {
+        "name": "비를 뚫고 출근한 자",
+        "effect": "의지가 +3%"
+      }
+    ],
+    "inventoryPreview": [
+      {
+        "id": "coffee-grail",
+        "name": "커피의 성배",
+        "description": "카페에서 발견한 성유물",
+        "rarity": 3,
+        "icon": "☕",
+        "quantity": 2,
+        "source": "카페·커피와 함께한 시간에 드랍",
+        "flavorText": "흐릿한 아침의 마나를 깨우는 따뜻한 성배.",
+        "category": "consumable",
+        "colorRole": "gold"
+      },
+      {
+        "id": "friendship-shard",
+        "name": "우정의 조각",
+        "description": "동료와 보낸 시간의 결정",
+        "rarity": 3,
+        "icon": "💎",
+        "quantity": 8,
+        "source": "친구·동료와 시간을 보내면 드랍",
+        "flavorText": "함께 웃던 시간의 온도가 그대로 깃든 조각.",
+        "category": "memory",
+        "colorRole": "social"
+      },
+      {
+        "id": "gimbap-scroll",
+        "name": "김밥의 회복 두루마리",
+        "description": "든든한 한 끼의 기록",
+        "rarity": 2,
+        "icon": "📜",
+        "quantity": 3,
+        "source": "끼니를 제대로 챙기면 드랍",
+        "flavorText": "한 줄의 온기로 모험가의 기력을 되살리는 두루마리.",
+        "category": "consumable",
+        "colorRole": "recovery"
+      },
+      {
+        "id": "meeting-rune",
+        "name": "회의의 룬 조각",
+        "description": "원탁 회의에서 떨어진 파편",
+        "rarity": 2,
+        "icon": "💠",
+        "quantity": 5,
+        "source": "회의·미팅을 버텨내면 드랍",
+        "flavorText": "끝나지 않을 것 같은 원탁 회의에서 떨어진 정신력의 파편.",
+        "category": "memory",
+        "colorRole": "will"
+      }
+    ],
+    "worldProgress": [
+      {
+        "id": "iron-castle",
+        "name": "철의 성채",
+        "progress": 100,
+        "locked": false,
+        "theme": "castle"
+      },
+      {
+        "id": "training-mountains",
+        "name": "단련의 산맥",
+        "progress": 70,
+        "locked": false,
+        "theme": "mountain"
+      },
+      {
+        "id": "moonsleep-forest",
+        "name": "달잠의 숲",
+        "progress": 34,
+        "locked": false,
+        "theme": "forest"
+      },
+      {
+        "id": "starlight-sea",
+        "name": "별빛 바다",
+        "progress": 0,
+        "locked": true,
+        "theme": "sea"
+      }
+    ]
+  },
+  "inventory": {
+    "currency": {
+      "stardust": 1600,
+      "memoryStones": 18
+    },
+    "items": [
+      {
+        "id": "coffee-grail",
+        "name": "커피의 성배",
+        "description": "카페에서 발견한 성유물",
+        "rarity": 3,
+        "icon": "☕",
+        "quantity": 2,
+        "source": "카페·커피와 함께한 시간에 드랍",
+        "flavorText": "흐릿한 아침의 마나를 깨우는 따뜻한 성배.",
+        "category": "consumable",
+        "colorRole": "gold"
+      },
+      {
+        "id": "friendship-shard",
+        "name": "우정의 조각",
+        "description": "동료와 보낸 시간의 결정",
+        "rarity": 3,
+        "icon": "💎",
+        "quantity": 8,
+        "source": "친구·동료와 시간을 보내면 드랍",
+        "flavorText": "함께 웃던 시간의 온도가 그대로 깃든 조각.",
+        "category": "memory",
+        "colorRole": "social"
+      },
+      {
+        "id": "gimbap-scroll",
+        "name": "김밥의 회복 두루마리",
+        "description": "든든한 한 끼의 기록",
+        "rarity": 2,
+        "icon": "📜",
+        "quantity": 3,
+        "source": "끼니를 제대로 챙기면 드랍",
+        "flavorText": "한 줄의 온기로 모험가의 기력을 되살리는 두루마리.",
+        "category": "consumable",
+        "colorRole": "recovery"
+      },
+      {
+        "id": "meeting-rune",
+        "name": "회의의 룬 조각",
+        "description": "원탁 회의에서 떨어진 파편",
+        "rarity": 2,
+        "icon": "💠",
+        "quantity": 5,
+        "source": "회의·미팅을 버텨내면 드랍",
+        "flavorText": "끝나지 않을 것 같은 원탁 회의에서 떨어진 정신력의 파편.",
+        "category": "memory",
+        "colorRole": "will"
+      },
+      {
+        "id": "moon-blanket",
+        "name": "달빛 담요",
+        "description": "달잠의 숲에서 짜인 담요",
+        "rarity": 3,
+        "icon": "🌙",
+        "quantity": 2,
+        "source": "충분히 쉬어준 날 드랍",
+        "flavorText": "달잠의 숲 밤바람을 닮은, 세상에서 가장 포근한 담요.",
+        "category": "equipment",
+        "colorRole": "fatigue"
+      },
+      {
+        "id": "strength-ember",
+        "name": "근력의 불씨",
+        "description": "단련장에서 피어난 불씨",
+        "rarity": 2,
+        "icon": "🔥",
+        "quantity": 4,
+        "source": "몸을 움직인 날 드랍",
+        "flavorText": "오늘의 땀 한 방울이 내일의 화톳불이 되는 불씨.",
+        "category": "equipment",
+        "colorRole": "health"
+      },
+      {
+        "id": "victory-flag",
+        "name": "작은 승리의 깃발",
+        "description": "조용한 성취의 증표",
+        "rarity": 2,
+        "icon": "🚩",
+        "quantity": 2,
+        "source": "해야 할 일을 해낸 날 드랍",
+        "flavorText": "아무도 모르게 이겨낸 하루에 꽂는 깃발.",
+        "category": "memory",
+        "colorRole": "health"
+      },
+      {
+        "id": "wet-cloak",
+        "name": "젖은 망토",
+        "description": "비 오는 날의 여정에서 얻는 장비",
+        "rarity": 1,
+        "icon": "🧥",
+        "quantity": 3,
+        "source": "비 오는 날 바깥 여정을 마치면 드랍",
+        "flavorText": "회색 하늘 아래에서도 목적지를 향한 자에게 주어지는 망토.",
+        "category": "equipment",
+        "colorRole": "mind"
+      },
+      {
+        "id": "wisdom-quill",
+        "name": "지혜의 깃펜",
+        "description": "배움의 시간이 남긴 깃펜",
+        "rarity": 2,
+        "icon": "🪶",
+        "quantity": 1,
+        "source": "공부·독서의 시간에 드랍",
+        "flavorText": "한 줄을 읽을 때마다 은은히 빛나는 깃펜.",
+        "category": "equipment",
+        "colorRole": "mind"
+      }
+    ],
+    "titles": [
+      "달잠의 숲의 수호자",
+      "철벽의 수련자",
+      "비를 뚫고 출근한 자",
+      "모닥불의 동료"
+    ]
+  },
+  "adventures": {
+    "adventures": [
+      {
+        "id": "75fbc6d2-c3ef-4df5-955c-877b1fc9c29e",
+        "entryId": "709da5a8-0868-4fc2-9df9-b0b2d0913650",
+        "date": "2026-12-05",
+        "title": "비의 성채를 통과한 견습 기사",
+        "subtitle": "오늘 기록에서는 조금 지친 기운이 느껴져요. 그래도 끝까지 걸어냈네요.",
+        "narrative": [
+          "빗속의 돌길을 걸으며 흔들림 없이 성채의 문을 지나갔어요.",
+          "낯선 시선 속에서도 당신은 스스로를 믿고 나아갔죠.",
+          "세 번의 원탁 회의에서 정신력은 흔들렸지만, 밤의 단련장에서 다시 불씨를 피워냈습니다.",
+          "오늘도 한 걸음, 더욱 단단한 기사가 되었습니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statDeltas": [
+          {
+            "key": "health",
+            "label": "체력",
+            "delta": 2,
+            "tone": "gain"
+          },
+          {
+            "key": "will",
+            "label": "의지",
+            "delta": 3,
+            "tone": "gain"
+          },
+          {
+            "key": "recovery",
+            "label": "회복",
+            "delta": 1,
+            "tone": "gentle"
+          },
+          {
+            "key": "fatigue",
+            "label": "피로도",
+            "delta": 4,
+            "tone": "effort"
+          }
+        ],
+        "xpGained": 139,
+        "currencyGained": 160,
+        "loot": [
+          {
+            "id": "wet-cloak",
+            "name": "젖은 망토",
+            "description": "비 오는 날의 여정에서 얻는 장비",
+            "rarity": 1,
+            "icon": "🧥",
+            "quantity": 1,
+            "source": "비 오는 날 바깥 여정을 마치면 드랍",
+            "flavorText": "회색 하늘 아래에서도 목적지를 향한 자에게 주어지는 망토.",
+            "category": "equipment",
+            "colorRole": "mind"
+          },
+          {
+            "id": "meeting-rune",
+            "name": "회의의 룬 조각",
+            "description": "원탁 회의에서 떨어진 파편",
+            "rarity": 2,
+            "icon": "💠",
+            "quantity": 1,
+            "source": "회의·미팅을 버텨내면 드랍",
+            "flavorText": "끝나지 않을 것 같은 원탁 회의에서 떨어진 정신력의 파편.",
+            "category": "memory",
+            "colorRole": "will"
+          },
+          {
+            "id": "gimbap-scroll",
+            "name": "김밥의 회복 두루마리",
+            "description": "든든한 한 끼의 기록",
+            "rarity": 2,
+            "icon": "📜",
+            "quantity": 1,
+            "source": "끼니를 제대로 챙기면 드랍",
+            "flavorText": "한 줄의 온기로 모험가의 기력을 되살리는 두루마리.",
+            "category": "consumable",
+            "colorRole": "recovery"
+          },
+          {
+            "id": "strength-ember",
+            "name": "근력의 불씨",
+            "description": "단련장에서 피어난 불씨",
+            "rarity": 2,
+            "icon": "🔥",
+            "quantity": 1,
+            "source": "몸을 움직인 날 드랍",
+            "flavorText": "오늘의 땀 한 방울이 내일의 화톳불이 되는 불씨.",
+            "category": "equipment",
+            "colorRole": "health"
+          }
+        ],
+        "titleBadge": "비를 뚫고 출근한 자",
+        "privacyWarnings": [],
+        "shareCardText": "비의 성채를 통과한 견습 기사 — 빗속의 돌길을 걸으며 흔들림 없이 성채의 문을 지나갔어요.",
+        "heroTheme": "rain",
+        "visibility": "private"
+      },
+      {
+        "id": "99e14013-c1fb-4ff3-a2b1-7b808fbb5ba4",
+        "entryId": "76129f83-3612-42ec-ac0f-f608b3263efa",
+        "date": "2026-12-04",
+        "title": "붉은 만찬과 바람의 산책자",
+        "subtitle": "오늘 기록에서는 반짝이는 기운이 느껴져요.",
+        "narrative": [
+          "노을이 내려앉은 골목에서 붉은 만찬의 향이 모험가를 불러 세웠습니다.",
+          "든든해진 발걸음으로 바람의 다리를 천천히 건넜어요.",
+          "반짝이는 하루의 조각들이 모험 일지에 별처럼 박혔습니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statDeltas": [
+          {
+            "key": "recovery",
+            "label": "회복",
+            "delta": 2,
+            "tone": "gentle"
+          },
+          {
+            "key": "emotion",
+            "label": "감성",
+            "delta": 2,
+            "tone": "gain"
+          },
+          {
+            "key": "health",
+            "label": "체력",
+            "delta": 1,
+            "tone": "gain"
+          }
+        ],
+        "xpGained": 94,
+        "currencyGained": 100,
+        "loot": [
+          {
+            "id": "gimbap-scroll",
+            "name": "김밥의 회복 두루마리",
+            "description": "든든한 한 끼의 기록",
+            "rarity": 2,
+            "icon": "📜",
+            "quantity": 1,
+            "source": "끼니를 제대로 챙기면 드랍",
+            "flavorText": "한 줄의 온기로 모험가의 기력을 되살리는 두루마리.",
+            "category": "consumable",
+            "colorRole": "recovery"
+          },
+          {
+            "id": "coffee-grail",
+            "name": "커피의 성배",
+            "description": "카페에서 발견한 성유물",
+            "rarity": 3,
+            "icon": "☕",
+            "quantity": 1,
+            "source": "카페·커피와 함께한 시간에 드랍",
+            "flavorText": "흐릿한 아침의 마나를 깨우는 따뜻한 성배.",
+            "category": "consumable",
+            "colorRole": "gold"
+          }
+        ],
+        "titleBadge": "노을 골목의 미식가",
+        "privacyWarnings": [],
+        "shareCardText": "붉은 만찬과 바람의 산책자 — 노을이 내려앉은 골목에서 붉은 만찬의 향이 모험가를 불러 세웠습니다.",
+        "heroTheme": "sunset",
+        "visibility": "shared"
+      },
+      {
+        "id": "746c3493-774a-4bd4-9241-32df189d1cbb",
+        "entryId": "f76fc4da-4fa7-48d2-8a45-e14ee79ca1d8",
+        "date": "2026-12-03",
+        "title": "달잠의 숲을 거닌 여행자",
+        "subtitle": "오늘 기록에서는 잔잔하고 고요한 기운이 느껴져요.",
+        "narrative": [
+          "달잠의 숲에서 천천히 숨을 고르며 잃었던 기력을 되찾았어요. 회복도 성장입니다.",
+          "고요한 하루도, 기록되는 순간 이야기가 됩니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statDeltas": [
+          {
+            "key": "emotion",
+            "label": "감성",
+            "delta": 1,
+            "tone": "gain"
+          },
+          {
+            "key": "recovery",
+            "label": "회복",
+            "delta": 2,
+            "tone": "gentle"
+          }
+        ],
+        "xpGained": 79,
+        "currencyGained": 80,
+        "loot": [
+          {
+            "id": "moon-blanket",
+            "name": "달빛 담요",
+            "description": "달잠의 숲에서 짜인 담요",
+            "rarity": 3,
+            "icon": "🌙",
+            "quantity": 1,
+            "source": "충분히 쉬어준 날 드랍",
+            "flavorText": "달잠의 숲 밤바람을 닮은, 세상에서 가장 포근한 담요.",
+            "category": "equipment",
+            "colorRole": "fatigue"
+          }
+        ],
+        "titleBadge": "달잠의 숲의 수호자",
+        "privacyWarnings": [],
+        "shareCardText": "달잠의 숲을 거닌 여행자 — 달잠의 숲에서 천천히 숨을 고르며 잃었던 기력을 되찾았어요. 회복도 성장입니다.",
+        "heroTheme": "forest",
+        "visibility": "shared"
+      },
+      {
+        "id": "845ed3fc-d608-40e3-ae84-b00f89683b00",
+        "entryId": "06cf3065-c393-4005-b5e9-c92b2e4f58d9",
+        "date": "2026-12-03",
+        "title": "달잠의 숲에서 회복한 여행자",
+        "subtitle": "오늘 기록에서는 잔잔하고 고요한 기운이 느껴져요.",
+        "narrative": [
+          "달잠의 숲에서 천천히 숨을 고르며 잃었던 기력을 되찾았어요.",
+          "아무것도 하지 않은 것이 아니라, 다음 모험을 준비한 하루였습니다.",
+          "회복도 성장입니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statDeltas": [
+          {
+            "key": "recovery",
+            "label": "회복",
+            "delta": 3,
+            "tone": "gentle"
+          },
+          {
+            "key": "emotion",
+            "label": "감성",
+            "delta": 1,
+            "tone": "gain"
+          }
+        ],
+        "xpGained": 79,
+        "currencyGained": 80,
+        "loot": [
+          {
+            "id": "moon-blanket",
+            "name": "달빛 담요",
+            "description": "달잠의 숲에서 짜인 담요",
+            "rarity": 3,
+            "icon": "🌙",
+            "quantity": 1,
+            "source": "충분히 쉬어준 날 드랍",
+            "flavorText": "달잠의 숲 밤바람을 닮은, 세상에서 가장 포근한 담요.",
+            "category": "equipment",
+            "colorRole": "fatigue"
+          }
+        ],
+        "titleBadge": "달잠의 숲의 수호자",
+        "privacyWarnings": [],
+        "shareCardText": "달잠의 숲에서 회복한 여행자 — 달잠의 숲에서 천천히 숨을 고르며 잃었던 기력을 되찾았어요.",
+        "heroTheme": "forest",
+        "visibility": "private"
+      },
+      {
+        "id": "caff5862-abc7-4c92-901f-02bf39e64d87",
+        "entryId": "ab66ced5-f4a0-4841-ad62-32f953b12884",
+        "date": "2026-12-02",
+        "title": "지혜의 서고를 거닌 서기",
+        "subtitle": "오늘 기록에서는 잔잔하고 고요한 기운이 느껴져요.",
+        "narrative": [
+          "성배 가득한 따뜻한 마나가 오후의 안개를 걷어냈어요.",
+          "모닥불 곁에서 나눈 웃음이 서로의 갑옷 틈을 데워 주었습니다.",
+          "지혜의 서고에서 한 장 한 장, 조용히 힘을 모았습니다.",
+          "고요한 하루도, 기록되는 순간 이야기가 됩니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statDeltas": [
+          {
+            "key": "intellect",
+            "label": "지성",
+            "delta": 2,
+            "tone": "gain"
+          },
+          {
+            "key": "emotion",
+            "label": "감성",
+            "delta": 2,
+            "tone": "gain"
+          },
+          {
+            "key": "social",
+            "label": "사교",
+            "delta": 2,
+            "tone": "gain"
+          },
+          {
+            "key": "recovery",
+            "label": "회복",
+            "delta": 1,
+            "tone": "gentle"
+          },
+          {
+            "key": "fatigue",
+            "label": "피로도",
+            "delta": 1,
+            "tone": "effort"
+          }
+        ],
+        "xpGained": 109,
+        "currencyGained": 120,
+        "loot": [
+          {
+            "id": "coffee-grail",
+            "name": "커피의 성배",
+            "description": "카페에서 발견한 성유물",
+            "rarity": 3,
+            "icon": "☕",
+            "quantity": 1,
+            "source": "카페·커피와 함께한 시간에 드랍",
+            "flavorText": "흐릿한 아침의 마나를 깨우는 따뜻한 성배.",
+            "category": "consumable",
+            "colorRole": "gold"
+          },
+          {
+            "id": "friendship-shard",
+            "name": "우정의 조각",
+            "description": "동료와 보낸 시간의 결정",
+            "rarity": 3,
+            "icon": "💎",
+            "quantity": 1,
+            "source": "친구·동료와 시간을 보내면 드랍",
+            "flavorText": "함께 웃던 시간의 온도가 그대로 깃든 조각.",
+            "category": "memory",
+            "colorRole": "social"
+          },
+          {
+            "id": "wisdom-quill",
+            "name": "지혜의 깃펜",
+            "description": "배움의 시간이 남긴 깃펜",
+            "rarity": 2,
+            "icon": "🪶",
+            "quantity": 1,
+            "source": "공부·독서의 시간에 드랍",
+            "flavorText": "한 줄을 읽을 때마다 은은히 빛나는 깃펜.",
+            "category": "equipment",
+            "colorRole": "mind"
+          }
+        ],
+        "titleBadge": "모닥불의 동료",
+        "privacyWarnings": [],
+        "shareCardText": "지혜의 서고를 거닌 서기 — 성배 가득한 따뜻한 마나가 오후의 안개를 걷어냈어요.",
+        "heroTheme": "dawn",
+        "visibility": "private"
+      },
+      {
+        "id": "fabb3ae1-4b32-4ca8-8376-5adae7b88d59",
+        "entryId": "dab71be7-7c32-4d36-beb5-c9f3db6ab7a4",
+        "date": "2026-12-01",
+        "title": "비의 성채를 통과한 견습 기사",
+        "subtitle": "오늘 기록에서는 잔잔하고 고요한 기운이 느껴져요.",
+        "narrative": [
+          "빗속의 돌길을 걸으며 흔들림 없이 성채의 문을 지나갔어요.",
+          "낯선 시선 속에서도 당신은 스스로를 믿고 나아갔죠.",
+          "세 번의 원탁 회의에서 정신력은 흔들렸지만, 밤의 단련장에서 다시 불씨를 피워냈습니다.",
+          "오늘도 한 걸음, 더욱 단단한 기사가 되었습니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statDeltas": [
+          {
+            "key": "health",
+            "label": "체력",
+            "delta": 2,
+            "tone": "gain"
+          },
+          {
+            "key": "will",
+            "label": "의지",
+            "delta": 3,
+            "tone": "gain"
+          },
+          {
+            "key": "recovery",
+            "label": "회복",
+            "delta": 1,
+            "tone": "gentle"
+          },
+          {
+            "key": "fatigue",
+            "label": "피로도",
+            "delta": 4,
+            "tone": "effort"
+          }
+        ],
+        "xpGained": 139,
+        "currencyGained": 160,
+        "loot": [
+          {
+            "id": "wet-cloak",
+            "name": "젖은 망토",
+            "description": "비 오는 날의 여정에서 얻는 장비",
+            "rarity": 1,
+            "icon": "🧥",
+            "quantity": 1,
+            "source": "비 오는 날 바깥 여정을 마치면 드랍",
+            "flavorText": "회색 하늘 아래에서도 목적지를 향한 자에게 주어지는 망토.",
+            "category": "equipment",
+            "colorRole": "mind"
+          },
+          {
+            "id": "meeting-rune",
+            "name": "회의의 룬 조각",
+            "description": "원탁 회의에서 떨어진 파편",
+            "rarity": 2,
+            "icon": "💠",
+            "quantity": 1,
+            "source": "회의·미팅을 버텨내면 드랍",
+            "flavorText": "끝나지 않을 것 같은 원탁 회의에서 떨어진 정신력의 파편.",
+            "category": "memory",
+            "colorRole": "will"
+          },
+          {
+            "id": "gimbap-scroll",
+            "name": "김밥의 회복 두루마리",
+            "description": "든든한 한 끼의 기록",
+            "rarity": 2,
+            "icon": "📜",
+            "quantity": 1,
+            "source": "끼니를 제대로 챙기면 드랍",
+            "flavorText": "한 줄의 온기로 모험가의 기력을 되살리는 두루마리.",
+            "category": "consumable",
+            "colorRole": "recovery"
+          },
+          {
+            "id": "strength-ember",
+            "name": "근력의 불씨",
+            "description": "단련장에서 피어난 불씨",
+            "rarity": 2,
+            "icon": "🔥",
+            "quantity": 1,
+            "source": "몸을 움직인 날 드랍",
+            "flavorText": "오늘의 땀 한 방울이 내일의 화톳불이 되는 불씨.",
+            "category": "equipment",
+            "colorRole": "health"
+          }
+        ],
+        "titleBadge": "비를 뚫고 출근한 자",
+        "privacyWarnings": [],
+        "shareCardText": "비의 성채를 통과한 견습 기사 — 빗속의 돌길을 걸으며 흔들림 없이 성채의 문을 지나갔어요.",
+        "heroTheme": "rain",
+        "visibility": "shared"
+      }
+    ]
+  },
+  "adventureDetails": [
+    {
+      "adventure": {
+        "id": "fabb3ae1-4b32-4ca8-8376-5adae7b88d59",
+        "entryId": "dab71be7-7c32-4d36-beb5-c9f3db6ab7a4",
+        "date": "2026-12-01",
+        "title": "비의 성채를 통과한 견습 기사",
+        "subtitle": "오늘 기록에서는 잔잔하고 고요한 기운이 느껴져요.",
+        "narrative": [
+          "빗속의 돌길을 걸으며 흔들림 없이 성채의 문을 지나갔어요.",
+          "낯선 시선 속에서도 당신은 스스로를 믿고 나아갔죠.",
+          "세 번의 원탁 회의에서 정신력은 흔들렸지만, 밤의 단련장에서 다시 불씨를 피워냈습니다.",
+          "오늘도 한 걸음, 더욱 단단한 기사가 되었습니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statDeltas": [
+          {
+            "key": "health",
+            "label": "체력",
+            "delta": 2,
+            "tone": "gain"
+          },
+          {
+            "key": "will",
+            "label": "의지",
+            "delta": 3,
+            "tone": "gain"
+          },
+          {
+            "key": "recovery",
+            "label": "회복",
+            "delta": 1,
+            "tone": "gentle"
+          },
+          {
+            "key": "fatigue",
+            "label": "피로도",
+            "delta": 4,
+            "tone": "effort"
+          }
+        ],
+        "xpGained": 139,
+        "currencyGained": 160,
+        "loot": [
+          {
+            "id": "wet-cloak",
+            "name": "젖은 망토",
+            "description": "비 오는 날의 여정에서 얻는 장비",
+            "rarity": 1,
+            "icon": "🧥",
+            "quantity": 1,
+            "source": "비 오는 날 바깥 여정을 마치면 드랍",
+            "flavorText": "회색 하늘 아래에서도 목적지를 향한 자에게 주어지는 망토.",
+            "category": "equipment",
+            "colorRole": "mind"
+          },
+          {
+            "id": "meeting-rune",
+            "name": "회의의 룬 조각",
+            "description": "원탁 회의에서 떨어진 파편",
+            "rarity": 2,
+            "icon": "💠",
+            "quantity": 1,
+            "source": "회의·미팅을 버텨내면 드랍",
+            "flavorText": "끝나지 않을 것 같은 원탁 회의에서 떨어진 정신력의 파편.",
+            "category": "memory",
+            "colorRole": "will"
+          },
+          {
+            "id": "gimbap-scroll",
+            "name": "김밥의 회복 두루마리",
+            "description": "든든한 한 끼의 기록",
+            "rarity": 2,
+            "icon": "📜",
+            "quantity": 1,
+            "source": "끼니를 제대로 챙기면 드랍",
+            "flavorText": "한 줄의 온기로 모험가의 기력을 되살리는 두루마리.",
+            "category": "consumable",
+            "colorRole": "recovery"
+          },
+          {
+            "id": "strength-ember",
+            "name": "근력의 불씨",
+            "description": "단련장에서 피어난 불씨",
+            "rarity": 2,
+            "icon": "🔥",
+            "quantity": 1,
+            "source": "몸을 움직인 날 드랍",
+            "flavorText": "오늘의 땀 한 방울이 내일의 화톳불이 되는 불씨.",
+            "category": "equipment",
+            "colorRole": "health"
+          }
+        ],
+        "titleBadge": "비를 뚫고 출근한 자",
+        "privacyWarnings": [],
+        "shareCardText": "비의 성채를 통과한 견습 기사 — 빗속의 돌길을 걸으며 흔들림 없이 성채의 문을 지나갔어요.",
+        "heroTheme": "rain",
+        "visibility": "shared"
+      }
+    },
+    {
+      "adventure": {
+        "id": "caff5862-abc7-4c92-901f-02bf39e64d87",
+        "entryId": "ab66ced5-f4a0-4841-ad62-32f953b12884",
+        "date": "2026-12-02",
+        "title": "지혜의 서고를 거닌 서기",
+        "subtitle": "오늘 기록에서는 잔잔하고 고요한 기운이 느껴져요.",
+        "narrative": [
+          "성배 가득한 따뜻한 마나가 오후의 안개를 걷어냈어요.",
+          "모닥불 곁에서 나눈 웃음이 서로의 갑옷 틈을 데워 주었습니다.",
+          "지혜의 서고에서 한 장 한 장, 조용히 힘을 모았습니다.",
+          "고요한 하루도, 기록되는 순간 이야기가 됩니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statDeltas": [
+          {
+            "key": "intellect",
+            "label": "지성",
+            "delta": 2,
+            "tone": "gain"
+          },
+          {
+            "key": "emotion",
+            "label": "감성",
+            "delta": 2,
+            "tone": "gain"
+          },
+          {
+            "key": "social",
+            "label": "사교",
+            "delta": 2,
+            "tone": "gain"
+          },
+          {
+            "key": "recovery",
+            "label": "회복",
+            "delta": 1,
+            "tone": "gentle"
+          },
+          {
+            "key": "fatigue",
+            "label": "피로도",
+            "delta": 1,
+            "tone": "effort"
+          }
+        ],
+        "xpGained": 109,
+        "currencyGained": 120,
+        "loot": [
+          {
+            "id": "coffee-grail",
+            "name": "커피의 성배",
+            "description": "카페에서 발견한 성유물",
+            "rarity": 3,
+            "icon": "☕",
+            "quantity": 1,
+            "source": "카페·커피와 함께한 시간에 드랍",
+            "flavorText": "흐릿한 아침의 마나를 깨우는 따뜻한 성배.",
+            "category": "consumable",
+            "colorRole": "gold"
+          },
+          {
+            "id": "friendship-shard",
+            "name": "우정의 조각",
+            "description": "동료와 보낸 시간의 결정",
+            "rarity": 3,
+            "icon": "💎",
+            "quantity": 1,
+            "source": "친구·동료와 시간을 보내면 드랍",
+            "flavorText": "함께 웃던 시간의 온도가 그대로 깃든 조각.",
+            "category": "memory",
+            "colorRole": "social"
+          },
+          {
+            "id": "wisdom-quill",
+            "name": "지혜의 깃펜",
+            "description": "배움의 시간이 남긴 깃펜",
+            "rarity": 2,
+            "icon": "🪶",
+            "quantity": 1,
+            "source": "공부·독서의 시간에 드랍",
+            "flavorText": "한 줄을 읽을 때마다 은은히 빛나는 깃펜.",
+            "category": "equipment",
+            "colorRole": "mind"
+          }
+        ],
+        "titleBadge": "모닥불의 동료",
+        "privacyWarnings": [],
+        "shareCardText": "지혜의 서고를 거닌 서기 — 성배 가득한 따뜻한 마나가 오후의 안개를 걷어냈어요.",
+        "heroTheme": "dawn",
+        "visibility": "private"
+      }
+    },
+    {
+      "adventure": {
+        "id": "746c3493-774a-4bd4-9241-32df189d1cbb",
+        "entryId": "f76fc4da-4fa7-48d2-8a45-e14ee79ca1d8",
+        "date": "2026-12-03",
+        "title": "달잠의 숲을 거닌 여행자",
+        "subtitle": "오늘 기록에서는 잔잔하고 고요한 기운이 느껴져요.",
+        "narrative": [
+          "달잠의 숲에서 천천히 숨을 고르며 잃었던 기력을 되찾았어요. 회복도 성장입니다.",
+          "고요한 하루도, 기록되는 순간 이야기가 됩니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statDeltas": [
+          {
+            "key": "emotion",
+            "label": "감성",
+            "delta": 1,
+            "tone": "gain"
+          },
+          {
+            "key": "recovery",
+            "label": "회복",
+            "delta": 2,
+            "tone": "gentle"
+          }
+        ],
+        "xpGained": 79,
+        "currencyGained": 80,
+        "loot": [
+          {
+            "id": "moon-blanket",
+            "name": "달빛 담요",
+            "description": "달잠의 숲에서 짜인 담요",
+            "rarity": 3,
+            "icon": "🌙",
+            "quantity": 1,
+            "source": "충분히 쉬어준 날 드랍",
+            "flavorText": "달잠의 숲 밤바람을 닮은, 세상에서 가장 포근한 담요.",
+            "category": "equipment",
+            "colorRole": "fatigue"
+          }
+        ],
+        "titleBadge": "달잠의 숲의 수호자",
+        "privacyWarnings": [],
+        "shareCardText": "달잠의 숲을 거닌 여행자 — 달잠의 숲에서 천천히 숨을 고르며 잃었던 기력을 되찾았어요. 회복도 성장입니다.",
+        "heroTheme": "forest",
+        "visibility": "shared"
+      }
+    },
+    {
+      "adventure": {
+        "id": "42457b4b-80ab-4051-aefd-7bfc6c928f63",
+        "entryId": "d70b2980-a776-48db-b2d3-bca68dfe7dee",
+        "date": "2026-12-04",
+        "title": "바람의 다리를 건넌 조용한 모험가",
+        "subtitle": "오늘 기록에서는 단단한 성취의 기운이 느껴져요.",
+        "narrative": [
+          "어질러진 던전을 정화하자, 공간에 좋은 기운이 돌기 시작했습니다.",
+          "오늘의 승리는 조용했지만, 일지에는 크게 남았습니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statDeltas": [
+          {
+            "key": "will",
+            "label": "의지",
+            "delta": 1,
+            "tone": "gain"
+          },
+          {
+            "key": "recovery",
+            "label": "회복",
+            "delta": 1,
+            "tone": "gentle"
+          }
+        ],
+        "xpGained": 79,
+        "currencyGained": 80,
+        "loot": [
+          {
+            "id": "tidy-charm",
+            "name": "정돈의 부적",
+            "description": "깨끗해진 공간의 마법",
+            "rarity": 1,
+            "icon": "🧹",
+            "quantity": 1,
+            "source": "청소·정리를 마치면 드랍",
+            "flavorText": "먼지를 걷어낸 자리에 좋은 기운이 깃들게 하는 부적.",
+            "category": "consumable",
+            "colorRole": "recovery"
+          }
+        ],
+        "titleBadge": "정화의 손길",
+        "privacyWarnings": [],
+        "shareCardText": "바람의 다리를 건넌 조용한 모험가 — 어질러진 던전을 정화하자, 공간에 좋은 기운이 돌기 시작했습니다.",
+        "heroTheme": "sunset",
+        "visibility": "private"
+      }
+    }
+  ],
+  "feed": {
+    "posts": [
+      {
+        "id": "81b2458e-c4c5-46cf-b5a2-ad3e41b49c19",
+        "author": {
+          "name": "모험가",
+          "avatar": "🧑‍🎓",
+          "colorRole": "will"
+        },
+        "timeAgo": "방금 전",
+        "adventureTitle": "달잠의 숲을 거닌 여행자",
+        "summary": [
+          "달잠의 숲에서 천천히 숨을 고르며 잃었던 기력을 되찾았어요. 회복도 성장입니다.",
+          "고요한 하루도, 기록되는 순간 이야기가 됩니다.",
+          "내일의 모험도 당신과 함께할게요."
+        ],
+        "statTags": [
+          {
+            "label": "감성 +1",
+            "colorRole": "will"
+          },
+          {
+            "label": "회복 +2",
+            "colorRole": "will"
+          }
+        ],
+        "lootTags": [
+          {
+            "label": "달빛 담요",
+            "icon": "🌙"
+          }
+        ],
+        "reactions": [
+          {
+            "type": "blessing",
+            "label": "축복",
+            "count": 0
+          },
+          {
+            "type": "potion",
+            "label": "포션",
+            "count": 0
+          },
+          {
+            "type": "cheer",
+            "label": "응원",
+            "count": 1
+          }
+        ],
+        "commentsCount": 0,
+        "imageVariant": "forest",
+        "isMine": true
+      },
+      {
+        "id": "e5d2174a-0708-4074-882b-a9fc5c71c5b9",
+        "author": {
+          "name": "모험가",
+          "avatar": "🧑‍🎓",
+          "colorRole": "will"
+        },
+        "timeAgo": "방금 전",
+        "adventureTitle": "비의 성채를 통과한 견습 기사",
+        "summary": [
+          "빗속의 돌길을 걸으며 흔들림 없이 성채의 문을 지나갔어요.",
+          "낯선 시선 속에서도 당신은 스스로를 믿고 나아갔죠.",
+          "세 번의 원탁 회의에서 정신력은 흔들렸지만, 밤의 단련장에서 다시 불씨를 피워냈습니다."
+        ],
+        "statTags": [
+          {
+            "label": "체력 +2",
+            "colorRole": "will"
+          },
+          {
+            "label": "의지 +3",
+            "colorRole": "will"
+          }
+        ],
+        "lootTags": [
+          {
+            "label": "젖은 망토",
+            "icon": "🧥"
+          }
+        ],
+        "reactions": [
+          {
+            "type": "blessing",
+            "label": "축복",
+            "count": 0
+          },
+          {
+            "type": "potion",
+            "label": "포션",
+            "count": 0
+          },
+          {
+            "type": "cheer",
+            "label": "응원",
+            "count": 1
+          }
+        ],
+        "commentsCount": 0,
+        "imageVariant": "rain",
+        "isMine": true
+      },
+      {
+        "id": "post-minji-subway",
+        "author": {
+          "name": "민지",
+          "avatar": "🧙‍♀️",
+          "colorRole": "gold"
+        },
+        "timeAgo": "2시간 전",
+        "adventureTitle": "지하철 던전을 돌파한 빛의 사제",
+        "summary": [
+          "어둠 속의 환영을 이겨내고, 잊힌 제단을 밝혔어요.",
+          "동료들과의 믿음이 길이 되어 준 모험이었습니다.",
+          "다음엔 더 깊은 곳으로!"
+        ],
+        "statTags": [
+          {
+            "label": "인내 +2",
+            "colorRole": "will"
+          },
+          {
+            "label": "사교 +1",
+            "colorRole": "health"
+          }
+        ],
+        "lootTags": [
+          {
+            "label": "커피의 성배",
+            "icon": "☕"
+          }
+        ],
+        "reactions": [
+          {
+            "type": "blessing",
+            "label": "축복",
+            "count": 27
+          },
+          {
+            "type": "potion",
+            "label": "포션",
+            "count": 18
+          },
+          {
+            "type": "cheer",
+            "label": "응원",
+            "count": 34
+          }
+        ],
+        "commentsCount": 6,
+        "imageVariant": "night",
+        "isMine": false
+      },
+      {
+        "id": "post-hyunwoo-deadline",
+        "author": {
+          "name": "현우",
+          "avatar": "🧝",
+          "colorRole": "mind"
+        },
+        "timeAgo": "4시간 전",
+        "adventureTitle": "마감의 용을 베어낸 서기",
+        "summary": [
+          "노을의 언덕에서 마감의 용을 맞아 싸웠습니다.",
+          "기록은 힘이 되고, 협력은 기적이 되었어요.",
+          "오늘도 한 줄의 역사를 새겨봅니다."
+        ],
+        "statTags": [
+          {
+            "label": "지식 +2",
+            "colorRole": "mind"
+          },
+          {
+            "label": "민첩 +1",
+            "colorRole": "recovery"
+          }
+        ],
+        "lootTags": [
+          {
+            "label": "용의 비늘 조각",
+            "icon": "🐉"
+          }
+        ],
+        "reactions": [
+          {
+            "type": "blessing",
+            "label": "축복",
+            "count": 41
+          },
+          {
+            "type": "potion",
+            "label": "포션",
+            "count": 23
+          },
+          {
+            "type": "cheer",
+            "label": "응원",
+            "count": 52
+          }
+        ],
+        "commentsCount": 11,
+        "imageVariant": "sunset",
+        "isMine": false
+      },
+      {
+        "id": "post-sohee-rest",
+        "author": {
+          "name": "소희",
+          "avatar": "🧚",
+          "colorRole": "fatigue"
+        },
+        "timeAgo": "7시간 전",
+        "adventureTitle": "달잠의 숲에서 낮잠 정령을 만난 여행자",
+        "summary": [
+          "포근한 이불 결계 안에서 낮잠 정령과 계약을 맺었습니다.",
+          "아무것도 하지 않은 하루가 아니라, 기력을 빚은 하루였어요.",
+          "회복도 성장입니다."
+        ],
+        "statTags": [
+          {
+            "label": "회복 +3",
+            "colorRole": "recovery"
+          },
+          {
+            "label": "감성 +1",
+            "colorRole": "fatigue"
+          }
+        ],
+        "lootTags": [
+          {
+            "label": "달빛 담요",
+            "icon": "🌙"
+          }
+        ],
+        "reactions": [
+          {
+            "type": "blessing",
+            "label": "축복",
+            "count": 19
+          },
+          {
+            "type": "potion",
+            "label": "포션",
+            "count": 31
+          },
+          {
+            "type": "cheer",
+            "label": "응원",
+            "count": 25
+          }
+        ],
+        "commentsCount": 3,
+        "imageVariant": "forest",
+        "isMine": false
+      }
+    ]
+  }
+}

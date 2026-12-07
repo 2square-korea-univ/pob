@@ -12,7 +12,7 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 import { extractActivities, findPrivacyMatches } from '../../packages/shared/src/index.js';
-import { translationOutputSchema } from '../../server/src/llm/openai/translationPrompt.js';
+import { type TranslationOutput, translationOutputSchema } from '../../server/src/llm/openai/translationPrompt.js';
 import { leakedPrivacyKinds } from '../../server/src/llm/openai/translator.js';
 import type { LibraryEntry } from '../../server/src/llm/library/types.js';
 import { batchCost, type BatchOutputLine, GENERATED_ON, splitCustomId } from './batch.js';
@@ -64,24 +64,32 @@ export interface RejectReason {
   detail?: string;
 }
 
+/**
+ * 묶음 이야기. 칭호 칸은 묶음에 넣지 않는다(키워드 엔진이 사용자 기록으로 고른다).
+ * 칸이 생기기 전에 만든 배치 응답에는 자유 칭호(titleBadge)가 있어 거르기와 ref 참고로만 본다.
+ */
+const libraryStorySchema = translationOutputSchema.omit({ titleSlot: true });
+type LibraryStory = Omit<TranslationOutput, 'titleSlot'> & { titleBadge?: string };
+
 export function screen(
   seed: Seed,
   raw: unknown,
   theme = 'normal',
-): { ok: true; story: ReturnType<typeof translationOutputSchema.parse> } | ({ ok: false } & RejectReason) {
-  const parsed = translationOutputSchema.safeParse(raw);
+): { ok: true; story: LibraryStory } | ({ ok: false } & RejectReason) {
+  const parsed = libraryStorySchema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     return { ok: false, reason: '길이·형식', detail: `${issue.path.join('.')}: ${issue.message}` };
   }
-  const story = parsed.data;
-  const shared = [story.title, story.subtitle, ...story.narrative, story.titleBadge, story.shareCardText];
+  const freeTitle = (raw as { titleBadge?: unknown }).titleBadge;
+  const story: LibraryStory = { ...parsed.data, titleBadge: typeof freeTitle === 'string' ? freeTitle : undefined };
+  const shared = [story.title, story.subtitle, ...story.narrative, story.titleBadge ?? '', story.shareCardText];
   const leaked = leakedPrivacyKinds(seed.text, shared);
   if (leaked.length) return { ok: false, reason: '원문 민감 표현 누출', detail: leaked.join(',') };
 
   // 판타지 문구에는 지어낸 높임 이름(정령님·이장님)이 많아 이름 감지는 원문 누출로만 본다.
   // 숫자를 그대로 두는 테마는 "수련길 5km"가 주소("○○길 5")로 읽혀 주소도 원문 누출로만 본다 (씨앗에는 주소가 없다)
-  const fantasy = [story.title, ...story.narrative, story.titleBadge, story.shareCardText].join('\n');
+  const fantasy = [story.title, ...story.narrative, story.titleBadge ?? '', story.shareCardText].join('\n');
   const sensitive = findPrivacyMatches(fantasy).filter(
     (m) => m.kind !== 'name' && !(theme !== 'normal' && m.kind === 'address'),
   );
@@ -173,7 +181,7 @@ function main() {
         subtitle: story.subtitle,
         shareCardText: story.shareCardText,
         heroTheme: story.heroTheme,
-        ref: { titleBadge: story.titleBadge },
+        ref: { titleBadge: story.titleBadge ?? '' },
         model: body.model ?? 'unknown',
         generatedOn: GENERATED_ON,
       });

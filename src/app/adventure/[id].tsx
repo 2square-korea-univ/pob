@@ -21,6 +21,8 @@ import { LineIcon } from '@/components/f/LineIcon';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { fColors, fSpace, fType } from '@/theme/f';
+import { RecordTheme, useAppTheme, useRecordTheme } from '@/theme/ThemeContext';
+import { adventureBadge, titleKeyOf } from '../../../packages/shared/src';
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
@@ -86,6 +88,9 @@ export default function AdventureResultScreen() {
   const sentText = record?.rawText;
   const storyPending = !!adventure?.pending?.includes('story');
   const statsPending = !!adventure?.pending?.includes('stats');
+  // 제목·서사·칭호·전리품·능력치 칩은 그 기록을 쓴 때의 테마, 윤슬 그림·말은 지금 테마
+  const recordTheme = useRecordTheme(adventure?.themeId);
+  const appTheme = useAppTheme();
 
   // 처음 열린 순간의 장면을 고정한다 — 저장하며 다시 그려져도 연출이 흔들리지 않게
   const [scene] = useState(() => {
@@ -221,7 +226,7 @@ export default function AdventureResultScreen() {
     { key: 'xp', label: `+${adventure.xpGained} XP`, xp: true as const },
     ...adventure.statDeltas.map((d) => ({
       key: d.key,
-      label: `${d.label} ${sign(d.delta)}`,
+      label: `${recordTheme.text.stats[d.key]} ${sign(d.delta)}`,
       stat: d.key,
     })),
   ];
@@ -241,194 +246,197 @@ export default function AdventureResultScreen() {
   // 얻은 것(능력치): 모습이 바뀐 뒤 (elapsed = 능력치가 도착한 때)
   const gainsAt = (elapsed: number) =>
     scene.changed ? swapAt(elapsed) + AFTER.gains : Math.max(at + AFTER.gains, elapsed);
-  const newBadge =
-    scene.fresh && !storyPending && !!adventure.titleBadge && !profile.titles.includes(adventure.titleBadge);
+  const badge = adventureBadge(adventure, recordTheme.text);
+  const badgeKey = titleKeyOf(adventure);
+  const newBadge = scene.fresh && !storyPending && !!badgeKey && !profile.titleKeys.includes(badgeKey);
 
   return (
-    <View style={styles.root}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          {
-            paddingTop,
-            paddingBottom: scene.fresh ? ACTION_H + fSpace.sm + actionsBottom + fSpace.md : actionsBottom,
-          },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.top}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="닫고 오늘로 돌아가기"
-            onPress={close}
-            style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
-          >
-            <LineIcon name="close" size={24} />
-          </Pressable>
-          <GrowingLevelPill
-            level={profile.level}
-            from={xpBefore}
-            to={xpAfter}
-            delay={at + AFTER.ring}
-            run={scene.run}
-            onPress={toCharacter}
-          />
-        </View>
+    <RecordTheme themeId={adventure.themeId}>
+      <View style={styles.root}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            {
+              paddingTop,
+              paddingBottom: scene.fresh ? ACTION_H + fSpace.sm + actionsBottom + fSpace.md : actionsBottom,
+            },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.top}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="닫고 오늘로 돌아가기"
+              onPress={close}
+              style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
+            >
+              <LineIcon name="close" size={24} />
+            </Pressable>
+            <GrowingLevelPill
+              level={profile.level}
+              from={xpBefore}
+              to={xpAfter}
+              delay={at + AFTER.ring}
+              run={scene.run}
+              onPress={toCharacter}
+            />
+          </View>
 
-        <View style={styles.stageWrap}>
-          <Hero
-            mood={heroShown}
-            stageHeight={STAGE_H}
-            onChanged={() =>
-              AccessibilityInfo.announceForAccessibility(
-                `${HERO_MOOD_COPY[scene.to].name}. ${HERO_MOOD_COPY[scene.to].line}`,
-              )
+          <View style={styles.stageWrap}>
+            <Hero
+              mood={heroShown}
+              stageHeight={STAGE_H}
+              onChanged={() =>
+                AccessibilityInfo.announceForAccessibility(
+                  `${HERO_MOOD_COPY[scene.to].name}. ${appTheme.text.mood[scene.to].line}`,
+                )
+              }
+              hopKey={storyPending ? (waitLine?.key ?? 0) : 0}
+            />
+            {scene.drop && sentText ? <SentLine text={sentText} /> : null}
+            {/* 윤슬의 말(픽셀 말풍선). 결과 무대는 낮아서 머리 위 대신 무대 위쪽에 띄운다 */}
+            {storyPending && waitLine ? (
+              <View style={styles.waitRow} accessibilityLiveRegion="polite">
+                <PixelBubble popKey={waitLine.key}>{waitLine.text}</PixelBubble>
+              </View>
+            ) : null}
+            {scene.fresh && lootReady ? (
+              <Arrived openedAt={openedAt} run={scene.run} plan={lootAt}>
+                {(delay) => (
+                  <LootDrop
+                    drops={dropsFor(adventure.loot, adventure.currencyGained, recordTheme.text)}
+                    at={delay}
+                    run={scene.run}
+                    floorY={STAGE_H - FLOOR_FROM_BOTTOM}
+                    onPick={showToast}
+                  />
+                )}
+              </Arrived>
+            ) : null}
+          </View>
+
+          <StoryScene
+            sentText={sentText}
+            story={
+              storyPending
+                ? null
+                : {
+                    title: adventure.title,
+                    narrative: adventure.narrative,
+                    titleBadge: badge,
+                  }
             }
-            hopKey={storyPending ? (waitLine?.key ?? 0) : 0}
+            run={scene.run}
+            openedAt={openedAt}
+            captionAt={STORY.at}
+            revealAt={decodeAt}
+            newBadge={newBadge}
           />
-          {scene.drop && sentText ? <SentLine text={sentText} /> : null}
-          {/* 윤슬의 말(픽셀 말풍선). 결과 무대는 낮아서 머리 위 대신 무대 위쪽에 띄운다 */}
-          {storyPending && waitLine ? (
-            <View style={styles.waitRow} accessibilityLiveRegion="polite">
-              <PixelBubble popKey={waitLine.key}>{waitLine.text}</PixelBubble>
-            </View>
-          ) : null}
-          {scene.fresh && lootReady ? (
-            <Arrived openedAt={openedAt} run={scene.run} plan={lootAt}>
+
+          {scene.playChange && statsPending ? (
+            // 능력치가 올 때까지 옛 모습 칩·한 줄 (윤슬 그림도 옛 모습)
+            <MoodShift from={scene.from} to={scene.from} play={false} swapAt={0} />
+          ) : (
+            <Arrived openedAt={openedAt} run={scene.playChange} plan={swapAt}>
+              {(delay) => <MoodShift from={scene.from} to={scene.to} play={scene.playChange} swapAt={delay} />}
+            </Arrived>
+          )}
+
+          {!statsPending ? (
+            <Arrived openedAt={openedAt} run={scene.run} plan={gainsAt}>
               {(delay) => (
-                <LootDrop
-                  drops={dropsFor(adventure.loot, adventure.currencyGained)}
-                  at={delay}
-                  run={scene.run}
-                  floorY={STAGE_H - FLOOR_FROM_BOTTOM}
-                  onPick={showToast}
-                />
+                <>
+                  <View style={styles.gains} accessibilityLabel="이번 기록으로 오른 것">
+                    {gains.map((g, i) => (
+                      <Rise key={g.key} delay={delay + i * AFTER.gainStep} run={scene.run}>
+                        <GainChip
+                          size="sm"
+                          label={g.label}
+                          xp={'xp' in g ? g.xp : undefined}
+                          stat={'stat' in g ? g.stat : undefined}
+                        />
+                      </Rise>
+                    ))}
+                  </View>
+
+                  <Rise delay={delay + AFTER.small - AFTER.gains} run={scene.run}>
+                    <Pressable
+                      accessibilityRole="link"
+                      accessibilityHint="캐릭터 화면에서 능력치를 모두 봐요"
+                      onPress={toCharacter}
+                      style={({ pressed }) => [styles.toSheet, pressed && styles.toSheetPressed]}
+                    >
+                      <Text style={styles.toSheetText}>달라진 능력치 전부 보기</Text>
+                      <LineIcon name="chev" size={16} color={fColors.ink2} />
+                    </Pressable>
+                  </Rise>
+
+                  <Rise delay={delay + AFTER.small - AFTER.gains} run={scene.run} style={styles.small}>
+                    <SkillBasis
+                      skill={skill}
+                      sentText={sentText}
+                      subtitle={adventure.subtitle}
+                      deltas={adventure.statDeltas}
+                      trackDelay={delay + AFTER.track - AFTER.gains}
+                      run={scene.run}
+                    />
+                  </Rise>
+                </>
               )}
             </Arrived>
+          ) : (
+            // 능력치가 오기 전에는 칩 자리만 잡아 둔다 (아래 글이 나중에 툭 밀리지 않게)
+            <View style={[styles.gains, styles.gainsWaiting]} />
+          )}
+
+          {isPending && adventure.privacyWarnings.length > 0 ? (
+            <View style={styles.small}>
+              <PrivacyNote warnings={adventure.privacyWarnings} />
+            </View>
           ) : null}
-        </View>
 
-        <StoryScene
-          sentText={sentText}
-          story={
-            storyPending
-              ? null
-              : {
-                  title: adventure.title,
-                  narrative: adventure.narrative,
-                  titleBadge: adventure.titleBadge,
-                }
-          }
-          run={scene.run}
-          openedAt={openedAt}
-          captionAt={STORY.at}
-          revealAt={decodeAt}
-          newBadge={newBadge}
-        />
+          {!scene.fresh ? (
+            <View style={styles.visibility}>
+              <LineIcon name={adventure.visibility === 'shared' ? 'share' : 'lock'} size={16} color={fColors.muted} />
+              <Text style={fType.caption}>
+                {adventure.visibility === 'shared' ? '광장에 올린 기록이에요' : '나만 보는 기록이에요'}
+              </Text>
+            </View>
+          ) : null}
+        </ScrollView>
 
-        {scene.playChange && statsPending ? (
-          // 능력치가 올 때까지 옛 모습 칩·한 줄 (윤슬 그림도 옛 모습)
-          <MoodShift from={scene.from} to={scene.from} play={false} swapAt={0} />
-        ) : (
-          <Arrived openedAt={openedAt} run={scene.playChange} plan={swapAt}>
-            {(delay) => <MoodShift from={scene.from} to={scene.to} play={scene.playChange} swapAt={delay} />}
-          </Arrived>
-        )}
-
-        {!statsPending ? (
-          <Arrived openedAt={openedAt} run={scene.run} plan={gainsAt}>
-            {(delay) => (
-              <>
-                <View style={styles.gains} accessibilityLabel="이번 기록으로 오른 것">
-                  {gains.map((g, i) => (
-                    <Rise key={g.key} delay={delay + i * AFTER.gainStep} run={scene.run}>
-                      <GainChip
-                        size="sm"
-                        label={g.label}
-                        xp={'xp' in g ? g.xp : undefined}
-                        stat={'stat' in g ? g.stat : undefined}
-                      />
-                    </Rise>
-                  ))}
-                </View>
-
-                <Rise delay={delay + AFTER.small - AFTER.gains} run={scene.run}>
-                  <Pressable
-                    accessibilityRole="link"
-                    accessibilityHint="캐릭터 화면에서 능력치를 모두 봐요"
-                    onPress={toCharacter}
-                    style={({ pressed }) => [styles.toSheet, pressed && styles.toSheetPressed]}
-                  >
-                    <Text style={styles.toSheetText}>달라진 능력치 전부 보기</Text>
-                    <LineIcon name="chev" size={16} color={fColors.ink2} />
-                  </Pressable>
-                </Rise>
-
-                <Rise delay={delay + AFTER.small - AFTER.gains} run={scene.run} style={styles.small}>
-                  <SkillBasis
-                    skill={skill}
-                    sentText={sentText}
-                    subtitle={adventure.subtitle}
-                    deltas={adventure.statDeltas}
-                    trackDelay={delay + AFTER.track - AFTER.gains}
-                    run={scene.run}
-                  />
-                </Rise>
-              </>
-            )}
-          </Arrived>
-        ) : (
-          // 능력치가 오기 전에는 칩 자리만 잡아 둔다 (아래 글이 나중에 툭 밀리지 않게)
-          <View style={[styles.gains, styles.gainsWaiting]} />
-        )}
-
-        {isPending && adventure.privacyWarnings.length > 0 ? (
-          <View style={styles.small}>
-            <PrivacyNote warnings={adventure.privacyWarnings} />
+        {scene.fresh ? (
+          <View style={[styles.actions, { paddingBottom: actionsBottom }]}>
+            <LinearGradient
+              colors={[PAPER_CLEAR, fColors.paper]}
+              locations={[0, 0.28]}
+              style={[StyleSheet.absoluteFill, styles.passThrough]}
+            />
+            <FButton
+              label="나만 보기로 저장"
+              icon={<LineIcon name="lock" color={fColors.card} />}
+              textSize={15}
+              onPress={onSave}
+              disabled={busy}
+              accessibilityHint="일지에 나만 보는 기록으로 남겨요"
+              style={styles.action}
+            />
+            <FButton
+              label="공유 카드 만들기"
+              tone="line"
+              icon={<LineIcon name="share" />}
+              textSize={15}
+              onPress={onShare}
+              disabled={busy || storyPending}
+              accessibilityHint={
+                storyPending ? '이야기를 다 옮기면 광장에 올릴 수 있어요' : '쓴 문장은 빼고 판타지 요약만 광장에 올려요'
+              }
+              style={styles.action}
+            />
           </View>
         ) : null}
-
-        {!scene.fresh ? (
-          <View style={styles.visibility}>
-            <LineIcon name={adventure.visibility === 'shared' ? 'share' : 'lock'} size={16} color={fColors.muted} />
-            <Text style={fType.caption}>
-              {adventure.visibility === 'shared' ? '광장에 올린 기록이에요' : '나만 보는 기록이에요'}
-            </Text>
-          </View>
-        ) : null}
-      </ScrollView>
-
-      {scene.fresh ? (
-        <View style={[styles.actions, { paddingBottom: actionsBottom }]}>
-          <LinearGradient
-            colors={[PAPER_CLEAR, fColors.paper]}
-            locations={[0, 0.28]}
-            style={[StyleSheet.absoluteFill, styles.passThrough]}
-          />
-          <FButton
-            label="나만 보기로 저장"
-            icon={<LineIcon name="lock" color={fColors.card} />}
-            textSize={15}
-            onPress={onSave}
-            disabled={busy}
-            accessibilityHint="일지에 나만 보는 기록으로 남겨요"
-            style={styles.action}
-          />
-          <FButton
-            label="공유 카드 만들기"
-            tone="line"
-            icon={<LineIcon name="share" />}
-            textSize={15}
-            onPress={onShare}
-            disabled={busy || storyPending}
-            accessibilityHint={
-              storyPending ? '이야기를 다 옮기면 광장에 올릴 수 있어요' : '쓴 문장은 빼고 판타지 요약만 광장에 올려요'
-            }
-            style={styles.action}
-          />
-        </View>
-      ) : null}
-    </View>
+      </View>
+    </RecordTheme>
   );
 }
 

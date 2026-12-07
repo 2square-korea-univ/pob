@@ -53,9 +53,9 @@ describe('키워드 엔진 — 잠·쉼은 휴식', () => {
   it('"12시간 잤다"는 회복으로 판정되고 전리품이 나온다 (mock 프로바이더)', async () => {
     const output = await new MockAdventureProvider().generate(input('12시간 잤다'));
     expect(output.statDeltas.find((d) => d.key === 'recovery')?.delta).toBe(2);
-    expect(output.loot.map((l) => l.key)).toEqual(['moonBlanket']);
+    expect(output.loot.map((l) => l.key)).toEqual(['rest']);
     expect(output.title).toBe('달잠의 숲을 거닌 여행자');
-    expect(output.titleBadge).toBe('달잠의 숲의 수호자');
+    expect(output.titleSlot).toBe('rest');
   });
 
   it.each(REST_TEXTS)('"%s" → 휴식', (text) => {

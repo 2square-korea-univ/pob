@@ -6,24 +6,25 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { STAT_LABELS, StatKey } from '../../../packages/shared/src';
 import { GainChip } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import type { FeedPost } from '@/types';
 import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { RecordTheme, useTheme } from '@/theme/ThemeContext';
 
 import { KindTag } from './parts';
 
-const STAT_BY_LABEL = new Map(
-  (Object.keys(STAT_LABELS) as StatKey[]).map((k) => [STAT_LABELS[k], k] as const),
-);
-
-/** "의지 +3" → 'will' (점 색) */
-function statOf(label: string): StatKey | undefined {
-  return STAT_BY_LABEL.get(label.split(' ')[0]);
+/** 카드는 올린 때의 테마로 그린다 (능력치·전리품 이름) */
+export function StoryCard({ post }: { post: FeedPost }) {
+  return (
+    <RecordTheme themeId={post.themeId}>
+      <StoryCardBody post={post} />
+    </RecordTheme>
+  );
 }
 
-export function StoryCard({ post }: { post: FeedPost }) {
+function StoryCardBody({ post }: { post: FeedPost }) {
+  const names = useTheme().text.stats;
   const lines = post.summary.slice(0, 2);
   return (
     <View style={styles.post} accessibilityLabel={`광장에 올린 내 이야기, ${post.adventureTitle}`}>
@@ -42,7 +43,7 @@ export function StoryCard({ post }: { post: FeedPost }) {
       {post.statTags.length > 0 ? (
         <View style={styles.gains}>
           {post.statTags.map((t) => (
-            <GainChip key={t.label} size="sm" label={t.label} stat={statOf(t.label)} />
+            <GainChip key={t.key} size="sm" label={`${names[t.key]} +${t.delta}`} stat={t.key} />
           ))}
         </View>
       ) : null}

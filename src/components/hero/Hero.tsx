@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Image,
-  ImageSourcePropType,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -15,6 +14,7 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 import type { HeroMood } from '../../../packages/shared/src';
 import { HERO_MOOD_COPY } from '../../../packages/shared/src';
 import { fColors, fFonts, moodTheme, statColors } from '@/theme/f';
+import { useAppTheme } from '@/theme/ThemeContext';
 
 import {
   FLICK_LEAD_MS,
@@ -29,19 +29,6 @@ import {
 } from './motion';
 import { PixelBubble, PixelSprite } from './PixelParts';
 import { drop, floor, haloInner, haloOuter, puff, spark } from './sprites';
-
-/** 640×640 투명 PNG. @2x는 원본(320pt 상자에서 1:1), @3x는 최근접 확대본(960). */
-const ART: Record<HeroMood, ImageSourcePropType> = {
-  lively: require('../../../assets/hero/pixel/lively.png'),
-  rest: require('../../../assets/hero/pixel/rest.png'),
-  stiff: require('../../../assets/hero/pixel/stiff.png'),
-  full: require('../../../assets/hero/pixel/full.png'),
-  tired: require('../../../assets/hero/pixel/tired.png'),
-  recover: require('../../../assets/hero/pixel/recover.png'),
-};
-
-/** 발 위치 보정 — 그림마다 발이 상자 가운데가 아니라서 바닥 그림자를 옮긴다 (상자 대비 %) */
-const FOOT_X: Record<HeroMood, number> = { lively: -2.4, rest: -2.7, stiff: 0, full: -7.8, tired: 0, recover: 9.4 };
 
 export type HeroVariant = 'stage' | 'mini' | 'tile';
 
@@ -136,6 +123,7 @@ export function Hero({
   still,
   style,
 }: HeroProps) {
+  const { look, text } = useAppTheme();
   const reduced = useReducedMotion();
   const moving = !(still ?? reduced);
 
@@ -216,7 +204,7 @@ export function Hero({
   }, []);
 
   const greet = () => {
-    const line = HERO_MOOD_COPY[shown].hi;
+    const line = text.mood[shown].hi;
     setHop((n) => n + 1);
     if (variant === 'stage') {
       setSay(line);
@@ -243,6 +231,8 @@ export function Hero({
 
   const copy = HERO_MOOD_COPY[shown];
   const theme = moodTheme[shown];
+  // 윤슬 그림·말·무대 빛은 지금 테마 (기록 결과 화면에서도 — 윤슬은 "지금의 나")
+  const halo = look.halo?.[shown] ?? theme;
 
   const art = flick ? (
     <>
@@ -289,7 +279,7 @@ export function Hero({
             width: floorW,
             height: floorH,
             bottom: variant === 'mini' ? 2 : 4,
-            left: box / 2 - floorW / 2 + (FOOT_X[shown] / 100) * box,
+            left: box / 2 - floorW / 2 + (look.heroFootX[shown] / 100) * box,
           },
           floorStyle,
         ]}
@@ -300,7 +290,7 @@ export function Hero({
         onPress={canTap ? greet : undefined}
         disabled={!canTap}
         accessibilityRole={canTap ? 'button' : 'image'}
-        accessibilityLabel={copy.alt}
+        accessibilityLabel={text.mood[shown].alt}
         accessibilityHint={canTap ? '누르면 윤슬이 인사해요' : undefined}
         style={StyleSheet.absoluteFill}
       >
@@ -341,8 +331,8 @@ export function Hero({
     <View style={[styles.stage, { height: stageHeight }, style]}>
       <View style={[styles.center, styles.passThrough, { bottom: metrics.haloBottom }]}>
         <View style={{ width: haloSize, height: haloSize }}>
-          <PixelSprite sprite={haloOuter} color={theme.haloB} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
-          <PixelSprite sprite={haloInner} color={theme.haloA} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
+          <PixelSprite sprite={haloOuter} color={halo.haloB} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
+          <PixelSprite sprite={haloInner} color={halo.haloA} cellW={metrics.haloCell} style={StyleSheet.absoluteFill} />
         </View>
       </View>
       {burst > 0 && moving ? (
@@ -357,10 +347,12 @@ export function Hero({
   );
 }
 
+/** 640×640 투명 PNG. @2x는 원본(320pt 상자에서 1:1), @3x는 최근접 확대본(960). */
 function HeroArt({ mood, box }: { mood: HeroMood; box: number }) {
+  const { look } = useAppTheme();
   return (
     <Image
-      source={ART[mood]}
+      source={look.hero[mood]}
       style={{ width: box, height: box }}
       resizeMode="contain"
       fadeDuration={0}

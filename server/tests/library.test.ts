@@ -215,8 +215,43 @@ describe('번역 묶음 프로바이더', () => {
       currencyGained: mock.currencyGained,
       statDeltas: mock.statDeltas,
       loot: mock.loot,
-      titleBadge: mock.titleBadge,
+      titleSlot: mock.titleSlot,
     });
+    // 묶음의 자유 칭호(ref.titleBadge)는 칸 체계에 들어오지 않는다
+    expect(out).not.toHaveProperty('titleBadge');
+    expect(JSON.stringify(out)).not.toContain('참고 칭호');
+  });
+
+  it('사용자 테마의 묶음에서 고르고, 그 묶음이 없거나 맞는 게 없으면 노말 묶음, 둘 다 없으면 던진다', async () => {
+    const hunterEntries = [entry('h1', 1, { ...NIGHT, theme: 'hunter', id: 'hunter-h1-v01', title: '야간 던전 연장 근무' })];
+    const libraries: Record<string, TranslationLibrary> = {
+      normal: library,
+      hunter: new TranslationLibrary(hunterEntries),
+    };
+    const seen: string[] = [];
+    const themed = new LibraryAdventureProvider({
+      libraryFor: (theme) => {
+        seen.push(theme);
+        return libraries[theme] ?? null;
+      },
+      random: fixed(0),
+    });
+    // hunter 사용자 + hunter 묶음에 맞는 씨앗 → hunter 이야기
+    expect((await themed.generate({ ...input('야근'), theme: 'hunter' })).title).toBe('야간 던전 연장 근무');
+    // hunter 묶음에 맞는 게 없음 → 노말 묶음
+    seen.length = 0;
+    expect((await themed.generate({ ...input('버스 놓침'), theme: 'hunter' })).title).toMatch(/마차|정류장/);
+    expect(seen).toEqual(['hunter', 'normal']);
+    // murim 묶음이 없음 → 노말 묶음
+    expect((await themed.generate({ ...input('야근'), theme: 'murim' })).title).toBe('등불 아래 마지막 장');
+    // 노말 사용자는 노말 묶음만
+    seen.length = 0;
+    await themed.generate(input('야근'));
+    expect(seen).toEqual(['normal']);
+    // 어디에도 맞는 게 없으면 던진다 → FallbackProvider가 mock으로
+    await expect(themed.generate({ ...input('고양이 사진 정리함'), theme: 'hunter' })).rejects.toBeInstanceOf(
+      LibraryMissError,
+    );
   });
 
   it('brief면 부제는 키워드 엔진 것, 공유 문장은 제목과 그 한 문장', async () => {

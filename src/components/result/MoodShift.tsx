@@ -5,6 +5,7 @@ import { MoodTag } from '@/components/hero';
 import { LineIcon } from '@/components/f/LineIcon';
 import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';
 import { fColors, fRadius, fSpace, fType } from '@/theme/f';
+import { useAppTheme } from '@/theme/ThemeContext';
 
 import { AFTER, FadeOut, Rise } from './stage';
 
@@ -32,6 +33,7 @@ interface MoodShiftProps {
  * 올라온다 — 윤슬 그림과 같은 순간에 바뀐다.
  */
 export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
+  const { text } = useAppTheme(); // 윤슬의 말은 지금 테마
   const changed = from !== to;
   const toName = HERO_MOOD_COPY[to].name;
   const fromName = HERO_MOOD_COPY[from].name;
@@ -43,7 +45,7 @@ export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
           <View style={styles.pill}>
             <MoodTag mood={from} regular />
           </View>
-          <Text style={[styles.line, styles.wasLine]}>{HERO_MOOD_COPY[from].line}</Text>
+          <Text style={[styles.line, styles.wasLine]}>{text.mood[from].line}</Text>
         </FadeOut>
       ) : null}
 
@@ -68,7 +70,7 @@ export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
           </View>
         )}
         <Text style={styles.line} accessibilityRole="header">
-          {HERO_MOOD_COPY[to].line}
+          {text.mood[to].line}
         </Text>
       </Rise>
     </View>
