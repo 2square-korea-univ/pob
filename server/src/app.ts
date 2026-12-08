@@ -49,6 +49,7 @@ import { applyAdventureRewards } from './game/rewards.js';
 import { ensureBoard, hideQuest, progressQuests, type QuestActionError, swapQuest } from './game/quests.js';
 import { entryToHeroRecord, loadFatigue } from './game/fatigue.js';
 import { skillGainsForEntry } from './game/skills.js';
+import { recordTimeOf } from './game/recordTime.js';
 import { createStarterData } from './game/starter.js';
 import { isFirstTutorialRecord, recordTutorialMark } from './game/tutorial.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
@@ -366,10 +367,18 @@ export function createApp({
     visibility: z.enum(['private', 'friends', 'public']).default('private'),
   });
 
-  /** id: 앱이 정한 새 기록 id (오프라인 대기열이 다시 보낼 때 같은 기록이 되게). 없으면 서버가 만든다 */
-  async function insertEntry(userId: string, data: z.infer<typeof createEntrySchema>, id?: string) {
+  /**
+   * id: 앱이 정한 새 기록 id (오프라인 대기열이 다시 보낼 때 같은 기록이 되게). 없으면 서버가 만든다.
+   * writtenAt: 앱이 이 기기에서 쓴 때 — 지난 7일 안이고 미래가 아니면 기록 시각(createdAt)으로 쓴다 (recordTimeOf)
+   */
+  async function insertEntry(
+    userId: string,
+    data: z.infer<typeof createEntrySchema>,
+    { id, writtenAt }: { id?: string; writtenAt?: string } = {},
+  ) {
     const warnings = detectPrivacyWarnings(data.rawText);
     const now = new Date().toISOString();
+    const createdAt = recordTimeOf(writtenAt);
     const entryId = id ?? crypto.randomUUID();
     await db.insert(entries).values({
       id: entryId,
@@ -381,7 +390,7 @@ export function createApp({
       attachmentMetadataJson: JSON.stringify(data.attachmentMetadata),
       visibility: data.visibility,
       privacyStatus: warnings.length > 0 ? 'warned' : 'clean',
-      createdAt: now,
+      createdAt,
       updatedAt: now,
     });
     const row = await db.select().from(entries).where(eq(entries.id, entryId)).get();
@@ -438,6 +447,11 @@ export function createApp({
        * 그 기록의 결과를 200으로 준다 — 응답을 못 받고 다시 보내도 기록이 둘이 되지 않게. 다른 계정의 id면 409
        */
       id: z.string().uuid().optional(),
+      /**
+       * 앱이 이 기기에서 쓴 때 (오프라인에서 쓴 기록을 나중에 보낼 때). 지난 7일 안이고 미래가 아니면 기록 시각으로 쓰고,
+       * 아니면 서버가 받은 때. 새로 만드는 기록에만 쓴다 (entryId·이미 만든 id로 다시 보내면 무시)
+       */
+      writtenAt: z.iso.datetime({ offset: true }).optional(),
       rawText: z.string().min(1).max(2000).optional(),
       moodTags: z.array(z.string().max(30)).max(10).default([]),
       activityTags: z.array(z.string().max(30)).max(10).default([]),
@@ -763,7 +777,7 @@ export function createApp({
             date: data.date,
             visibility: 'private',
           },
-          data.id,
+          { id: data.id, writtenAt: data.writtenAt },
         );
         entryRow = row;
       }

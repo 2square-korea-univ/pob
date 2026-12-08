@@ -14,6 +14,7 @@ import {
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { ensureCatalog } from '../src/game/starter.js';
+import { WRITTEN_AT_MAX_AGE_MS, recordTimeOf } from '../src/game/recordTime.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 
 /**
@@ -171,5 +172,67 @@ describe('POST /adventures/generate의 id — 다시 보내도 기록은 하나'
     const { signIn } = await setup();
     const me = await signIn();
     expect((await me('/adventures/generate', { id: 'entry-123', rawText: '산책' })).status).toBe(400);
+  });
+});
+
+describe('POST /adventures/generate의 writtenAt — 오프라인에서 쓴 기록은 쓴 시각 그대로', () => {
+  it('지난 7일 안이고 미래가 아니면 그 시각이 기록 시각이다 (일지의 "오전 9:12")', async () => {
+    const { signIn } = await setup();
+    const me = await signIn();
+    const id = newRecordId();
+    const writtenAt = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(); // 세 시간 전, 서버에 닿지 못할 때
+    const res = await me('/adventures/generate', { id, rawText: '점심에 회사 근처 산책 30분', date: '2026-12-08', writtenAt });
+    expect(res.status).toBe(201);
+    const entry = (await me('/entries')).body.entries.find((e: Json) => e.id === id);
+    expect(entry.createdAt).toBe(writtenAt);
+  });
+
+  it('미래·7일보다 오래전·없으면 서버가 받은 때', async () => {
+    const { signIn } = await setup();
+    const me = await signIn();
+    const cases = {
+      future: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      old: new Date(Date.now() - WRITTEN_AT_MAX_AGE_MS - 60_000).toISOString(),
+      none: undefined,
+    };
+    for (const [name, writtenAt] of Object.entries(cases)) {
+      const id = newRecordId();
+      const before = Date.now();
+      expect((await me('/adventures/generate', { id, rawText: `산책 ${name}`, writtenAt })).status).toBe(201);
+      const entry = (await me('/entries')).body.entries.find((e: Json) => e.id === id);
+      expect(Date.parse(entry.createdAt), name).toBeGreaterThanOrEqual(before);
+    }
+  });
+
+  it('시간대가 붙은 시각도 받고, 시각 모양이 아니면 400', async () => {
+    const { signIn } = await setup();
+    const me = await signIn();
+    const at = new Date(Date.now() - 60 * 60 * 1000);
+    const kst = new Date(at.getTime() + 9 * 60 * 60 * 1000).toISOString().replace('Z', '+09:00');
+    const id = newRecordId();
+    expect((await me('/adventures/generate', { id, rawText: '산책', writtenAt: kst })).status).toBe(201);
+    const entry = (await me('/entries')).body.entries.find((e: Json) => e.id === id);
+    expect(entry.createdAt).toBe(at.toISOString());
+    expect((await me('/adventures/generate', { id: newRecordId(), rawText: '산책', writtenAt: '어제 저녁' })).status).toBe(400);
+  });
+
+  it('같은 id로 다시 보낼 때는 처음 시각을 지킨다', async () => {
+    const { signIn } = await setup();
+    const me = await signIn();
+    const id = newRecordId();
+    const writtenAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    await me('/adventures/generate', { id, rawText: '산책', writtenAt });
+    await me('/adventures/generate', { id, rawText: '산책', writtenAt: new Date().toISOString() });
+    const entry = (await me('/entries')).body.entries.find((e: Json) => e.id === id);
+    expect(entry.createdAt).toBe(writtenAt);
+  });
+
+  it('규칙 (recordTimeOf) — 경계', () => {
+    const now = new Date('2026-12-09T03:00:00.000Z');
+    expect(recordTimeOf('2026-12-09T03:00:00.000Z', now)).toBe('2026-12-09T03:00:00.000Z');
+    expect(recordTimeOf('2026-12-09T03:00:00.001Z', now)).toBe(now.toISOString());
+    expect(recordTimeOf(new Date(now.getTime() - WRITTEN_AT_MAX_AGE_MS).toISOString(), now)).toBe('2026-12-02T03:00:00.000Z');
+    expect(recordTimeOf(new Date(now.getTime() - WRITTEN_AT_MAX_AGE_MS - 1).toISOString(), now)).toBe(now.toISOString());
+    expect(recordTimeOf('nope', now)).toBe(now.toISOString());
   });
 });

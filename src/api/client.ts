@@ -156,6 +156,8 @@ export const api = {
     moodTags: string[];
     activityTags?: string[];
     date: string;
+    /** 이 기기에서 쓴 때 (대기열이 다시 보낼 때) — 서버는 지난 7일 안이고 미래가 아니면 이 시각을 기록 시각으로 쓴다 */
+    writtenAt?: string;
   }) {
     // early: 경험치·모습에 필요한 것부터 바로 받고, 능력치·판타지 번역은 waitAdventure로 이어 받는다
     return request<GenerateResponse>('/adventures/generate', {
