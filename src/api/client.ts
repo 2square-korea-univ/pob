@@ -177,6 +177,8 @@ export const api = {
   },
 
   generateAdventure(input: {
+    /** 앱이 정한 새 기록 id (대기열이 다시 보낼 때) — 같은 id로 다시 보내면 서버가 새로 만들지 않고 그 결과를 준다 */
+    id?: string;
     rawText: string;
     moodTags: string[];
     activityTags?: string[];
