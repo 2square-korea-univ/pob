@@ -509,7 +509,8 @@ export function AppStateProvider({
         createdAt: new Date().toISOString(),
       };
       const theme = getThemeText(profile.themeId);
-      const generated = generateAdventureFromEntry(entry, profile, theme);
+      // 서버와 같게 연속 기록 경험치 보너스는 넣지 않는다 (서버 생성은 한 번도 채워지지 않은 profiles.streak_days를 읽는다)
+      const generated = generateAdventureFromEntry(entry, { streakDays: 0 }, theme);
       // 숙련도는 서버와 같은 사전·규칙으로 — 이 기기의 일지 기록 위에 쌓는다
       const skillGains = skillGainsFor({ rawText, tags: moodTagIds, date: entry.date }, adventures);
       const result = {
