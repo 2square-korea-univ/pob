@@ -3,6 +3,7 @@
  * 줄마다 "그날의 윤슬"은 그 기록까지의 기록으로 다시 계산한다 (docs/design/F-port-plan.md 3장).
  * 순수 함수 — 화면 밖에서도 돌려 볼 수 있게 RN에 기대지 않는다.
  */
+import { recordXpOf } from '../../../packages/shared/src';
 import { dayNumber, formatDayShort } from '@/components/sheet/recordText';
 import {
   classifyRecord,
@@ -131,7 +132,7 @@ export function buildJournal({
       const weeksAgo = Math.round((thisMonday - monday) / 7);
       const dates = [...new Set(weekRows.map((r) => r.record.date))].sort();
       const days = dates.length;
-      const xp = weekRows.reduce((sum, r) => sum + (r.adventure?.xpGained ?? 0), 0);
+      const xp = weekRows.reduce((sum, r) => sum + (r.adventure ? recordXpOf(r.adventure) : 0), 0);
       const mondayIso = isoFromDayNumber(monday);
       const thisWeek = weeksAgo === 0;
       return {

@@ -2,6 +2,7 @@
  * 캐릭터 화면 숫자 — 저장·공유된 모험(adventures)에서 "오늘 얻은 경험치"와 "이번 주 오른 능력치"를 센다.
  * 프로필 값(level, xp, stats)은 그대로 쓰고, 여기서는 더하기만 한다.
  */
+import { recordXpOf } from '../../../packages/shared/src';
 import { FATIGUE_RULES } from '@/services/heroMood';
 import type { AdventureResult, StatKey } from '@/types';
 import { parseIsoDateLocal } from '@/utils/date';
@@ -16,9 +17,9 @@ export function inThisWeek(isoDate: string, today: string): boolean {
   return n >= monday && n <= dayNumber(today);
 }
 
-/** 오늘 저장한 모험들의 경험치 합 */
+/** 오늘 저장한 모험들의 경험치 합 — 달성한 퀘스트 보수까지 (프로필 경험치가 오른 만큼, 일지 합과 같다) */
 export function todayXp(adventures: readonly AdventureResult[], today: string): number {
-  return adventures.filter((a) => a.date === today).reduce((sum, a) => sum + a.xpGained, 0);
+  return adventures.filter((a) => a.date === today).reduce((sum, a) => sum + recordXpOf(a), 0);
 }
 
 /** 이번 주 오른 능력치 (피로도는 뺀다 — 피로도는 따로 보여 준다) */

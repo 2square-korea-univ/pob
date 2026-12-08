@@ -300,6 +300,14 @@ export function questBonusOf(touches: readonly QuestTouch[] | undefined): QuestB
   );
 }
 
+/**
+ * 이 기록으로 얻은 경험치 — 기록 경험치에 이 기록이 달성한 퀘스트 보수를 더한다. 저장·공유할 때 프로필 경험치에 들어가는
+ * 값과 같다. 캐릭터 "오늘 기록으로 경험치"·일지 한 줄·이번 주 합이 이 값을 써서, 셋이 프로필이 오른 만큼과 맞는다.
+ */
+export function recordXpOf(adventure: { xpGained: number; quests?: readonly QuestTouch[] }): number {
+  return adventure.xpGained + questBonusOf(adventure.quests).xp;
+}
+
 // ── 그리기 ────────────────────────────────────────────────────
 
 /** 칸 → 그 테마의 이름·짧은 이름(저녁 칸 아래)·한 줄 (한 줄은 행동 설명 — 화면에서는 questHint로 펼쳤을 때만 보인다) */
