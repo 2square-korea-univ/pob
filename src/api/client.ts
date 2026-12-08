@@ -23,7 +23,7 @@ import type {
 } from '../../packages/shared/src';
 
 import { NetworkError, createSend, userMessage } from './http';
-import { ApiError, createSession, type SendInit } from './session';
+import { ApiError, createSession } from './session';
 import { sessionStore } from './tokenStore';
 
 export { ApiError, NetworkError, userMessage };

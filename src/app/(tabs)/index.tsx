@@ -6,9 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
 import { Page } from '@/components/common/Page';
-import { Hero, MoodTag, SCENE_WALKER_BOTTOM, SceneStatusBar, useHeroScene } from '@/components/hero';
+import { Hero, MoodTag, SCENE_PAPER_BAND, SCENE_WALKER_BOTTOM, SceneStatusBar, useHeroScene } from '@/components/hero';
 import { QuestPill } from '@/components/quest/QuestPill';
 import { QuestSheet } from '@/components/quest/QuestSheet';
+import { moodLift } from '@/components/today/moodFit';
 import { SayLine, SAY_LINE_HEIGHT } from '@/components/today/SayLine';
 import { StatsFold } from '@/components/today/StatsFold';
 import { TodayTop } from '@/components/today/TodayTop';
@@ -98,10 +99,28 @@ export default function TodayScreen() {
   const { scene, stageHeight: sceneStage } = useHeroScene({
     mood: mood.mood,
     waiting,
-    reachTop: stageY ?? nominalTop,
+    // 무대 y는 머리말~무대 묶음 안에서 잰다 — 스크롤 내용 맨 위 여백을 더해 화면 맨 위에서의 거리로
+    reachTop: stageY !== null ? paddingTop + stageY : nominalTop,
     nominalTop,
   });
   const stageHeight = sceneStage ?? STAGE_HEIGHT;
+  // 첫 화면이 좁으면(튜토리얼 카드가 무대를 밀어 내림) 모습 글을 무대 아래 종이 띠로 올려 입력 줄에 가리지 않게.
+  // 무대 아래 끝은 머리말~무대를 감싼 묶음의 높이로 잰다 — 웹의 onLayout은 크기가 바뀔 때만 와서,
+  // 카드가 뒤늦게 나타나 무대가 내려가도 무대의 y는 다시 오지 않는다
+  const [upperHeight, setUpperHeight] = useState<number | null>(null);
+  const [viewHeight, setViewHeight] = useState<number | null>(null);
+  const [moodHeight, setMoodHeight] = useState<number | null>(null);
+  const lift =
+    scene && upperHeight !== null && viewHeight !== null && moodHeight !== null
+      ? moodLift({
+          stageBottom: paddingTop + upperHeight,
+          moodHeight,
+          viewportHeight: viewHeight,
+          dockHeight: SAY_LINE_HEIGHT,
+          gap: fSpace.xs,
+          max: SCENE_PAPER_BAND,
+        })
+      : 0;
 
   const send = async (line: string): Promise<boolean> => {
     if (busy) return false;
@@ -129,60 +148,67 @@ export default function TodayScreen() {
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.root}>
         <ScrollView
+          onLayout={(e) => setViewHeight(e.nativeEvent.layout.height)}
           contentContainerStyle={[styles.content, { paddingTop, paddingBottom: SAY_LINE_HEIGHT + fSpace.md }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.overScene}>
-            <TodayTop
-              heading={formatDayLong(today)}
-              level={profile.level}
-              progress={progress}
-              onCalendar={() => router.navigate('/(tabs)/plan')}
-              onLevel={() => router.navigate('/(tabs)/character')}
-              onScene={!!scene}
-            />
+          <View onLayout={(e) => setUpperHeight(e.nativeEvent.layout.height)}>
+            <View style={styles.overScene}>
+              <TodayTop
+                heading={formatDayLong(today)}
+                level={profile.level}
+                progress={progress}
+                onCalendar={() => router.navigate('/(tabs)/plan')}
+                onLevel={() => router.navigate('/(tabs)/character')}
+                onScene={!!scene}
+              />
+            </View>
+
+            <FirstDayCard style={[styles.firstDay, styles.overScene]} />
+
+            {/* 서버 기록을 받기 전에는 윤슬 없는 무대 — 푹 쉬는 중이 잠깐 비쳤다 바뀌지 않게.
+                장면이 있으면 장면은 첫 그림부터 있고(마지막 장소), 윤슬만 기록을 받은 뒤 나타난다 */}
+            {waiting && !scene ? (
+              <View style={[styles.stage, { height: stageHeight }]} />
+            ) : (
+              // 모습 바뀜 연출은 기록 결과의 몫 — 결과를 닫고 돌아오면 깜박임 없이 글과 함께 새 모습이다
+              <View style={styles.stage} onLayout={(e) => setStageY(e.nativeEvent.layout.y)}>
+                <Hero
+                  mood={mood.mood}
+                  stageHeight={stageHeight}
+                  flickOnChange={false}
+                  say={unlock ? UNLOCK_SAY : say}
+                  scene={scene}
+                />
+                {showQuests ? (
+                  <View style={[styles.quest, scene && { bottom: SCENE_WALKER_BOTTOM }]}>
+                    <QuestPill quests={quests.quests} onPress={() => setQuestsOpen(true)} />
+                  </View>
+                ) : null}
+                {unlock ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="옷장 열기. 새 옷이 왔어요"
+                    onPress={openWardrobe}
+                    style={({ pressed }) => [
+                      styles.wardrobe,
+                      scene && { bottom: SCENE_WALKER_BOTTOM },
+                      pressed && styles.wardrobePressed,
+                    ]}
+                  >
+                    <WardrobeProp dropDelay={300} cell={3} />
+                  </Pressable>
+                ) : null}
+              </View>
+            )}
           </View>
 
-          <FirstDayCard style={[styles.firstDay, styles.overScene]} />
-
-          {/* 서버 기록을 받기 전에는 윤슬 없는 무대 — 푹 쉬는 중이 잠깐 비쳤다 바뀌지 않게.
-              장면이 있으면 장면은 첫 그림부터 있고(마지막 장소), 윤슬만 기록을 받은 뒤 나타난다 */}
-          {waiting && !scene ? (
-            <View style={[styles.stage, { height: stageHeight }]} />
-          ) : (
-            // 모습 바뀜 연출은 기록 결과의 몫 — 결과를 닫고 돌아오면 깜박임 없이 글과 함께 새 모습이다
-            <View style={styles.stage} onLayout={(e) => setStageY(e.nativeEvent.layout.y)}>
-              <Hero
-                mood={mood.mood}
-                stageHeight={stageHeight}
-                flickOnChange={false}
-                say={unlock ? UNLOCK_SAY : say}
-                scene={scene}
-              />
-              {showQuests ? (
-                <View style={[styles.quest, scene && { bottom: SCENE_WALKER_BOTTOM }]}>
-                  <QuestPill quests={quests.quests} onPress={() => setQuestsOpen(true)} />
-                </View>
-              ) : null}
-              {unlock ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="옷장 열기. 새 옷이 왔어요"
-                  onPress={openWardrobe}
-                  style={({ pressed }) => [
-                    styles.wardrobe,
-                    scene && { bottom: SCENE_WALKER_BOTTOM },
-                    pressed && styles.wardrobePressed,
-                  ]}
-                >
-                  <WardrobeProp dropDelay={300} cell={3} />
-                </Pressable>
-              ) : null}
-            </View>
-          )}
-
-          <View style={[styles.mood, waiting && styles.hidden]} accessibilityElementsHidden={waiting}>
+          <View
+            style={[styles.mood, lift > 0 && { marginTop: -lift }, waiting && styles.hidden]}
+            accessibilityElementsHidden={waiting}
+            onLayout={(e) => setMoodHeight(e.nativeEvent.layout.height)}
+          >
             <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
               {copy.line}
             </Text>
