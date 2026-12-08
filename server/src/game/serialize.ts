@@ -26,6 +26,7 @@ import {
 import type { DB } from '../db/index.js';
 import { loadFatigue } from './fatigue.js';
 import { loadSkills, skillGainsFromJson } from './skills.js';
+import { loadStreakDays } from './streak.js';
 import {
   adventures,
   feedPosts,
@@ -193,7 +194,7 @@ export async function loadUserProfile(db: DB, userId: string, today = todayIso()
     themeId: storedThemeId(profile.themeId),
     level: profile.level,
     className: classNameFor(theme, profile.level),
-    streakDays: profile.streakDays,
+    streakDays: loadStreakDays(db, userId, today),
     xp: profile.xp,
     nextLevelXp: profile.nextLevelXp,
     stardust: profile.stardust,
