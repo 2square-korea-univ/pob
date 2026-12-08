@@ -17,7 +17,9 @@ import { WEEKDAY, WEEKDAY_FULL, WeekDay, WeekModel, WeekTip } from './model';
 import { useAppTheme, useTheme } from '@/theme/ThemeContext';
 import { LineIcon } from '@/components/f/LineIcon';
 import { IconTile, SecHead, toneInk, toneWash, usePop } from './parts';
-import { QuestMark, type QuestMarks } from './TodayPlan';
+import { QuestHint } from '@/components/quest/QuestHint';
+import { getThemeText, questText } from '../../../packages/shared/src';
+import { QuestMark, questMarkOf, type QuestMarks } from './TodayPlan';
 
 // ── 이번 주 저녁 ────────────────────────────────────────────
 
@@ -33,6 +35,10 @@ interface WeekCardProps {
 export function WeekCard({ model, day, pop, onChoose, onTip, questMarks }: WeekCardProps) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
+  // 고른 저녁이 퀘스트로 넣은 계획이면 칸 아래에 퀘스트 이름과 행동 펼치기 (칸에는 활동 그림만 들어간다)
+  const picked = day !== null ? model.days[day] : null;
+  const pickedQuest =
+    picked?.state === 'ahead' && picked.plan?.status === 'planned' && picked.plan.questId ? (questMarks?.get(picked.plan.questId) ?? null) : null;
   return (
     <FCard>
       <SecHead title={WEEK_COPY.title} sub={WEEK_COPY.sub} />
@@ -44,10 +50,21 @@ export function WeekCard({ model, day, pop, onChoose, onTip, questMarks }: WeekC
             on={d.index === day}
             popKey={pop?.day === d.index ? pop.n : null}
             onPress={() => onChoose(d.index)}
-            quest={d.plan?.questId ? (questMarks?.get(d.plan.questId) ?? null) : null}
+            quest={questMarkOf(questMarks, d.plan?.questId)}
           />
         ))}
       </View>
+      {picked && pickedQuest && pickedQuest.status === 'active' ? (
+        <View style={styles.questRow}>
+          <View style={styles.questName}>
+            <QuestMark done={false} />
+            <Text style={[fType.labelBold, styles.flexText]} numberOfLines={1}>
+              {`${WEEKDAY_FULL[picked.index]} 저녁 · ${questText(pickedQuest.slot, getThemeText(pickedQuest.themeId)).name}`}
+            </Text>
+          </View>
+          <QuestHint key={pickedQuest.id} quest={pickedQuest} />
+        </View>
+      ) : null}
       {model.tip ? (
         <View style={styles.nudge}>
           <Text style={[fType.caption, styles.nudgeLabel]}>{WEEK_COPY.nudge}</Text>
@@ -232,6 +249,22 @@ const SLOT_RADIUS = 14;
 const ACT_RADIUS = 14;
 
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
+  questRow: {
+    gap: fSpace['3xs'],
+    marginTop: fSpace.xs,
+    paddingTop: fSpace.xs,
+    borderTopWidth: 1,
+    borderTopColor: fColors.rule,
+  },
+  questName: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace['2xs'],
+  },
+  flexText: {
+    flex: 1,
+    minWidth: 0,
+  },
   questBadge: {
     position: 'absolute',
     top: -4,

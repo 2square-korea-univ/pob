@@ -3,11 +3,14 @@
  * 오늘 남은 시간(계획 더하기의 시작·길이 고르기)이나 이번 주 저녁 칸(이번 주 카드의 요일 칸) 중에서.
  * 고르면 questId가 붙은 보통 계획으로 저장된다 — 이름·활동은 그 퀘스트의 계획 모양(questPlanOf).
  * 저녁 칸은 남은 요일 중 아직 비어 있고 퀘스트 기간 안인 것만 고를 수 있다.
+ * 계획 모양의 평범한 이름("동네 한 바퀴 걷기")은 현실 행동이라 여기서도 보이지 않는다 — 계획 탭도 퀘스트 이름으로 그리고,
+ * 행동은 카드와 같은 펼치기(QuestHint)로 본다.
  */
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { FButton } from '@/components/f';
+import { QuestHint } from '@/components/quest/QuestHint';
 import { clockLabel, makeBase, makeWeek, minuteNow, WEEKDAY_FULL } from '@/components/plan/model';
 import { ScopeSwitch } from '@/components/plan/parts';
 import { PlanTimeFields } from '@/components/plan/TodayPlan';
@@ -21,11 +24,6 @@ import { todayIso } from '@/utils/date';
 import { getThemeText, josa, PLAN_PART_TIMES, questPlanOf, questText, type Plan, type Quest } from '../../../packages/shared/src';
 
 const DAY_END = 24 * 60;
-
-/** 따옴표로 감싼 낱말 뒤에 붙일 조사만 ("‘푹 쉬기’로") */
-function particle(word: string, withBatchim: string, without: string): string {
-  return josa(word, withBatchim, without).slice(word.length);
-}
 
 export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBack: () => void; onSaved: (plan: Plan) => void }) {
   const styles = useFStyles(makeStyles);
@@ -88,9 +86,9 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
           언제 해 볼까요?
         </Text>
         <Text style={styles.sub}>
-          {name} · 계획에는 ‘{shape.title}’{particle(shape.title, '으로', '로')} 들어가요. 하고 나서 그대로 했다고 답하면 이{' '}
-          {theme.quests.word}도 끝나요.
+          {name} · 계획 칸에도 이 이름으로 보여요. 하고 나서 그대로 했다고 답하면 이 {theme.quests.word}도 끝나요.
         </Text>
+        <QuestHint quest={quest} />
       </View>
 
       <ScopeSwitch scope={scope} onChange={setScope} />
@@ -106,7 +104,7 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
                 popKey={null}
                 onPress={() => open(d.index) && setDay(d.index)}
                 disabled={!open(d.index)}
-                hint={`누르면 이 저녁에 ${josa(shape.title, '을', '를')} 넣어요`}
+                hint={`누르면 이 저녁에 ${josa(name, '을', '를')} 넣어요`}
               />
             ))}
           </View>

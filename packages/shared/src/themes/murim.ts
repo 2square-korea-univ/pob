@@ -157,6 +157,7 @@ export const MURIM_THEME: ThemeText = {
       'meal-together': { name: '겸상 한 끼', line: '누군가와 한 끼를 같이 먹어요' },
       'tidy-then-rest': { name: '쓸고 나서 쉼', line: '정리한 자리에서 느긋하게 쉬어요' },
     },
+    hint: { show: '요결 보기', hide: '요결 덮기' },
   },
   engine: {
     places: {

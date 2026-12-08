@@ -152,6 +152,7 @@ export const HUNTER_THEME: ThemeText = {
       'meal-together': { name: '파티 회복 식사', line: '누군가와 한 끼를 같이 먹어요' },
       'tidy-then-rest': { name: '정화 후 절전 모드', line: '정리한 자리에서 느긋하게 쉬어요' },
     },
+    hint: { show: '공략 보기', hide: '공략 닫기' },
   },
   engine: {
     places: {

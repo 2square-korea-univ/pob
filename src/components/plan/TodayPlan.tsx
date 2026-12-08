@@ -7,12 +7,13 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, Vi
 import { FButton, FCard, GainChip } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { QuestChips } from '@/components/quest/QuestChips';
+import { QuestHint } from '@/components/quest/QuestHint';
 import { ACTS, ASK_COPY, DURATIONS, PlanIconName, TODAY_ACT_ORDER } from '@/data/planActs';
 import type { HeroMood } from '@/services/heroMood';
 import type { AdventureResult } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
-import { josa, PLAN_TITLE_MAX, planActSkillLevel, type NewPlan, type Plan, type PlanActKey, type QuestTouch } from '../../../packages/shared/src';
+import { josa, PLAN_TITLE_MAX, planActSkillLevel, type NewPlan, type Plan, type PlanActKey, type Quest, type QuestTouch } from '../../../packages/shared/src';
 import { useAppState } from '@/state/AppState';
 
 import { ActualBlock, clockDigits, clockLabel, durationLabel, Lane, PlanSlot, TimeBlock, TodayModel } from './model';
@@ -29,6 +30,10 @@ function askSub(plan: Plan, today: string): string {
 
 interface AskProps {
   plan: Plan;
+  /** 화면에 쓰는 계획 이름 (퀘스트 계획이면 퀘스트 이름, model planName) */
+  name: string;
+  /** 이 계획을 넣은 퀘스트 (판에 있을 때만) — 무엇을 하기로 했는지 펼쳐 볼 수 있게 */
+  quest: Quest | null;
   today: string;
   altOpen: boolean;
   busy: boolean;
@@ -39,13 +44,13 @@ interface AskProps {
   onToggleAlt: () => void;
 }
 
-export function AskCard({ plan, today, altOpen, busy, more, onAnswer, onChanged, onToggleAlt }: AskProps) {
+export function AskCard({ plan, name, quest, today, altOpen, busy, more, onAnswer, onChanged, onToggleAlt }: AskProps) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
   const [text, setText] = useState('');
   const act = ACTS[plan.act];
   const line = text.trim();
-  const title = `${plan.title} 시간이 끝났어요`;
+  const title = `${name} 시간이 끝났어요`;
 
   return (
     <FCard>
@@ -56,6 +61,7 @@ export function AskCard({ plan, today, altOpen, busy, more, onAnswer, onChanged,
             {title}
           </Text>
           <Text style={styles.askSub}>{askSub(plan, today)}</Text>
+          {quest ? <QuestHint quest={quest} /> : null}
         </View>
       </View>
       <View style={styles.askBtns} accessibilityLabel={title}>
@@ -110,7 +116,7 @@ export type LastAnswer =
   | { kind: 'skipped'; plan: Plan }
   | { kind: 'queued'; plan: Plan; result: 'kept' | 'changed' };
 
-export function DoneCard({ answer, onUndo }: { answer: LastAnswer; onUndo?: () => void }) {
+export function DoneCard({ answer, name, onUndo }: { answer: LastAnswer; /** 화면에 쓰는 계획 이름 (model planName) */ name: string; onUndo?: () => void }) {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const gainLabel = useGainLabel();
@@ -118,9 +124,9 @@ export function DoneCard({ answer, onUndo }: { answer: LastAnswer; onUndo?: () =
     answer.kind === 'generated'
       ? `${josa(answer.line, '을', '를')} 기록으로 남겼어요`
       : answer.kind === 'linked'
-        ? `${josa(answer.plan.title, '은', '는')} 이미 남긴 기록에 함께 담았어요`
+        ? `${josa(name, '은', '는')} 이미 남긴 기록에 함께 담았어요`
         : answer.kind === 'skipped'
-          ? `${answer.plan.title} 시간은 쉰 시간으로 남겼어요`
+          ? `${name} 시간은 쉰 시간으로 남겼어요`
           : '연결되면 기록으로 남길게요';
   const top =
     answer.kind === 'generated'
@@ -214,8 +220,14 @@ function Field({
 /** 1시간 칸 높이 (planner.css --hour) — 30분이 25로 그려진다 */
 const HOUR = 56;
 
-/** 판에 있는 퀘스트 (계획의 questId → 진행 중·오늘 달성). 퀘스트가 지나가면 빠져 표시도 조용히 빠진다 */
-export type QuestMarks = ReadonlyMap<string, 'active' | 'done'>;
+/** 판에 있는 퀘스트 (계획의 questId → 퀘스트). 퀘스트가 지나가면 빠져 표시도 조용히 빠진다 */
+export type QuestMarks = ReadonlyMap<string, Quest>;
+
+/** 계획 칸의 퀘스트 표시: 진행 중이면 깃발, 오늘 달성이면 체크 */
+export function questMarkOf(marks: QuestMarks | undefined, questId: string | null | undefined): 'active' | 'done' | null {
+  const quest = questId ? marks?.get(questId) : undefined;
+  return quest ? (quest.status === 'completed' ? 'done' : 'active') : null;
+}
 
 interface TimelineProps {
   model: TodayModel;
@@ -240,6 +252,8 @@ export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding, que
     ...(b.cols > 1 && { left: `${(100 * b.col) / b.cols}%` as const, right: undefined, width: `${100 / b.cols - 1}%` as const }),
   });
   const chosen = model.slots.find((s) => s.id === pressed && s.plan.status === 'planned');
+  // 퀘스트로 넣은 칸을 고르면 그 아래에서 무엇을 하기로 했는지 펼쳐 볼 수 있다 (칸마다 새로 접힌 채)
+  const chosenQuest = chosen?.plan.questId ? (questMarks?.get(chosen.plan.questId) ?? null) : null;
   const showNow = model.nowMin >= model.dayStart && model.nowMin <= model.dayStart + model.hours * 60;
 
   return (
@@ -272,7 +286,7 @@ export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding, que
                   box={box(slot)}
                   on={pressed === slot.id}
                   onPress={() => onPress(slot)}
-                  quest={slot.plan.questId ? (questMarks?.get(slot.plan.questId) ?? null) : null}
+                  quest={questMarkOf(questMarks, slot.plan.questId)}
                   questWord={questWord}
                 />
               ))}
@@ -303,18 +317,21 @@ export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding, que
         </>
       )}
       {chosen ? (
-        <View style={styles.chosen}>
-          <Text style={[fType.label, styles.flex]} numberOfLines={1}>
-            {`${chosen.label} · ${clockDigits(chosen.start)}–${clockDigits(chosen.start + chosen.dur)}`}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${chosen.label} 계획 지우기`}
-            onPress={() => onRemove(chosen)}
-            style={styles.link}
-          >
-            <Text style={styles.linkText}>지우기</Text>
-          </Pressable>
+        <View style={styles.chosenWrap}>
+          <View style={styles.chosen}>
+            <Text style={[fType.label, styles.flex]} numberOfLines={1}>
+              {`${chosen.label} · ${clockDigits(chosen.start)}–${clockDigits(chosen.start + chosen.dur)}`}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${chosen.label} 계획 지우기`}
+              onPress={() => onRemove(chosen)}
+              style={styles.link}
+            >
+              <Text style={styles.linkText}>지우기</Text>
+            </Pressable>
+          </View>
+          {chosenQuest && chosenQuest.status === 'active' ? <QuestHint key={chosen.id} quest={chosenQuest} /> : null}
         </View>
       ) : null}
       {adding ? null : (
@@ -816,14 +833,16 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   addBtn: {
     marginTop: fSpace.sm,
   },
-  chosen: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: fSpace.sm,
+  chosenWrap: {
     marginTop: fSpace.xs,
     paddingTop: fSpace['2xs'],
     borderTopWidth: 1,
     borderTopColor: fColors.rule,
+  },
+  chosen: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.sm,
   },
   cols: {
     flexDirection: 'row',

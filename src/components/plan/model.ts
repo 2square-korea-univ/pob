@@ -201,6 +201,8 @@ export interface Base {
   todayIndex: number;
   /** 아직 서버에 못 보낸 계획 */
   unsent: ReadonlySet<string>;
+  /** 판에 있는 퀘스트의 이름 (questId → 받은 때의 테마 이름) — 퀘스트로 넣은 계획은 이 이름으로 그린다 */
+  questNames: ReadonlyMap<string, string>;
 }
 
 export function makeBase(input: {
@@ -210,6 +212,7 @@ export function makeBase(input: {
   nowMin: number;
   now: HeroMoodResult;
   unsent: ReadonlySet<string>;
+  questNames?: ReadonlyMap<string, string>;
 }): Base {
   const todayIndex = weekdayIndex(input.today);
   return {
@@ -223,7 +226,17 @@ export function makeBase(input: {
     weekStart: shiftIsoDate(input.today, -todayIndex),
     todayIndex,
     unsent: input.unsent,
+    questNames: input.questNames ?? new Map(),
   };
+}
+
+/**
+ * 화면에 쓰는 계획 이름 — 퀘스트로 넣은 계획은 그 퀘스트 이름("숲길 한 바퀴"), 아니면 계획 제목.
+ * 저장된 제목("동네 한 바퀴 걷기")은 현실 행동이라 그리지 않고(GAME_SYSTEM 19절 "행동 설명은 접어 둔다"), 그대로 했어의 기록 한 줄과
+ * 모습 계산에만 쓴다. 퀘스트가 판에서 빠지면(바뀜·숨김·기간 지남) 보통 계획처럼 제목으로 돌아간다.
+ */
+export function planName(base: Pick<Base, 'questNames'>, plan: Pick<Plan, 'title' | 'questId'>): string {
+  return (plan.questId ? base.questNames.get(plan.questId) : undefined) ?? plan.title;
 }
 
 /** 불러올 날짜: 어제(묻기)부터 이번 주 일요일·내일(옮기기)까지 */
@@ -373,7 +386,7 @@ function slotOf(base: Base, plan: Plan): Omit<PlanSlot, keyof Lane> {
   return {
     id: plan.id,
     plan,
-    label: plan.title,
+    label: planName(base, plan),
     icon: act.icon,
     tone: act.tone,
     start: plan.startMin,
@@ -398,10 +411,10 @@ function hourRange(points: number[]): { dayStart: number; hours: number } {
 }
 
 /** 지난 칸 한 줄 앞부분 */
-function pastLead(plan: Plan): string {
+function pastLead(base: Base, plan: Plan): string {
   if (plan.status === 'skipped') return '한숨 돌리고';
   if (plan.status === 'changed') return '다른 걸 하고';
-  return ACTS[plan.act].lead ?? `${plan.title} 하고`;
+  return ACTS[plan.act].lead ?? `${planName(base, plan)} 하고`;
 }
 
 export function makeToday(base: Base): TodayModel {
@@ -417,7 +430,7 @@ export function makeToday(base: Base): TodayModel {
   const fromPlans: Block[] = todays.flatMap((p): Block[] => {
     const at = { start: p.startMin, dur: p.endMin - p.startMin };
     if (p.status === 'skipped') return [{ id: `skip-${p.id}`, kind: 'skipped', ...SKIPPED_BLOCK, ...at }];
-    if (p.status === 'kept') return [{ id: `plan-${p.id}`, kind: 'plan', label: p.title, icon: ACTS[p.act].icon, tone: ACTS[p.act].tone, ...at }];
+    if (p.status === 'kept') return [{ id: `plan-${p.id}`, kind: 'plan', label: planName(base, p), icon: ACTS[p.act].icon, tone: ACTS[p.act].tone, ...at }];
     if (p.status === 'changed') {
       const r = p.entryId ? recordById.get(p.entryId) : undefined;
       const act = r ? recordAct(r) : null;
@@ -457,13 +470,13 @@ export function makeToday(base: Base): TodayModel {
     const slot = slots.find((s) => s.id === slotId);
     if (!slot) return now;
     const plan = slot.plan;
-    if (slot.ask) return { ...now, line: `${josa(plan.title, '은', '는')} 어떻게 됐어요?` };
+    if (slot.ask) return { ...now, line: `${josa(slot.label, '은', '는')} 어떻게 됐어요?` };
 
     // 답한 칸 → 그 칸이 끝난 시각까지 남긴 실제 기록으로 본 모습
     if (plan.status !== 'planned') {
       if (plan.endMin >= nowMin) return now;
       const result = mood(realUpTo(base, plan.endMin), today);
-      return { mood: result.mood, when: `${clockLabel(plan.endMin)} 모습`, line: `${pastLead(plan)} ${PAST[result.mood]}`, result };
+      return { mood: result.mood, when: `${clockLabel(plan.endMin)} 모습`, line: `${pastLead(base, plan)} ${PAST[result.mood]}`, result };
     }
 
     // 앞으로 할 칸 → 지금까지의 실제 기록 + 그 칸까지 계획대로 했을 때 (잠은 내일 아침)
@@ -473,7 +486,7 @@ export function makeToday(base: Base): TodayModel {
     return {
       mood: result.mood,
       when: sleep ? '내일 아침 예상' : `${clockLabel(plan.endMin)} 예상`,
-      line: sleep ? `${clockLabel(plan.startMin)}에 자면 ${WAKE[result.mood]}` : `${plan.title}까지 하면 ${AHEAD[result.mood]}`,
+      line: sleep ? `${clockLabel(plan.startMin)}에 자면 ${WAKE[result.mood]}` : `${slot.label}까지 하면 ${AHEAD[result.mood]}`,
       result,
     };
   };
@@ -497,7 +510,7 @@ export function makeToday(base: Base): TodayModel {
         return {
           plan: skipped,
           target,
-          label: `${josa(skipped.title, '을', '를')} 내일 ${euro(when)} 옮기기`,
+          label: `${josa(planName(base, skipped), '을', '를')} 내일 ${euro(when)} 옮기기`,
           doneLabel: `내일 ${when}에 넣어 뒀어요`,
           done: base.plans.some((p) => p.date === base.tomorrow && p.title === skipped.title && p.startMin === skipped.startMin),
         };
@@ -522,16 +535,16 @@ export function makeToday(base: Base): TodayModel {
 /** 오늘 돌아보기 — 윤슬의 한마디 (부족함·비교 없이) */
 function todayRetro(base: Base, todays: Plan[], records: HeroRecord[], asks: Plan[]): string {
   const ask = asks.find((p) => p.date === base.today) ?? asks[0];
-  if (ask) return `${josa(ask.title, '은', '는')} 어떻게 됐어? 위에서 알려 줘.`;
+  if (ask) return `${josa(planName(base, ask), '은', '는')} 어떻게 됐어? 위에서 알려 줘.`;
   if (todays.length === 0 && records.length === 0) return '오늘은 아직 조용한 하루야. 계획 한 칸이나 한 줄이면 충분해.';
   const kept = todays.filter((p) => p.status === 'kept');
   const changed = todays.filter((p) => p.status === 'changed');
   const skipped = todays.filter((p) => p.status === 'skipped');
   const lines: string[] = [];
-  if (kept.length) lines.push(`${kept[kept.length - 1].title}까지 계획대로 했네!`);
+  if (kept.length) lines.push(`${planName(base, kept[kept.length - 1])}까지 계획대로 했네!`);
   else if (changed.length) lines.push('계획을 바꿔서 한 것도 오늘 이야기야.');
   else if (records.length) lines.push(`오늘 이야기를 남겼네. ${TODAY_SAY[base.now.mood]}!`);
-  if (skipped.length) lines.push(`${josa(skipped[skipped.length - 1].title, '은', '는')} 내일 같이 하자. 쉰 것도 하루야.`);
+  if (skipped.length) lines.push(`${josa(planName(base, skipped[skipped.length - 1]), '은', '는')} 내일 같이 하자. 쉰 것도 하루야.`);
   else if (todays.some((p) => p.status === 'planned')) lines.push('남은 계획은 천천히 해도 돼.');
   return lines.slice(0, 2).join(' ');
 }

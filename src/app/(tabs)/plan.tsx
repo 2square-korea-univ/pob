@@ -4,7 +4,7 @@ import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Page } from '@/components/common/Page';
-import { clockDigits, makeBase, makeToday, makeWeek, minuteNow, monthDay, planRange, TURN_SAY, WEEKDAY_FULL, WeekTip, type PlanSlot } from '@/components/plan/model';
+import { clockDigits, makeBase, makeToday, makeWeek, minuteNow, monthDay, planName, planRange, TURN_SAY, WEEKDAY_FULL, WeekTip, type PlanSlot } from '@/components/plan/model';
 import { SAY_MS, ScopeSwitch } from '@/components/plan/parts';
 import { PlanHero } from '@/components/plan/PlanHero';
 import { AddPlanCard, AskCard, DoneCard, LastAnswer, PlanStateCard, QuestMarks, RetroCard, Timeline } from '@/components/plan/TodayPlan';
@@ -20,7 +20,7 @@ import { fSpace } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
-import { PLAN_PART_TIMES, planRecordLine, type NewPlan, type PlanActKey } from '../../../packages/shared/src';
+import { getThemeText, PLAN_PART_TIMES, planRecordLine, questText, type NewPlan, type PlanActKey } from '../../../packages/shared/src';
 
 /** 개발용 ?now=21:40 → 그날 분 */
 function parseDevNow(value?: string): number | null {
@@ -79,9 +79,11 @@ export default function PlanScreen() {
       void refreshQuests();
     }, [load, range.from, range.to, refreshQuests]),
   );
-  // 계획에 걸린 퀘스트 표시 — 판에 있는 것만. 바뀌거나 숨기거나 기간이 지난 퀘스트는 판에서 빠져 표시도 조용히 빠진다
-  const questMarks = useMemo<QuestMarks>(
-    () => new Map(quests.quests.map((q) => [q.id, q.status === 'completed' ? 'done' : 'active'] as const)),
+  // 계획에 걸린 퀘스트 — 판에 있는 것만. 바뀌거나 숨기거나 기간이 지난 퀘스트는 판에서 빠져 표시도 조용히 빠진다.
+  // 퀘스트로 넣은 계획은 퀘스트 이름으로 그리고(현실 행동 제목은 접어 둔다, GAME_SYSTEM 19절), 칸을 누르면 행동을 펼쳐 볼 수 있다
+  const questMarks = useMemo<QuestMarks>(() => new Map(quests.quests.map((q) => [q.id, q] as const)), [quests.quests]);
+  const questNames = useMemo(
+    () => new Map(quests.quests.map((q) => [q.id, questText(q.slot, getThemeText(q.themeId)).name] as const)),
     [quests.quests],
   );
 
@@ -91,8 +93,8 @@ export default function PlanScreen() {
     [heroMood, heroRecords, today],
   );
   const base = useMemo(
-    () => makeBase({ plans: plans.plans, records: heroRecords, today, nowMin, now: nowMood, unsent: plans.unsent }),
-    [plans.plans, plans.unsent, heroRecords, today, nowMin, nowMood],
+    () => makeBase({ plans: plans.plans, records: heroRecords, today, nowMin, now: nowMood, unsent: plans.unsent, questNames }),
+    [plans.plans, plans.unsent, heroRecords, today, nowMin, nowMood, questNames],
   );
   const day = useMemo(() => makeToday(base), [base]);
   const week = useMemo(() => makeWeek(base), [base]);
@@ -148,7 +150,13 @@ export default function PlanScreen() {
     setPressed(null);
     switch (outcome.kind) {
       case 'generated':
-        setLast({ kind: 'generated', plan, line: result === 'kept' ? planRecordLine(plan) : (text ?? ''), adventure: outcome.adventure });
+        // 퀘스트 계획을 그대로 했으면 퀘스트 이름으로 (기록 원문은 결과 화면·일지에서 본다)
+        setLast({
+          kind: 'generated',
+          plan,
+          line: result === 'kept' ? (questNames.get(plan.questId ?? '') ?? planRecordLine(plan)) : (text ?? ''),
+          adventure: outcome.adventure,
+        });
         speak(result === 'kept' ? ASK_COPY.keptSay : ASK_COPY.changedSay);
         router.push(`/adventure/${outcome.adventure.id}`);
         return;
@@ -294,11 +302,13 @@ export default function PlanScreen() {
             <>
               {last || ask ? (
               <View onLayout={(e) => (askY.current = e.nativeEvent.layout.y)} style={styles.asks}>
-                {last ? <DoneCard answer={last} onUndo={last.kind === 'skipped' ? undoSkip : undefined} /> : null}
+                {last ? <DoneCard answer={last} name={planName(base, last.plan)} onUndo={last.kind === 'skipped' ? undoSkip : undefined} /> : null}
                 {ask ? (
                   <AskCard
                     key={ask.id}
                     plan={ask}
+                    name={planName(base, ask)}
+                    quest={ask.questId ? (questMarks.get(ask.questId) ?? null) : null}
                     today={today}
                     altOpen={altOpen}
                     busy={busy}

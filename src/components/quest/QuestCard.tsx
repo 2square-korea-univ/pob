@@ -1,6 +1,8 @@
 /**
  * 퀘스트 한 장 (docs/GAME_SYSTEM.md 19절) — 퀘스트 시트와 캐릭터 "지금 퀘스트" 카드가 같이 쓴다.
- * 이름·한 줄은 받은 때의 테마, 결 이름·까닭 한 줄은 모든 테마가 같은 말. 기간이나 남은 날은 띄우지 않는다(조르지 않게).
+ * 이름은 받은 때의 테마, 결 이름·까닭 한 줄은 모든 테마가 같은 말. 기간이나 남은 날은 띄우지 않는다(조르지 않게).
+ * 현실 행동 한 줄("따뜻한 밥 한 끼를 챙겨 먹어요")은 기본으로 접어 둔다 — 카드는 "어떻게 하면 될까?"(QuestHint)로 펼치고,
+ * 좁은 한 줄 모양은 눌러서 퀘스트 시트로 가서 본다. 달성한 카드는 펼칠 것이 없다.
  * 달성 표시는 강조색(오늘 얻은 것) — 진행 중은 잉크만. 경고색은 쓰지 않는다.
  * 계획으로 옮길 수 있는 퀘스트(questPlanOf)는 "계획에 넣기", 이미 넣었으면 "계획에 있어요 · 목 19시".
  */
@@ -8,6 +10,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { LineIcon } from '@/components/f/LineIcon';
+import { QuestHint } from '@/components/quest/QuestHint';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppState } from '@/state/AppState';
@@ -39,7 +42,7 @@ export function QuestCard({
   plannedWhen = null,
 }: {
   quest: Quest;
-  /** 캐릭터 카드 안 한 줄 모양 (까닭·바꾸기 단추 없이) */
+  /** 캐릭터 카드 안 한 줄 모양 (이름과 까닭만, 바꾸기 단추·행동 설명 없이 — 누르면 시트) */
   compact?: boolean;
   /** 오늘 다른 걸로를 아직 안 썼다 */
   swapAvailable?: boolean;
@@ -58,22 +61,24 @@ export function QuestCard({
   const { fColors, fType } = useF();
   const app = useAppTheme();
   const theme = getThemeText(quest.themeId);
-  const { name, line } = questText(quest.slot, theme);
+  const { name } = questText(quest.slot, theme);
   const done = quest.status === 'completed';
   const currency = theme.words.currency.stardust;
   const otherTheme = quest.themeId !== app.id ? `${theme.name} 테마로 받은 ${theme.quests.word}` : null;
   // 숙련도에서 이어진 넓히기면 그 취미의 지금 레벨로 까닭을 말한다 ("러닝 Lv 3에서 이어지는 길이에요")
   const { skills } = useAppState();
   const basisLevel = quest.basisSkill ? skills.find((s) => s.hobbyId === quest.basisSkill)?.level : undefined;
+  const reason = questReason(quest, basisLevel);
 
   const status = done ? `${theme.quests.done}` : quest.target > 1 ? `${quest.progress}/${quest.target}` : null;
   /** 계획 자리: 넣을 수 있다 / 이미 넣었다 / 없음 (달성했거나 첫걸음처럼 아무 기록으로 끝나는 것) */
   const plan = done || !onPlan || !questPlanOf(quest.slot) ? null : plannedWhen ? 'planned' : 'open';
   const plannedLine = plan === 'planned' ? `계획에 있어요 · ${plannedWhen}` : null;
+  // 화면 읽기도 접힌 모습 그대로 — 행동 설명은 펼친 뒤에 그 자리에서 읽는다
   const label = [
     QUEST_KIND_NAME[quest.kind],
     name,
-    line,
+    reason,
     done ? theme.quests.done : quest.target > 1 ? `${quest.target}번 중 ${quest.progress}번` : null,
     bonusLine(quest, currency),
     plannedLine,
@@ -116,7 +121,7 @@ export function QuestCard({
             {name}
           </Text>
           <Text style={fType.caption} numberOfLines={1}>
-            {plannedLine ?? line}
+            {plannedLine ?? reason}
           </Text>
         </View>
         {status ? <Text style={[styles.rowStatus, done && styles.rowStatusDone]}>{status}</Text> : null}
@@ -163,8 +168,7 @@ export function QuestCard({
           ) : null}
         </View>
         <Text style={fType.section}>{name}</Text>
-        <Text style={styles.line}>{line}</Text>
-        <Text style={fType.caption}>{questReason(quest, basisLevel)}</Text>
+        <Text style={styles.reason}>{reason}</Text>
         <Text style={styles.bonus}>{bonusLine(quest, currency)}</Text>
         {plannedLine ? (
           <View style={styles.planned}>
@@ -174,6 +178,7 @@ export function QuestCard({
         ) : null}
         {otherTheme ? <Text style={fType.micro}>{otherTheme}</Text> : null}
       </View>
+      {done ? null : <QuestHint quest={quest} />}
       {!done && (onSwap || onHide || planButton) ? (
         <View style={styles.actions}>
           {planButton}
@@ -261,7 +266,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     ...fType.figure,
     fontSize: 14,
   },
-  line: {
+  reason: {
     ...fType.bodySm,
     color: fColors.ink2,
   },

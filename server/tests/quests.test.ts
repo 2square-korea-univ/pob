@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  HOBBIES,
   QUEST_BONUS,
   QUEST_KIND_NAME,
+  QUEST_KINDS,
+  QUEST_PLAN,
+  QUEST_SIGNALS,
   QUEST_SLOT_DEFS,
   QUEST_SLOTS,
+  questHint,
   questReason,
   questSignalsOf,
   shiftIsoDate,
@@ -168,6 +173,43 @@ describe('테마 글 (퀘스트)', () => {
         expect(bannedWordsIn(text), text).toEqual([]);
         expect(text, text).not.toMatch(/실패|놓쳤|못 했|꼭 |반드시|벌칙|마감 기한/);
       }
+    }
+  });
+
+  it.each(packs)('%s: 행동 설명 펼치기 단추는 10자 이하, 접기·펼치기가 다르고, 시키는 말이 아니다', (_id, theme) => {
+    const { show, hide } = theme.quests.hint;
+    expect(show.length, show).toBeLessThanOrEqual(10);
+    expect(hide.length, hide).toBeLessThanOrEqual(10);
+    expect(show).not.toBe(hide);
+    for (const text of [show, hide]) {
+      expect(bannedWordsIn(text), text).toEqual([]);
+      expect(text, text).not.toMatch(/하라|해라|하세요|해야|꼭 |반드시/);
+    }
+  });
+
+  it.each(packs)('%s: 행동 설명은 기본으로 접혀 있고, 누르면 그 칸의 한 줄이 펼쳐지고, 다시 누르면 접힌다', (_id, theme) => {
+    for (const slot of QUEST_SLOTS) {
+      const folded = questHint(slot, theme, false);
+      expect(folded).toEqual({ expanded: false, label: theme.quests.hint.show, line: null });
+      const open = questHint(slot, theme, !folded.expanded);
+      expect(open).toEqual({ expanded: true, label: theme.quests.hint.hide, line: theme.quests.slots[slot].line });
+      expect(questHint(slot, theme, !open.expanded)).toEqual(folded);
+    }
+  });
+
+  it('접힌 카드에도 보이는 까닭 한 줄에는 행동 설명·계획 이름이 들어가지 않는다', () => {
+    const actions = [
+      ...packs.flatMap(([, theme]) => QUEST_SLOTS.map((slot) => theme.quests.slots[slot].line)),
+      ...Object.values(QUEST_PLAN).map((plan) => plan!.title),
+    ];
+    const reasons = QUEST_KINDS.flatMap((kind) =>
+      [null, ...QUEST_SIGNALS].flatMap((basis) =>
+        [null, ...HOBBIES.map((h) => h.id)].flatMap((basisSkill) => [questReason({ kind, basis, basisSkill }), questReason({ kind, basis, basisSkill }, 3)]),
+      ),
+    );
+    for (const reason of new Set(reasons)) {
+      for (const action of actions) expect(reason, `${reason} ⊃ ${action}`).not.toContain(action);
+      expect(reason, reason).not.toMatch(/먹어요|걸어요|움직여요|쉬어 가요|만나요|정리해요|남겨 주세요|해 봐요/);
     }
   });
 
