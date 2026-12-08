@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Platform, StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import type { HeroMood } from '../../../packages/shared/src';
@@ -64,7 +64,9 @@ export function PixelBubble({ children, tail: withTail, popKey, style }: BubbleP
       <View style={styles.frameV} />
       <View style={styles.frameH} />
       <View style={styles.face}>
-        <Text style={styles.bubbleText}>{children}</Text>
+        <Text style={styles.bubbleText} lineBreakStrategyIOS="hangul-word">
+          {children}
+        </Text>
       </View>
       {withTail ? <PixelSprite sprite={tail} color={fColors.ink} cellW={2} style={styles.tail} /> : null}
     </View>
@@ -145,6 +147,8 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   bubbleText: {
     ...fType.pixel,
+    // 좁은 말풍선에서 한글을 낱말 가운데서 끊지 않는다 ("볼 / 까?") — iOS는 Text의 hangul-word
+    ...(Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextStyle) : null),
   },
   tail: {
     position: 'absolute',
