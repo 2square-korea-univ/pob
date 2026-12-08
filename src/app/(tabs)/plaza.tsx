@@ -25,13 +25,7 @@ import { PlazaHeader } from '@/components/plaza/PlazaHeader';
 import { HobbySheet, RegionSheet } from '@/components/plaza/PlazaSheets';
 import { PlazaEmpty, PlazaError, PlazaLoading } from '@/components/plaza/PlazaStates';
 import { StoryCard } from '@/components/plaza/StoryCard';
-import {
-  PLAZA_VIEWS,
-  PLAZA_VIEW_LINE,
-  type PlazaView,
-  plazaBasisLine,
-  plazaOpeningLine,
-} from '@/components/plaza/plazaText';
+import { PLAZA_VIEWS, type PlazaView, plazaBasisLine, plazaViewLine } from '@/components/plaza/plazaText';
 import {
   type PlazaFilter,
   type PlazaRow,
@@ -132,12 +126,7 @@ export default function PlazaScreen() {
 
   // ── 윤슬의 말 ──
   const mood = heroMood.mood;
-  const baseLine =
-    view !== 'full'
-      ? PLAZA_VIEW_LINE[view]
-      : tutorial.hint('plaza')
-        ? TUTORIAL_SAY.plaza
-        : plazaOpeningLine(heroMood);
+  const baseLine = view === 'full' && tutorial.hint('plaza') ? TUTORIAL_SAY.plaza : plazaViewLine(view, heroMood);
   const [said, setSaid] = useState<string | null>(null);
   const [hopKey, setHopKey] = useState(0);
   const [seenView, setSeenView] = useState(view);

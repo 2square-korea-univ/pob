@@ -1,6 +1,6 @@
 /**
  * 광장 목록 상태 셋 (connect.css .state): 불러오는 중(카드 모양 유령 줄), 소식이 없을 때, 불러오지 못했을 때.
- * 윤슬은 상태마다 한마디씩 한다(제목 줄 말풍선, plazaText.ts PLAZA_VIEW_LINE).
+ * 윤슬은 상태마다 한마디씩 한다(제목 줄 말풍선, plazaText.ts plazaViewLine — 소식이 없을 때는 모습마다 다르다).
  */
 import React, { useEffect } from 'react';
 import { DimensionValue, StyleSheet, Text, View } from 'react-native';
