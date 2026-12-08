@@ -169,8 +169,9 @@ export function questMatches(slot: QuestSlot, signals: readonly QuestSignal[]): 
 // ── 계획에 넣기 (GAME_SYSTEM 19절) ─────────────────────────────
 
 /**
- * 퀘스트를 계획에 넣을 때의 계획 칸 — 계획 활동, 계획 탭에 보일 보통 말 이름(테마와 상관없이), 오늘 칸에 넣을 때 기본 길이.
- * "그대로 했어"면 이 이름이 기록 한 줄이 된다 — 그래서 판타지 이름이 아니라 한 일을 그대로 쓴다.
+ * 퀘스트를 계획에 넣을 때의 계획 칸 — 계획 활동, 저장할 보통 말 제목(테마와 상관없이), 오늘 칸에 넣을 때 기본 길이.
+ * "그대로 했어"면 이 제목이 기록 한 줄이 된다 — 그래서 판타지 이름이 아니라 한 일을 그대로 쓴다.
+ * 제목은 현실 행동이라 화면에는 그리지 않는다 — 퀘스트가 판에 있는 동안 계획 탭은 퀘스트 이름으로 그린다(앱 planName).
  * 첫걸음은 어떤 기록이든 끝나서 계획이 필요 없다 — 계획에 넣지 않는다.
  */
 export interface QuestPlan {
@@ -309,9 +310,31 @@ export function questBonusOf(touches: readonly QuestTouch[] | undefined): QuestB
 
 // ── 그리기 ────────────────────────────────────────────────────
 
-/** 칸 → 그 테마의 이름과 한 줄 */
+/** 칸 → 그 테마의 이름과 한 줄 (한 줄은 행동 설명 — 화면에서는 questHint로 펼쳤을 때만 보인다) */
 export function questText(slot: QuestSlot, theme: ThemeText): { name: string; line: string } {
   return theme.quests.slots[slot];
+}
+
+/** 행동 설명 펼치기의 지금 모양 */
+export interface QuestHintView {
+  expanded: boolean;
+  /** 단추 글 — 접혀 있으면 테마의 hint.show("어떻게 하면 될까?"), 펼쳤으면 hint.hide */
+  label: string;
+  /** 펼쳤을 때만 그 칸의 행동 설명 한 줄. 접혀 있으면 null */
+  line: string | null;
+}
+
+/**
+ * 행동 설명은 접어 둔다 (docs/GAME_SYSTEM.md 19절, 2026-12-08 오너 결정) — "밥을 먹어라·산책해라"를 먼저 내밀지 않는다.
+ * 퀘스트가 보이는 곳은 기본으로 이름·결·까닭·보상만 보여 주고, 뭘 하면 될지 모를 때 작은 단추로 그 자리에서 펼쳐 본다.
+ * 펼친 상태는 기억하지 않는다(다시 열면 접혀 있다). 단추 글과 한 줄은 받은 때의 테마로.
+ */
+export function questHint(slot: QuestSlot, theme: ThemeText, expanded: boolean): QuestHintView {
+  return {
+    expanded,
+    label: expanded ? theme.quests.hint.hide : theme.quests.hint.show,
+    line: expanded ? theme.quests.slots[slot].line : null,
+  };
 }
 
 /** 까닭 한 줄에 쓰는 신호 말 ("요즘 움직인 기록이 이어지고 있어요") */
@@ -329,11 +352,12 @@ const BASIS_PHRASE: Readonly<Record<QuestSignal, string>> = {
 /**
  * 왜 이 퀘스트인지 한 줄 — 모든 테마가 같다. 소유자 화면에서만 쓴다.
  * 돌보기는 몰린 까닭(업무 등)을 짚지 않고 돌아오는 길로만 말한다 (모습 이유와 같은 원칙).
+ * 접힌 카드에도 보이는 줄이라 무엇을 하라고 시키지 않는다 — 해 온 일과 이 길의 뜻만 말한다(행동은 questHint).
  */
 export function questReason(quest: Pick<Quest, 'kind' | 'basis'> & Partial<Pick<Quest, 'basisSkill'>>, skillLevel?: number): string {
   switch (quest.kind) {
     case 'continue':
-      return quest.basis ? `요즘 ${BASIS_PHRASE[quest.basis]} 기록이 이어지고 있어요` : '한 번 더면 충분해요';
+      return quest.basis ? `요즘 ${BASIS_PHRASE[quest.basis]} 기록이 이어지고 있어요` : '요즘 해 온 일이 이어지고 있어요';
     case 'widen':
       // 숙련도에서 고른 넓히기는 그 취미와 지금 레벨로 (레벨을 모르면 이름만)
       if (quest.basisSkill) {

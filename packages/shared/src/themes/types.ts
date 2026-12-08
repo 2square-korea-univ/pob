@@ -83,8 +83,13 @@ export interface ThemeText {
     board: string;
     /** 달성 칩 ('의뢰 완수') */
     done: string;
-    /** 칸마다 이름(12자 이하)·한 줄(32자 이하) */
+    /**
+     * 칸마다 이름(12자 이하)·한 줄(32자 이하). 한 줄은 현실 행동 설명이라 기본으로 접어 두고 hint 단추로 펼친다
+     * (docs/GAME_SYSTEM.md 19절 "행동 설명은 접어 둔다")
+     */
     slots: Record<QuestSlot, { name: string; line: string }>;
+    /** 행동 설명 펼치기 단추 — 접혀 있을 때(show)·펼쳤을 때(hide). 10자 이하, 시키는 말이 아니라 묻거나 권하는 말 */
+    hint: { show: string; hide: string };
   };
   /** 오프라인·mock 서사 문장표. 어느 활동이 잡히는지, 무엇을 주는지는 엔진에 고정이다 */
   engine: {

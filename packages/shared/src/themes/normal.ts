@@ -136,6 +136,7 @@ export const NORMAL_THEME: ThemeText = {
       'meal-together': { name: '함께 둘러앉은 식탁', line: '누군가와 한 끼를 같이 먹어요' },
       'tidy-then-rest': { name: '정돈한 방의 휴식', line: '정리한 자리에서 느긋하게 쉬어요' },
     },
+    hint: { show: '어떻게 하면 될까?', hide: '접어 두기' },
   },
   engine: {
     places: {
