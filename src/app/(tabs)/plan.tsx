@@ -115,18 +115,26 @@ export default function PlanScreen() {
     [],
   );
 
-  // ── 스크롤: 묻기 칸을 누르면 묻기 카드가 고정된 윤슬 아래로 보이게 ──
+  // ── 스크롤: 묻기 칸을 누르면 묻기 카드가, 계획 더하기를 누르면 그 카드가 고정된 윤슬 아래로 보이게 ──
   const scroll = useRef<ScrollView>(null);
   const offset = useRef(0);
   const heroH = useRef(0);
   const mainY = useRef(0);
   const askY = useRef(0);
+  const revealAdd = useRef(false);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     offset.current = e.nativeEvent.contentOffset.y;
   };
-  const showAsk = () => {
-    const target = Math.max(0, mainY.current + askY.current - heroH.current - fSpace.xs);
+  /** main 안 y의 카드가 윤슬에 가려져 있으면 윤슬 바로 아래로 올린다 */
+  const reveal = (y: number) => {
+    const target = Math.max(0, mainY.current + y - heroH.current - fSpace.xs);
     if (offset.current > target) scroll.current?.scrollTo({ y: target, animated: true });
+  };
+  const showAsk = () => reveal(askY.current);
+  // 계획 더하기 단추는 시간표 아래에 있고 카드는 시간표 위에 열린다 — 단추가 사라지기만 하고 카드는 윤슬 뒤에 숨지 않게
+  const openAdd = () => {
+    revealAdd.current = true;
+    setAdding(true);
   };
 
   // ── 오늘 ──
@@ -246,6 +254,8 @@ export default function PlanScreen() {
         onScroll={onScroll}
         scrollEventThrottle={32}
         keyboardShouldPersistTaps="handled"
+        // iOS: 이름·"바꿔서 했어" 입력칸이 키보드에 가리지 않게 (Android는 창이 줄어든다)
+        automaticallyAdjustKeyboardInsets
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
@@ -320,12 +330,22 @@ export default function PlanScreen() {
                 ) : null}
               </View>
               ) : null}
-              {adding ? <AddPlanCard today={today} nowMin={nowMin} onSave={addPlan} onClose={() => setAdding(false)} /> : null}
+              {adding ? (
+                <View
+                  onLayout={(e) => {
+                    if (!revealAdd.current) return;
+                    revealAdd.current = false;
+                    reveal(e.nativeEvent.layout.y);
+                  }}
+                >
+                  <AddPlanCard today={today} nowMin={nowMin} onSave={addPlan} onClose={() => setAdding(false)} />
+                </View>
+              ) : null}
               <Timeline
                 model={day}
                 pressed={pressed}
                 onPress={pressSlot}
-                onAdd={() => setAdding(true)}
+                onAdd={openAdd}
                 onRemove={removePlan}
                 adding={adding}
                 questMarks={questMarks}
