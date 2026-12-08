@@ -1,7 +1,18 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
@@ -11,6 +22,7 @@ import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { SceneStatusBar } from '@/components/hero';
 import { MonthCalendar, TimeChips } from '@/components/plaza/DatePicker';
+import { revealScroll } from '@/components/plaza/keyboardReveal';
 import { Choice, ChoiceWrap, RegionSheet } from '@/components/plaza/PlazaSheets';
 import { type LocalPhoto, pickPhotos } from '@/components/plaza/pickPhotos';
 import { type WriteForm, checkForm, emptyForm, formOf } from '@/components/plaza/writeForm';
@@ -55,6 +67,28 @@ export default function PlazaWriteScreen() {
   const [error, setError] = useState<string | null>(null);
   const uploaded = useRef(new Map<string, string>());
   const today = todayIso();
+
+  // iOS: 키보드가 뜬 뒤 포커스한 칸이 아래 "광장에 올리기" 줄이나 키보드 뒤에 숨어 있으면 그만큼 올린다 (keyboardReveal)
+  const scroll = useRef<ScrollView>(null);
+  const scrollY = useRef(0);
+  const action = useRef<View>(null);
+  const revealFocused = useCallback((keyboardTop: number) => {
+    const field = TextInput.State.currentlyFocusedInput();
+    if (!field) return;
+    field.measureInWindow((_x, y, _w, h) => {
+      const place = (coverTop: number) => {
+        const next = revealScroll(scrollY.current, y + h, coverTop);
+        if (next !== null) scroll.current?.scrollTo({ y: next, animated: true });
+      };
+      if (action.current) action.current.measureInWindow((_ax, top) => place(Math.min(top, keyboardTop)));
+      else place(keyboardTop);
+    });
+  }, []);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const sub = Keyboard.addListener('keyboardDidShow', (e) => revealFocused(e.endCoordinates.screenY));
+    return () => sub.remove();
+  }, [revealFocused]);
 
   useEffect(() => {
     let alive = true;
@@ -132,9 +166,12 @@ export default function PlazaWriteScreen() {
     <Page>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
+          ref={scroll}
           style={styles.fill}
           contentContainerStyle={[styles.content, { paddingTop, paddingBottom: fSpace.lg }]}
           keyboardShouldPersistTaps="handled"
+          onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}
+          scrollEventThrottle={32}
         >
           <View style={styles.top}>
             <Pressable
@@ -351,7 +388,7 @@ export default function PlazaWriteScreen() {
         </ScrollView>
 
         {load.kind === 'ready' ? (
-          <View style={[styles.action, { paddingBottom: bottom }]}>
+          <View ref={action} style={[styles.action, { paddingBottom: bottom }]}>
             {error ? (
               <Text style={styles.boxText} accessibilityRole="alert">
                 {error}
