@@ -22,12 +22,31 @@ export type PlazaView = 'full' | 'loading' | 'empty' | 'error';
 
 export const PLAZA_VIEWS: readonly PlazaView[] = ['full', 'loading', 'empty', 'error'];
 
-/** 목록 상태마다 윤슬이 하는 말 (full은 모습마다 다르다 → plazaOpeningLine) */
-export const PLAZA_VIEW_LINE: Record<Exclude<PlazaView, 'full'>, string> = {
+/** 목록 상태마다 윤슬이 하는 말 (full·empty는 모습마다 다르다 → plazaOpeningLine·PLAZA_EMPTY_LINE) */
+export const PLAZA_VIEW_LINE: Record<Exclude<PlazaView, 'full' | 'empty'>, string> = {
   loading: '광장 한 바퀴 도는 중',
-  empty: '오늘은 조용하네. 쉬자',
   error: '길이 막혔어. 다시 가 볼까?',
 };
+
+/**
+ * 소식이 없을 때 윤슬의 말 — 모습에 맞춘다. 전에는 하나("오늘은 조용하네. 쉬자")라서 활기찬 윤슬도 쉬자고 했다
+ * (2026-12-09 점검). 비어 있다고 아쉬워하거나 글을 올리라고 재촉하지 않는다. 말풍선 한 줄에 들게 예전 말(12자) 길이로.
+ */
+export const PLAZA_EMPTY_LINE: Record<HeroMood, string> = {
+  lively: '조용하네. 기운 넘쳐!',
+  rest: '오늘은 조용하네. 쉬자',
+  stiff: '조용하네. 기지개 켜자',
+  full: '조용하네. 천천히 보자',
+  tired: '조용하네. 쉬어 가자',
+  recover: '조용하네. 땀 식히자',
+};
+
+/** 목록 상태와 모습에 맞는 윤슬의 말 (튜토리얼 안내·카드를 지날 때의 말은 부르는 쪽이 고른다) */
+export function plazaViewLine(view: PlazaView, heroMood: HeroMoodResult): string {
+  if (view === 'full') return plazaOpeningLine(heroMood);
+  if (view === 'empty') return PLAZA_EMPTY_LINE[heroMood.mood];
+  return PLAZA_VIEW_LINE[view];
+}
 
 const OPENING: Record<HeroMood, string> = {
   lively: '오늘은 어디 구경 가 볼까?',
