@@ -8,6 +8,7 @@ import {
   UNSAVED_MAX,
   unsavedFor,
   type KeyValueStore,
+  type Serial,
   type SettleOutcome,
 } from '../../src/state/unsavedResults.js';
 
@@ -85,6 +86,32 @@ describe('저장 전 기록', () => {
     expect(sent).toEqual(['adv-new', 'adv-old', 'adv-offline']);
     expect(saved).toBe(1);
     expect(await unsavedFor(store, 'user-a')).toEqual(['adv-offline']);
+  });
+
+  it('느린 저장이 서버를 기다리는 동안에도 새로 열린 결과를 적는다', async () => {
+    const store = memoryStore();
+    await rememberUnsaved(store, 'user-a', 'adv-old');
+    // 앱과 같은 줄: 앞의 일이 끝나야 다음 일
+    let chain: Promise<unknown> = Promise.resolve();
+    const serial: Serial = (work) => {
+      const next = chain.then(work);
+      chain = next.catch(() => undefined);
+      return next;
+    };
+    let answer!: () => void;
+    const slowServer = new Promise<void>((resolve) => (answer = resolve));
+
+    const settling = settleUnsaved(store, 'user-a', async () => {
+      await slowServer;
+      return 'saved';
+    }, serial);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await serial(() => rememberUnsaved(store, 'user-a', 'adv-new'));
+    expect(await unsavedFor(store, 'user-a')).toEqual(['adv-old', 'adv-new']);
+
+    answer();
+    expect(await settling).toBe(1);
+    expect(await unsavedFor(store, 'user-a')).toEqual(['adv-new']);
   });
 
   it('다른 계정으로 열면 저장하러 가지 않는다', async () => {
