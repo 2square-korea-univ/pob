@@ -29,10 +29,21 @@ import {
 /**
  * 피로도 (docs/GAME_SYSTEM.md 19절) — 기록과 시각만으로 정해지는 보조 지표와, 그것이 바꾸는 두 가지:
  * 윤슬 모습(지쳐 있음 70↑, 활기 60 미만)과 회복 드랍(회복 칸 전리품·칭호가 조금 더 잘 나옴).
- * 시각은 모두 +09:00으로 적어 기기 시간대와 상관없이 같은 값이 나오게 한다.
+ * 시각은 모두 +09:00으로 적어 기기 시간대와 상관없이 같은 값이 나오게 한다. 다만 기기 시간대의 시각
+ * (날짜만 있는 기록의 "그날 저녁 21시", 시각을 안 넘길 때의 "아침 8시")과 견주는 검사는 기기 시각(localAt)으로 적는다 —
+ * +09:00으로 적으면 UTC·미주 기기에서 그 시각과 앞뒤가 바뀐다.
  */
 
 const at = (date: string, hm: string) => `${date}T${hm}:00+09:00`;
+/** 기기 시간대의 그 시각 */
+const localAt = (date: string, hm: string) => {
+  const [y, m, d] = date.split('-').map(Number);
+  const [h, min] = hm.split(':').map(Number);
+  return new Date(y, m - 1, d, h, min).toISOString();
+};
+/** 같은 기록을 기기 시각으로 (시·분은 그대로) */
+const inLocalTime = (records: HeroRecord[]) =>
+  records.map((r) => ({ ...r, createdAt: localAt(r.date, r.createdAt!.slice(11, 16)) }));
 let seq = 0;
 function rec(date: string, hm: string, rawText: string, extra: Partial<HeroRecord> = {}): HeroRecord {
   seq += 1;
@@ -188,10 +199,12 @@ describe('computeFatigue (최근 기록 + 지금 시각 → 0~100)', () => {
   });
 
   it('날짜와 맞지 않는 시각(나중에 날짜를 붙인 기록)은 그날 저녁으로 친다 — "방금"으로 겹치지 않게', () => {
-    const backdated = OVERTIME.map((r) => ({ ...r, createdAt: at('2026-12-08', '10:00') }));
-    const real = fatigueAt(OVERTIME, '2026-12-03', '23:00');
-    const fixed = fatigueAt(backdated, '2026-12-03', '23:00');
-    expect(Math.abs(fixed - real)).toBeLessThanOrEqual(3);
+    const real = inLocalTime(OVERTIME);
+    const backdated = OVERTIME.map((r) => ({ ...r, createdAt: localAt('2026-12-08', '10:00') }));
+    const now = localAt('2026-12-03', '23:00');
+    const fixed = computeFatigue({ records: backdated, today: '2026-12-03', now });
+    expect(Math.abs(fixed - computeFatigue({ records: real, today: '2026-12-03', now }))).toBeLessThanOrEqual(3);
+    expect(fixed).toBeGreaterThan(0);
   });
 
   it('기기 시계가 조금 늦어도 방금 쓴 기록은 센다', () => {
@@ -200,8 +213,8 @@ describe('computeFatigue (최근 기록 + 지금 시각 → 0~100)', () => {
   });
 
   it('시각을 넘기지 않으면 기준일 아침 8시와 마지막 기록 중 늦은 때', () => {
-    const last = rec('2026-12-03', '22:10', '야근');
-    expect(fatigueClock([last], '2026-12-03')).toBe(Date.parse(at('2026-12-03', '22:10')));
+    const last = rec('2026-12-03', '22:10', '야근', { createdAt: localAt('2026-12-03', '22:10') });
+    expect(fatigueClock([last], '2026-12-03')).toBe(Date.parse(localAt('2026-12-03', '22:10')));
     expect(fatigueClock([last], '2026-12-04')).toBe(new Date(2026, 11, 4, 8).getTime());
   });
 });
@@ -291,8 +304,9 @@ describe('윤슬 모습과 피로도 (HERO_MOOD_RULES)', () => {
   });
 
   it('일지처럼 시각을 넘기지 않으면 그 기록 직후의 모습이다', () => {
-    const r = computeHeroMood({ records: OVERTIME, today: '2026-12-03' });
-    expect(r.facts.fatigue).toBe(fatigueAt(OVERTIME, '2026-12-03', '22:10'));
+    const records = inLocalTime(OVERTIME);
+    const r = computeHeroMood({ records, today: '2026-12-03' });
+    expect(r.facts.fatigue).toBe(computeFatigue({ records, today: '2026-12-03', now: localAt('2026-12-03', '22:10') }));
   });
 });
 
