@@ -19,6 +19,7 @@ import type {
  * 그림 규격 (묶음 검사가 본다):
  * - 윤슬: 640×640 투명 PNG. 파일 이름은 모습 id(lively.png …), @3x는 최근접 확대본
  * - 전리품·재화: 256×256 투명 PNG (64칸 격자 ×4). 전리품 파일 이름은 칸 id
+ * - 퀘스트: quest/token.png 256×256 (64칸 ×4) + token-small·stardust-small 64×64 (16칸 ×4, 16pt에 그린다)
  * - 장면: scenes/{outdoor,indoor}-{day,night}@2x·@3x.webp (780×1040·1170×1560, 1pt 격자) + scene.json.
  *   원본은 그림 워커가 넘기고 scripts/scenes/prepare_scenes.py가 격자를 맞춰 옮긴다
  * - 바탕: surface/surface.json(낮·밤 여덟 색, 무늬·장식·장면 띠) + tile-{day,night}·ornament PNG.
@@ -35,6 +36,11 @@ export interface ThemeLook {
   loot: Record<LootSlot, ImageSourcePropType>;
   /** 재화 그림 */
   currency: Record<CurrencyKey, ImageSourcePropType>;
+  /**
+   * 퀘스트 표식 (GAME_SYSTEM 19절 "의뢰서 종이") — 종이 위 핀(token, 32·64pt)과 칸·칩 안 작은 표식(tokenSmall, 16pt),
+   * 보상 줄 작은 재화(stardustSmall, 16pt). 경험치 그림은 모든 테마가 같다 (src/components/quest/questArt.ts)
+   */
+  quest: { token: ImageSourcePropType; tokenSmall: ImageSourcePropType; stardustSmall: ImageSourcePropType };
   /** 모습별 무대 빛 (안쪽 haloA, 바깥 haloB). 빠진 모습은 노말 값 */
   halo?: Partial<Record<HeroMood, { haloA: string; haloB: string }>>;
   /** 윤슬 뒤 무대 그림 (선택) */

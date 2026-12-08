@@ -9,6 +9,7 @@
  */
 import type { StatKey } from '../../packages/shared/src';
 import { mix, oklch } from './fColor';
+import type { QuestPaperColors } from './questPaper';
 
 export type SurfaceMode = 'day' | 'night';
 
@@ -77,6 +78,17 @@ export interface FPalette {
   floor: string;
   /** 능력치 색 — 점·막대·칩. 밤에는 어두운 바탕 위에서 보이게 밝힌 값 */
   stats: Record<StatKey, string>;
+  /** 퀘스트 의뢰서 종이 바탕 (src/theme/questPaper.ts) — 종이 카드·계획 칸·저녁 칸 */
+  note: string;
+  /** 종이 테두리·점선 */
+  noteEdge: string;
+  /** 종이 위 글 (이름·보상 숫자·짧은 이름) */
+  noteInk: string;
+  /** 창 띠 (헌터 상태창) 바탕과 글 */
+  noteBand: string;
+  noteBandInk: string;
+  /** 두루마리 축 (하루강호) */
+  noteRod: string;
   // 윤슬 그림 둘레의 색 (빛 무대·땀·구름·반짝). 바탕과 상관없이 같다
   halo: string;
   haloWarm: string;
@@ -146,6 +158,12 @@ export const F_DAY: FPalette = {
   scrim: oklch(19, 0.012, 260, 0.32),
   floor: oklch(19, 0.012, 260, 0.14),
   stats: STAT_DAY,
+  note: oklch(99.6, 0.002, 255),
+  noteEdge: oklch(91.5, 0.006, 260),
+  noteInk: oklch(36, 0.012, 260),
+  noteBand: oklch(19, 0.012, 260),
+  noteBandInk: oklch(99.6, 0.002, 255),
+  noteRod: oklch(36, 0.012, 260),
   ...ART,
 };
 
@@ -182,9 +200,13 @@ function rgba(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-/** 꾸러미 여덟 색 → 화면 색 전부 */
-export function paletteOf(s: SurfaceColors, mode: SurfaceMode): FPalette {
+/**
+ * 꾸러미 여덟 색 → 화면 색 전부. quest는 그 테마의 의뢰서 종이 색(questPaper.ts) —
+ * 없으면 종이를 카드처럼 그린다 (바탕 = 카드, 테두리 = 구분선, 글 = 보조 잉크)
+ */
+export function paletteOf(s: SurfaceColors, mode: SurfaceMode, quest?: QuestPaperColors): FPalette {
   const night = mode === 'night';
+  const ink2 = mix(s.ink, 55, s.inkMuted);
   // 주된 단추는 밤에도 잉크로 칠한다 (밤 잉크는 밝은 크림 → 밝은 판에 바탕색 글자).
   // 중간 밝기로 누르면 꺼진 단추처럼 보여서, 주된 동작이 또렷한 쪽을 골랐다.
   const solid = s.ink;
@@ -197,7 +219,7 @@ export function paletteOf(s: SurfaceColors, mode: SurfaceMode): FPalette {
     glass: rgba(s.card, GLASS_ALPHA),
     desk: mix(s.cardBorder, 80, s.ink),
     ink: s.ink,
-    ink2: mix(s.ink, 55, s.inkMuted),
+    ink2,
     muted: s.inkMuted,
     rule: s.cardBorder,
     track: mix(s.cardBorder, 60, s.page),
@@ -215,6 +237,12 @@ export function paletteOf(s: SurfaceColors, mode: SurfaceMode): FPalette {
     scrim: night ? 'rgba(0, 0, 0, 0.56)' : rgba(s.ink, 0.32),
     floor: night ? 'rgba(0, 0, 0, 0.34)' : rgba(s.ink, 0.14),
     stats: night ? STAT_NIGHT : STAT_DAY,
+    note: quest?.note ?? s.card,
+    noteEdge: quest?.edge ?? s.cardBorder,
+    noteInk: quest?.ink ?? ink2,
+    noteBand: quest?.band ?? solid,
+    noteBandInk: quest?.bandInk ?? onSolid,
+    noteRod: quest?.rod ?? ink2,
     ...ART,
   };
 }
@@ -307,6 +335,13 @@ export const CONTRAST_RULES: readonly ContrastRule[] = [
   { fg: 'focus', bg: 'card', min: CONTRAST_MUTED, where: '체크·반짝 아이콘, 입력칸 테두리 · 광장 안전 안내 방패' },
   { fg: 'focus', bg: 'paper', min: CONTRAST_MUTED, where: '입력칸 테두리' },
   { fg: 'muted', bg: 'card', min: CONTRAST_MUTED, where: '"광고" 표 테두리' },
+  // 퀘스트 의뢰서 종이 (questPaper.ts) — 종이 카드·캐릭터 "지금 의뢰" 표식 칸·계획 칸·이번 주 저녁 칸
+  { fg: 'noteInk', bg: 'note', min: CONTRAST_TEXT, where: '퀘스트 종이 이름·보상 숫자 · 저녁 칸 짧은 이름 · 계획 칸 퀘스트 이름' },
+  { fg: 'ink', bg: 'note', min: CONTRAST_TEXT, where: '종이 위 "계획에 넣기" 점선 도장 · 고른 저녁 칸 글' },
+  { fg: 'ink2', bg: 'note', min: CONTRAST_TEXT, where: '종이 위 계획 도장("목 19시 출발"·"예약"·"수련")' },
+  { fg: 'muted', bg: 'note', min: CONTRAST_MUTED, where: '종이 보상 줄 이름("보수"·"보상"·"사례")' },
+  { fg: 'noteInk', bg: 'card', min: CONTRAST_TEXT, where: '종이 위 까닭 꼬리표 (카드색 도장)' },
+  { fg: 'noteBandInk', bg: 'noteBand', min: CONTRAST_TEXT, where: '헌터 상태창 띠 "[주간 퀘스트] 단련 연속"' },
 ];
 
 /** 밤 능력치 색(점·막대·칩)이 서야 하는 바탕. 그림 요소라 3:1 */

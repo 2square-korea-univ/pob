@@ -38,6 +38,11 @@ export const MURIM_LOOK: ThemeLook = {
     stardust: require('../../../assets/themes/murim/currency/stardust.png'),
     memoryStones: require('../../../assets/themes/murim/currency/memoryStones.png'),
   },
+  quest: {
+    token: require('../../../assets/themes/murim/quest/token.png'),
+    tokenSmall: require('../../../assets/themes/murim/quest/token-small.png'),
+    stardustSmall: require('../../../assets/themes/murim/quest/stardust-small.png'),
+  },
   halo: {
     lively: { haloA: oklch(95.5, 0.045, 110), haloB: oklch(94, 0.025, 165) },
     rest: { haloA: oklch(94, 0.025, 250), haloB: oklch(94.5, 0.02, 190) },

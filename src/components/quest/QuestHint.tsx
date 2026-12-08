@@ -3,6 +3,7 @@
  * 현실 행동은 기본으로 접어 두고, 뭘 하면 될지 모르겠을 때 작은 단추로 그 자리에서 펼친다. 다시 누르면 접힌다.
  * 휴대폰에는 올려 두는 툴팁이 없어서 펼치기다. 펼친 상태는 기억하지 않는다 — 다시 그리면(시트를 다시 열면) 접혀 있다.
  * 단추 글과 한 줄은 받은 때의 테마(questHint). 동작 줄이기면 움직임 없이 바로 펼친다.
+ * trailing을 주면 단추 줄 오른쪽에 붙인다 (의뢰서 종이 아래 "다른 의뢰·내려 두기") — 펼친 한 줄은 그 아래 온 폭으로.
  */
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -13,7 +14,15 @@ import { fMotion, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { getThemeText, questHint, questText, type Quest } from '../../../packages/shared/src';
 
-export function QuestHint({ quest, style }: { quest: Pick<Quest, 'slot' | 'themeId'>; style?: StyleProp<ViewStyle> }) {
+export function QuestHint({
+  quest,
+  trailing,
+  style,
+}: {
+  quest: Pick<Quest, 'slot' | 'themeId'>;
+  trailing?: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
   const [open, setOpen] = useState(false);
@@ -21,23 +30,33 @@ export function QuestHint({ quest, style }: { quest: Pick<Quest, 'slot' | 'theme
   const { name } = questText(quest.slot, theme);
   const hint = questHint(quest.slot, theme, open);
 
+  const toggle = (
+    <Pressable
+      accessibilityRole="button"
+      // aria-expanded: 네이티브는 펼침 상태로, 웹(react-native-web)은 DOM aria-expanded로 간다 (accessibilityState는 웹에서 빠진다)
+      aria-expanded={open}
+      accessibilityLabel={`${name}, ${hint.label}`}
+      accessibilityHint={open ? '다시 누르면 접혀요' : '어떻게 하면 되는지 이 자리에서 펼쳐요'}
+      onPress={() => setOpen((v) => !v)}
+      hitSlop={{ top: 6, bottom: 6, left: 4, right: 8 }}
+      style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}
+    >
+      <Text style={styles.toggleText}>{hint.label}</Text>
+      <View style={open ? styles.chevUp : styles.chevDown}>
+        <LineIcon name="chev" size={14} color={fColors.ink2} />
+      </View>
+    </Pressable>
+  );
   return (
     <View style={[styles.root, style]}>
-      <Pressable
-        accessibilityRole="button"
-        // aria-expanded: 네이티브는 펼침 상태로, 웹(react-native-web)은 DOM aria-expanded로 간다 (accessibilityState는 웹에서 빠진다)
-        aria-expanded={open}
-        accessibilityLabel={`${name}, ${hint.label}`}
-        accessibilityHint={open ? '다시 누르면 접혀요' : '어떻게 하면 되는지 이 자리에서 펼쳐요'}
-        onPress={() => setOpen((v) => !v)}
-        hitSlop={{ top: 6, bottom: 6, left: 4, right: 8 }}
-        style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}
-      >
-        <Text style={styles.toggleText}>{hint.label}</Text>
-        <View style={open ? styles.chevUp : styles.chevDown}>
-          <LineIcon name="chev" size={14} color={fColors.ink2} />
+      {trailing ? (
+        <View style={styles.bar}>
+          {toggle}
+          <View style={styles.trailing}>{trailing}</View>
         </View>
-      </Pressable>
+      ) : (
+        toggle
+      )}
       {hint.line ? <HintLine line={hint.line} /> : null}
     </View>
   );
@@ -65,6 +84,18 @@ function HintLine({ line }: { line: string }) {
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   root: {
     alignItems: 'flex-start',
+    gap: fSpace['2xs'],
+  },
+  bar: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: fSpace.xs,
+  },
+  trailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: fSpace['2xs'],
   },
   toggle: {

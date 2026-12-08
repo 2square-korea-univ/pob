@@ -1,6 +1,7 @@
 /**
- * 캐릭터 화면 "지금 퀘스트" 카드 (GAME_SYSTEM 19절) — 판의 퀘스트를 한 줄씩. 머리나 줄을 누르면 퀘스트 시트,
- * 줄 끝 "계획에 넣기"는 시트를 언제 할지 고르기로 연다. 이미 넣었으면 둘째 줄이 "계획에 있어요 · 목 19시".
+ * 캐릭터 화면 "지금 의뢰" 카드 (GAME_SYSTEM 19절) — 판의 퀘스트를 한 줄씩(종이 조각 위 표식 · 이름 · 까닭 · 작은 보상).
+ * 머리나 줄을 누르면 퀘스트 시트, 줄 끝 "계획에 넣기"는 시트를 언제 할지 고르기로 연다.
+ * 이미 넣었으면 둘째 줄이 계획 도장 글("목 19시 출발"). 제목·머리 말은 지금 테마(ThemeText.quests.now).
  * 판이 없으면(튜토리얼 전, 아직 받지 못함) 그리지 않는다.
  */
 import React from 'react';
@@ -14,7 +15,7 @@ import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
-import { josa, type Quest } from '../../../packages/shared/src';
+import { fillQuestText, josa, type Quest } from '../../../packages/shared/src';
 
 import { QuestCard } from './QuestCard';
 import { questPlanFor, questPlanWhen } from './questPlan';
@@ -37,8 +38,9 @@ export function QuestNowCard({
   const { plans } = usePlans();
   const today = todayIso();
   const done = quests.filter((q) => q.status === 'completed').length;
-  const title = `지금 ${text.quests.word}`;
-  const meta = done > 0 ? `오늘 ${done}개 끝냈어요` : '일주일 안에 천천히';
+  const { now } = text.quests;
+  const title = now.title;
+  const meta = done > 0 ? fillQuestText(now.doneMeta, { n: done }) : now.meta;
   return (
     <FCard>
       <Pressable

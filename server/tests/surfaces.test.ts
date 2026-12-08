@@ -12,6 +12,7 @@ import {
   type SurfaceColors,
   type SurfaceMode,
 } from '../../src/theme/palette.js';
+import { QUEST_PAPER } from '../../src/theme/questPaper.js';
 
 /**
  * 테마 바탕 검사 (docs/GAME_SYSTEM.md 18절) — 바탕 꾸러미(assets/themes/<테마>/surface)를 넣으면 이 파일이 훑는다.
@@ -72,7 +73,13 @@ describe.each(THEMES)('바탕 검사: %s', (id) => {
     }
   });
 
-  it.each(MODES)('대비 (%s): 글 4.5:1, 보조 글·그림 3:1, 광고 표시·장면 위 알약·밤 능력치 색·계획 칸 포함', (mode) => {
+  it.each(MODES)('대비 (%s): 글 4.5:1, 보조 글·그림 3:1, 광고 표시·장면 위 알약·밤 능력치 색·계획 칸·퀘스트 종이 포함', (mode) => {
+    expect(QUEST_PAPER[id], `${id} 의뢰서 종이`).toBeDefined();
+    expect(failures(checkContrast(paletteOf(surface[mode], mode, QUEST_PAPER[id][mode])))).toEqual([]);
+  });
+
+  it.each(MODES)('퀘스트 종이 (%s): 색이 모두 #rrggbb, 종이 없이 그려도(카드색) 대비를 넘는다', (mode) => {
+    for (const [key, value] of Object.entries(QUEST_PAPER[id][mode])) expect(value, `${mode}.${key}`).toMatch(/^#[0-9a-f]{6}$/);
     expect(failures(checkContrast(paletteOf(surface[mode], mode)))).toEqual([]);
   });
 

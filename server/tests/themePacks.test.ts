@@ -205,6 +205,18 @@ describe.each(PACKS)('묶음 검사: %s', (id, pack) => {
   });
 });
 
+describe('퀘스트 경험치 그림 (모든 테마 같음)', () => {
+  it('xp.png 256×256(64칸 ×4)·xp-small.png 64×64(16칸 ×4), 모서리 투명', () => {
+    const images = path.resolve(HERE, '../../assets/images');
+    for (const [file, size] of [['xp.png', 256], ['xp-small.png', 64]] as const) {
+      const img = readRgbaPng(path.join(images, file));
+      expect([img.width, img.height], file).toEqual([size, size]);
+      expect([alphaAt(img, 0, 0), alphaAt(img, size - 1, size - 1)], file).toEqual([0, 0]);
+      expect(isIntegerGrid(img, 4), file).toBe(true);
+    }
+  });
+});
+
 describe.each(PACKS)('묶음 검사 (픽셀·파일 이름·개인정보·장면 재료): %s', (id, pack) => {
   const dir = path.join(ASSETS, id);
 
@@ -227,6 +239,22 @@ describe.each(PACKS)('묶음 검사 (픽셀·파일 이름·개인정보·장면
       return !corners || !isIntegerGrid(img, 4);
     });
     expect(bad.map((f) => path.relative(ASSETS, f))).toEqual([]);
+  });
+
+  it('퀘스트 표식: token 256×256(64칸 ×4), token-small·stardust-small 64×64(16칸 ×4), 모서리 투명, 남는 파일 없음', () => {
+    const quest = path.join(dir, 'quest');
+    expect(readdirSync(quest).filter((f) => f.endsWith('.png')).sort()).toEqual(['stardust-small.png', 'token-small.png', 'token.png']);
+    const bad = [
+      ['token.png', 256],
+      ['token-small.png', 64],
+      ['stardust-small.png', 64],
+    ].filter(([file, size]) => {
+      const img = readRgbaPng(path.join(quest, file as string));
+      const edge = (size as number) - 1;
+      const corners = [[0, 0], [edge, 0], [0, edge], [edge, edge]].every(([x, y]) => alphaAt(img, x, y) === 0);
+      return img.width !== size || img.height !== size || !corners || !isIntegerGrid(img, 4);
+    });
+    expect(bad.map(([file]) => file)).toEqual([]);
   });
 
   it('그림 파일 이름이 칸 id·모습 id와 정확히 같다 (남는 파일 없음)', () => {
