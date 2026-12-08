@@ -22,10 +22,11 @@ import type {
   TutorialState,
 } from '../../packages/shared/src';
 
+import { NetworkError, createSend, userMessage } from './http';
 import { ApiError, createSession, type SendInit } from './session';
 import { sessionStore } from './tokenStore';
 
-export { ApiError };
+export { ApiError, NetworkError, userMessage };
 
 /**
  * 하루던전 API 클라이언트.
@@ -48,36 +49,8 @@ const WAIT_TIMEOUT_MS = WAIT_HOLD_MS + 8_000;
 /** 번역을 채우는 중에 저장·공유하면 서버가 번역이 끝날 때까지(최대 25초) 기다렸다가 보상한다 */
 const SETTLE_TIMEOUT_MS = 35_000;
 
-/** 서버에 한 번 보낸다 (시간 초과·오류 응답을 ApiError로). 인증과 토큰 갱신은 session.ts가 한다 */
-async function send(path: string, init: SendInit): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? REQUEST_TIMEOUT_MS);
-  try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (init.token) headers.Authorization = `Bearer ${init.token}`;
-    const res = await fetch(`${BASE_URL}${path}`, {
-      method: init.method ?? 'GET',
-      headers,
-      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      let code = 'http_error';
-      let message = `요청 실패 (${res.status})`;
-      try {
-        const data = (await res.json()) as { error?: { code?: string; message?: string } };
-        code = data.error?.code ?? code;
-        message = data.error?.message ?? message;
-      } catch {
-        // JSON이 아닌 에러 응답 — 기본 메시지 유지
-      }
-      throw new ApiError(code, message, res.status);
-    }
-    return await res.json();
-  } finally {
-    clearTimeout(timer);
-  }
-}
+/** 서버에 한 번 보낸다 (시간 초과·닿지 않음은 NetworkError, 오류 응답은 ApiError — http.ts). 인증과 토큰 갱신은 session.ts가 한다 */
+const send = createSend({ baseUrl: BASE_URL, fetch: (url, init) => fetch(url, init), timeoutMs: REQUEST_TIMEOUT_MS });
 
 const session = createSession({ store: sessionStore, send });
 
