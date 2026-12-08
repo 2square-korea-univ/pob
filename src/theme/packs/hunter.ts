@@ -35,6 +35,11 @@ export const HUNTER_LOOK: ThemeLook = {
     stardust: require('../../../assets/themes/hunter/currency/stardust.png'),
     memoryStones: require('../../../assets/themes/hunter/currency/memoryStones.png'),
   },
+  quest: {
+    token: require('../../../assets/themes/hunter/quest/token.png'),
+    tokenSmall: require('../../../assets/themes/hunter/quest/token-small.png'),
+    stardustSmall: require('../../../assets/themes/hunter/quest/stardust-small.png'),
+  },
   /**
    * 게이트 빛처럼 차가운 하늘색. 노말과 같은 밝기·채도에서 색상만 옮겼다.
    * 푹 쉬는 중·지쳐 있음은 노말 빛이 이미 차가운 남색이라 노말 값을 그대로 쓴다.

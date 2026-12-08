@@ -18,7 +18,7 @@ import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
-import { josa, type Plan } from '../../../packages/shared/src';
+import { questPlannedLabel, type Plan } from '../../../packages/shared/src';
 
 import { QuestCard } from './QuestCard';
 import { questPlanFor, questPlanWhen } from './questPlan';
@@ -44,7 +44,7 @@ export function QuestSheet({
   const { showToast } = useAppState();
   const { quests, stale, swapAvailable, swap, hide } = useQuests();
   const plans = usePlans();
-  const word = text.quests.word;
+  const words = text.quests;
   const today = todayIso();
 
   // 열 때마다 계획을 받아 온다 — 카드가 "계획에 있어요"를 알게
@@ -65,7 +65,7 @@ export function QuestSheet({
   const picking = planning ? (quests.find((q) => q.id === planning && q.status === 'active') ?? null) : null;
 
   const saved = (plan: Plan) => {
-    showToast(`계획에 넣었어요 · ${questPlanWhen(plan, today)}`);
+    showToast(`계획에 넣었어요 · ${questPlannedLabel(text, questPlanWhen(plan, today))}`);
     if (planFor) onClose();
     else setPlanning(null);
   };
@@ -88,9 +88,7 @@ export function QuestSheet({
               {text.quests.board}
             </Text>
             {picking ? null : (
-              <Text style={styles.sub}>
-                일주일 안에 천천히 해 봐요. 지나면 조용히 새 {josa(word, '으로', '로')} 바뀌어요. 맞는 기록을 남기면 저절로 끝나요.
-              </Text>
+              <Text style={styles.sub}>{words.intro}</Text>
             )}
           </View>
 
@@ -98,7 +96,7 @@ export function QuestSheet({
             {picking ? (
               <QuestPlanPicker key={picking.id} quest={picking} onBack={() => setPlanning(null)} onSaved={saved} />
             ) : quests.length === 0 ? (
-              <Text style={styles.empty}>오늘은 비워 둔 자리예요. 내일 새 {josa(word, '이', '가')} 와요.</Text>
+              <Text style={styles.empty}>{words.empty}</Text>
             ) : (
               quests.map((quest) => {
                 const planned = questPlanFor(plans.plans, quest.id, today);
@@ -117,9 +115,9 @@ export function QuestSheet({
               })
             )}
             {picking ? null : stale ? (
-              <Text style={styles.note}>연결되면 바꿀 수 있어요. 지금은 마지막으로 받은 {josa(word, '을', '를')} 보여 줘요.</Text>
+              <Text style={styles.note}>{words.stale}</Text>
             ) : quests.length > 0 && !swapAvailable ? (
-              <Text style={styles.note}>다른 걸로는 하루에 한 번이에요. 내일 또 바꿀 수 있어요.</Text>
+              <Text style={styles.note}>{words.swapUsed}</Text>
             ) : null}
           </ScrollView>
           {picking ? null : <FButton label="닫기" tone="line" onPress={onClose} />}

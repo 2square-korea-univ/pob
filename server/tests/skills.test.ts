@@ -11,6 +11,7 @@ import {
   skillGainView,
   skillLevelOf,
   skillXpOf,
+  THEME_TEXTS,
   TUTORIAL_STEPS,
   type QuestBoard,
   type Skill,
@@ -289,7 +290,7 @@ describe('넓히기 퀘스트는 숙련도에서', () => {
     expect(plain.every((p) => !('skill' in p))).toBe(true);
   });
 
-  it('API: 러닝을 사흘 남기면 넓히기 퀘스트의 까닭이 "러닝 Lv n에서 이어지는 길"', async () => {
+  it('API: 러닝을 사흘 남기면 넓히기 퀘스트의 까닭이 "러닝 Lv n에서"', async () => {
     const { signIn } = await setup();
     const me = await signIn();
     for (const step of TUTORIAL_STEPS) expect((await me.post('/me/tutorial', { step })).status).toBe(200);
@@ -298,8 +299,8 @@ describe('넓히기 퀘스트는 숙련도에서', () => {
     const widen = board.quests.find((q) => q.kind === 'widen');
     expect(widen).toMatchObject({ basis: 'move', basisSkill: 'running' });
     const level = (await me.skills()).find((s) => s.hobbyId === 'running')!.level;
-    expect(questReason(widen!, level)).toBe(`러닝 Lv ${level}에서 이어지는 길이에요`);
-    expect(questReason(widen!)).toBe('러닝 기록에서 이어지는 길이에요');
+    expect(questReason(widen!, THEME_TEXTS.normal!, level)).toBe(`러닝 Lv ${level}에서`);
+    expect(questReason(widen!, THEME_TEXTS.normal!)).toBe('러닝에서 한 걸음');
   });
 });
 

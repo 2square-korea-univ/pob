@@ -32,6 +32,8 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({ ... }); //
 | `halo`, `haloWarm`, `floor`, `spark`, `sweat`, `cloud` | 윤슬 무대(빛, 발밑 그림자, 반짝이, 땀, 구름) |
 | `scrim` | 시트 뒤 가림막 (잉크 32%) |
 | `glass` | 장면 위에 뜨는 알약 바탕 (카드색 86%) — 오늘 날짜·달력, 캐릭터 이름·옷장 |
+| `note` / `noteEdge` / `noteInk` | 퀘스트 의뢰서 종이 바탕·테두리·글 (`src/theme/questPaper.ts`, 테마 × 낮·밤) — 종이 카드, 계획 칸·저녁 칸의 퀘스트 칸, 표식 받침 |
+| `noteBand` / `noteBandInk` / `noteRod` | 상태창 종이의 띠와 그 위 글, 하루강호 두루마리 축 |
 
 능력치 색(`fColors.stats`, 밤에는 밝힌 값)은 체력·지성·감성·사교·의지·회복·행운·피로도 8가지로 점·막대·칩에만 쓴다. `statColors`(낮 값)는 바탕과 상관없는 그림(옷장 나무색, 윤슬 반짝)에만. 피로도는 회색이다 — 높아도 경고색을 쓰지 않는다. 모습별 무대 빛은 `moodTheme`.
 
@@ -56,6 +58,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({ ... }); //
 
 - 윤슬: 여섯 모습 × @2x/@3x 픽셀 그림(`assets/themes/<테마>/hero/`) + 부분 스프라이트(반짝이·z·땀). `<Hero mood stageHeight>`(무대), `variant="tile"`(일지 타일), `variant="mini"`(광장 제목 줄)
 - 전리품·재화 아이콘: `assets/themes/<테마>/loot/<칸 id>.png`·`currency/<재화>.png`, 64칸 격자를 4배로 키운 256px 투명 PNG. 칸 → 그림은 테마 묶음의 `ThemeLook`(`src/theme/packs/`), 그리는 자리는 `LootIcon`·`CurrencyIcon`(칸이 아닌 옛 항목은 이모지). **64pt(64의 배수)로 그린다** — iOS는 그림을 부드럽게 줄여서 그 밖의 크기에서는 픽셀이 흐려진다. 희귀도는 그림에 거의 안 드러나므로 필요하면 글자로(가방 설명 카드의 "조금 드묾")
+- 퀘스트 표식·보상: `assets/themes/<테마>/quest/token.png`(64칸 ×4, 32·64pt)·`token-small.png`·`stardust-small.png`(16칸 ×4, 16pt), 경험치 `assets/images/xp.png`·`xp-small.png`. 그리는 자리는 `QuestToken`·`QuestReward`(`src/components/quest/QuestArt.tsx`)
 - 장면: 테마마다 장소 둘 × 낮·밤 WebP(`assets/themes/<테마>/scenes/`, 1pt 격자) — 오늘·캐릭터 위쪽을 채운다. 장면 위 글은 `glass` 알약에 얹고, 큰 한 줄은 흐림이 끝난 종이 위에 둔다. 규칙은 `docs/GAME_SYSTEM.md` 17절
 - 그림 위에 글자를 얹지 않는다. 그림에는 `accessibilityLabel`(윤슬은 모습 설명 `alt`)을 단다
 
@@ -72,6 +75,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({ ... }); //
 | `BottomNav` | 〃 | 다섯 탭: 오늘·계획·광장·캐릭터·일지 |
 | `LootIcon`, `LootShelf`, `BagSheet` | `src/components/bag` | 전리품 그림, 캐릭터 화면 선반, 가방 시트 |
 | `LootDrop` | `src/components/result` | 기록 결과의 떨어진 전리품 줍기 |
+| `QuestCard`, `QuestToken`, `QuestReward`, `QuestStamp` | `src/components/quest` | 퀘스트 의뢰서 종이(바탕 테마마다 양피지·상태창 창·두루마리)와 그 조각 — 표식, 보상 그림 줄, 계획 도장. 글은 `ThemeText.quests`에서만 |
 | `StoryScene` | `src/components/result` | 기록 결과의 번역 장면: 쓴 한 줄(캡션) → 뒤섞인 픽셀 글자에서 풀려 나오는 판타지 제목(갈무리11 22) → 서사(15, 네 줄 넘으면 접음) → 새 칭호 알약. 번역이 아직이면 픽셀 점 셋 |
 
 새 색·글자 크기·간격을 만들지 않는다. 시안에만 있는 치수(시간표 칸 높이 등)는 화면 파일 하단 `StyleSheet.create`에 상수로 둔다.

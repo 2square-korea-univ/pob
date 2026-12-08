@@ -19,14 +19,6 @@ import type { StatKey } from './types';
 export const QUEST_KINDS = ['continue', 'care', 'widen', 'easy'] as const;
 export type QuestKind = (typeof QUEST_KINDS)[number];
 
-/** 결 이름 — 모든 테마가 같은 공통 말 (모습 이름처럼) */
-export const QUEST_KIND_NAME: Readonly<Record<QuestKind, string>> = {
-  continue: '이어 가기',
-  care: '돌보기',
-  widen: '넓히기',
-  easy: '첫걸음',
-};
-
 // ── 신호: 기록 한 건이 무엇을 한 날인지 ──────────────────────────
 
 /**
@@ -310,15 +302,25 @@ export function questBonusOf(touches: readonly QuestTouch[] | undefined): QuestB
 
 // ── 그리기 ────────────────────────────────────────────────────
 
-/** 칸 → 그 테마의 이름과 한 줄 (한 줄은 행동 설명 — 화면에서는 questHint로 펼쳤을 때만 보인다) */
-export function questText(slot: QuestSlot, theme: ThemeText): { name: string; line: string } {
+/** 칸 → 그 테마의 이름·짧은 이름(저녁 칸 아래)·한 줄 (한 줄은 행동 설명 — 화면에서는 questHint로 펼쳤을 때만 보인다) */
+export function questText(slot: QuestSlot, theme: ThemeText): { name: string; short: string; line: string } {
   return theme.quests.slots[slot];
+}
+
+/** 테마 퀘스트 글의 {n}·{when}·{basis}·{skill}·{level} 자리를 채운다 (모르는 자리는 그대로 둔다) */
+export function fillQuestText(template: string, values: Readonly<Record<string, string | number>>): string {
+  return template.replace(/\{(\w+)\}/g, (whole, key: string) => (key in values ? String(values[key]) : whole));
+}
+
+/** 계획에 넣은 퀘스트의 도장 ("목 19시 출발", "목 19시 예약") — when은 "목 19시"·"오늘 22시" */
+export function questPlannedLabel(theme: ThemeText, when: string): string {
+  return fillQuestText(theme.quests.planned, { when });
 }
 
 /** 행동 설명 펼치기의 지금 모양 */
 export interface QuestHintView {
   expanded: boolean;
-  /** 단추 글 — 접혀 있으면 테마의 hint.show("어떻게 하면 될까?"), 펼쳤으면 hint.hide */
+  /** 단추 글 — 접혀 있으면 테마의 hint.show("의뢰 내용"), 펼쳤으면 hint.hide */
   label: string;
   /** 펼쳤을 때만 그 칸의 행동 설명 한 줄. 접혀 있으면 null */
   line: string | null;
@@ -326,7 +328,7 @@ export interface QuestHintView {
 
 /**
  * 행동 설명은 접어 둔다 (docs/GAME_SYSTEM.md 19절, 2026-12-08 오너 결정) — "밥을 먹어라·산책해라"를 먼저 내밀지 않는다.
- * 퀘스트가 보이는 곳은 기본으로 이름·결·까닭·보상만 보여 주고, 뭘 하면 될지 모를 때 작은 단추로 그 자리에서 펼쳐 본다.
+ * 퀘스트가 보이는 곳은 기본으로 이름·까닭 꼬리표·보상만 보여 주고, 뭘 하면 될지 모를 때 작은 단추로 그 자리에서 펼쳐 본다.
  * 펼친 상태는 기억하지 않는다(다시 열면 접혀 있다). 단추 글과 한 줄은 받은 때의 테마로.
  */
 export function questHint(slot: QuestSlot, theme: ThemeText, expanded: boolean): QuestHintView {
@@ -337,37 +339,31 @@ export function questHint(slot: QuestSlot, theme: ThemeText, expanded: boolean):
   };
 }
 
-/** 까닭 한 줄에 쓰는 신호 말 ("요즘 움직인 기록이 이어지고 있어요") */
-const BASIS_PHRASE: Readonly<Record<QuestSignal, string>> = {
-  move: '움직인',
-  rest: '쉬어 간',
-  meal: '끼니를 챙긴',
-  cafe: '카페에 들른',
-  friend: '사람을 만난',
-  study: '공부한',
-  tidy: '정리한',
-  work: '일한',
-};
-
 /**
- * 왜 이 퀘스트인지 한 줄 — 모든 테마가 같다. 소유자 화면에서만 쓴다.
+ * 왜 이 퀘스트인지 — 종이 위 작은 꼬리표 한 줄, 받은 때의 테마 말 ("단련 이어서", "단련 연속", "외공 이어 닦기"). 소유자 화면에서만 쓴다.
  * 돌보기는 몰린 까닭(업무 등)을 짚지 않고 돌아오는 길로만 말한다 (모습 이유와 같은 원칙).
  * 접힌 카드에도 보이는 줄이라 무엇을 하라고 시키지 않는다 — 해 온 일과 이 길의 뜻만 말한다(행동은 questHint).
+ * 넓히기를 숙련도에서 골랐으면 그 취미와 지금 레벨로 ("러닝 Lv 3에서"), 레벨을 모르면 이름만.
  */
-export function questReason(quest: Pick<Quest, 'kind' | 'basis'> & Partial<Pick<Quest, 'basisSkill'>>, skillLevel?: number): string {
+export function questReason(
+  quest: Pick<Quest, 'kind' | 'basis'> & Partial<Pick<Quest, 'basisSkill'>>,
+  theme: ThemeText,
+  skillLevel?: number,
+): string {
+  const { reasons, basis } = theme.quests;
   switch (quest.kind) {
     case 'continue':
-      return quest.basis ? `요즘 ${BASIS_PHRASE[quest.basis]} 기록이 이어지고 있어요` : '요즘 해 온 일이 이어지고 있어요';
+      // 이어 가기·넓히기는 서버가 늘 바탕을 준다 — 없으면 종이 이름표만 (빈 자리를 남기지 않게)
+      return quest.basis ? fillQuestText(reasons.continue, { basis: basis[quest.basis] }) : theme.quests.paper;
     case 'widen':
-      // 숙련도에서 고른 넓히기는 그 취미와 지금 레벨로 (레벨을 모르면 이름만)
       if (quest.basisSkill) {
-        const name = hobbyOf(quest.basisSkill).name;
-        return skillLevel ? `${name} Lv ${skillLevel}에서 이어지는 길이에요` : `${name} 기록에서 이어지는 길이에요`;
+        const skill = hobbyOf(quest.basisSkill).name;
+        return skillLevel ? fillQuestText(reasons.widenSkill, { skill, level: skillLevel }) : fillQuestText(reasons.widenSkillName, { skill });
       }
-      return quest.basis ? `${BASIS_PHRASE[quest.basis]} 기록에서 이어지는 길이에요` : '해 보던 일의 옆길이에요';
+      return quest.basis ? fillQuestText(reasons.widen, { basis: basis[quest.basis] }) : theme.quests.paper;
     case 'care':
-      return '쉬어 가는 것도 한 걸음이에요';
+      return reasons.care;
     case 'easy':
-      return '한 줄이면 충분해요';
+      return reasons.easy;
   }
 }

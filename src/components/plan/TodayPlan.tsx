@@ -6,6 +6,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, Vi
 
 import { FButton, FCard, GainChip } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
+import { QuestToken } from '@/components/quest/QuestArt';
 import { QuestChips } from '@/components/quest/QuestChips';
 import { QuestHint } from '@/components/quest/QuestHint';
 import { ACTS, ASK_COPY, DURATIONS, PlanIconName, TODAY_ACT_ORDER } from '@/data/planActs';
@@ -55,7 +56,13 @@ export function AskCard({ plan, name, quest, today, altOpen, busy, more, onAnswe
   return (
     <FCard>
       <View style={styles.askHead}>
-        <IconTile icon={act.icon} tone={act.tone} />
+        {quest ? (
+          <View style={styles.questTile}>
+            <QuestToken themeId={quest.themeId} size={32} />
+          </View>
+        ) : (
+          <IconTile icon={act.icon} tone={act.tone} />
+        )}
         <View style={styles.flex}>
           <Text style={styles.askTitle} accessibilityRole="header">
             {title}
@@ -153,6 +160,7 @@ export function DoneCard({ answer, name, onUndo }: { answer: LastAnswer; /** 화
           </View>
         ) : null}
         {answer.kind === 'linked' ? <QuestChips touches={answer.quests} /> : null}
+        {answer.kind === 'generated' && answer.adventure.quests?.length ? <QuestChips touches={answer.adventure.quests} /> : null}
       </View>
     </FCard>
   );
@@ -223,10 +231,9 @@ const HOUR = 56;
 /** 판에 있는 퀘스트 (계획의 questId → 퀘스트). 퀘스트가 지나가면 빠져 표시도 조용히 빠진다 */
 export type QuestMarks = ReadonlyMap<string, Quest>;
 
-/** 계획 칸의 퀘스트 표시: 진행 중이면 깃발, 오늘 달성이면 체크 */
-export function questMarkOf(marks: QuestMarks | undefined, questId: string | null | undefined): 'active' | 'done' | null {
-  const quest = questId ? marks?.get(questId) : undefined;
-  return quest ? (quest.status === 'completed' ? 'done' : 'active') : null;
+/** 계획의 퀘스트 (판에 있을 때만) */
+export function questOf(marks: QuestMarks | undefined, questId: string | null | undefined): Quest | null {
+  return (questId ? marks?.get(questId) : undefined) ?? null;
 }
 
 interface TimelineProps {
@@ -286,7 +293,7 @@ export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding, que
                   box={box(slot)}
                   on={pressed === slot.id}
                   onPress={() => onPress(slot)}
-                  quest={questMarkOf(questMarks, slot.plan.questId)}
+                  quest={questOf(questMarks, slot.plan.questId)}
                   questWord={questWord}
                 />
               ))}
@@ -319,6 +326,7 @@ export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding, que
       {chosen ? (
         <View style={styles.chosenWrap}>
           <View style={styles.chosen}>
+            {chosenQuest ? <QuestToken themeId={chosenQuest.themeId} size={16} done={chosenQuest.status === 'completed'} /> : null}
             <Text style={[fType.label, styles.flex]} numberOfLines={1}>
               {`${chosen.label} · ${clockDigits(chosen.start)}–${clockDigits(chosen.start + chosen.dur)}`}
             </Text>
@@ -362,7 +370,8 @@ function PlanBlock({
   box: object;
   on: boolean;
   onPress: () => void;
-  quest: 'active' | 'done' | null;
+  /** 이 계획을 넣은 퀘스트 (판에 있을 때만) — 종이 칸에 표식 */
+  quest: Quest | null;
   questWord: string;
 }) {
   const styles = useFStyles(makeStyles);
@@ -377,7 +386,8 @@ function PlanBlock({
           : slot.ask
             ? '아직 답하지 않았어요'
             : '';
-  const questNote = quest === 'active' ? `, ${questWord} 계획` : quest === 'done' ? `, ${questWord} 달성` : '';
+  const questDone = quest?.status === 'completed';
+  const questNote = quest ? `, ${questWord} ${questDone ? '달성' : '계획'}` : '';
   const label = `계획 ${clockLabel(slot.start)} ${slot.label} ${durationLabel(slot.dur)}${questNote}${status ? `, ${status}` : ''}${slot.unsent ? ', 연결되면 보내요' : ''}`;
   return (
     <Pressable
@@ -391,32 +401,26 @@ function PlanBlock({
         styles.blkBox,
         box,
         styles.blk,
-        on
-          ? { borderWidth: 2, borderStyle: 'solid', borderColor: fColors.ink, backgroundColor: toneWash(fColors, slot.tone, 16) }
-          : { borderWidth: 1.5, borderStyle: 'dashed', borderColor: toneWash(fColors, slot.tone, 70), backgroundColor: fColors.card },
-        pressed && !on && { backgroundColor: toneWash(fColors, slot.tone, 10) },
+        quest
+          ? { borderWidth: on ? 2 : 1.5, borderStyle: 'solid', borderColor: on ? fColors.ink : fColors.noteEdge, backgroundColor: fColors.note }
+          : on
+            ? { borderWidth: 2, borderStyle: 'solid', borderColor: fColors.ink, backgroundColor: toneWash(fColors, slot.tone, 16) }
+            : { borderWidth: 1.5, borderStyle: 'dashed', borderColor: toneWash(fColors, slot.tone, 70), backgroundColor: fColors.card },
+        pressed && !on && !quest && { backgroundColor: toneWash(fColors, slot.tone, 10) },
         pressed && styles.blkPressed,
       ]}
     >
-      {/* 나란히 놓인 좁은 칸은 그림을 빼서 글자 자리를 넓힌다 */}
-      {slot.cols > 1 ? null : <LineIcon name={slot.icon} size={14} color={toneInk(fColors, slot.tone, 72)} />}
-      <Text numberOfLines={1} style={[styles.blkText, on ? styles.blkTextOn : styles.blkTextPlan]}>
+      {/* 퀘스트 계획은 그 표식 (종이 칸). 나란히 놓인 좁은 칸은 활동 그림을 빼서 글자 자리를 넓힌다 */}
+      {quest ? (
+        <QuestToken themeId={quest.themeId} size={16} done={questDone} />
+      ) : slot.cols > 1 ? null : (
+        <LineIcon name={slot.icon} size={14} color={toneInk(fColors, slot.tone, 72)} />
+      )}
+      <Text numberOfLines={1} style={[styles.blkText, on ? styles.blkTextOn : quest ? styles.blkTextQuest : styles.blkTextPlan]}>
         {slot.label}
       </Text>
-      {quest ? <QuestMark done={quest === 'done'} /> : null}
       {slot.unsent ? <LineIcon name="clock" size={12} color={fColors.muted} /> : null}
     </Pressable>
-  );
-}
-
-/** 계획 칸의 작은 퀘스트 표시 — 진행 중은 잉크 깃발, 오늘 달성은 강조색 체크 (오늘 얻은 것) */
-export function QuestMark({ done, size = 12 }: { done: boolean; size?: number }) {
-  const styles = useFStyles(makeStyles);
-  const { fColors } = useF();
-  return (
-    <View style={[styles.questMark, { width: size + 6, height: size + 6, borderRadius: (size + 6) / 2 }, done && styles.questMarkDone]}>
-      <LineIcon name={done ? 'check' : 'flag'} size={size} color={done ? fColors.accentInk : fColors.ink} />
-    </View>
   );
 }
 
@@ -648,13 +652,15 @@ const BLOCK_RADIUS = 9;
 const FIELD_H = 44;
 
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
-  questMark: {
+  questTile: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: fColors.track,
-  },
-  questMarkDone: {
-    backgroundColor: fColors.accent,
+    borderWidth: 1,
+    borderColor: fColors.noteEdge,
+    backgroundColor: fColors.note,
   },
   flex: {
     flex: 1,
@@ -896,6 +902,10 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     color: fColors.ink,
     lineHeight: 16,
     flexShrink: 1,
+  },
+  blkTextQuest: {
+    fontFamily: fType.labelBold.fontFamily,
+    color: fColors.noteInk,
   },
   blkTextPlan: {
     color: fColors.ink2,

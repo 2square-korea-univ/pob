@@ -18,10 +18,13 @@ import { DayColumn } from '@/components/plan/WeekPlan';
 import type { PlanScope } from '@/data/planActs';
 import { useAppState } from '@/state/AppState';
 import { usePlans } from '@/state/Plans';
+import { useQuests } from '@/state/Quests';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { todayIso } from '@/utils/date';
 import { getThemeText, josa, PLAN_PART_TIMES, questPlanOf, questText, type Plan, type Quest } from '../../../packages/shared/src';
+
+import { QuestToken } from './QuestArt';
 
 const DAY_END = 24 * 60;
 
@@ -30,6 +33,7 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
   const { fType } = useF();
   const { heroRecords, heroMood } = useAppState();
   const plans = usePlans();
+  const board = useQuests().quests;
   const theme = getThemeText(quest.themeId);
   const { name } = questText(quest.slot, theme);
   const shape = questPlanOf(quest.slot);
@@ -40,10 +44,12 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
   const earliest = Math.ceil((nowMin + 1) / 30) * 30;
   const todayFits = earliest + 30 <= DAY_END;
 
-  const week = useMemo(
-    () => makeWeek(makeBase({ plans: plans.plans, records: heroRecords, today, nowMin, now: heroMood, unsent: plans.unsent })),
-    [plans.plans, plans.unsent, heroRecords, today, nowMin, heroMood],
-  );
+  // 이미 퀘스트로 넣은 저녁은 이번 주 카드처럼 그 표식·짧은 이름으로
+  const marks = useMemo(() => new Map(board.map((q) => [q.id, q] as const)), [board]);
+  const week = useMemo(() => {
+    const questNames = new Map(board.map((q) => [q.id, questText(q.slot, getThemeText(q.themeId)).name] as const));
+    return makeWeek(makeBase({ plans: plans.plans, records: heroRecords, today, nowMin, now: heroMood, unsent: plans.unsent, questNames }));
+  }, [plans.plans, plans.unsent, heroRecords, today, nowMin, heroMood, board]);
   /** 고를 수 있는 저녁: 남은 요일, 아직 저녁 계획이 없고, 퀘스트 기간 안 */
   const open = (i: number) => {
     const d = week.days[i];
@@ -66,7 +72,7 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
   const saveLabel = isWeek
     ? day !== null
       ? `${WEEKDAY_FULL[day]} 저녁에 넣기`
-      : '저녁을 골라 주세요'
+      : '저녁 고르기'
     : `오늘 ${clockLabel(time.start)}에 넣기`;
 
   const save = () => {
@@ -83,11 +89,19 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
     <View style={styles.root}>
       <View style={styles.head}>
         <Text style={fType.section} accessibilityRole="header">
-          언제 해 볼까요?
+          언제 할지 고르기
         </Text>
-        <Text style={styles.sub}>
-          {name} · 계획 칸에도 이 이름으로 보여요. 하고 나서 그대로 했다고 답하면 이 {theme.quests.word}도 끝나요.
-        </Text>
+        <View style={styles.quest}>
+          <View style={styles.token}>
+            <QuestToken themeId={quest.themeId} size={32} />
+          </View>
+          <View style={styles.flex}>
+            <Text style={fType.labelBold} numberOfLines={1}>
+              {name}
+            </Text>
+            <Text style={styles.sub}>{`계획 칸에도 이 이름 · "그대로 했어"면 ${theme.quests.done}`}</Text>
+          </View>
+        </View>
         <QuestHint quest={quest} />
       </View>
 
@@ -102,6 +116,7 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
                 day={d}
                 on={d.index === day}
                 popKey={null}
+                quest={d.plan?.questId ? (marks.get(d.plan.questId) ?? null) : null}
                 onPress={() => open(d.index) && setDay(d.index)}
                 disabled={!open(d.index)}
                 hint={`누르면 이 저녁에 ${josa(name, '을', '를')} 넣어요`}
@@ -109,7 +124,7 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
             ))}
           </View>
           <Text style={styles.note}>
-            {firstOpen < 0 ? '이번 주에 남은 빈 저녁이 없어요. 오늘 남은 시간에 넣어 볼까요?' : '저녁 7시부터 9시까지, 비어 있는 저녁만 고를 수 있어요.'}
+            {firstOpen < 0 ? '이번 주 빈 저녁 없음 · 오늘 남은 시간에 넣기' : '저녁 7–9시 · 비어 있는 저녁만'}
           </Text>
         </View>
       ) : todayFits ? (
@@ -117,7 +132,7 @@ export function QuestPlanPicker({ quest, onBack, onSaved }: { quest: Quest; onBa
           <PlanTimeFields start={time.start} dur={time.dur} minStart={earliest} onChange={setTime} />
         </View>
       ) : (
-        <Text style={styles.note}>오늘은 남은 시간이 거의 없어요. 이번 주 저녁에 넣어 볼까요?</Text>
+        <Text style={styles.note}>오늘 남은 시간이 거의 없음 · 이번 주 저녁에 넣기</Text>
       )}
 
       <View style={styles.row}>
@@ -134,6 +149,18 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   head: {
     gap: fSpace['2xs'],
+  },
+  quest: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.sm,
+  },
+  token: {
+    padding: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: fColors.noteEdge,
+    backgroundColor: fColors.note,
   },
   sub: {
     ...fType.caption,

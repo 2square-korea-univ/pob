@@ -1,6 +1,6 @@
 import type { MoodTone } from '../adventureEngine';
 import type { HeroMood } from '../heroMood';
-import type { QuestSlot } from '../quests';
+import type { QuestSignal, QuestSlot } from '../quests';
 import type { StatKey } from '../types';
 import type {
   ActivityId,
@@ -76,6 +76,11 @@ export interface ThemeText {
    * 퀘스트 (GAME_SYSTEM 19절). 결 이름·까닭 한 줄·숫자는 모든 테마가 같고, 부르는 말과 칸 글만 테마다.
    * 한 줄(line)은 현실에서 무엇을 하면 되는지 알아보게 쓴다 — 퀘스트는 권유라 "꼭"·"실패" 같은 말은 쓰지 않는다
    */
+  /**
+   * 퀘스트 화면 말 전부 (docs/GAME_SYSTEM.md 19절). 퀘스트 글은 이 묶음 한곳에만 있다 — 문구를 바꿀 때는 여기만 고친다.
+   * 말투는 세계 안의 짧은 말(노말 길드 게시판·상태창 시스템 창·하루강호 수련 과제)이고 "~해 봐요" 같은 풀어쓰기를 쓰지 않는다.
+   * 끼워 넣는 자리는 {n}·{when}·{basis}·{skill}·{level} (fillQuestText).
+   */
   quests: {
     /** 퀘스트를 부르는 말 ('의뢰') — 오늘 탭 알약 */
     word: string;
@@ -83,13 +88,40 @@ export interface ThemeText {
     board: string;
     /** 달성 칩 ('의뢰 완수') */
     done: string;
+    /** 시트 첫머리 한 줄 ('기록 한 줄이면 완수 · 한 주마다 새 의뢰') */
+    intro: string;
     /**
-     * 칸마다 이름(12자 이하)·한 줄(32자 이하). 한 줄은 현실 행동 설명이라 기본으로 접어 두고 hint 단추로 펼친다
-     * (docs/GAME_SYSTEM.md 19절 "행동 설명은 접어 둔다")
+     * 칸마다 이름(12자 이하)·짧은 이름(3자 이하, 이번 주 저녁 칸 아래)·한 줄(32자 이하).
+     * 한 줄은 현실 행동 설명이라 기본으로 접어 두고 hint 단추로 펼친다 (docs/GAME_SYSTEM.md 19절 "행동 설명은 접어 둔다")
      */
-    slots: Record<QuestSlot, { name: string; line: string }>;
+    slots: Record<QuestSlot, { name: string; short: string; line: string }>;
     /** 행동 설명 펼치기 단추 — 접혀 있을 때(show)·펼쳤을 때(hide). 10자 이하, 시키는 말이 아니라 묻거나 권하는 말 */
     hint: { show: string; hide: string };
+    /**
+     * 까닭 꼬리표 (종이 위 작은 도장) — 결마다 한 줄, 12자 이하. 무엇을 하라고 시키지 않고 해 온 일과 이 길의 뜻만 말한다.
+     * continue·widen은 {basis}(바탕 말), widenSkill은 {skill}·{level}(숙련도에서 고른 넓히기), widenSkillName은 레벨을 모를 때
+     */
+    reasons: { continue: string; care: string; widen: string; widenSkill: string; widenSkillName: string; easy: string };
+    /** 까닭의 바탕 말 — 해 온 일을 이 세계 말로 ('단련', '서고') */
+    basis: Record<QuestSignal, string>;
+    /** 종이 이름표 — 상태창 창 띠의 '[주간 퀘스트]'처럼 종이 위에 붙는 말 */
+    paper: string;
+    /** 보상 줄 이름 ('보수') */
+    reward: string;
+    /** 계획에 넣은 퀘스트의 도장 ('{when} 출발' → '목 19시 출발') */
+    planned: string;
+    /** 다른 걸로 바꾸기 단추 ('다른 의뢰') */
+    swap: string;
+    /** 숨기기 단추 ('내려 두기') */
+    hide: string;
+    /** 오늘 바꾸기를 이미 썼을 때 ('교체는 하루 한 번 · 내일 다시') */
+    swapUsed: string;
+    /** 서버에 닿지 못해 마지막 판을 보여 줄 때 */
+    stale: string;
+    /** 판이 비었을 때 ('빈 자리 · 내일 새 의뢰') */
+    empty: string;
+    /** 캐릭터 화면 카드 — 제목, 머리 오른쪽 한마디, 오늘 끝낸 것이 있을 때 ('오늘 {n}건 완수') */
+    now: { title: string; meta: string; doneMeta: string };
   };
   /** 오프라인·mock 서사 문장표. 어느 활동이 잡히는지, 무엇을 주는지는 엔진에 고정이다 */
   engine: {

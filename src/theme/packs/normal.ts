@@ -33,6 +33,11 @@ export const NORMAL_LOOK: ThemeLook = {
     stardust: require('../../../assets/themes/normal/currency/stardust.png'),
     memoryStones: require('../../../assets/themes/normal/currency/memoryStones.png'),
   },
+  quest: {
+    token: require('../../../assets/themes/normal/quest/token.png'),
+    tokenSmall: require('../../../assets/themes/normal/quest/token-small.png'),
+    stardustSmall: require('../../../assets/themes/normal/quest/stardust-small.png'),
+  },
   lootFootCells: LOOT_FOOT_CELLS.normal!,
   scenes: {
     art: {

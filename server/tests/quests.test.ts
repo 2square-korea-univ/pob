@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   HOBBIES,
   QUEST_BONUS,
-  QUEST_KIND_NAME,
   QUEST_KINDS,
   QUEST_PLAN,
   QUEST_SIGNALS,
   QUEST_SLOT_DEFS,
   QUEST_SLOTS,
+  fillQuestText,
   questHint,
+  questPlannedLabel,
   questReason,
   questSignalsOf,
   shiftIsoDate,
@@ -164,26 +165,64 @@ describe('판 고르기 (pickQuests)', () => {
 
 describe('테마 글 (퀘스트)', () => {
   const packs = Object.entries(THEME_TEXTS) as [ThemeId, ThemeText][];
-  it.each(packs)('%s: 칸마다 이름 12자·한 줄 32자 이하, 금지어·벌주는 말 없음', (_id, theme) => {
+  /** 풀어쓰는 안내 말투 — 퀘스트 화면은 세계 안의 짧은 말로 쓴다 (2026-12-08 오너 의견 "~있어요는 AI/토스식 풀어쓰기") */
+  const CHATTY = /있어요|해 봐요|봐요|바뀌어요|끝나요|돼요|예요|이에요|에요|주세요|세요|해요/;
+  const ORDERS = /하라|해라|하세요|해야|꼭 |반드시|할 것/;
+  const PUNISH = /실패|놓쳤|못 했|벌칙|마감 기한|패널티|디버프|탈락/;
+  /** 화면에 보이는 퀘스트 말 전부 (칸 이름·짧은 이름·한 줄은 따로 본다) */
+  const screenWords = (theme: ThemeText) => {
+    const q = theme.quests;
+    return [
+      q.word, q.board, q.done, q.intro, q.paper, q.reward, q.swap, q.hide, q.swapUsed, q.stale, q.empty,
+      q.hint.show, q.hint.hide, q.now.title, q.now.meta, fillQuestText(q.now.doneMeta, { n: 2 }), questPlannedLabel(theme, '목 19시'),
+      ...Object.values(q.reasons), ...Object.values(q.basis),
+    ];
+  };
+
+  it.each(packs)('%s: 칸마다 이름 12자·짧은 이름 3자·한 줄 32자 이하, 금지어·벌주는 말·풀어쓰기 없음', (_id, theme) => {
     for (const slot of QUEST_SLOTS) {
-      const { name, line } = theme.quests.slots[slot];
+      const { name, short, line } = theme.quests.slots[slot];
       expect(name.length, `${slot} 이름`).toBeLessThanOrEqual(12);
+      // 이번 주 저녁 칸 아래 (칸 폭 43pt, 12pt 글자 셋)
+      expect(short.length, `${slot} 짧은 이름 ${short}`).toBeLessThanOrEqual(3);
+      expect(short.trim(), `${slot} 짧은 이름`).not.toBe('');
       expect(line.length, `${slot} 한 줄`).toBeLessThanOrEqual(32);
-      for (const text of [name, line, theme.quests.word, theme.quests.board, theme.quests.done]) {
+      for (const text of [name, short, line]) {
         expect(bannedWordsIn(text), text).toEqual([]);
-        expect(text, text).not.toMatch(/실패|놓쳤|못 했|꼭 |반드시|벌칙|마감 기한/);
+        expect(text, text).not.toMatch(PUNISH);
+        expect(text, text).not.toMatch(ORDERS);
+        expect(text, text).not.toMatch(CHATTY);
       }
     }
   });
 
-  it.each(packs)('%s: 행동 설명 펼치기 단추는 10자 이하, 접기·펼치기가 다르고, 시키는 말이 아니다', (_id, theme) => {
-    const { show, hide } = theme.quests.hint;
-    expect(show.length, show).toBeLessThanOrEqual(10);
-    expect(hide.length, hide).toBeLessThanOrEqual(10);
-    expect(show).not.toBe(hide);
-    for (const text of [show, hide]) {
+  it.each(packs)('%s: 시트·도장·단추·꼬리표 말은 짧고, 금지어·벌주는 말·시키는 말·풀어쓰기가 없다', (_id, theme) => {
+    for (const text of screenWords(theme)) {
+      expect(text.trim(), JSON.stringify(text)).not.toBe('');
       expect(bannedWordsIn(text), text).toEqual([]);
-      expect(text, text).not.toMatch(/하라|해라|하세요|해야|꼭 |반드시/);
+      expect(text, text).not.toMatch(PUNISH);
+      expect(text, text).not.toMatch(ORDERS);
+      expect(text, text).not.toMatch(CHATTY);
+    }
+    const q = theme.quests;
+    expect(q.intro.length, q.intro).toBeLessThanOrEqual(32);
+    for (const text of [q.swap, q.hide, q.reward, q.hint.show, q.hint.hide]) expect(text.length, text).toBeLessThanOrEqual(10);
+    expect(q.planned).toContain('{when}');
+    expect(q.now.doneMeta).toContain('{n}');
+    expect(q.hint.show).not.toBe(q.hint.hide);
+  });
+
+  it.each(packs)('%s: 까닭 꼬리표는 결마다 이 테마 말로 채워지고 18자 이하다 (빈 자리 없음, 가장 긴 취미 이름·Lv 99까지)', (_id, theme) => {
+    for (const kind of QUEST_KINDS) {
+      for (const basis of [null, ...QUEST_SIGNALS]) {
+        for (const basisSkill of [null, ...HOBBIES.map((h) => h.id)]) {
+          for (const level of [undefined, 3, 99]) {
+            const reason = questReason({ kind, basis, basisSkill }, theme, level);
+            expect(reason, `${kind}/${basis}/${basisSkill}/${level}`).not.toMatch(/[{}]/);
+            expect(reason.length, reason).toBeLessThanOrEqual(18);
+          }
+        }
+      }
     }
   });
 
@@ -197,14 +236,19 @@ describe('테마 글 (퀘스트)', () => {
     }
   });
 
-  it('접힌 카드에도 보이는 까닭 한 줄에는 행동 설명·계획 이름이 들어가지 않는다', () => {
+  it('접힌 카드에도 보이는 까닭 꼬리표에는 행동 설명·계획 이름이 들어가지 않는다', () => {
     const actions = [
       ...packs.flatMap(([, theme]) => QUEST_SLOTS.map((slot) => theme.quests.slots[slot].line)),
       ...Object.values(QUEST_PLAN).map((plan) => plan!.title),
     ];
-    const reasons = QUEST_KINDS.flatMap((kind) =>
-      [null, ...QUEST_SIGNALS].flatMap((basis) =>
-        [null, ...HOBBIES.map((h) => h.id)].flatMap((basisSkill) => [questReason({ kind, basis, basisSkill }), questReason({ kind, basis, basisSkill }, 3)]),
+    const reasons = packs.flatMap(([, theme]) =>
+      QUEST_KINDS.flatMap((kind) =>
+        [null, ...QUEST_SIGNALS].flatMap((basis) =>
+          [null, ...HOBBIES.map((h) => h.id)].flatMap((basisSkill) => [
+            questReason({ kind, basis, basisSkill }, theme),
+            questReason({ kind, basis, basisSkill }, theme, 3),
+          ]),
+        ),
       ),
     );
     for (const reason of new Set(reasons)) {
@@ -213,10 +257,17 @@ describe('테마 글 (퀘스트)', () => {
     }
   });
 
-  it('까닭 한 줄은 지친 까닭을 짚지 않는다', () => {
-    expect(questReason({ kind: 'care', basis: null })).not.toMatch(/일|업무|야근|지쳤/);
-    expect(questReason({ kind: 'continue', basis: 'move' })).toBe('요즘 움직인 기록이 이어지고 있어요');
-    expect(Object.values(QUEST_KIND_NAME)).toEqual(['이어 가기', '돌보기', '넓히기', '첫걸음']);
+  it('까닭 꼬리표는 지친 까닭을 짚지 않고, 테마마다 그 세계 말이다', () => {
+    for (const [, theme] of packs) expect(questReason({ kind: 'care', basis: null }, theme)).not.toMatch(/일|업무|야근|지쳤/);
+    const [normal, hunter, murim] = (['normal', 'hunter', 'murim'] as const).map((id) => THEME_TEXTS[id]!);
+    expect(questReason({ kind: 'continue', basis: 'move' }, normal)).toBe('단련 이어서');
+    expect(questReason({ kind: 'continue', basis: 'move' }, hunter)).toBe('단련 연속');
+    expect(questReason({ kind: 'continue', basis: 'move' }, murim)).toBe('외공 이어 닦기');
+    expect(questReason({ kind: 'widen', basis: 'move', basisSkill: 'running' }, normal, 2)).toBe('러닝 Lv 2에서');
+    expect(questPlannedLabel(normal, '목 19시')).toBe('목 19시 출발');
+    expect(questPlannedLabel(hunter, '오늘 22시')).toBe('오늘 22시 예약');
+    expect(questPlannedLabel(murim, '목 19시')).toBe('목 19시 수련');
+    expect(fillQuestText('오늘 {n}건 완수 {x}', { n: 2 })).toBe('오늘 2건 완수 {x}');
   });
 });
 

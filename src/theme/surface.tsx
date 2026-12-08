@@ -7,6 +7,7 @@ import { sceneLightOf, type SceneLight, type ThemeId } from '../../packages/shar
 import { fTypeOf, type FTypeSet } from './f';
 import type { ThemeLook, ThemeSurface } from './packs';
 import { F_DAY, paletteOf, type FPalette, type SurfaceMode } from './palette';
+import { QUEST_PAPER } from './questPaper';
 import { useSceneTime } from './sceneClock';
 
 /**
@@ -43,7 +44,7 @@ export function lookOf(look: ThemeLook, mode: SurfaceMode, light: SceneLight): F
   const key = `${look.id}|${mode}|${dimScene ? 'dim' : ''}`;
   let found = looks.get(key);
   if (!found) {
-    const fColors = surface ? paletteOf(surface[mode], mode) : F_DAY;
+    const fColors = surface ? paletteOf(surface[mode], mode, QUEST_PAPER[look.id]?.[mode]) : F_DAY;
     found = {
       themeId: look.id,
       mode: surface ? mode : 'day',
