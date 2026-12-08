@@ -208,7 +208,7 @@ export function createApp({
     await createStarterData(db, userId);
     const token = await issueToken(db, jwtSecret, userId, parsed.data.deviceName);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
-    const profile = await loadUserProfile(db, userId);
+    const profile = await loadUserProfile(db, userId, today());
     return c.json({ token, user, profile }, 201);
   });
 
@@ -243,7 +243,7 @@ export function createApp({
   app.get('/me', async (c) => {
     const userId = currentUserId(c);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
-    const profile = await loadUserProfile(db, userId);
+    const profile = await loadUserProfile(db, userId, today());
     return c.json({ user, profile });
   });
 
@@ -261,7 +261,7 @@ export function createApp({
       .update(users)
       .set({ ...parsed.data, updatedAt: new Date().toISOString() })
       .where(eq(users.id, userId));
-    const profile = await loadUserProfile(db, userId);
+    const profile = await loadUserProfile(db, userId, today());
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
     return c.json({ user, profile });
   });
@@ -289,7 +289,7 @@ export function createApp({
     const { themeId } = parsed.data;
     if (!isThemeReady(themeId)) return errorResponse(c, 404, 'theme_not_found', '아직 없는 테마예요.');
     const userId = currentUserId(c);
-    const before = await loadUserProfile(db, userId);
+    const before = await loadUserProfile(db, userId, today());
     if (!before?.ownedThemeIds.includes(themeId)) {
       return THEME_ACCESS[themeId] === 'paid'
         ? errorResponse(c, 403, 'theme_locked', '아직 준비 중인 테마예요.')
@@ -299,7 +299,7 @@ export function createApp({
       .update(profiles)
       .set({ themeId, updatedAt: new Date().toISOString() })
       .where(eq(profiles.userId, userId));
-    const profile = await loadUserProfile(db, userId);
+    const profile = await loadUserProfile(db, userId, today());
     return c.json({ profile });
   });
 
@@ -1027,7 +1027,7 @@ export function createApp({
   // ── 캐릭터 / 인벤토리 / 월드 ────────────────────────────────
 
   app.get('/character', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c));
+    const profile = await loadUserProfile(db, currentUserId(c), today());
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({
       profile,
@@ -1042,7 +1042,7 @@ export function createApp({
   });
 
   app.get('/inventory', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c));
+    const profile = await loadUserProfile(db, currentUserId(c), today());
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({
       currency: { stardust: profile.stardust, memoryStones: profile.memoryStones },
@@ -1066,7 +1066,7 @@ export function createApp({
   });
 
   app.get('/world', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c));
+    const profile = await loadUserProfile(db, currentUserId(c), today());
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({ areas: profile.worldAreas });
   });

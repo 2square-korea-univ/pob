@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, {
   createContext,
   useCallback,
@@ -9,7 +10,7 @@ import React, {
 } from 'react';
 import { AppState as RNAppState, Platform } from 'react-native';
 
-import { api, ApiError, clearToken, EntryResponse } from '@/api/client';
+import { api, ApiError, clearToken, EntryResponse, loadStoredAccount } from '@/api/client';
 import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
 import {
@@ -26,6 +27,7 @@ import {
 import { sanitizeForSharing } from '@/services/privacy';
 import { AdventureResult, DailyEntry, FeedPost, ThemeId, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
+import { forgetUnsaved, rememberUnsaved, settleUnsaved, type SettleOutcome } from './unsavedResults';
 import {
   getThemeText,
   isLootSlot,
@@ -176,6 +178,20 @@ interface SessionSnapshot {
 }
 let session: SessionSnapshot | null = null;
 
+/**
+ * 저장 전으로 남은 기록 하나를 나만 보기로 저장한다 (unsavedResults). 서버 save는 처음 한 번만 보상하므로
+ * profileDelta가 있으면 이번에 저장한 것이다. 4xx(없는 기록·남의 기록)는 다시 보내도 소용없어 'done'.
+ */
+async function saveOnServer(id: string): Promise<SettleOutcome> {
+  try {
+    const res = await api.saveAdventure(id);
+    return res.profileDelta ? 'saved' : 'done';
+  } catch (error) {
+    const retryable = !(error instanceof ApiError) || error.status >= 500 || [401, 408, 429].includes(error.status);
+    return retryable ? 'unreached' : 'done';
+  }
+}
+
 /** 서버 프로필이 오기 전의 프로필 — 테마는 기기에 적어 둔 마지막 테마로 (첫 화면 깜빡임 막기) */
 function startingProfile(themeId: ThemeId | null | undefined): UserProfile {
   if (!themeId) return INITIAL_PROFILE;
@@ -264,9 +280,21 @@ export function AppStateProvider({
   const pendingSource = useRef<'server' | 'local'>(restored?.pendingSource ?? 'local');
   /**
    * 세션 내 저장/공유 재시도 큐 — save/share가 서버에 닿지 못했을 때 여기 쌓인다.
-   * 한계: 앱을 재시작하면 큐가 사라진다(영속화하지 않음). 서버 save/share는 멱등이라 재시도는 안전하다.
+   * 앱을 재시작하면 큐는 사라지지만 기록 id는 저장 전 목록(unsavedResults)에 남아, 다음에 열 때 나만 보기로 저장한다
+   * (밀린 공유는 공유하지 않는다 — 자동 공개 금지). 서버 save/share는 멱등이라 재시도는 안전하다.
    */
   const retryQueue = useRef<RetryJob[]>(restored?.retryQueue ?? []);
+  /** 저장 전 기록 목록(unsavedResults) 읽고 쓰기를 차례대로 — 적기와 지우기가 엇갈리지 않게 */
+  const unsavedChain = useRef<Promise<unknown>>(Promise.resolve());
+  const withUnsaved = useCallback((work: () => Promise<unknown>) => {
+    unsavedChain.current = unsavedChain.current.then(work).catch(() => {});
+    return unsavedChain.current;
+  }, []);
+  /** 서버가 저장·공유를 받아 줬다 — 다음에 앱을 열 때 다시 저장하러 가지 않는다 */
+  const markSettled = useCallback(
+    (id: string) => void withUnsaved(() => forgetUnsaved(AsyncStorage, id)),
+    [withUnsaved],
+  );
 
   const showToast = useCallback((message: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -287,7 +315,16 @@ export function AppStateProvider({
     let cancelled = false;
     (async () => {
       try {
-        const serverProfile = await api.ensureSession();
+        let serverProfile = await api.ensureSession();
+        // 지난번 결과 화면에서 고르지 않고 앱이 꺼진 기록 — 기본값대로 나만 보기로 저장하고 받는다
+        const account = await loadStoredAccount().catch(() => null);
+        let settled = 0;
+        if (account) {
+          await withUnsaved(async () => {
+            settled = await settleUnsaved(AsyncStorage, account, saveOnServer);
+          });
+          if (settled > 0) serverProfile = (await api.me()).profile;
+        }
         const [advRes, feedRes, entryRes] = await Promise.all([
           api.listAdventures(),
           api.feed(),
@@ -306,6 +343,7 @@ export function AppStateProvider({
           setHeroRecordsStatus('error');
         }
         setMode('online');
+        if (settled > 0) showToast('지난번 기록을 일지에 나만 보기로 저장했어요');
       } catch {
         if (cancelled) return;
         setMode('offline');
@@ -319,7 +357,7 @@ export function AppStateProvider({
     return () => {
       cancelled = true;
     };
-  }, [resumed, showToast, setProfile, tickMood]);
+  }, [resumed, showToast, setProfile, tickMood, withUnsaved]);
 
   /** 갈아입은 테마를 서버에 보낸다. 닿지 못하면 pendingTheme에 남겨 다음에 다시 보낸다 */
   const sendTheme = useCallback(async (): Promise<'sent' | 'rejected' | 'unreached'> => {
@@ -350,12 +388,13 @@ export function AppStateProvider({
         } else {
           await api.shareAdventure(job.adventureId);
         }
+        markSettled(job.adventureId);
       } catch {
         remaining.push(job);
       }
     }
     retryQueue.current = remaining;
-  }, [sendTheme]);
+  }, [sendTheme, markSettled]);
 
   const enqueueRetry = useCallback((adventureId: string, action: 'save' | 'share') => {
     const exists = retryQueue.current.some(
@@ -519,12 +558,16 @@ export function AppStateProvider({
     (adventure: AdventureResult, rawText: string, tags: string[]) => {
       pendingSource.current = 'server';
       setPendingAdventure(adventure);
+      void withUnsaved(async () => {
+        const account = await loadStoredAccount();
+        if (account) await rememberUnsaved(AsyncStorage, account, adventure.id);
+      });
       noteRecord(adventure, rawText, tags);
       setMode('online');
       void flushRetryQueue(); // 서버가 다시 응답한다는 신호 — 밀린 저장/공유를 조용히 재시도
       void followLate(adventure); // 능력치·번역이 아직이면 끝나는 대로 받아 붙인다
     },
-    [noteRecord, flushRetryQueue, followLate],
+    [noteRecord, flushRetryQueue, followLate, withUnsaved],
   );
 
   const generateAdventure = useCallback(
@@ -625,6 +668,7 @@ export function AppStateProvider({
         api
           .saveAdventure(id)
           .then((res) => {
+            markSettled(id);
             if (res.profileDelta?.leveledUp) {
               showToast(`레벨이 올랐어요. 이제 Lv ${res.profileDelta.level}이에요`);
             }
@@ -638,7 +682,7 @@ export function AppStateProvider({
         applyRewardsLocally(result);
       }
     },
-    [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast, enqueueRetry, markFreshWhenStory],
+    [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast, enqueueRetry, markFreshWhenStory, markSettled],
   );
 
   // 결과 화면에서 고르지 않고 떠나는 길에 Provider가 다시 올라왔으면(위 세션 스냅숏), 결과 화면의
@@ -705,6 +749,7 @@ export function AppStateProvider({
         api
           .shareAdventure(id)
           .then((res) => {
+            markSettled(id);
             // 낙관적 포스트 → 서버의 실제 포스트로 교체 (id가 달라 리액션이 유실되지 않도록)
             if (res.post) {
               const serverPost = { ...res.post, isMine: true };
@@ -733,6 +778,7 @@ export function AppStateProvider({
       showToast,
       enqueueRetry,
       markFreshWhenStory,
+      markSettled,
     ],
   );
 
