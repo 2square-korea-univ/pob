@@ -21,6 +21,8 @@ import {
   type QuestTouch,
 } from '../../packages/shared/src';
 
+import { type PlansStatus, shownPlansStatus } from './planStatus';
+
 /**
  * 계획 탭의 계획 (docs/API_SPEC.md "계획", packages/shared/src/plan.ts).
  *
@@ -34,8 +36,11 @@ import {
 const OUTBOX_KEY = 'haru.plan.outbox';
 const CACHE_KEY = 'haru.plan.cache';
 
-/** loading: 처음 받는 중 · ready · error: 받지 못함(적어 둔 목록이 있으면 그것) · offline: 오프라인 (적어 둔 목록) */
-export type PlansStatus = 'loading' | 'ready' | 'error' | 'offline';
+/**
+ * loading: 처음 받는 중 · ready · error: 받지 못함(적어 둔 목록이 있으면 그것)
+ * · offline: 오프라인 (적어 둔 목록), 또는 불러온 뒤 보내려다 닿지 못해 못 보낸 것이 남음
+ */
+export type { PlansStatus };
 
 export type CheckOutcome =
   | { kind: 'generated'; adventure: AdventureResult }
@@ -109,6 +114,8 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
   const outbox = useRef<PendingPlanOp[]>([]);
   const [loaded, setLoaded] = useState(false);
   const range = useRef<{ from: string; to: string } | null>(null);
+  /** 보내려다 서버에 닿지 못했다 — 불러온 뒤 연결이 끊겨도 계획 탭이 오프라인 안내를 띄우게 (planStatus) */
+  const [unreached, setUnreached] = useState(false);
 
   const setOutbox = useCallback((next: PendingPlanOp[]) => {
     outbox.current = next;
@@ -174,9 +181,13 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
         try {
           const sent = await send(next.op);
           applySent(signedIn, next.op, sent.plan);
+          setUnreached(false);
           recorded ||= sent.recorded;
         } catch (error) {
-          if (!isRejected(error)) return; // 닿지 못했다 — 다음 기회에
+          if (!isRejected(error)) {
+            setUnreached(true); // 닿지 못했다 — 다음 기회에
+            return;
+          }
         }
         setOutbox(outbox.current.filter((p) => p !== next));
       }
@@ -260,6 +271,7 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
         const res = await api.listPlans(from, to);
         if (range.current?.from !== from || range.current?.to !== to) return;
         setServer({ account: owner, plans: res.plans, status: 'ready' });
+        setUnreached(false);
         saveCache(owner, res.plans);
       } catch {
         const cached = await readCache(owner);
@@ -274,9 +286,9 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
   );
 
   const mine = server.account === account;
-  const status: PlansStatus = mine ? server.status : 'loading';
   const serverPlans = useMemo(() => (mine ? server.plans : []), [mine, server.plans]);
   const ops = useMemo(() => pendingPlanOpsFor(queue, account).map((p) => p.op), [queue, account]);
+  const status: PlansStatus = mine ? shownPlansStatus(server.status, unreached, ops.length) : 'loading';
   const plans = useMemo(() => applyPlanOps(serverPlans, ops, new Date().toISOString()), [serverPlans, ops]);
   const unsent = useMemo(() => new Set(ops.map(opPlanId)), [ops]);
 
@@ -317,6 +329,7 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
         return { kind: 'skipped' };
       } catch (error) {
         if (isRejected(error)) return { kind: 'failed', message: (error as ApiError).message };
+        setUnreached(true);
         return queueIt();
       }
     },
