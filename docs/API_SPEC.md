@@ -13,18 +13,19 @@
 { "error": { "code": "validation_error", "message": "요청 형식이 올바르지 않아요.", "details": [{ "path": "rawText", "message": "..." }] } }
 ```
 
-`details`는 zod 검증 실패 시에만 포함된다. 대표 `code` 값: `validation_error`(400), `invalid_json`(400), `unauthorized`(401), `invalid_token`(401), `not_found`(404), `internal_error`(500).
+`details`는 zod 검증 실패 시에만 포함된다. 대표 `code` 값: `validation_error`(400), `invalid_json`(400), `unauthorized`(401), `invalid_token`(401), `token_expired`(401), `token_rotated`(401), `token_replaced`(401), `not_found`(404), `internal_error`(500).
 
 ## 인증 흐름 (익명 → JWT)
 
 1. 클라이언트가 `POST /auth/anonymous`를 호출하면 서버가 새 익명 계정(UUID)을 즉시 생성한다. 로그인/회원가입 화면 없음 — 토큰 자체가 계정 열쇠다.
 2. 계정 생성 직후 `createStarterData()`(`server/src/game/starter.ts`)가 Lv 1 프로필(빈 가방, 모은 칭호 없음, 튜토리얼 처음부터)/월드 진행도/예시 기록 3건을 채운다. 첫 경험은 튜토리얼 "윤슬과 첫 하루"다(`docs/GAME_SYSTEM.md` 16절).
-3. 서버가 `hono/jwt`로 서명한 JWT(HS256, `sub`=userId, `sid`=sessionId, 30일 만료)를 발급하고, `sessions` 테이블에 `tokenHash`(SHA-256)를 저장한다. 원문 토큰은 저장하지 않는다(향후 무효화/revocation 대비).
-4. 클라이언트는 토큰을 `AsyncStorage`(`src/api/client.ts`)에 저장하고, 이후 모든 인증 필요 요청에 `Authorization: Bearer <token>`을 붙인다.
-5. `requireUser` 미들웨어가 토큰을 검증해 `c.set('userId', payload.sub)`로 신뢰된 userId를 심는다. **클라이언트가 body로 보낸 userId는 절대 신뢰하지 않는다** — 모든 소유권 검사는 JWT의 `sub`만 기준.
-6. 토큰 만료/무효 시 401 `invalid_token` — 클라이언트는 토큰을 지우고 `/auth/anonymous`로 새 계정을 발급받는다(`api.ensureSession()` 참고, `src/api/client.ts`).
+3. 서버가 `hono/jwt`로 서명한 JWT(HS256, `sub`=userId, `sid`=sessionId, 30일 만료)를 발급하고, `sessions` 테이블에 `tokenHash`(SHA-256)를 저장한다. 원문 토큰은 저장하지 않는다.
+4. 클라이언트는 토큰을 기기 키체인(iOS)·암호화 저장소(Android)에 둔다(`expo-secure-store`, `src/api/tokenStore.ts`). 웹은 키체인이 없어 `localStorage`(AsyncStorage). 예전 앱이 AsyncStorage에 적은 토큰은 기기에서 처음 읽을 때 키체인으로 옮기고, 옮긴 뒤에만 지운다. 이후 모든 인증 필요 요청에 `Authorization: Bearer <token>`을 붙인다.
+5. `requireUser` 미들웨어가 서명·만료를 검증하고, 세션 줄(`sid`)의 토큰 해시가 맞는지, 거둔 세션이 아닌지, 갱신으로 자리를 넘긴 지 1분이 넘지 않았는지 본 뒤 `c.set('userId', payload.sub)`로 신뢰된 userId를 심는다. **클라이언트가 body로 보낸 userId는 절대 신뢰하지 않는다** — 모든 소유권 검사는 JWT의 `sub`만 기준.
+6. **토큰 갱신** (`POST /auth/refresh`, 아래). 앱은 토큰이 하루 넘게 묵었으면 열 때 미리 갱신하고, 요청이 401이면 갱신한 뒤 한 번 더 보낸다(`src/api/session.ts`). 끝난 토큰도 그 세션의 마지막 토큰이면 같은 계정으로 다시 받는다 — 한 달 넘게 앱을 열지 않았어도 기록이 남는다.
+7. **새 익명 계정은 둘일 때만** 만든다: 기기에 토큰이 없을 때(처음 설치), 서버가 갱신을 401로 거절할 때(계정이 없어졌거나 다른 기기가 이 계정을 이어 쓰고 있다). 서버에 닿지 않거나 5xx·429면 토큰을 그대로 두고 오프라인으로 이어 간다.
 
-익명 계정은 기기/앱 단위이며, 토큰을 잃으면 계정을 복구할 방법이 없다(같은 원리: 새 익명 계정이 새로 생성됨).
+익명 계정은 기기/앱 단위다. 앱을 지워도 iOS 키체인은 대개 남아 다시 깔면 같은 계정이지만 보장은 아니다. 토큰을 잃으면(기기 분실 등) 계정을 복구할 방법이 아직 없다 — 소셜 로그인 연결은 따로 정한다.
 
 ## 소유권 규칙
 
@@ -39,6 +40,7 @@
 | 버킷 | 대상 엔드포인트 | 제한 | 키 기준 |
 | --- | --- | --- | --- |
 | `auth` | `POST /auth/anonymous` | 5분당 10회 | 클라이언트 IP |
+| `refresh` | `POST /auth/refresh` | 5분당 60회 | 클라이언트 IP |
 | `generate` | `POST /adventures/generate`, `POST /me/plans/:id/check` (같은 버킷) | 1분당 8회 | userId(인증 후) |
 | `reaction` | `POST /feed/:postId/reactions` | 1분당 60회 | userId |
 | `comment` | `POST /feed/:postId/comments` | 1분당 20회 | userId |
@@ -112,6 +114,17 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
   "profile": { "id": "uuid", "name": "모험가", "level": 1, "stats": [ /* Stat[] */ ], "inventory": [], "worldAreas": [ /* WorldArea[] */ ], "tutorial": { "steps": {}, "completedAt": null, "unlockSeenAt": null }, "...": "UserProfile 전체" }
 }
 ```
+
+### `POST /auth/refresh`
+인증: `Authorization: Bearer <지금 토큰>` — **끝난 토큰도 받는다**(서명과 세션 줄로 확인한다). 본문 없음.
+
+응답 200: `{ "token": "eyJ...", "userId": "uuid" }` — 같은 계정의 새 토큰(새 세션, 30일). 옛 세션은 새 세션에 자리를 넘기고(`rotated_at`·`replaced_by`), 넘긴 토큰은 1분 동안만 API에 받는다(갱신과 겹쳐 이미 날아간 요청을 위해).
+
+- 자리를 넘긴 옛 토큰으로 다시 갱신하면: 새 토큰이 아직 한 번도 쓰이지 않았으면(갱신 응답이 앱에 닿지 못했다) 그 새 토큰을 거두고(`revoked_at`) 다시 준다. 이미 쓰였으면 401 `token_replaced` — 그 토큰을 가진 기기가 이어 쓰고 있다(새어 나간 옛 토큰으로 계정을 가져가지 못하게).
+- 401 `invalid_token`: 서명이 틀림, 세션 줄이 없음·해시가 다름·거둔 세션, 계정이 없음. 401 `unauthorized`: 토큰 없음.
+- 401을 받은 앱은 그 토큰을 다시 쓸 수 없다고 보고 새 익명 계정을 만든다. 다른 오류는 토큰을 그대로 둔다.
+
+보호 엔드포인트의 401 코드: `token_expired`(30일이 지남 → 갱신하면 된다), `token_rotated`(갱신으로 바뀐 지 1분이 넘은 옛 토큰), `invalid_token`(그 밖).
 
 ### `GET /me`
 인증: 필요.

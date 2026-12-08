@@ -1,5 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
 import {
   AdventurePart,
   AdventureResult,
@@ -24,17 +22,22 @@ import type {
   TutorialState,
 } from '../../packages/shared/src';
 
+import { ApiError, createSession, type SendInit } from './session';
+import { sessionStore } from './tokenStore';
+
+export { ApiError };
+
 /**
  * 하루던전 API 클라이언트.
  * - 베이스 URL은 EXPO_PUBLIC_API_BASE_URL (비밀키는 여기에 절대 넣지 않는다 — LLM 키는 서버 전용)
- * - 익명 토큰은 AsyncStorage에 보관해 앱 재시작 후에도 같은 모험가로 이어진다.
+ * - 익명 토큰은 기기 키체인(웹은 localStorage)에 두어 앱을 다시 켜도 같은 모험가로 이어진다 (tokenStore.ts).
  *   그 토큰의 계정(서버 사용자 id)도 함께 적어 둔다 — 기기에 쌓아 둔 일을 그 계정으로만 보내려고(튜토리얼 대기열).
+ * - 토큰이 끝나거나 401이 오면 같은 계정으로 새 토큰을 받는다. 새 익명 계정은 처음 설치했을 때와 서버가 그 토큰을
+ *   다시 받지 않는다고 할 때만 만든다 (session.ts).
  * - 서버가 죽어 있으면 호출부(AppState)가 오프라인 목 모드로 폴백한다.
  */
 
 export const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8787';
-const TOKEN_KEY = 'haru.auth.token';
-const ACCOUNT_KEY = 'haru.auth.account';
 const REQUEST_TIMEOUT_MS = 8000;
 // 모험 생성은 실제 LLM(local/claude)이 수십 초 걸릴 수 있다 — 서버 측 LLM 타임아웃(최대 120초)
 // 이후 mock 폴백 응답까지 기다릴 수 있도록 일반 요청보다 훨씬 길게 잡는다.
@@ -45,73 +48,17 @@ const WAIT_TIMEOUT_MS = WAIT_HOLD_MS + 8_000;
 /** 번역을 채우는 중에 저장·공유하면 서버가 번역이 끝날 때까지(최대 25초) 기다렸다가 보상한다 */
 const SETTLE_TIMEOUT_MS = 35_000;
 
-export class ApiError extends Error {
-  constructor(
-    public code: string,
-    message: string,
-    public status: number,
-  ) {
-    super(message);
-  }
-}
-
-let cachedToken: string | null = null;
-let cachedAccount: string | null = null;
-let sessionInFlight: Promise<UserProfile> | null = null;
-
-export async function loadStoredToken(): Promise<string | null> {
-  if (cachedToken) return cachedToken;
-  cachedToken = await AsyncStorage.getItem(TOKEN_KEY);
-  return cachedToken;
-}
-
-/**
- * 지금 토큰의 계정(서버 사용자 id). 아직 계정이 없거나(처음부터 서버에 닿지 못함),
- * 계정을 적기 전 앱이 남긴 토큰이라 서버에 다시 닿기 전까지 모르면 null.
- */
-export async function loadStoredAccount(): Promise<string | null> {
-  if (cachedAccount) return cachedAccount;
-  cachedAccount = await AsyncStorage.getItem(ACCOUNT_KEY);
-  return cachedAccount;
-}
-
-async function storeAccount(account: string) {
-  cachedAccount = account;
-  await AsyncStorage.setItem(ACCOUNT_KEY, account);
-}
-
-async function storeToken(token: string, account: string) {
-  cachedToken = token;
-  cachedAccount = account;
-  await AsyncStorage.multiSet([
-    [TOKEN_KEY, token],
-    [ACCOUNT_KEY, account],
-  ]);
-}
-
-/** 로그아웃·세션 유실 — 토큰과 그 계정을 함께 잊는다 */
-export async function clearToken() {
-  cachedToken = null;
-  cachedAccount = null;
-  await AsyncStorage.multiRemove([TOKEN_KEY, ACCOUNT_KEY]);
-}
-
-export async function request<T>(
-  path: string,
-  options: { method?: string; body?: unknown; auth?: boolean; timeoutMs?: number } = {},
-): Promise<T> {
+/** 서버에 한 번 보낸다 (시간 초과·오류 응답을 ApiError로). 인증과 토큰 갱신은 session.ts가 한다 */
+async function send(path: string, init: SendInit): Promise<unknown> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? REQUEST_TIMEOUT_MS);
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (options.auth !== false) {
-      const token = await loadStoredToken();
-      if (token) headers.Authorization = `Bearer ${token}`;
-    }
+    if (init.token) headers.Authorization = `Bearer ${init.token}`;
     const res = await fetch(`${BASE_URL}${path}`, {
-      method: options.method ?? 'GET',
+      method: init.method ?? 'GET',
       headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       signal: controller.signal,
     });
     if (!res.ok) {
@@ -126,10 +73,27 @@ export async function request<T>(
       }
       throw new ApiError(code, message, res.status);
     }
-    return (await res.json()) as T;
+    return await res.json();
   } finally {
     clearTimeout(timer);
   }
+}
+
+const session = createSession({ store: sessionStore, send });
+
+/**
+ * 지금 토큰의 계정(서버 사용자 id). 아직 계정이 없거나(처음부터 서버에 닿지 못함),
+ * 계정을 적기 전 앱이 남긴 토큰이라 서버에 다시 닿기 전까지 모르면 null.
+ */
+export function loadStoredAccount(): Promise<string | null> {
+  return session.account();
+}
+
+export function request<T>(
+  path: string,
+  options: { method?: string; body?: unknown; auth?: boolean; timeoutMs?: number } = {},
+): Promise<T> {
+  return session.call<T>(path, options);
 }
 
 // ── 응답 타입 (서버 계약 — docs/API_SPEC.md) ───────────────────
@@ -196,39 +160,11 @@ export const api = {
   },
 
   /**
-   * 저장된 토큰이 있으면 재사용, 없으면 익명 계정을 만든다.
+   * 기기의 토큰으로 이어 가고(묵었으면 미리 새로 받는다), 토큰이 없거나 서버가 다시 받지 않는다고 할 때만 익명 계정을 만든다.
    * 단일 비행(single-flight): 동시 호출이 겹쳐도 익명 계정은 하나만 만들어진다.
    */
   ensureSession(deviceName?: string): Promise<UserProfile> {
-    if (!sessionInFlight) {
-      sessionInFlight = (async () => {
-        const token = await loadStoredToken();
-        if (token) {
-          try {
-            const me = await request<{ profile: UserProfile }>('/me');
-            // 계정을 적기 전 앱이 남긴 토큰이면 여기서 채운다
-            if (cachedAccount !== me.profile.id) await storeAccount(me.profile.id);
-            return me.profile;
-          } catch (error) {
-            if (error instanceof ApiError && error.status === 401) {
-              await clearToken(); // 만료/유실 → 새 익명 계정
-            } else {
-              throw error;
-            }
-          }
-        }
-        const created = await request<{ token: string; profile: UserProfile }>('/auth/anonymous', {
-          method: 'POST',
-          body: { deviceName },
-          auth: false,
-        });
-        await storeToken(created.token, created.profile.id);
-        return created.profile;
-      })().finally(() => {
-        sessionInFlight = null;
-      });
-    }
-    return sessionInFlight;
+    return session.ensure(deviceName);
   },
 
   me() {

@@ -367,6 +367,14 @@ export const sessions = sqliteTable(
     deviceName: text('device_name'),
     createdAt: createdAt(),
     expiresAt: text('expires_at').notNull(),
+    /** 이 토큰으로 처음 들어온 때 (API 또는 갱신). 갱신 응답이 앱에 닿았는지 아는 표시 — auth.ts */
+    usedAt: text('used_at'),
+    /** 갱신(POST /auth/refresh)으로 다음 세션에 자리를 넘긴 때. 넘긴 토큰은 잠깐만 API에 받는다 */
+    rotatedAt: text('rotated_at'),
+    /** 자리를 넘겨받은 세션 id */
+    replacedBy: text('replaced_by'),
+    /** 거둔 때 — 받지 못한 다음 토큰을 같은 옛 토큰이 다시 갱신할 때 거둔다. 거둔 세션은 받지 않는다 */
+    revokedAt: text('revoked_at'),
   },
   (t) => [index('sessions_user_idx').on(t.userId)],
 );

@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { AppState as RNAppState, Platform } from 'react-native';
 
-import { api, ApiError, clearToken, EntryResponse, loadStoredAccount } from '@/api/client';
+import { api, ApiError, EntryResponse, loadStoredAccount } from '@/api/client';
 import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
 import {
@@ -588,10 +588,9 @@ export function AppStateProvider({
         try {
           return await generateOnServer();
         } catch (error) {
-          // 세션 유실(서버 재시드/토큰 만료) → 새 익명 세션으로 1회 재시도
+          // 같은 계정으로 다시 받는 것(토큰 갱신)도 서버가 거절했다(서버 재시드 등) → ensureSession이 새 익명 세션을 만들고 1회 재시도
           if (error instanceof ApiError && error.status === 401) {
             try {
-              await clearToken();
               return await generateOnServer();
             } catch {
               // 재시도도 실패 → 아래 오프라인 폴백
