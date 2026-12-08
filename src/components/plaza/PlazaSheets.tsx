@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { userMessage } from '@/api/client';
 import { plazaApi } from '@/api/plaza';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
@@ -205,7 +206,7 @@ export function ContactSheet({ post, onClose }: { post: PlazaPost | null; onClos
     setStep({ kind: 'loading' });
     plazaApi.contact(id).then(
       ({ contact }) => setStep({ kind: 'shown', contact }),
-      (e: unknown) => setStep({ kind: 'error', message: e instanceof Error ? e.message : '연락 방법을 불러오지 못했어요.' }),
+      (e: unknown) => setStep({ kind: 'error', message: userMessage(e, '연락 방법을 불러오지 못했어요.') }),
     );
   };
 

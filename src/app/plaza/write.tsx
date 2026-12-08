@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ApiError } from '@/api/client';
+import { userMessage } from '@/api/client';
 import { plazaApi, plazaPhotoUrl } from '@/api/plaza';
 import { Page } from '@/components/common/Page';
 import { FButton } from '@/components/f';
@@ -103,7 +103,7 @@ export default function PlazaWriteScreen() {
         });
     work.then(
       () => alive && setLoad({ kind: 'ready' }),
-      (e: unknown) => alive && setLoad({ kind: 'error', message: e instanceof Error ? e.message : '불러오지 못했어요.' }),
+      (e: unknown) => alive && setLoad({ kind: 'error', message: userMessage(e, '불러오지 못했어요. 잠시 뒤에 다시 해 주세요.') }),
     );
     return () => {
       alive = false;
@@ -153,7 +153,7 @@ export default function PlazaWriteScreen() {
       showToast(editId ? '고친 글을 올렸어요.' : '광장에 올렸어요. 글을 올려도 경험치는 그대로예요.');
       router.replace({ pathname: '/plaza/[id]', params: { id: post.id } });
     } catch (e) {
-      setError(e instanceof ApiError || e instanceof Error ? e.message : '올리지 못했어요. 잠시 뒤 다시 해 주세요.');
+      setError(userMessage(e, '올리지 못했어요. 잠시 뒤 다시 해 주세요.'));
     } finally {
       setSending(false);
     }
