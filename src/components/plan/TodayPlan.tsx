@@ -18,6 +18,7 @@ import { josa, PLAN_TITLE_MAX, planActSkillLevel, type NewPlan, type Plan, type 
 import { useAppState } from '@/state/AppState';
 
 import { ActualBlock, clockDigits, clockLabel, durationLabel, Lane, PlanSlot, TimeBlock, TodayModel } from './model';
+import { HOUR_HEIGHT, HOUR_LABEL, hourHiddenByNow, NOW_TAG } from './nowLine';
 import { HeroFace, IconTile, SecHead, toneInk, toneWash, Unfold, useGainLabel } from './parts';
 
 // ── 묻기 카드 ───────────────────────────────────────────────
@@ -226,7 +227,7 @@ function Field({
 // ── 계획과 실제 ─────────────────────────────────────────────
 
 /** 1시간 칸 높이 (planner.css --hour) — 30분이 25로 그려진다 */
-const HOUR = 56;
+const HOUR = HOUR_HEIGHT;
 
 /** 판에 있는 퀘스트 (계획의 questId → 퀘스트). 퀘스트가 지나가면 빠져 표시도 조용히 빠진다 */
 export type QuestMarks = ReadonlyMap<string, Quest>;
@@ -262,6 +263,7 @@ export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding, que
   // 퀘스트로 넣은 칸을 고르면 그 아래에서 무엇을 하기로 했는지 펼쳐 볼 수 있다 (칸마다 새로 접힌 채)
   const chosenQuest = chosen?.plan.questId ? (questMarks?.get(chosen.plan.questId) ?? null) : null;
   const showNow = model.nowMin >= model.dayStart && model.nowMin <= model.dayStart + model.hours * 60;
+  const hiddenHour = showNow ? hourHiddenByNow(model.nowMin, model.dayStart, model.hours) : null;
 
   return (
     <FCard>
@@ -281,7 +283,7 @@ export function Timeline({ model, pressed, onPress, onAdd, onRemove, adding, que
           <View style={[styles.grid, { height: HOUR * model.hours }]}>
             {Array.from({ length: model.hours }, (_, h) => (
               <View key={h} style={[styles.hourLine, { top: h * HOUR }]}>
-                <Text style={[fType.micro, styles.hourText]}>{`${model.dayStart / 60 + h}시`}</Text>
+                {h === hiddenHour ? null : <Text style={[fType.micro, styles.hourText]}>{`${model.dayStart / 60 + h}시`}</Text>}
               </View>
             ))}
             <View style={styles.hourCol} />
@@ -647,7 +649,7 @@ export function RetroCard({
 }
 
 const NOW_TAG_TEXT = 11;
-const NOW_TAG_LINE = 20;
+const NOW_TAG_LINE = NOW_TAG.height;
 const BLOCK_RADIUS = 9;
 const FIELD_H = 44;
 
@@ -872,7 +874,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   hourText: {
     position: 'relative',
-    top: 2,
+    top: HOUR_LABEL.top,
   },
   lane: {
     flex: 1,
@@ -936,7 +938,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   nowTag: {
     position: 'absolute',
     left: 0,
-    top: -11,
+    top: -NOW_TAG.lift,
     paddingHorizontal: fSpace['2xs'],
     borderRadius: 6,
     backgroundColor: fColors.solid,
