@@ -3,6 +3,7 @@
  */
 import React from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { fRadius, fSpace } from '@/theme/f';
@@ -27,10 +28,11 @@ export function PlazaSheet({
   children: React.ReactNode;
 }) {
   const styles = useFStyles(makeStyles);
+  const reduced = useReducedMotion();
   const { fType } = useF();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={onClose}>
       <View style={styles.root}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={closeLabel}>
           <View style={styles.backdrop} />

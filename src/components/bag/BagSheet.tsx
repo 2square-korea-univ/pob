@@ -5,6 +5,7 @@
  */
 import React, { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton } from '@/components/f';
@@ -42,6 +43,7 @@ export function BagSheet({
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
   const { text } = useTheme();
   const w = text.words;
   const items = owned.map((item) => lootInTheme(item, text));
@@ -53,7 +55,7 @@ export function BagSheet({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+    <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={close}>
       <View style={styles.root}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel={`${w.bag} 닫기`}>
           <View style={styles.backdrop} />
