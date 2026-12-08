@@ -1,3 +1,4 @@
+import { hobbiesInText } from './hobbies';
 import { detectPrivacyWarnings } from './privacy';
 import { getThemeText, themedLoot } from './themes';
 import type { ActivityId, LootSlot, TitleSlot } from './themes/slots';
@@ -40,6 +41,13 @@ interface ActivityDef {
    * 키워드가 '잤'처럼 활용 어간이라 부정문에도 걸리기 때문에 둔다.
    */
   negations?: RegExp[];
+  /** 키워드처럼 잡는 표현 (띄어쓰기·조사가 갈리는 것) */
+  phrases?: RegExp[];
+  /**
+   * 때를 말하는 낱말 ("점심", "저녁"). 다른 활동 낱말(활동 표의 키워드·취미 사전)이 하나도 없을 때만 이 활동으로 본다 —
+   * "점심에 회사 근처 산책", "저녁에 스트레칭"은 그때 한 일이 주인공이다 (2026-12-09 점검)
+   */
+  timeWords?: string[];
   /** 무드/활동 칩 id와 매칭 */
   chipIds?: string[];
   /** 제목의 무대 후보 ("비의 성채를 통과한 ..."). 이름·동사는 테마 engine.places */
@@ -79,7 +87,10 @@ const ACTIVITIES: ActivityDef[] = [
   {
     id: 'meal',
     label: '식사',
-    keywords: ['저녁', '점심', '아침밥', '김밥', '맛집', '먹었', '식사', '한 끼', '야식'],
+    keywords: ['아침밥', '김밥', '맛집', '먹었', '식사', '한 끼', '야식'],
+    // "저녁 먹고", "점심은 국밥먹엇고", "저녁은 챙겨 먹음", "점심밥" — 때 낱말 뒤 가까이에 먹는 말이 오면 식사다
+    phrases: [/(?:점심|저녁)[^,.!?\n]{0,8}?(?:먹|드셨|드시|밥)/],
+    timeWords: ['저녁', '점심'],
     deltas: { recovery: 1 },
     loot: 'meal',
   },
@@ -187,17 +198,21 @@ export function activityText(id: ActivityId, rawText: string): string {
 
 /** 원문 + 선택 칩에서 활동 힌트를 추출한다. */
 export function extractActivities(rawText: string, tags: string[]): ActivityHint[] {
-  const hints: ActivityHint[] = [];
-  for (const def of ACTIVITIES) {
+  const found = ACTIVITIES.map((def) => {
     const text = activityText(def.id, rawText);
     // 키워드의 공백은 의도적 — '비 '는 '준비'·'비빔' 같은 오탐을 막는다. trim하지 말 것.
-    const keyword = def.keywords.find((k) => text.includes(k));
+    const keyword =
+      def.keywords.find((k) => text.includes(k)) ?? def.phrases?.map((re) => text.match(re)?.[0]).find(Boolean);
     const chip = def.chipIds?.find((c) => tags.includes(c));
-    if (keyword || chip) {
-      hints.push({ id: def.id, label: def.label, matched: keyword?.trim() ?? chip ?? '' });
-    }
-  }
-  return hints;
+    const time = keyword || chip ? undefined : def.timeWords?.find((w) => text.includes(w));
+    return { def, matched: keyword?.trim() ?? chip ?? time, onlyTime: !!time };
+  });
+  // 때 낱말만 잡힌 활동은 다른 활동 낱말이 없을 때만 — 취미 사전의 취미도 활동이다(요리는 식사와 어울려 빼지 않는다)
+  const busy =
+    found.some((f) => f.matched && !f.onlyTime) || hobbiesInText(rawText).some((id) => id !== 'cooking');
+  return found
+    .filter((f) => f.matched && (!f.onlyTime || !busy))
+    .map((f) => ({ id: f.def.id, label: f.def.label, matched: f.matched! }));
 }
 
 /** 잡힌 활동이 떨어뜨리는 전리품 칸. 활동 표 순서, 겹치지 않게. */

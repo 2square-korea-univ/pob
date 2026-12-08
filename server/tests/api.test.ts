@@ -153,7 +153,7 @@ describe('하루던전 API', () => {
     expect(body.generatedBy).toBe('mock');
     expect(body.adventure.title).toBe('비의 성채를 통과한 견습 기사');
     expect(body.adventure.titleBadge).toBe('비를 뚫고 출근한 자');
-    expect(body.adventure.loot).toHaveLength(4);
+    expect(body.adventure.loot).toHaveLength(3); // 비·회의·운동 ("저녁엔 헬스장"은 식사가 아니다)
   });
 
   it('민감정보가 있으면 부드러운 프라이버시 경고를 함께 준다', async () => {
