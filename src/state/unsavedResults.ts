@@ -63,18 +63,26 @@ export async function unsavedFor(store: KeyValueStore, account: string): Promise
  */
 export type SettleOutcome = 'saved' | 'done' | 'unreached';
 
-/** 남은 기록을 차례로 나만 보기로 저장한다. 이번에 새로 저장한 수를 돌려준다 */
+/** 목록 읽고 쓰기를 한 줄로 세우는 함수 — 적기·지우기가 서로의 읽기와 쓰기 사이에 끼지 않게 */
+export type Serial = <T>(work: () => Promise<T>) => Promise<T>;
+
+/**
+ * 남은 기록을 차례로 나만 보기로 저장한다. 이번에 새로 저장한 수를 돌려준다.
+ * 목록 읽기·지우기만 serial 줄에 세우고 서버 요청은 줄 밖에서 한다 — 느린 저장이 그사이 새로 열린 결과를
+ * 적는 일을 막으면, 그 결과에서 앱이 꺼질 때 또 기록을 잃는다.
+ */
 export async function settleUnsaved(
   store: KeyValueStore,
   account: string,
   save: (id: string) => Promise<SettleOutcome>,
+  serial: Serial = (work) => work(),
 ): Promise<number> {
   let saved = 0;
-  for (const id of await unsavedFor(store, account)) {
+  for (const id of await serial(() => unsavedFor(store, account))) {
     const outcome = await save(id);
     if (outcome === 'unreached') continue;
     if (outcome === 'saved') saved += 1;
-    await forgetUnsaved(store, id);
+    await serial(() => forgetUnsaved(store, id));
   }
   return saved;
 }

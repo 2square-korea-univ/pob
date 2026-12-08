@@ -286,13 +286,14 @@ export function AppStateProvider({
   const retryQueue = useRef<RetryJob[]>(restored?.retryQueue ?? []);
   /** 저장 전 기록 목록(unsavedResults) 읽고 쓰기를 차례대로 — 적기와 지우기가 엇갈리지 않게 */
   const unsavedChain = useRef<Promise<unknown>>(Promise.resolve());
-  const withUnsaved = useCallback((work: () => Promise<unknown>) => {
-    unsavedChain.current = unsavedChain.current.then(work).catch(() => {});
-    return unsavedChain.current;
+  const withUnsaved = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+    const next = unsavedChain.current.then(work);
+    unsavedChain.current = next.catch(() => undefined);
+    return next;
   }, []);
   /** 서버가 저장·공유를 받아 줬다 — 다음에 앱을 열 때 다시 저장하러 가지 않는다 */
   const markSettled = useCallback(
-    (id: string) => void withUnsaved(() => forgetUnsaved(AsyncStorage, id)),
+    (id: string) => void withUnsaved(() => forgetUnsaved(AsyncStorage, id)).catch(() => undefined),
     [withUnsaved],
   );
 
@@ -318,13 +319,8 @@ export function AppStateProvider({
         let serverProfile = await api.ensureSession();
         // 지난번 결과 화면에서 고르지 않고 앱이 꺼진 기록 — 기본값대로 나만 보기로 저장하고 받는다
         const account = await loadStoredAccount().catch(() => null);
-        let settled = 0;
-        if (account) {
-          await withUnsaved(async () => {
-            settled = await settleUnsaved(AsyncStorage, account, saveOnServer);
-          });
-          if (settled > 0) serverProfile = (await api.me()).profile;
-        }
+        const settled = account ? await settleUnsaved(AsyncStorage, account, saveOnServer, withUnsaved).catch(() => 0) : 0;
+        if (settled > 0) serverProfile = (await api.me()).profile;
         const [advRes, feedRes, entryRes] = await Promise.all([
           api.listAdventures(),
           api.feed(),
@@ -562,7 +558,7 @@ export function AppStateProvider({
       void withUnsaved(async () => {
         const account = await loadStoredAccount();
         if (account) await rememberUnsaved(AsyncStorage, account, adventure.id);
-      });
+      }).catch(() => undefined);
       noteRecord(adventure, rawText, tags);
       setMode('online');
       void flushRetryQueue(); // 서버가 다시 응답한다는 신호 — 밀린 저장/공유를 조용히 재시도
