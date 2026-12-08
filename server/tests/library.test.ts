@@ -150,6 +150,10 @@ describe('번역 묶음 고르기', () => {
     expect(hasCountWord('다섯 리그를 달렸어요')).toBe(true);
     expect(hasCountWord('사흘째 등불을 켰어요')).toBe(true);
     expect(hasCountWord('한참 동안 바람을 맞았어요')).toBe(false);
+    // 단위 목록에 없는 단위도 — 3km 씨앗의 "세 굽이"가 5km 기록의 제목으로 가지 않게 (2026-12-09 점검)
+    expect(hasCountWord('납 장화로 세 굽이')).toBe(true);
+    expect(hasCountWord('스무 모래눈금만큼 눈을 붙였어요')).toBe(true);
+    expect(hasCountWord('세상이 조용했어요')).toBe(false);
   });
 
   it('jsonl과 gzip 파일을 읽고, 없으면 null', () => {
