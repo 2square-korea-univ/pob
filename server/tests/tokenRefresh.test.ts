@@ -171,6 +171,17 @@ describe('POST /auth/refresh', () => {
     expect(db.select().from(users).all()).toHaveLength(1);
   });
 
+  it('서버 시계가 뒤로 가도(받은 때가 미래인 토큰) 같은 계정이다 — API도 갱신도 막히지 않는다', async () => {
+    const { app } = await makeApp();
+    vi.setSystemTime(START + 2 * 60 * 60 * 1000);
+    const { token, userId } = await signUp(app);
+    vi.setSystemTime(START); // 시계를 두 시간 되돌림
+    expect((await call(app, '/me', token)).body.profile?.id).toBe(userId);
+    const renewed = await refresh(app, token);
+    expect(renewed.status).toBe(200);
+    expect(renewed.body.userId).toBe(userId);
+  });
+
   it('다른 비밀값으로 서명한 토큰, 세션에 없는 토큰, 토큰 없음은 401이다', async () => {
     const { app } = await makeApp();
     const { userId } = await signUp(app);
@@ -243,6 +254,18 @@ describe('앱 세션 (src/api/session.ts) — 한 달 뒤에 다시 열어도 �
 
     const back = await createSession({ store: device.store, send: sendTo(app) }).ensure();
     expect(back.id).toBe(profile.id);
+  });
+
+  it('서버 시계가 뒤로 가도 앱을 다시 열면 같은 계정이다', async () => {
+    const { app } = await makeApp();
+    const device = memoryStore();
+    vi.setSystemTime(START + 31 * DAY);
+    const profile = await createSession({ store: device.store, send: sendTo(app) }).ensure();
+    vi.setSystemTime(START);
+    const log: string[] = [];
+    const again = await createSession({ store: device.store, send: sendTo(app, log) }).ensure();
+    expect(again.id).toBe(profile.id);
+    expect(log).not.toContain('/auth/anonymous');
   });
 
   it('서버가 그 토큰을 다시 받지 않을 때만(다른 서버·지운 계정) 새 익명 계정을 만든다', async () => {

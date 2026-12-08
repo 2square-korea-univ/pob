@@ -89,12 +89,14 @@ type TokenClaims = { sub: string; sid: string };
 
 /**
  * 서명을 확인하고 sub·sid를 꺼낸다. 끝난 때(exp)는 allowExpired면 보지 않는다 — 갱신만 끝난 토큰을 받는다.
+ * 받은 때(iat)는 보지 않는다: 서버 시계가 뒤로 가면(시계 맞추기 등) 방금 준 토큰이 "아직 받지 않은 토큰"이 되어
+ * API도 갱신도 거절하고, 앱은 그 계정을 잃는다. 우리가 준 토큰인지는 서명과 세션 줄의 해시가 본다.
  * 서명이 틀리거나 모양이 다르면 null, 끝났으면 'expired'.
  */
 async function readToken(token: string, jwtSecret: string, allowExpired: boolean): Promise<TokenClaims | 'expired' | null> {
   let payload: { sub?: unknown; sid?: unknown };
   try {
-    payload = (await verify(token, jwtSecret, { alg: 'HS256', exp: !allowExpired })) as typeof payload;
+    payload = (await verify(token, jwtSecret, { alg: 'HS256', exp: !allowExpired, iat: false })) as typeof payload;
   } catch (error) {
     return error instanceof JwtTokenExpired ? 'expired' : null;
   }
