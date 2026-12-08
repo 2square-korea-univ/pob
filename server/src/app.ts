@@ -24,7 +24,7 @@ import {
   withFirstRecordLoot,
   withRecoveryDrop,
 } from '../../packages/shared/src/index.js';
-import { AnonymousAuthProvider, currentUserId, issueToken, requireUser } from './auth.js';
+import { AnonymousAuthProvider, currentUserId, issueToken, refreshSession, requireUser } from './auth.js';
 import type { DB } from './db/index.js';
 import {
   adventures,
@@ -71,11 +71,12 @@ const TITLE_EFFECTS: Record<string, string> = {
 
 type AppEnv = { Variables: { userId: string } };
 
-type RateLimitBucket = 'auth' | 'generate' | 'reaction' | 'comment';
+type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'comment';
 
 /** 기본 레이트리밋 규칙 — 셀프호스팅 규모에 맞춘 관대한 상한이다. */
 const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
   auth: { windowMs: 5 * 60 * 1000, max: 10 }, // 5분당 IP 10회 — 익명 계정 남발 방지
+  refresh: { windowMs: 5 * 60 * 1000, max: 60 }, // 5분당 IP 60회 — 기기마다 하루 한 번쯤이라 한 와이파이에 여럿이어도 넉넉하게
   generate: { windowMs: 60 * 1000, max: 8 }, // 1분당 유저 8회 — 모험 생성(LLM 호출) 남발 방지
   reaction: { windowMs: 60 * 1000, max: 60 }, // 1분당 유저 60회
   comment: { windowMs: 60 * 1000, max: 20 }, // 1분당 유저 20회
@@ -210,6 +211,20 @@ export function createApp({
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
     const profile = await loadUserProfile(db, userId, today());
     return c.json({ token, user, profile }, 201);
+  });
+
+  if (limits) app.use('/auth/refresh', rateLimit('refresh', limits.refresh, byIp));
+
+  /**
+   * 같은 계정의 새 토큰 — 앱은 토큰이 하루 넘게 묵었거나 401을 받으면 부른다. 끝난 토큰도 그 세션의 마지막 토큰이면
+   * 받는다(auth.ts refreshSession). 401이면 이 토큰은 다시 쓰일 수 없다 — 그때만 앱이 새 익명 계정을 만든다.
+   */
+  app.post('/auth/refresh', async (c) => {
+    const header = c.req.header('Authorization');
+    if (!header?.startsWith('Bearer ')) return errorResponse(c, 401, 'unauthorized', '로그인이 필요해요.');
+    const result = await refreshSession(db, jwtSecret, header.slice('Bearer '.length));
+    if (!result.ok) return errorResponse(c, 401, result.code, result.message);
+    return c.json({ token: result.token, userId: result.userId });
   });
 
   // ── 이하 전부 인증 필요 ─────────────────────────────────────
