@@ -44,8 +44,11 @@ export interface SceneLayerProps {
 
 /** 아래 흐림: 발 줄 아래 이만큼부터 그림 끝 색으로 흐린다 */
 const FADE_FROM_FOOT = 4;
-/** 마지막 픽셀 점 띠 높이와 점 크기 (pt) — 점은 장면 격자와 같은 1pt */
-const DITHER_BAND = 36;
+/**
+ * 마지막 픽셀 점 띠 높이와 점 크기 (pt) — 점은 장면 격자와 같은 1pt. 무대 맨 아래 이만큼은 그림이 종이색으로 흐려진
+ * 자리라, 오늘 탭은 첫 화면이 좁으면 모습 글을 이 안으로 올린다 (today/moodFit.ts)
+ */
+export const DITHER_BAND = 36;
 const DITHER_CELL = 1;
 /** 전리품 아이콘 상자 (64칸 그림, 배율 1) */
 const PROP_BOX = 64;
