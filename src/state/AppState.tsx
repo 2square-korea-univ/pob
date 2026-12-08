@@ -386,15 +386,17 @@ export function AppStateProvider({
 
   /**
    * 이 기기에서 쓴 기록을 서버에 보낸다 (차례대로, 한 번에 하나). 같은 id로 서버가 만들고 고른 대로 저장·공유한다.
-   * 서버가 받지 않는 것(4xx)은 버리고, 닿지 못하면 멈춘다 — 남은 것은 다음에. 보낸 수를 돌려준다
+   * 서버가 받지 않는 것(4xx)은 버리고, 닿지 못하면 멈춘다 — 남은 것은 다음에. 다 보내면 프로필·일지·광장을 다시 받고
+   * 그다음에 대기열에서 뺀다(그사이 일지에서 잠깐 사라지지 않게. 다시 받지 못하면 남겨 둔다 — 다시 보내도 하나다).
+   * 앱이 서버 데이터를 먼저 보여 준 뒤에 돈다 — 번역이 붙으면 한 건에 몇 초씩 걸려서.
    */
-  const sendingRecords = useRef<Promise<number> | null>(null);
+  const sendingRecords = useRef<Promise<void> | null>(null);
   const sendQueuedRecords = useCallback(
-    (owner: string): Promise<number> => {
+    (owner: string): Promise<void> => {
       if (sendingRecords.current) return sendingRecords.current;
       sendingRecords.current = (async () => {
         await loadRecordQueue();
-        let sent = 0;
+        const sent: string[] = [];
         for (const { job } of pendingRecordJobsFor(recordQueueRef.current, owner)) {
           if (job.adventure.id === openResultId.current) continue;
           try {
@@ -406,44 +408,59 @@ export function AppStateProvider({
             });
             if (job.action === 'share') await api.shareAdventure(res.adventure.id);
             else await api.saveAdventure(res.adventure.id);
-            sent += 1;
+            sent.push(job.entryId);
           } catch (error) {
             if (!isRejected(error)) break;
+            setRecordQueue((prev) => withoutRecordJob(prev, job.entryId));
           }
-          setRecordQueue((prev) => withoutRecordJob(prev, job.entryId));
         }
-        return sent;
+        if (sent.length === 0) return;
+        try {
+          const [me, advRes, feedRes, entryRes] = await Promise.all([
+            api.me(),
+            api.listAdventures(),
+            api.feed(),
+            api.listEntries().catch(() => null),
+          ]);
+          setProfile(me.profile);
+          setAdventures(advRes.adventures);
+          setFeedPosts(feedRes.posts);
+          if (entryRes) {
+            setHeroRecords(entryRes.entries.map(entryToRecord));
+            setHeroRecordsStatus('ready');
+            tickMood();
+          }
+        } catch {
+          return;
+        }
+        setRecordQueue((prev) => prev.filter((p) => !sent.includes(p.job.entryId)));
+        showToast(`연결되어 못 보낸 기록 ${sent.length}개를 일지에 보냈어요`);
       })().finally(() => {
         sendingRecords.current = null;
       });
       return sendingRecords.current;
     },
-    [loadRecordQueue, setRecordQueue],
+    [loadRecordQueue, setRecordQueue, setProfile, tickMood, showToast],
   );
 
   /**
-   * 서버에 붙는다 — 세션 → 지난번 저장 전 기록(unsavedResults)·이 기기에서 쓴 기록(recordQueue) 보내기 → 목록 받기.
-   * 앱을 열 때와 오프라인에서 다시 닿았을 때 같이 쓴다. 닿지 못하면 던진다
+   * 서버에 붙는다 — 세션 → 지난번 저장 전 기록(unsavedResults) → 목록 받기. 앱을 열 때와 오프라인에서 다시 닿았을 때
+   * 같이 쓴다. 닿지 못하면 던진다. 이 기기에서 쓴 기록(recordQueue)은 화면을 바꾼 뒤에 보낸다(applyConnected)
    */
   const connect = useCallback(async () => {
     let serverProfile = await api.ensureSession();
     const owner = await loadStoredAccount().catch(() => null);
-    let settled = 0;
-    let sent = 0;
-    if (owner) {
-      settled = await settleUnsaved(AsyncStorage, owner, saveOnServer, withUnsaved).catch(() => 0);
-      sent = await sendQueuedRecords(owner);
-      if (settled > 0 || sent > 0) serverProfile = (await api.me()).profile;
-    }
+    const settled = owner ? await settleUnsaved(AsyncStorage, owner, saveOnServer, withUnsaved).catch(() => 0) : 0;
+    if (settled > 0) serverProfile = (await api.me()).profile;
     const [advRes, feedRes, entryRes] = await Promise.all([
       api.listAdventures(),
       api.feed(),
       api.listEntries().catch(() => null), // 모습 계산용 — 실패해도 앱은 뜬다
     ]);
-    return { owner, serverProfile, advRes, feedRes, entryRes, settled, sent };
-  }, [withUnsaved, sendQueuedRecords]);
+    return { owner, serverProfile, advRes, feedRes, entryRes, settled };
+  }, [withUnsaved]);
 
-  /** 받은 서버 데이터로 바꾸고 online으로. replace면 오프라인 데모 기록을 걷어 낸다 */
+  /** 받은 서버 데이터로 바꾸고 online으로. replace면 오프라인 데모 기록을 걷어 낸다. 그다음 못 보낸 기록을 보낸다 */
   const applyConnected = useCallback(
     (data: Awaited<ReturnType<typeof connect>>, replace: boolean) => {
       setAccount(data.owner);
@@ -461,10 +478,10 @@ export function AppStateProvider({
         setHeroRecordsStatus('error');
       }
       setMode('online');
-      if (data.sent > 0) showToast(`연결되어 못 보낸 기록 ${data.sent}개를 일지에 보냈어요`);
-      else if (data.settled > 0) showToast('지난번 기록을 일지에 나만 보기로 저장했어요');
+      if (data.settled > 0) showToast('지난번 기록을 일지에 나만 보기로 저장했어요');
+      if (data.owner) void sendQueuedRecords(data.owner).catch(() => undefined);
     },
-    [setProfile, tickMood, showToast],
+    [setProfile, tickMood, showToast, sendQueuedRecords],
   );
 
   // ── 부트스트랩: 익명 세션 → 서버 데이터 로드, 실패 시 오프라인 목 모드 ──
@@ -531,6 +548,15 @@ export function AppStateProvider({
       sub.remove();
     };
   }, [mode, resultOpen, reconnect]);
+
+  // 온라인인데 보내다 끊겨 남은 기록이 있으면 앱으로 돌아올 때 다시 보낸다
+  useEffect(() => {
+    if (mode !== 'online' || !account) return;
+    const sub = RNAppState.addEventListener('change', (state) => {
+      if (state === 'active' && recordQueueRef.current.length > 0) void sendQueuedRecords(account).catch(() => undefined);
+    });
+    return () => sub.remove();
+  }, [mode, account, sendQueuedRecords]);
 
   /** 갈아입은 테마를 서버에 보낸다. 닿지 못하면 pendingTheme에 남겨 다음에 다시 보낸다 */
   const sendTheme = useCallback(async (): Promise<'sent' | 'rejected' | 'unreached'> => {
