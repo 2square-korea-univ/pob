@@ -51,6 +51,8 @@ describe('취미 찾기 — 사전과 규칙', () => {
     expect(hobbiesInText('퇴근하고 코딩 공부 1시간')).toEqual(['coding']);
     expect(hobbiesInText('김치찌개 해 먹었다')).toEqual(['cooking']);
     expect(hobbiesInText('처음으로 된장찌개 끓여 봤다')).toEqual(['cooking']);
+    expect(hobbiesInText('김치찌개 처음 끓여 봤는데 짰다')).toEqual(['cooking']);
+    expect(hobbiesInText('카레 혼자 만들었다')).toEqual(['cooking']);
     expect(hobbiesInText('미역국 끓였다')).toEqual(['cooking']);
     expect(hobbiesInText('김밥 직접 말았다')).toEqual(['cooking']);
   });
