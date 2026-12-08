@@ -26,15 +26,14 @@ describe('MockAdventureProvider', () => {
     expect(output.statDeltas.map((d) => `${d.key}+${d.delta}`)).toEqual([
       'health+2',
       'will+3',
-      'recovery+1',
       'fatigue+4',
     ]);
     expect(output.statDeltas.find((d) => d.key === 'fatigue')?.tone).toBe('fatigue');
     // 이름은 출력에 없다 — 칸만 고르고 이름은 그 기록의 테마로 채운다
+    // "저녁엔 헬스장"의 저녁은 때 낱말이라 식사가 아니다 (회복 +1·식사 전리품 없음, mealTime.test.ts)
     expect(output.loot).toEqual([
       { key: 'rain', quantity: 1 },
       { key: 'meeting', quantity: 1 },
-      { key: 'meal', quantity: 1 },
       { key: 'workout', quantity: 1 },
     ]);
   });
@@ -63,8 +62,8 @@ describe('MockAdventureProvider', () => {
     expect(result.themeId).toBe('normal');
     expect(result.titleSlot).toBe('rain-commute');
     expect(result.titleBadge).toBe('비를 뚫고 출근한 자');
-    expect(result.statDeltas.map((d) => `${d.label}+${d.delta}`)).toEqual(['체력+2', '의지+3', '회복+1', '피로도+4']);
-    expect(result.statDeltas.map((d) => d.tone)).toEqual(['gain', 'gain', 'gentle', 'effort']);
+    expect(result.statDeltas.map((d) => `${d.label}+${d.delta}`)).toEqual(['체력+2', '의지+3', '피로도+4']);
+    expect(result.statDeltas.map((d) => d.tone)).toEqual(['gain', 'gain', 'effort']);
   });
 
   it('1 미만 delta는 +1로 뒤집지 않고 버린다 (12시간 잔 날 피로도 −5 회귀)', () => {

@@ -1,5 +1,5 @@
 {
-  "note": "테마 1단계 전(856115e) 키워드 엔진 출력. 전리품 id는 칸 id로 옮겨 적었다.",
+  "note": "테마 1단계 전(856115e) 키워드 엔진 출력. 전리품 id는 칸 id로 옮겨 적었다. r13·x01(\"저녁엔 헬스장\")은 2026-12-09에 다시 떴다 — \"저녁\"이 때 낱말이라 운동이 있으면 식사로 보지 않는다(식사 회복 +1·전리품·별가루 20·경험치 15가 빠짐).",
   "cases": [
     {
       "input": {
@@ -672,20 +672,14 @@
             "tone": "gain"
           },
           {
-            "key": "recovery",
-            "label": "회복",
-            "delta": 1,
-            "tone": "gentle"
-          },
-          {
             "key": "fatigue",
             "label": "피로도",
             "delta": 4,
             "tone": "effort"
           }
         ],
-        "xpGained": 125,
-        "currencyGained": 160,
+        "xpGained": 110,
+        "currencyGained": 140,
         "loot": [
           {
             "slot": "rain",
@@ -705,16 +699,6 @@
             "rarity": 2,
             "category": "memory",
             "colorRole": "will",
-            "quantity": 1
-          },
-          {
-            "slot": "meal",
-            "name": "김밥의 회복 두루마리",
-            "description": "든든한 한 끼의 기록",
-            "flavorText": "한 줄의 온기로 모험가의 기력을 되살리는 두루마리.",
-            "rarity": 2,
-            "category": "consumable",
-            "colorRole": "recovery",
             "quantity": 1
           },
           {
@@ -1796,20 +1780,14 @@
             "tone": "gain"
           },
           {
-            "key": "recovery",
-            "label": "회복",
-            "delta": 1,
-            "tone": "gentle"
-          },
-          {
             "key": "fatigue",
             "label": "피로도",
             "delta": 4,
             "tone": "effort"
           }
         ],
-        "xpGained": 125,
-        "currencyGained": 160,
+        "xpGained": 110,
+        "currencyGained": 140,
         "loot": [
           {
             "slot": "rain",
@@ -1829,16 +1807,6 @@
             "rarity": 2,
             "category": "memory",
             "colorRole": "will",
-            "quantity": 1
-          },
-          {
-            "slot": "meal",
-            "name": "김밥의 회복 두루마리",
-            "description": "든든한 한 끼의 기록",
-            "flavorText": "한 줄의 온기로 모험가의 기력을 되살리는 두루마리.",
-            "rarity": 2,
-            "category": "consumable",
-            "colorRole": "recovery",
             "quantity": 1
           },
           {
