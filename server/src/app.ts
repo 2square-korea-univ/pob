@@ -366,10 +366,11 @@ export function createApp({
     visibility: z.enum(['private', 'friends', 'public']).default('private'),
   });
 
-  async function insertEntry(userId: string, data: z.infer<typeof createEntrySchema>) {
+  /** id: 앱이 정한 새 기록 id (오프라인 대기열이 다시 보낼 때 같은 기록이 되게). 없으면 서버가 만든다 */
+  async function insertEntry(userId: string, data: z.infer<typeof createEntrySchema>, id?: string) {
     const warnings = detectPrivacyWarnings(data.rawText);
     const now = new Date().toISOString();
-    const entryId = crypto.randomUUID();
+    const entryId = id ?? crypto.randomUUID();
     await db.insert(entries).values({
       id: entryId,
       userId,
@@ -432,6 +433,11 @@ export function createApp({
   const generateSchema = z
     .object({
       entryId: z.string().optional(),
+      /**
+       * 새로 만들 기록의 id를 앱이 정한다 (오프라인에서 쓴 기록을 다시 보낼 때). 같은 id로 다시 보내면 새로 만들지 않고
+       * 그 기록의 결과를 200으로 준다 — 응답을 못 받고 다시 보내도 기록이 둘이 되지 않게. 다른 계정의 id면 409
+       */
+      id: z.string().uuid().optional(),
       rawText: z.string().min(1).max(2000).optional(),
       moodTags: z.array(z.string().max(30)).max(10).default([]),
       activityTags: z.array(z.string().max(30)).max(10).default([]),
@@ -733,15 +739,34 @@ export function createApp({
       }
       entryRow = row;
     } else {
-      const { row } = await insertEntry(userId, {
-        rawText: data.rawText!,
-        moodTags: data.moodTags,
-        activityTags: data.activityTags,
-        attachmentMetadata: data.attachmentMetadata,
-        date: data.date,
-        visibility: 'private',
-      });
-      entryRow = row;
+      const sent = data.id ? await db.select().from(entries).where(eq(entries.id, data.id)).get() : undefined;
+      if (sent) {
+        // 같은 id로 다시 보냈다 — 이미 만든 결과를 준다 (만들기 전에 끊겼으면 이제 만든다)
+        if (sent.userId !== userId) return errorResponse(c, 409, 'entry_id_taken', '이미 쓰인 기록 id예요.');
+        const made = await db
+          .select({ id: adventures.id })
+          .from(adventures)
+          .where(eq(adventures.entryId, sent.id))
+          .orderBy(desc(adventures.createdAt))
+          .get();
+        const row = made ? await loadAdventure(made.id) : undefined;
+        if (row) return c.json(generateResponse(row), 200);
+        entryRow = sent;
+      } else {
+        const { row } = await insertEntry(
+          userId,
+          {
+            rawText: data.rawText!,
+            moodTags: data.moodTags,
+            activityTags: data.activityTags,
+            attachmentMetadata: data.attachmentMetadata,
+            date: data.date,
+            visibility: 'private',
+          },
+          data.id,
+        );
+        entryRow = row;
+      }
     }
 
     return c.json(await generateForEntry(userId, entryRow, data.early), 201);

@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { AppState as RNAppState, Platform } from 'react-native';
 
-import { api, ApiError, EntryResponse, loadStoredAccount } from '@/api/client';
+import { api, ApiError, EntryResponse, loadStoredAccount, request } from '@/api/client';
 import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
 import {
@@ -27,6 +27,19 @@ import {
 import { sanitizeForSharing } from '@/services/privacy';
 import { AdventureResult, DailyEntry, FeedPost, ThemeId, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
+import {
+  newRecordId,
+  parsePendingRecordJobs,
+  pendingRecordJobsFor,
+  queueRecordJob,
+  RECORD_QUEUE_KEY,
+  type PendingRecordJob,
+  type RecordAction,
+  type RecordJob,
+  withoutRecordJob,
+  withQueuedAdventures,
+  withQueuedRecords,
+} from './recordQueue';
 import { forgetUnsaved, rememberUnsaved, settleUnsaved, type SettleOutcome } from './unsavedResults';
 import {
   getThemeText,
@@ -152,6 +165,15 @@ const AppStateContext = createContext<AppState | null>(null);
 
 /** 화면이 떠 있는 동안 모습(피로도)을 다시 재는 간격 */
 const MOOD_CLOCK_MS = 30 * 60 * 1000;
+/** 오프라인일 때 서버에 다시 닿았는지 보는 간격 (앱으로 돌아올 때도 본다) */
+const RECONNECT_MS = 60_000;
+/** 다시 닿았는지 보는 GET /health의 시간 초과 — 오프라인에서 기록을 쓸 때도 먼저 본다 */
+const PROBE_TIMEOUT_MS = 3000;
+
+/** 서버가 받지 않는 요청 (다시 보내도 소용없다) — 닿지 못함·세션·시간 초과·몰림은 빼고 */
+function isRejected(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status);
+}
 
 type RetryJob = { adventureId: string; action: 'save' | 'share' };
 
@@ -174,7 +196,8 @@ interface SessionSnapshot {
   pendingSource: 'server' | 'local';
   retryQueue: RetryJob[];
   pendingTheme: ThemeId | null;
-  entryCounter: number;
+  recordQueue: PendingRecordJob[];
+  account: string | null;
 }
 let session: SessionSnapshot | null = null;
 
@@ -269,12 +292,59 @@ export function AppStateProvider({
       sub.remove();
     };
   }, [tickMood]);
-  const heroMood = useMemo(
-    () => computeHeroMood({ records: heroRecords, today: todayIso(), now: moodNow }),
-    [heroRecords, moodNow],
-  );
 
-  const entryCounter = useRef(restored?.entryCounter ?? 0);
+  /** 서버에 닿지 못할 때 이 기기에서 쓴 기록 (recordQueue.ts) — 기기에 적어 두고 다시 닿으면 보낸다 */
+  const [recordQueue, setRecordQueueState] = useState<PendingRecordJob[]>(restored?.recordQueue ?? []);
+  const recordQueueRef = useRef(recordQueue);
+  /** 지금 토큰의 계정 — 대기열에서 이 계정 것만 보여 주고 보낸다 */
+  const [account, setAccount] = useState<string | null>(restored?.account ?? null);
+  const setRecordQueue = useCallback((update: (prev: PendingRecordJob[]) => PendingRecordJob[]) => {
+    const next = update(recordQueueRef.current);
+    recordQueueRef.current = next;
+    setRecordQueueState(next);
+    AsyncStorage.setItem(RECORD_QUEUE_KEY, JSON.stringify(next)).catch(() => {});
+  }, []);
+  /** 기기에 적힌 대기열을 한 번 읽는다 — 쓰기 전에 기다려서 읽기 전에 덮어쓰지 않게 */
+  const queueLoaded = useRef<Promise<void> | null>(restored ? Promise.resolve() : null);
+  const loadRecordQueue = useCallback(() => {
+    if (!queueLoaded.current) {
+      queueLoaded.current = AsyncStorage.getItem(RECORD_QUEUE_KEY)
+        .then((raw) => {
+          const stored = parsePendingRecordJobs(raw);
+          if (stored.length > 0) setRecordQueue((prev) => prev.reduce((q, p) => queueRecordJob(q, p.account, p.job), stored));
+        })
+        .catch(() => {});
+    }
+    return queueLoaded.current;
+  }, [setRecordQueue]);
+  const enqueueRecord = useCallback(
+    async (job: RecordJob) => {
+      await loadRecordQueue();
+      const owner = await loadStoredAccount().catch(() => null);
+      setRecordQueue((prev) => queueRecordJob(prev, owner, job));
+    },
+    [loadRecordQueue, setRecordQueue],
+  );
+  /** 방금 이 기기에서 만든 결과의 대기열 일 — 대기열에 적히기 전에 공유를 눌러도 공유로 올리게 */
+  const pendingLocalJob = useRef<RecordJob | null>(null);
+  const queuedJobs = useMemo(
+    () => pendingRecordJobsFor(recordQueue, account).map((p) => p.job),
+    [recordQueue, account],
+  );
+  // 화면에 보이는 일지·모습 기록 = 서버(또는 데모) 목록 + 못 보낸 기록. 결과 화면에 떠 있는 기록은 고른 뒤에 일지에 든다
+  const visibleAdventures = useMemo(
+    () =>
+      withQueuedAdventures(
+        adventures,
+        queuedJobs.filter((job) => job.adventure.id !== pendingAdventure?.id),
+      ),
+    [adventures, queuedJobs, pendingAdventure?.id],
+  );
+  const visibleHeroRecords = useMemo(() => withQueuedRecords(heroRecords, queuedJobs), [heroRecords, queuedJobs]);
+  const heroMood = useMemo(
+    () => computeHeroMood({ records: visibleHeroRecords, today: todayIso(), now: moodNow }),
+    [visibleHeroRecords, moodNow],
+  );
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** pending 결과의 출처 — 서버 생성이면 save/share도 서버로 보낸다 */
   const pendingSource = useRef<'server' | 'local'>(restored?.pendingSource ?? 'local');
@@ -308,40 +378,110 @@ export function AppStateProvider({
     setToast(null);
   }, []);
 
+  /** 결과 화면에 떠 있는 기록 — 대기열을 보낼 때 고르기 전인 것은 건너뛴다 */
+  const openResultId = useRef<string | null>(restored?.pendingAdventure?.id ?? null);
+  useEffect(() => {
+    openResultId.current = pendingAdventure?.id ?? null;
+  }, [pendingAdventure]);
+
+  /**
+   * 이 기기에서 쓴 기록을 서버에 보낸다 (차례대로, 한 번에 하나). 같은 id로 서버가 만들고 고른 대로 저장·공유한다.
+   * 서버가 받지 않는 것(4xx)은 버리고, 닿지 못하면 멈춘다 — 남은 것은 다음에. 보낸 수를 돌려준다
+   */
+  const sendingRecords = useRef<Promise<number> | null>(null);
+  const sendQueuedRecords = useCallback(
+    (owner: string): Promise<number> => {
+      if (sendingRecords.current) return sendingRecords.current;
+      sendingRecords.current = (async () => {
+        await loadRecordQueue();
+        let sent = 0;
+        for (const { job } of pendingRecordJobsFor(recordQueueRef.current, owner)) {
+          if (job.adventure.id === openResultId.current) continue;
+          try {
+            const res = await api.generateAdventure({
+              id: job.entryId,
+              rawText: job.rawText,
+              moodTags: job.moodTags,
+              date: job.date,
+            });
+            if (job.action === 'share') await api.shareAdventure(res.adventure.id);
+            else await api.saveAdventure(res.adventure.id);
+            sent += 1;
+          } catch (error) {
+            if (!isRejected(error)) break;
+          }
+          setRecordQueue((prev) => withoutRecordJob(prev, job.entryId));
+        }
+        return sent;
+      })().finally(() => {
+        sendingRecords.current = null;
+      });
+      return sendingRecords.current;
+    },
+    [loadRecordQueue, setRecordQueue],
+  );
+
+  /**
+   * 서버에 붙는다 — 세션 → 지난번 저장 전 기록(unsavedResults)·이 기기에서 쓴 기록(recordQueue) 보내기 → 목록 받기.
+   * 앱을 열 때와 오프라인에서 다시 닿았을 때 같이 쓴다. 닿지 못하면 던진다
+   */
+  const connect = useCallback(async () => {
+    let serverProfile = await api.ensureSession();
+    const owner = await loadStoredAccount().catch(() => null);
+    let settled = 0;
+    let sent = 0;
+    if (owner) {
+      settled = await settleUnsaved(AsyncStorage, owner, saveOnServer, withUnsaved).catch(() => 0);
+      sent = await sendQueuedRecords(owner);
+      if (settled > 0 || sent > 0) serverProfile = (await api.me()).profile;
+    }
+    const [advRes, feedRes, entryRes] = await Promise.all([
+      api.listAdventures(),
+      api.feed(),
+      api.listEntries().catch(() => null), // 모습 계산용 — 실패해도 앱은 뜬다
+    ]);
+    return { owner, serverProfile, advRes, feedRes, entryRes, settled, sent };
+  }, [withUnsaved, sendQueuedRecords]);
+
+  /** 받은 서버 데이터로 바꾸고 online으로. replace면 오프라인 데모 기록을 걷어 낸다 */
+  const applyConnected = useCallback(
+    (data: Awaited<ReturnType<typeof connect>>, replace: boolean) => {
+      setAccount(data.owner);
+      setProfile(data.serverProfile);
+      setAdventures(data.advRes.adventures);
+      setFeedPosts(data.feedRes.posts);
+      if (data.entryRes) {
+        const records = data.entryRes.entries.map(entryToRecord);
+        // 연결 중에 서버로 만든 기록이 있으면 그대로 둔다 (응답이 그 전 시점일 수 있다)
+        setHeroRecords((prev) => (replace ? records : mergeRecords(records, prev)));
+        setHeroRecordsStatus('ready');
+        tickMood();
+      } else {
+        setHeroRecords((prev) => (replace ? [] : prev));
+        setHeroRecordsStatus('error');
+      }
+      setMode('online');
+      if (data.sent > 0) showToast(`연결되어 못 보낸 기록 ${data.sent}개를 일지에 보냈어요`);
+      else if (data.settled > 0) showToast('지난번 기록을 일지에 나만 보기로 저장했어요');
+    },
+    [setProfile, tickMood, showToast],
+  );
+
   // ── 부트스트랩: 익명 세션 → 서버 데이터 로드, 실패 시 오프라인 목 모드 ──
   //    스냅숏으로 다시 올라왔으면 이미 받은 상태로 이어 간다 (연결 중이었으면 다시 연결한다)
   const resumed = restored !== null && restored.mode !== 'connecting';
   useEffect(() => {
     if (resumed) return;
     let cancelled = false;
+    void loadRecordQueue();
     (async () => {
       try {
-        let serverProfile = await api.ensureSession();
-        // 지난번 결과 화면에서 고르지 않고 앱이 꺼진 기록 — 기본값대로 나만 보기로 저장하고 받는다
-        const account = await loadStoredAccount().catch(() => null);
-        const settled = account ? await settleUnsaved(AsyncStorage, account, saveOnServer, withUnsaved).catch(() => 0) : 0;
-        if (settled > 0) serverProfile = (await api.me()).profile;
-        const [advRes, feedRes, entryRes] = await Promise.all([
-          api.listAdventures(),
-          api.feed(),
-          api.listEntries().catch(() => null), // 모습 계산용 — 실패해도 앱은 뜬다
-        ]);
+        const data = await connect();
         if (cancelled) return;
-        setProfile(serverProfile);
-        setAdventures(advRes.adventures);
-        setFeedPosts(feedRes.posts);
-        if (entryRes) {
-          // 연결 중에 서버로 만든 기록이 있으면 그대로 둔다 (응답이 그 전 시점일 수 있다)
-          setHeroRecords((prev) => mergeRecords(entryRes.entries.map(entryToRecord), prev));
-          setHeroRecordsStatus('ready');
-          tickMood();
-        } else {
-          setHeroRecordsStatus('error');
-        }
-        setMode('online');
-        if (settled > 0) showToast('지난번 기록을 일지에 나만 보기로 저장했어요');
+        applyConnected(data, false);
       } catch {
         if (cancelled) return;
+        setAccount(await loadStoredAccount().catch(() => null));
         setMode('offline');
         setAdventures((prev) => [...prev, ...seedAdventures(todayIso())]);
         setHeroRecords((prev) => mergeRecords(seedHeroRecords(todayIso()), prev));
@@ -353,7 +493,44 @@ export function AppStateProvider({
     return () => {
       cancelled = true;
     };
-  }, [resumed, showToast, setProfile, tickMood, withUnsaved]);
+  }, [resumed, showToast, tickMood, loadRecordQueue, connect, applyConnected]);
+
+  /**
+   * 오프라인이면 서버에 다시 닿았는지 본다(짧은 GET /health). 닿으면 서버의 프로필·일지로 바꾸고(데모 기록을 걷어 낸다)
+   * 못 보낸 기록을 보낸다. 한 번에 하나
+   */
+  const reconnecting = useRef<Promise<boolean> | null>(null);
+  const reconnect = useCallback((): Promise<boolean> => {
+    if (!reconnecting.current) {
+      reconnecting.current = (async () => {
+        try {
+          await request('/health', { auth: false, timeoutMs: PROBE_TIMEOUT_MS });
+          applyConnected(await connect(), true);
+          return true;
+        } catch {
+          return false;
+        }
+      })().finally(() => {
+        reconnecting.current = null;
+      });
+    }
+    return reconnecting.current;
+  }, [connect, applyConnected]);
+
+  // 오프라인인 동안 1분마다, 앱으로 돌아올 때 다시 본다. 결과 화면이 떠 있는 동안은(오프라인이면 이 기기에서 만든 결과)
+  // 고를 때까지 기다린다
+  const resultOpen = pendingAdventure !== null;
+  useEffect(() => {
+    if (mode !== 'offline' || resultOpen) return;
+    const timer = setInterval(() => void reconnect(), RECONNECT_MS);
+    const sub = RNAppState.addEventListener('change', (state) => {
+      if (state === 'active') void reconnect();
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [mode, resultOpen, reconnect]);
 
   /** 갈아입은 테마를 서버에 보낸다. 닿지 못하면 pendingTheme에 남겨 다음에 다시 보낸다 */
   const sendTheme = useCallback(async (): Promise<'sent' | 'rejected' | 'unreached'> => {
@@ -489,9 +666,9 @@ export function AppStateProvider({
   // ── 로컬(오프라인) 생성 경로 — 공용 엔진 사용 ─────────────────
   const generateLocally = useCallback(
     (rawText: string, moodTagIds: string[], attachmentCount: number, firstRecord: boolean): AdventureResult => {
-      entryCounter.current += 1;
       const entry: DailyEntry = {
-        id: `entry-${Date.now()}-${entryCounter.current}`,
+        // 서버도 이 id로 만든다 (다시 닿으면 대기열이 보낸다 — recordQueue.ts)
+        id: newRecordId(),
         date: todayIso(),
         rawText,
         moodTags: moodTagIds,
@@ -508,7 +685,7 @@ export function AppStateProvider({
       // 서버와 같게 연속 기록 경험치 보너스는 넣지 않는다 (서버 생성은 한 번도 채워지지 않은 profiles.streak_days를 읽는다)
       const generated = generateAdventureFromEntry(entry, { streakDays: 0 }, theme);
       // 숙련도는 서버와 같은 사전·규칙으로 — 이 기기의 일지 기록 위에 쌓는다
-      const skillGains = skillGainsFor({ rawText, tags: moodTagIds, date: entry.date }, adventures);
+      const skillGains = skillGainsFor({ rawText, tags: moodTagIds, date: entry.date }, visibleAdventures);
       const result = {
         ...generated,
         skillGains,
@@ -522,10 +699,10 @@ export function AppStateProvider({
         rawText,
         tags: moodTagIds,
       };
-      const fatigue = computeFatigue({ records: [...heroRecords, record], today: entry.date, now: Date.now() });
+      const fatigue = computeFatigue({ records: [...visibleHeroRecords, record], today: entry.date, now: Date.now() });
       return hasRecoveryDrop(fatigue, recoveryRoll(entry.id)) ? withRecoveryDrop(result, theme, record) : result;
     },
-    [profile, heroRecords, adventures],
+    [profile, visibleHeroRecords, visibleAdventures],
   );
 
   /** 새 기록을 모습 계산에 더하고, 모습이 어떻게 바뀌는지 남긴다 */
@@ -541,14 +718,14 @@ export function AppStateProvider({
       // 바뀜 연출과 지금 모습이 같은 시각으로 잰 값이 되게 시각도 함께 넘긴다
       const now = Date.now();
       const change = computeHeroMoodChange(
-        { records: heroRecords.filter((r) => r.id !== record.id), today: todayIso(), now },
+        { records: visibleHeroRecords.filter((r) => r.id !== record.id), today: todayIso(), now },
         record,
       );
       setLastMoodChange({ adventureId: result.id, from: change.from.mood, to: change.to.mood });
       setMoodNow(now);
       setHeroRecords((prev) => [...prev.filter((r) => r.id !== record.id), record]);
     },
-    [heroRecords],
+    [visibleHeroRecords],
   );
 
   const openServerResult = useCallback(
@@ -580,8 +757,8 @@ export function AppStateProvider({
         return res.adventure;
       };
 
-      // connecting(부트스트랩 중)도 서버 우선 — 성공하면 그대로 online 승격
-      if (mode !== 'offline') {
+      // connecting(부트스트랩 중)도 서버 우선 — 성공하면 그대로 online 승격. 오프라인이면 다시 닿았는지 먼저 짧게 본다
+      if (mode !== 'offline' || (await reconnect())) {
         try {
           return await generateOnServer();
         } catch (error) {
@@ -603,9 +780,21 @@ export function AppStateProvider({
       pendingSource.current = 'local';
       setPendingAdventure(result);
       noteRecord(result, rawText, moodTagIds);
+      // 결과가 나오는 순간 기기에 나만 보기로 쌓는다 — 고르기 전에 앱이 꺼져도 남게 (공유를 고르면 공유로 올린다)
+      const job: RecordJob = {
+        entryId: result.entryId,
+        rawText,
+        moodTags: moodTagIds,
+        date: result.date,
+        createdAt: new Date().toISOString(),
+        action: 'save',
+        adventure: result,
+      };
+      pendingLocalJob.current = job;
+      void enqueueRecord(job);
       return result;
     },
-    [mode, generateLocally, showToast, noteRecord, openServerResult],
+    [mode, reconnect, generateLocally, showToast, noteRecord, openServerResult, enqueueRecord],
   );
 
   const refresh = useCallback(async () => {
@@ -616,9 +805,9 @@ export function AppStateProvider({
   const findAdventure = useCallback(
     (id: string) => {
       if (pendingAdventure?.id === id) return pendingAdventure;
-      return adventures.find((a) => a.id === id);
+      return visibleAdventures.find((a) => a.id === id);
     },
-    [pendingAdventure, adventures],
+    [pendingAdventure, visibleAdventures],
   );
 
   /** 오프라인 전용 — 보상을 로컬 프로필에 합산 */
@@ -658,9 +847,9 @@ export function AppStateProvider({
       setAdventures((prev) => [{ ...result, visibility: 'private' }, ...prev]);
       setPendingAdventure(null);
       markFreshWhenStory(result);
-      showToast('일지에 나만 보기로 저장했어요');
 
       if (pendingSource.current === 'server') {
+        showToast('일지에 나만 보기로 저장했어요');
         api
           .saveAdventure(id)
           .then((res) => {
@@ -675,7 +864,9 @@ export function AppStateProvider({
             showToast('저장이 서버에 닿지 못했어요. 연결되면 다시 보낼게요');
           });
       } else {
+        // 대기열에는 결과가 나올 때 이미 나만 보기로 쌓였다 — 서버에 다시 닿으면 보낸다
         applyRewardsLocally(result);
+        showToast('이 기기에 나만 보기로 저장했어요. 연결되면 일지에 보낼게요');
       }
     },
     [pendingAdventure, applyRewardsLocally, refreshFromServer, showToast, enqueueRetry, markFreshWhenStory, markSettled],
@@ -698,9 +889,12 @@ export function AppStateProvider({
   const shareToPlaza = useCallback(
     (id: string) => {
       const result =
-        pendingAdventure?.id === id ? pendingAdventure : adventures.find((a) => a.id === id);
+        pendingAdventure?.id === id ? pendingAdventure : visibleAdventures.find((a) => a.id === id);
       if (!result) return;
       const safe = sanitizeForSharing(result);
+      // 이 기기에서 쓰고 아직 서버에 없는 기록 — 공유로 올려 두고 다시 닿으면 서버가 올린다
+      const queued = recordQueueRef.current.find((p) => p.job.adventure.id === id)?.job;
+      const local = (pendingAdventure?.id === id && pendingSource.current === 'local') || !!queued;
 
       // 낙관적 로컬 포스트 — 서버 응답이 오면 실제 포스트로 교체된다
       const optimisticPost: FeedPost = {
@@ -726,8 +920,9 @@ export function AppStateProvider({
         imageVariant: safe.heroTheme,
         isMine: true,
       };
-      // 번역이 아직이면 제목·서사가 키워드 엔진 자리값이다 — 서버가 번역을 기다려 만든 카드를 받을 때까지 비워 둔다
-      if (!result.pending?.includes('story')) {
+      // 번역이 아직이면 제목·서사가 키워드 엔진 자리값이다 — 서버가 번역을 기다려 만든 카드를 받을 때까지 비워 둔다.
+      // 서버에 아직 없는 기록은 올라가지 않았으니 광장에 미리 놓지 않는다
+      if (!result.pending?.includes('story') && !local) {
         setFeedPosts((prev) => [optimisticPost, ...prev.filter((p) => p.id !== optimisticPost.id)]);
       }
       if (pendingAdventure?.id === id) {
@@ -738,6 +933,13 @@ export function AppStateProvider({
         setAdventures((prev) =>
           prev.map((a) => (a.id === id ? { ...a, visibility: 'shared' } : a)),
         );
+      }
+      if (local) {
+        const job = queued ?? (pendingLocalJob.current?.adventure.id === id ? pendingLocalJob.current : null);
+        if (job) void enqueueRecord({ ...job, action: 'share' as RecordAction });
+        if (pendingAdventure?.id === id) applyRewardsLocally(result);
+        showToast('연결되면 광장에 판타지 요약만 올릴게요. 쓴 문장은 나만 봐요');
+        return;
       }
       showToast('광장에 판타지 요약만 올렸어요. 쓴 문장은 나만 봐요');
 
@@ -766,9 +968,10 @@ export function AppStateProvider({
     },
     [
       pendingAdventure,
-      adventures,
+      visibleAdventures,
       profile,
       mode,
+      enqueueRecord,
       applyRewardsLocally,
       refreshFromServer,
       showToast,
@@ -828,7 +1031,7 @@ export function AppStateProvider({
   }, [mode, setProfile]);
 
   // 이번 주·오늘 숫자가 날짜를 따라가게 모습 시계(30분마다, 앱으로 돌아올 때)에 맞춰 다시 센다
-  const skills = useMemo(() => skillBook(adventures, todayIso()), [adventures, moodNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  const skills = useMemo(() => skillBook(visibleAdventures, todayIso()), [visibleAdventures, moodNow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fatigue =
     heroRecordsStatus === 'ready' || heroRecordsStatus === 'demo'
@@ -852,7 +1055,8 @@ export function AppStateProvider({
       pendingSource: pendingSource.current,
       retryQueue: retryQueue.current,
       pendingTheme: pendingTheme.current,
-      entryCounter: entryCounter.current,
+      recordQueue,
+      account,
     };
   });
 
@@ -860,12 +1064,12 @@ export function AppStateProvider({
     () => ({
       mode,
       profile,
-      adventures,
+      adventures: visibleAdventures,
       feedPosts,
       pendingAdventure,
       recentUnlocks,
       toast,
-      heroRecords,
+      heroRecords: visibleHeroRecords,
       heroRecordsStatus,
       heroMood,
       moodNow,
@@ -889,12 +1093,12 @@ export function AppStateProvider({
     [
       mode,
       profile,
-      adventures,
+      visibleAdventures,
       feedPosts,
       pendingAdventure,
       recentUnlocks,
       toast,
-      heroRecords,
+      visibleHeroRecords,
       heroRecordsStatus,
       heroMood,
       moodNow,
