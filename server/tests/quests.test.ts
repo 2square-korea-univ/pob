@@ -13,6 +13,7 @@ import {
   questPlannedLabel,
   questReason,
   questSignalsOf,
+  recordXpOf,
   shiftIsoDate,
   THEME_TEXTS,
   type Quest,
@@ -520,5 +521,28 @@ describe('퀘스트 API', () => {
 
     const saved = await t.post(`/adventures/${res.adventure.id}/save`);
     expect(saved.body.profileDelta.questBonus).toEqual({ xp: QUEST_BONUS.xp * 2, stardust: QUEST_BONUS.stardust * 2 });
+  });
+
+  it('이 기록으로 얻은 경험치(recordXpOf)는 퀘스트 보수까지 — 캐릭터 "오늘 기록으로"·일지 합이 프로필이 오른 만큼과 같다', async () => {
+    const t = await setup();
+    await t.finishTutorial();
+    await t.board();
+    const before = (await t.call('/me')).body.profile.xp as number;
+    const first = await t.record('퇴근하고 한강 5km 뛰었다'); // 첫걸음(한 줄 남기기)을 달성한다
+    const second = await t.record('저녁에 통기타 연습 30분');
+    await t.post(`/adventures/${first.adventure.id}/save`);
+    await t.post(`/adventures/${second.adventure.id}/save`);
+    const after = (await t.call('/me')).body.profile.xp as number;
+
+    const ids = [first.adventure.id, second.adventure.id];
+    const saved = ((await t.call('/adventures')).body.adventures as { id: string; xpGained: number; quests?: never[] }[]).filter(
+      (a) => ids.includes(a.id),
+    );
+    expect(saved).toHaveLength(2);
+    const bonus = saved.reduce((sum, a) => sum + recordXpOf(a) - a.xpGained, 0);
+    expect(bonus).toBeGreaterThan(0); // 퀘스트 보수가 실제로 붙은 경우를 본다
+    expect(saved.reduce((sum, a) => sum + recordXpOf(a), 0)).toBe(after - before);
+    // 예전처럼 기록 경험치만 더하면 보수만큼 모자랐다 (점검: 캐릭터 +145, 프로필은 +165)
+    expect(saved.reduce((sum, a) => sum + a.xpGained, 0)).toBe(after - before - bonus);
   });
 });

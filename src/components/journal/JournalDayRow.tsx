@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { recordXpOf } from '../../../packages/shared/src';
 import { Hero, MoodBadge } from '@/components/hero';
 import { formatRecordWhen, quote } from '@/components/sheet/recordText';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
@@ -55,7 +56,7 @@ export function JournalDayRow({
           <MoodBadge mood={mood} now={isToday && !example} label={example ? '예시 기록' : undefined} />
           {adventure ? (
             <Text style={styles.xp}>
-              <Text style={[fType.figure, styles.xpFig]}>+{adventure.xpGained}</Text> XP
+              <Text style={[fType.figure, styles.xpFig]}>+{recordXpOf(adventure)}</Text> XP
             </Text>
           ) : null}
           <View style={styles.vis}>
@@ -67,7 +68,7 @@ export function JournalDayRow({
     </>
   );
 
-  const a11y = `${when}, ${quote(text)}${story ? `, 이야기 ${story}` : ''}, ${example ? '예시 기록' : HERO_MOOD_COPY[mood].name}${adventure ? `, 경험치 ${adventure.xpGained}` : ''}, ${visLabel}`;
+  const a11y = `${when}, ${quote(text)}${story ? `, 이야기 ${story}` : ''}, ${example ? '예시 기록' : HERO_MOOD_COPY[mood].name}${adventure ? `, 경험치 ${recordXpOf(adventure)}` : ''}, ${visLabel}`;
 
   if (openId) {
     return (
