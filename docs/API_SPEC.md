@@ -335,6 +335,7 @@ zod 핵심 제약: `rawText` 1~2000자 필수, `date`는 `yyyy-mm-dd` 정규식,
 {
   "entryId": "uuid (선택)",
   "id": "uuid (선택) — 새로 만들 기록의 id를 앱이 정할 때",
+  "writtenAt": "2026-12-08T00:12:00.000Z (선택) — 앱이 이 기기에서 쓴 때",
   "rawText": "entryId 없을 때 필수, 1~2000자",
   "moodTags": [],
   "activityTags": [],
@@ -347,6 +348,8 @@ zod 핵심 제약: `rawText` 1~2000자 필수, `date`는 `yyyy-mm-dd` 정규식,
 zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(서버 `todayIso()`), `locale`은 리터럴 `ko-KR`만 허용.
 
 `id`(uuid, 선택): 앱이 정한 새 기록 id. 서버에 닿지 못할 때 앱이 만든 기록을 다시 닿았을 때 같은 id로 보낸다(앱의 기록 대기열 `src/state/recordQueue.ts`). 같은 사용자가 같은 id로 다시 보내면 새로 만들지 않고 그 기록의 결과를 **200**으로 준다 — 응답을 못 받고 다시 보내도 기록·보상이 둘이 되지 않는다(기록만 있고 결과가 없으면 이제 만든다). 다른 사용자의 id면 **409** `entry_id_taken`(그 기록에 대해서는 아무것도 알려 주지 않는다). uuid가 아니면 400. `date`는 쓴 날 그대로 보낸다.
+
+`writtenAt`(ISO 8601 시각, 시간대 `Z`나 `+09:00` 붙임, 선택): 앱이 이 기기에서 쓴 때. 서버에 닿지 못할 때 쓴 기록을 나중에 보낼 때 함께 보낸다. **지난 7일 안이고 미래가 아니면** 그 시각을 기록 시각(entry `createdAt`, 일지의 "오전 9:12")으로 쓰고, 아니면 서버가 받은 때다(기기 시계를 그대로 믿지 않는다 — `server/src/game/recordTime.ts`). 새로 만드는 기록에만 쓰고, `entryId`나 이미 만든 `id`로 다시 보내면 처음 시각을 지킨다. 시각 모양이 아니면 400. 결과(adventure)의 `createdAt`은 만든 때 그대로다.
 
 `early: true`(앱이 쓰는 방식, 기본 `false`): 프로바이더가 이야기만 쓰는 경우(`openai`·`mock`)에는 기록·경험치·별가루·프라이버시 경고를 **바로** 저장·응답하고, 능력치와 판타지 번역은 서버가 이어서 채운다. 아직인 부분은 `adventure.pending`(`["stats", "story"]` 중)에 적히고, 그 칸은 그동안 키워드 엔진 값이다. 앱은 `GET /adventures/:id/wait`로 채워진 결과를 받는다. 50ms 안에 끝나는 부분(mock 번역, 꺼진 결정기, 401·429로 막힌 키)은 첫 응답에 함께 실린다. 보상까지 LLM이 정하는 `claude`·`local`은 `early`여도 다 끝난 뒤 한 번에 응답한다.
 

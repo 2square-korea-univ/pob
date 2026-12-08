@@ -405,6 +405,7 @@ export function AppStateProvider({
               rawText: job.rawText,
               moodTags: job.moodTags,
               date: job.date,
+              writtenAt: job.createdAt,
             });
             if (job.action === 'share') await api.shareAdventure(res.adventure.id);
             else await api.saveAdventure(res.adventure.id);
