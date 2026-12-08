@@ -6,6 +6,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CurrencyIcon, LootIcon } from '@/components/bag/LootIcon';
@@ -61,6 +62,7 @@ export function WardrobeSheet({
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
   const { profile, heroMood, changeTheme, showToast } = useAppState();
   const { open, owned: ownedIds } = useWardrobeGate();
   const current = useAppTheme();
@@ -104,7 +106,7 @@ export function WardrobeSheet({
   const lockedLabel = THEME_ACCESS[selected] === 'paid' ? '준비 중인 옷이에요' : '튜토리얼을 마치면 열려요';
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={onClose}>
       <View style={styles.root}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="옷장 닫기">
           <View style={styles.backdrop} />

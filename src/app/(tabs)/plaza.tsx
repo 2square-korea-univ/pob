@@ -1,5 +1,6 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Linking,
   NativeScrollEvent,
@@ -12,6 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { loadStoredAccount } from '@/api/client';
 import { plazaApi } from '@/api/plaza';
 import { Page } from '@/components/common/Page';
 import { FButton } from '@/components/f';
@@ -52,6 +54,26 @@ const QUIP_LINE = 0.4;
 /** 이보다 위로 올라오면 첫마디로 돌아간다 */
 const TOP_SLACK = 24;
 
+/**
+ * 동네를 한 번 물었던 계정 — "나중에"로 닫으면 앱을 다시 열어도 또 묻지 않는다 (PRODUCT_SPEC 6.4 "처음 열 때 한 번").
+ * 다른 계정이면 다시 묻는다. 동네는 제목 줄의 "동네 고르기"로 언제든 고른다.
+ */
+const REGION_ASKED_KEY = 'haru.plaza.regionAsked';
+
+async function regionAskedBefore(): Promise<boolean> {
+  const [asked, account] = await Promise.all([
+    AsyncStorage.getItem(REGION_ASKED_KEY).catch(() => null),
+    loadStoredAccount().catch(() => null),
+  ]);
+  return !!account && asked === account;
+}
+
+function rememberRegionAsked() {
+  loadStoredAccount()
+    .then((account) => (account ? AsyncStorage.setItem(REGION_ASKED_KEY, account) : undefined))
+    .catch(() => undefined);
+}
+
 function isView(v: unknown): v is PlazaView {
   return typeof v === 'string' && (PLAZA_VIEWS as readonly string[]).includes(v);
 }
@@ -79,8 +101,18 @@ export default function PlazaScreen() {
   // 처음 광장을 열고 동네가 없으면 한 번 묻는다 ("나중에"로 닫을 수 있다)
   const [regionOpen, setRegionOpen] = useState(false);
   const [hobbyOpen, setHobbyOpen] = useState(false);
-  const [askedRegion, setAskedRegion] = useState(false);
-  if (me && !me.region && !askedRegion && !forced) {
+  // null: 기기에 적어 둔 것을 읽는 중 (그동안은 묻지 않는다)
+  const [askedRegion, setAskedRegion] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void regionAskedBefore().then((asked) => {
+      if (alive) setAskedRegion((now) => now ?? asked);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (me && !me.region && askedRegion === false && !forced) {
     setAskedRegion(true);
     setRegionOpen(true);
   }
@@ -272,7 +304,10 @@ export default function PlazaScreen() {
             visible={regionOpen}
             initial={me.region}
             onDone={saveRegion}
-            onClose={() => setRegionOpen(false)}
+            onClose={() => {
+              setRegionOpen(false);
+              rememberRegionAsked();
+            }}
           />
           <HobbySheet
             key={`hobby-${hobbyOpen}`}

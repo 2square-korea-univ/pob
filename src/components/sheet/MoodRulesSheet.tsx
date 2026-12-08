@@ -1,5 +1,6 @@
 import React from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton } from '@/components/f';
@@ -23,9 +24,10 @@ export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
   const fatigueName = useTheme().text.stats.fatigue;
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={onClose}>
       <View style={styles.root}>
         <Pressable
           style={StyleSheet.absoluteFill}
