@@ -221,7 +221,9 @@ describe('끝난 계획 묻기 (POST /me/plans/:id/check)', () => {
   it('예시 기록·다른 날 기록에는 잇지 않는다', async () => {
     const { db, app } = await makeApp();
     const { headers, userId } = await newAccount(app);
-    await call(app, headers, 'POST', '/adventures/generate', { rawText: '한강 러닝 했다', date: '2026-12-07' });
+    // 다른 날 기록. 예시 기록은 실제 오늘에서 2~4일 전이라(starter.ts) 그 날과 겹치지 않게 지난 날로 둔다 —
+    // 겹치면 아래 "예시 기록이 있는 날의 계획"이 이 기록에 이어진다 (12월 10일 새벽에 실패했다)
+    await call(app, headers, 'POST', '/adventures/generate', { rawText: '한강 러닝 했다', date: '2026-12-01' });
     const { plan } = await addPlan(app, headers, { act: 'run', title: '러닝' });
     const body = (await (await call(app, headers, 'POST', `/me/plans/${plan.id}/check`, { result: 'kept' })).json()) as any;
     expect(body.linked).toBeUndefined();
