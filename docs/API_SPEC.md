@@ -57,6 +57,8 @@
 { "error": { "code": "rate_limited", "message": "모험이 너무 빨라요! 잠시 숨을 고르고 다시 시도해 주세요 🌙" } }
 ```
 
+광장 버킷(`plaza-*`)의 429는 같은 `rate_limited`이지만 안내가 광장 말이다 — 서버는 노말 테마 말("광장이 붐비는 중 · 잠시 뒤 다시")을 싣고, 앱은 지금 테마의 `ThemeText.plaza.tooFast`로 바꿔 보인다(2026-12-10, `src/components/plaza/plazaMessage.ts`). 신고·연락 중에 "모험"이라는 말이 나오지 않게.
+
 요청 본문 크기 제한: `Content-Length`가 64KB(65536바이트)를 초과하면 라우트 진입 전에 413으로 즉시 거부한다. 사진 올리기(`POST /plaza/photos`)만 base64로 3MB 사진이 들어갈 만큼(약 4MB)까지 받는다.
 ```json
 { "error": { "code": "payload_too_large", "message": "요청이 너무 커요. 조금 줄여서 다시 보내 주세요." } }

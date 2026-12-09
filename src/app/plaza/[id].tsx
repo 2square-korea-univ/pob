@@ -12,11 +12,13 @@ import { LineIcon, type LineIconName } from '@/components/f/LineIcon';
 import { SceneBand, sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
 import { KindTag, PhotoFrame, StatePill } from '@/components/plaza/parts';
 import { ConfirmSheet, ContactSheet, ReportSheet } from '@/components/plaza/PlazaSheets';
+import { isTooFast } from '@/components/plaza/plazaMessage';
 import { PlazaLoading } from '@/components/plaza/PlazaStates';
 import { authorLabel, formatWhen, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
 import { useAppState } from '@/state/AppState';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
+import { useAppTheme } from '@/theme/ThemeContext';
 import {
   PLAZA_KIND_LABEL,
   type PlazaPost,
@@ -44,6 +46,7 @@ export default function PlazaPostScreen() {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const { showToast } = useAppState();
+  const { text: theme } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const banded = useBanded();
@@ -84,9 +87,9 @@ export default function PlazaPostScreen() {
         showToast('신고를 받았어요. 운영자가 살펴볼게요.');
         back();
       },
-      () => {
+      (e: unknown) => {
         setBusy(false);
-        showToast('신고를 보내지 못했어요. 잠시 뒤 다시 해 주세요.');
+        showToast(isTooFast(e) ? theme.plaza.tooFast : '신고를 보내지 못했어요. 잠시 뒤 다시 해 주세요.');
       },
     );
   };
@@ -101,9 +104,9 @@ export default function PlazaPostScreen() {
         showToast('차단했어요. 이제 서로의 글이 보이지 않아요.');
         back();
       },
-      () => {
+      (e: unknown) => {
         setBusy(false);
-        showToast('차단하지 못했어요. 잠시 뒤 다시 해 주세요.');
+        showToast(isTooFast(e) ? theme.plaza.tooFast : '차단하지 못했어요. 잠시 뒤 다시 해 주세요.');
       },
     );
   };

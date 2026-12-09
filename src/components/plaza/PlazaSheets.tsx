@@ -6,12 +6,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { userMessage } from '@/api/client';
 import { plazaApi } from '@/api/plaza';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
+import { useAppTheme } from '@/theme/ThemeContext';
 import {
   HOBBIES,
   type HobbyId,
@@ -30,6 +30,7 @@ import {
 } from '../../../packages/shared/src';
 
 import { PlazaSheet } from './PlazaSheet';
+import { plazaErrorMessage } from './plazaMessage';
 
 // ── 고르는 알약 ──
 
@@ -188,7 +189,7 @@ function linkOf(contact: string): string | null {
   return m ? m[0] : null;
 }
 
-type ContactStep = { kind: 'notice' } | { kind: 'loading' } | { kind: 'shown'; contact: string } | { kind: 'error'; message: string };
+type ContactStep = { kind: 'notice' } | { kind: 'loading' } | { kind: 'shown'; contact: string } | { kind: 'error'; error: unknown };
 
 /**
  * 연락 방법 보기: 처음 한 번은 안전 안내를 다 읽고 "알겠어요"를 눌러야 연락 방법을 부른다.
@@ -198,6 +199,7 @@ type ContactStep = { kind: 'notice' } | { kind: 'loading' } | { kind: 'shown'; c
 export function ContactSheet({ post, onClose }: { post: PlazaPost | null; onClose: () => void }) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
+  const { text } = useAppTheme();
   const [step, setStep] = useState<ContactStep>({ kind: 'notice' });
   const [seen, setSeen] = useState<boolean | null>(null);
   const lesson = post?.kind === 'lesson';
@@ -206,7 +208,7 @@ export function ContactSheet({ post, onClose }: { post: PlazaPost | null; onClos
     setStep({ kind: 'loading' });
     plazaApi.contact(id).then(
       ({ contact }) => setStep({ kind: 'shown', contact }),
-      (e: unknown) => setStep({ kind: 'error', message: userMessage(e, '연락 방법을 불러오지 못했어요.') }),
+      (error: unknown) => setStep({ kind: 'error', error }),
     );
   };
 
@@ -258,7 +260,9 @@ export function ContactSheet({ post, onClose }: { post: PlazaPost | null; onClos
         </>
       ) : null}
       {step.kind === 'loading' ? <Text style={styles.note}>연락 방법을 불러오는 중이에요</Text> : null}
-      {step.kind === 'error' ? <Text style={styles.note}>{step.message}</Text> : null}
+      {step.kind === 'error' ? (
+        <Text style={styles.note}>{plazaErrorMessage(step.error, '연락 방법을 불러오지 못했어요.', text)}</Text>
+      ) : null}
       {step.kind === 'shown' ? (
         <>
           <View style={styles.contactBox}>

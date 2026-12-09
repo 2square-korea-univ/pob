@@ -23,12 +23,14 @@ import { LineIcon } from '@/components/f/LineIcon';
 import { SceneStatusBar } from '@/components/hero';
 import { MonthCalendar, TimeChips } from '@/components/plaza/DatePicker';
 import { revealScroll } from '@/components/plaza/keyboardReveal';
+import { plazaErrorMessage } from '@/components/plaza/plazaMessage';
 import { Choice, ChoiceWrap, RegionSheet } from '@/components/plaza/PlazaSheets';
 import { type LocalPhoto, pickPhotos } from '@/components/plaza/pickPhotos';
 import { type WriteForm, checkForm, emptyForm, formOf } from '@/components/plaza/writeForm';
 import { useAppState } from '@/state/AppState';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
+import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
 import {
   HOBBIES,
@@ -54,6 +56,7 @@ export default function PlazaWriteScreen() {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const { showToast } = useAppState();
+  const { text } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id: editId } = useLocalSearchParams<{ id?: string }>();
@@ -153,7 +156,7 @@ export default function PlazaWriteScreen() {
       showToast(editId ? '고친 글을 올렸어요.' : '광장에 올렸어요. 글을 올려도 경험치는 그대로예요.');
       router.replace({ pathname: '/plaza/[id]', params: { id: post.id } });
     } catch (e) {
-      setError(userMessage(e, '올리지 못했어요. 잠시 뒤 다시 해 주세요.'));
+      setError(plazaErrorMessage(e, '올리지 못했어요. 잠시 뒤 다시 해 주세요.', text));
     } finally {
       setSending(false);
     }
