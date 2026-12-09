@@ -24,7 +24,10 @@ for tool in docker git sqlite3 rsync python3 openssl setpriv flock curl; do
 done
 
 mkdir -p "$POB_HOME"/{bin,data,state/public,logs,backups,tunnel}
-chmod 700 "$POB_HOME" "$POB_HOME/backups"
+# 711: 다른 사용자는 들여다보지 못하고 지나가기만 — 백업·마이그레이션 확인이 컨테이너 사용자(uid 1000)로 data/와
+# backups/tmp/에 닿아야 한다 (DB 옆 -wal·-shm이 root 것이 되면 앱이 DB를 못 연다). 비밀값(app.env 600)·백업 파일(600)·
+# 백업 폴더(700)·터널 폴더(700)는 따로 막혀 있다
+chmod 711 "$POB_HOME" "$POB_HOME/backups"
 chown 1000:1000 "$POB_HOME/data" && chmod 700 "$POB_HOME/data"
 
 if [ ! -f "$POB_HOME/deploy.env" ]; then

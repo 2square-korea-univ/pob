@@ -40,6 +40,8 @@
 | `state/` | `status.json`(전체), `public/status.json`(운영 주소 `/deploy-status.json`), `compose.yaml`(지금 도는 것), `.env`(손으로 부르는 compose가 읽는 `POB_HOME`) |
 | `tunnel/` | `config.yml`, `credentials.json` (커밋 금지). 폴더째 cloudflared 컨테이너 사용자(uid 65532) 것 |
 
+권한: `/opt/pob`·`backups/`는 711(남은 지나가기만), `app.env`·백업 파일은 600, 백업 폴더는 700. 백업·마이그레이션 확인은 컨테이너 사용자(uid 1000)로 DB를 연다 — root로 열면 DB 옆에 root 것 `-wal`·`-shm`이 생겨 앱이 DB를 못 연다.
+
 앱 로그는 `docker compose -p pob logs app`. 다시 띄우기는 `docker compose -p pob -f /opt/pob/state/compose.yaml restart app` — 컨테이너가 죽으면 Docker가 저절로 다시 띄운다(`restart: unless-stopped`).
 
 ## 처음 설치

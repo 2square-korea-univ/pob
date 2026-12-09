@@ -42,7 +42,8 @@ STATE="$POB_HOME/state"
 LIVE_COMPOSE="$STATE/compose.yaml"
 mkdir -p "$POB_HOME/logs/deploy" "$STATE/public" "$POB_HOME/backups/daily" "$POB_HOME/backups/pre-deploy" \
   "$POB_HOME/backups/pre-restore" "$POB_HOME/backups/photos" "$POB_HOME/backups/tmp"
-chown "$APP_UID:$APP_UID" "$POB_HOME/backups/tmp"
+chmod 700 "$POB_HOME/backups/daily" "$POB_HOME/backups/pre-deploy" "$POB_HOME/backups/pre-restore" "$POB_HOME/backups/photos"
+chown "$APP_UID:$APP_UID" "$POB_HOME/backups/tmp" && chmod 700 "$POB_HOME/backups/tmp"
 
 now() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
 stamp() { date -u '+%Y%m%d-%H%M%S'; }
