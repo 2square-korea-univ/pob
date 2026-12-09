@@ -142,6 +142,12 @@ export interface ThemeText {
     actors: Record<ActorActivity, string>;
     /** 활동마다 서사 한 줄 */
     narratives: Record<ActivityId, string>;
+    /**
+     * 잠·쉼 기록의 첫 문장 — 원문에 잠·쉼 낱말이 있으면 서사가 이 한 줄로 시작한다(출퇴근처럼 표에서 앞선 활동 줄이
+     * 첫 문장이 되지 않게). sleep은 잔 날("12시간 잤다"·"낮잠"), rest는 쉰 날("푹 쉬었다"·"누워 있었다").
+     * 때를 못 박지 않는다(낮잠·늦잠도 있다). 지침 칩만으로 잡힌 쉼에는 쓰지 않는다
+     */
+    restOpenings: { sleep: string; rest: string };
     /** 회의 + 운동이 함께 잡힌 날, 두 줄 대신 쓰는 한 줄 */
     meetingAndWorkout: string;
     /** 활동이 하나도 잡히지 않은 날의 서사 한 줄 */
