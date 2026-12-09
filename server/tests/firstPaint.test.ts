@@ -86,6 +86,7 @@ describe('웹 첫 칠 스크립트', () => {
   /** 브라우저 흉내: 시각·다크 모드·localStorage를 정해 스크립트를 돌리고 칠한 색을 돌려준다 */
   function paint(opts: { hour: number; dark?: boolean; theme?: string | null; search?: string; dev?: boolean; storageThrows?: boolean }) {
     const appended: { id: string; textContent: string }[] = [];
+    const themeColor = { content: '' };
     const hour = opts.hour;
     class FakeDate {
       getHours() {
@@ -105,11 +106,16 @@ describe('웹 첫 칠 스크립트', () => {
       document: {
         createElement: () => ({ id: '', textContent: '' }),
         head: { appendChild: (el: { id: string; textContent: string }) => appended.push(el) },
+        querySelector: (q: string) =>
+          q === 'meta[name="theme-color"]' ? { setAttribute: (k: string, v: string) => k === 'content' && (themeColor.content = v) } : null,
       },
     };
     vm.runInNewContext(firstPaintScript(COLORS, 'normal', opts.dev ?? false), context);
     expect(appended).toHaveLength(1);
-    return /background-color:(#[0-9a-f]{6})/.exec(appended[0]!.textContent)?.[1];
+    const color = /background-color:(#[0-9a-f]{6})/.exec(appended[0]!.textContent)?.[1];
+    // 홈 화면 웹 앱의 상태 막대(theme-color)도 같은 색
+    expect(themeColor.content).toBe(color);
+    return color;
   }
 
   it('세 테마 × 낮·밤 × 밝은·다크 모드: 앱 첫 그림과 같은 바탕', () => {

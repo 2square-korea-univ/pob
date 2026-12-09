@@ -1,4 +1,5 @@
 import { Stack, useGlobalSearchParams } from 'expo-router';
+import Head from 'expo-router/head';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
@@ -43,6 +44,11 @@ export default function RootLayout() {
 
   return (
     <>
+      {Platform.OS === 'web' ? (
+        <Head>
+          <title>하루던전</title>
+        </Head>
+      ) : null}
       {ready ? (
         <AppStateProvider initialThemeId={lastTheme}>
           <TutorialProvider>

@@ -10,6 +10,7 @@ import { ensureCatalog } from './game/starter.js';
 import { backfillTutorial } from './game/tutorial.js';
 import { getAdventureProvider } from './llm/index.js';
 import { getStatDecider } from './llm/stats.js';
+import { createSite, loadWebBuild } from './web.js';
 
 const { db, dbPath } = createDb(env.DATABASE_URL);
 runMigrations(db);
@@ -39,8 +40,12 @@ const app = createApp({
   plazaPhotoDir: env.PLAZA_PHOTO_DIR,
 });
 
-serve({ fetch: app.fetch, port: env.PORT }, (info) => {
-  console.log(`🏰 하루던전 API — http://localhost:${info.port}`);
+const web = env.WEB_DIR ? loadWebBuild(env.WEB_DIR) : null;
+const site = web ? createSite(app, web) : app;
+
+serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST }, (info) => {
+  console.log(`🏰 하루던전 ${web ? `웹 + API(/api)` : 'API'} — http://${env.HOST ?? 'localhost'}:${info.port}`);
+  if (web) console.log(`   웹: ${web.root} (화면 ${web.pages.length}, version.json ${web.version ? '있음' : '없음'})`);
   console.log(`   DB: ${dbPath}`);
   console.log(`   판타지 번역: ${getAdventureProvider().name}`);
   console.log(`   능력치 결정: ${getStatDecider().summary}`);

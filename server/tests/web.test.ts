@@ -1,0 +1,140 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Hono } from 'hono';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { createSite, loadWebBuild } from '../src/web';
+
+/** 운영 한 주소 (src/web.ts): expo export 모양의 폴더 + 가짜 API로 주소마다 무엇이 나가는지 본다 */
+
+const files: Record<string, string> = {
+  'index.html': '<html>today</html>',
+  'plan.html': '<html>plan</html>',
+  'plaza.html': '<html>plaza</html>',
+  'plaza/write.html': '<html>write</html>',
+  'plaza/[id].html': '<html>plaza post</html>',
+  'adventure/[id].html': '<html>adventure</html>',
+  '(tabs)/plan.html': '<html>group copy</html>',
+  '_sitemap.html': '<html>sitemap</html>',
+  '+not-found.html': '<html>not found</html>',
+  '_expo/static/js/web/entry-abc123.js': 'console.log("app")'.repeat(200),
+  'assets/assets/images/xp.935ea.png': 'png',
+  'manifest.webmanifest': '{"name":"하루던전"}',
+  'version.json': '{"commit":"aaaa"}',
+};
+
+let dir: string;
+let seen: { method: string; path: string; body: string; forwarded: string | null }[];
+let site: ReturnType<typeof createSite>;
+
+beforeAll(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-web-'));
+  for (const [rel, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), body);
+  }
+  fs.writeFileSync(path.join(os.tmpdir(), 'haru-web-secret.txt'), 'secret');
+  const api = new Hono();
+  api.all('*', async (c) => {
+    seen.push({ method: c.req.method, path: c.req.path, body: await c.req.text(), forwarded: c.req.header('x-forwarded-for') ?? null });
+    return c.json({ ok: true, path: c.req.path });
+  });
+  site = createSite(api, loadWebBuild(dir));
+});
+
+afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+async function get(url: string, init?: RequestInit) {
+  seen = [];
+  const res = await site.request(url, init);
+  return { res, text: await res.text() };
+}
+
+describe('웹 화면', () => {
+  it('화면 주소는 그 HTML을 열 때마다 새로 확인하게 낸다', async () => {
+    for (const [url, body] of [
+      ['/', 'today'],
+      ['/plan', 'plan'],
+      ['/plan/', 'plan'],
+      ['/plaza', 'plaza'],
+      ['/plaza/write', 'write'],
+      ['/plaza/xyz', 'plaza post'],
+      ['/adventure/123?from=today', 'adventure'],
+    ]) {
+      const { res, text } = await get(url);
+      expect(res.status, url).toBe(200);
+      expect(text, url).toContain(body);
+      expect(res.headers.get('content-type')).toContain('text/html');
+      expect(res.headers.get('cache-control')).toBe('no-cache');
+    }
+  });
+
+  it('해시 붙은 파일은 오래 두고, 나머지 파일은 다시 확인한다', async () => {
+    const js = await get('/_expo/static/js/web/entry-abc123.js');
+    expect(js.res.headers.get('cache-control')).toContain('immutable');
+    expect(js.res.headers.get('content-type')).toContain('javascript');
+    const icon = await get('/assets/assets/images/xp.935ea.png');
+    expect(icon.res.headers.get('content-type')).toBe('image/png');
+    const manifest = await get('/manifest.webmanifest');
+    expect(manifest.res.headers.get('content-type')).toContain('application/manifest+json');
+    expect(manifest.res.headers.get('cache-control')).toBe('no-cache');
+  });
+
+  it('큰 글 파일은 압축해서 보낸다', async () => {
+    const { res } = await get('/_expo/static/js/web/entry-abc123.js', { headers: { 'Accept-Encoding': 'gzip' } });
+    expect(res.headers.get('content-encoding')).toBe('gzip');
+  });
+
+  it('없는 주소·묶음 사본·빌드 밖 파일은 없는 화면(404)', async () => {
+    for (const url of ['/nope', '/(tabs)/plan', '/_sitemap', '/plan.html', '/%2e%2e/haru-web-secret.txt', '/..%2fharu-web-secret.txt', '/%E0%A4%A']) {
+      const { res, text } = await get(url);
+      expect(res.status, url).toBe(404);
+      expect(text, url).not.toContain('secret');
+    }
+  });
+
+  it('보안 머리글을 붙인다', async () => {
+    const { res } = await get('/');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+  });
+
+  it('version.json은 켤 때 읽은 값을 캐시 없이 낸다', async () => {
+    const before = await get('/version.json');
+    fs.writeFileSync(path.join(dir, 'version.json'), '{"commit":"bbbb"}');
+    const after = await get('/version.json');
+    expect(after.text).toBe(before.text);
+    expect(after.text).toContain('aaaa');
+    expect(after.res.headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe('/api', () => {
+  it('앞의 /api를 떼고 API에 넘긴다 — 본문도 그대로', async () => {
+    const health = await get('/api/health');
+    expect(seen).toEqual([{ method: 'GET', path: '/health', body: '', forwarded: null }]);
+    expect(JSON.parse(health.text)).toEqual({ ok: true, path: '/health' });
+
+    const photo = JSON.stringify({ data: 'x'.repeat(100_000) });
+    await get('/api/plaza/photos', { method: 'POST', body: photo, headers: { 'Content-Type': 'application/json' } });
+    expect(seen[0]).toMatchObject({ method: 'POST', path: '/plaza/photos' });
+    expect(seen[0]!.body).toBe(photo);
+  });
+
+  it('운영자 API는 프록시를 거친 요청이면 없는 것처럼 404, 맥 안에서 곧장 부르면 넘긴다', async () => {
+    for (const header of ['x-forwarded-for', 'cf-connecting-ip', 'tailscale-user-login']) {
+      const { res } = await get('/api/admin/plaza/queue', { headers: { [header]: '1.2.3.4' } });
+      expect(res.status, header).toBe(404);
+      expect(seen, header).toEqual([]);
+    }
+    const local = await get('/api/admin/plaza/queue');
+    expect(local.res.status).toBe(200);
+    expect(seen[0]!.path).toBe('/admin/plaza/queue');
+  });
+
+  it('API가 아닌 쓰기 요청은 받지 않는다', async () => {
+    const { res } = await get('/plan', { method: 'POST' });
+    expect(res.status).toBe(405);
+  });
+});
