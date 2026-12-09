@@ -29,7 +29,8 @@ build_release() {
 
   step=build
   log "이미지 빌드 pob-app:$tag"
-  docker build --pull=false --build-arg COMMIT="$target" -t "pob-app:$tag" "$REPO" || return 1
+  # BuildKit: Dockerfile의 캐시 마운트(Metro 변환 캐시)가 BuildKit에만 있다
+  DOCKER_BUILDKIT=1 docker build --pull=false --build-arg COMMIT="$target" -t "pob-app:$tag" "$REPO" || return 1
 
   step=migrate
   migrations_before=$(as_app sqlite3 "$DB_FILE" 'select count(*) from __drizzle_migrations' 2>/dev/null || echo 0)
