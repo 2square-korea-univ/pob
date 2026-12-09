@@ -1,0 +1,8 @@
+# 하루던전 터널 설정 예시 — 운영 폴더의 tunnel/config.yml로 복사해 <…>를 채운다 (docs/OPERATIONS.md "터널").
+# 자격 증명 파일(credentials.json)과 이 파일은 커밋하지 않는다.
+tunnel: <터널 이름>
+credentials-file: /etc/cloudflared/credentials.json
+ingress:
+  - hostname: <공개 주소의 호스트 이름>
+    service: http://app:8080
+  - service: http_status:404

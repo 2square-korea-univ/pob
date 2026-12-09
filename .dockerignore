@@ -1,0 +1,12 @@
+.git
+**/node_modules
+dist
+server/dist
+server/data
+.expo
+web-build
+**/.env
+**/.env.*
+!**/.env.example
+docs
+*.log

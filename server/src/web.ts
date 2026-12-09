@@ -12,8 +12,10 @@ import path from 'node:path';
  *   켜진 서버는 자기 빌드만 낸다 — /version.json이 새 커밋이면 새 서버가 새 빌드로 뜬 것이다.
  * - 화면 HTML·manifest처럼 이름이 그대로인 파일은 no-cache(열 때마다 새 버전 확인), 이름에 해시가 붙은
  *   `_expo/static`·`assets`는 1년 immutable.
- * - 운영자 API(/api/admin)는 프록시(Cloudflare 터널·tailscale serve)를 거친 요청이면 없는 것처럼 404 —
- *   운영자 토큰은 이 맥 안에서만 쓴다(npm run plaza:admin, PLAZA_API_URL=http://127.0.0.1:<PORT>/api).
+ * - 운영자 API(/api/admin)는 프록시(Cloudflare 터널)를 거친 요청이면 없는 것처럼 404 —
+ *   운영자 토큰은 서버 안에서만 쓴다(컨테이너 안에서 node dist/plaza-admin.js, docs/OPERATIONS.md).
+ * - /deploy-status.json: 배포 스크립트가 쓰는 상태 파일(DEPLOY_STATUS_FILE)을 부를 때마다 읽어 낸다 — 지금 도는 커밋,
+ *   마지막 배포 시도와 실패 단계, 마지막 백업 때. 경로·비밀값은 넣지 않는다(scripts/deploy/deploy.sh).
  */
 
 export interface WebBuild {
@@ -115,8 +117,8 @@ export function resolveWebPath(build: WebBuild, urlPath: string): string | null 
 
 type FetchHandler = (request: Request, env?: unknown) => Response | Promise<Response>;
 
-/** 웹 빌드 + /api 아래 API 하나의 주소 */
-export function createSite(api: { fetch: FetchHandler }, build: WebBuild) {
+/** 웹 빌드 + /api 아래 API 하나의 주소. deployStatusFile을 주면 /deploy-status.json으로 그 파일을 낸다 */
+export function createSite(api: { fetch: FetchHandler }, build: WebBuild, deployStatusFile?: string) {
   const site = new Hono();
   site.use('*', secureHeaders());
 
@@ -131,6 +133,12 @@ export function createSite(api: { fetch: FetchHandler }, build: WebBuild) {
   site.get('/version.json', (c) => {
     c.header('Cache-Control', 'no-store');
     return build.version ? c.body(build.version, 200, { 'Content-Type': TYPES['.json'] }) : c.notFound();
+  });
+
+  site.get('/deploy-status.json', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const text = deployStatusFile ? await fs.promises.readFile(deployStatusFile, 'utf8').catch(() => null) : null;
+    return text ? c.body(text, 200, { 'Content-Type': TYPES['.json'] }) : c.notFound();
   });
 
   site.use('*', compress());

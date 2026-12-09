@@ -10,7 +10,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "build": "tsc --noEmit && esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/index.js",
+    "build": "tsc --noEmit && npm run bundle",
+    "bundle": "esbuild index=src/index.ts migrate=src/db/migrate.ts plaza-admin=scripts/plaza-admin.ts --bundle --platform=node --format=esm --packages=external --outdir=dist",
     "start:prod": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

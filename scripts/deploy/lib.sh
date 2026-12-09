@@ -1,132 +1,140 @@
 # shellcheck shell=bash
-# 하루던전 운영 스크립트 공용 (docs/OPERATIONS.md). deploy.sh·backup.sh·restore.sh·status.sh·install.sh가 불러 쓴다.
-# 이 맥에만 맞는 값은 운영 폴더의 deploy.env에 둔다 — 저장소에는 넣지 않는다.
+# 하루던전 운영 스크립트 공용 (docs/OPERATIONS.md) — 리눅스 서버(VPS)에서 root로, Docker compose 프로젝트 pob를 다룬다.
+# 그 기계에만 맞는 값은 운영 폴더(POB_HOME)의 deploy.env에 두고, 비밀값은 app.env(권한 600)에만 둔다. 둘 다 커밋하지 않는다.
 #
-# 운영 폴더 (HARU_HOME):
-#   deploy.env              이 맥 설정 (포트, node 경로, 라벨, 보관 개수)
-#   repo.git/               GitHub에서 받는 bare 저장소
-#   releases/<때>-<커밋>/   배포 하나 (소스 + node_modules + server/dist + dist(웹))
-#   current -> releases/…   지금 도는 배포 (launchd 서버가 이 아래 server/에서 뜬다)
-#   shared/server.env       운영 비밀값·설정 (권한 600). 각 배포의 server/.env가 이것을 가리킨다
-#   shared/data/            운영 DB(haru-dungeon.sqlite)와 광장 사진(plaza-photos/)
+# 운영 폴더 (POB_HOME, 기본 /opt/pob):
+#   deploy.env                 설정 (저장소 주소, 브랜치, 공개 주소, 보관 개수) — 비밀값 없음
+#   app.env                    컨테이너 환경변수: JWT_SECRET·ADMIN_TOKEN·OpenAI 등 (600)
+#   repo/                      GitHub 공개 저장소 체크아웃 (이미지 빌드 재료)
+#   bin/                       이 스크립트들 (배포가 끝날 때 새 것으로 바꾼다 — 타이머는 여기를 부른다)
+#   data/                      컨테이너 /data: 운영 DB(haru-dungeon.sqlite)와 광장 사진(plaza-photos/) — uid 1000
 #   backups/{daily,pre-deploy,pre-restore,photos}/
-#   logs/                   server.log, deploy.log, backup.log, deploy/<배포>.log
-#   state/                  status.json과 그 재료, 잠금
+#   logs/                      deploy.log(한 줄 요약), deploy/<배포>.log, backup.log
+#   state/                     status.json(전체), public/status.json(운영 주소 /deploy-status.json), compose.yaml(지금 것)
+#   tunnel/                    config.yml + credentials.json (Cloudflare 터널, 커밋 금지)
 
 set -o pipefail
+umask 022
 
-HARU_HOME="${HARU_HOME:-$HOME/services/haru-dungeon}"
-if [ ! -f "$HARU_HOME/deploy.env" ]; then
-  echo "운영 설정이 없어요: $HARU_HOME/deploy.env (scripts/deploy/install.sh 먼저)" >&2
+POB_HOME="${POB_HOME:-/opt/pob}"
+if [ ! -f "$POB_HOME/deploy.env" ]; then
+  echo "운영 설정이 없어요: $POB_HOME/deploy.env (scripts/deploy/install.sh 먼저)" >&2
   exit 2
 fi
 # shellcheck disable=SC1091
-. "$HARU_HOME/deploy.env"
+. "$POB_HOME/deploy.env"
 
 : "${REPO_URL:=https://github.com/2square-korea-univ/pob.git}"
 : "${BRANCH:=main}"
-: "${PORT:=18790}"
-: "${LABEL:=com.haru-dungeon}"
-: "${KEEP_RELEASES:=3}"
+: "${APP_UID:=1000}"
+: "${KEEP_IMAGES:=3}"
 : "${KEEP_DAILY:=14}"
 : "${KEEP_PRE_DEPLOY:=10}"
-: "${HEALTH_TIMEOUT:=40}"
-: "${NOTIFY:=1}"
-: "${NODE_BIN_DIR:?deploy.env에 NODE_BIN_DIR(node가 있는 폴더)를 넣어 주세요}"
+: "${HEALTH_TIMEOUT:=60}"
+: "${CLOUDFLARED_IMAGE:=cloudflare/cloudflared:2026.6.0}"
+export POB_HOME CLOUDFLARED_IMAGE
 
-export PATH="$NODE_BIN_DIR:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-export EXPO_NO_TELEMETRY=1 CI=1 NPM_CONFIG_AUDIT=false NPM_CONFIG_FUND=false NPM_CONFIG_UPDATE_NOTIFIER=false
-mkdir -p "$HARU_HOME/tmp" "$HARU_HOME/logs/deploy" "$HARU_HOME/state" "$HARU_HOME/releases" \
-  "$HARU_HOME/backups/daily" "$HARU_HOME/backups/pre-deploy" "$HARU_HOME/backups/pre-restore" "$HARU_HOME/backups/photos"
-
-DATA_DIR="$HARU_HOME/shared/data"
+REPO="$POB_HOME/repo"
+DATA_DIR="$POB_HOME/data"
 DB_FILE="$DATA_DIR/haru-dungeon.sqlite"
 PHOTO_DIR="$DATA_DIR/plaza-photos"
-STATE="$HARU_HOME/state"
-SERVER_PLIST="$HOME/Library/LaunchAgents/$LABEL.server.plist"
-LOCAL_URL="http://127.0.0.1:$PORT"
+STATE="$POB_HOME/state"
+LIVE_COMPOSE="$STATE/compose.yaml"
+mkdir -p "$POB_HOME/logs/deploy" "$STATE/public" "$POB_HOME/backups/daily" "$POB_HOME/backups/pre-deploy" \
+  "$POB_HOME/backups/pre-restore" "$POB_HOME/backups/photos" "$POB_HOME/backups/tmp"
+chown "$APP_UID:$APP_UID" "$POB_HOME/backups/tmp"
 
-now() { date '+%Y-%m-%dT%H:%M:%S%z'; }
-stamp() { date '+%Y%m%d-%H%M%S'; }
+now() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
+stamp() { date -u '+%Y%m%d-%H%M%S'; }
 log() { printf '[%s] %s\n' "$(now)" "$*"; }
 
-notify() {
-  [ "$NOTIFY" = "1" ] || return 0
-  /usr/bin/osascript -e "display notification \"$1\" with title \"하루던전 운영\"" >/dev/null 2>&1 || true
+# 컨테이너의 node 사용자(uid 1000)로 — DB 옆에 root 소유 -wal·-shm 파일이 생기면 앱이 DB를 못 연다
+as_app() { setpriv --reuid="$APP_UID" --regid="$APP_UID" --clear-groups "$@"; }
+
+# 실패 알림: NOTIFY_CMD(글 한 줄을 인자로 받는 명령, 예: 메신저 웹훅 스크립트)가 있으면 부른다
+notify() { [ -n "$NOTIFY_CMD" ] && "$NOTIFY_CMD" "하루던전 운영: $1" >/dev/null 2>&1; return 0; }
+
+# docker compose (프로젝트 pob). 첫 인자는 compose 파일, POB_TAG는 부르는 쪽이 넘긴다
+compose() { local file="$1"; shift; docker compose -p pob -f "$file" "$@"; }
+
+live_commit() { cat "$STATE/live-commit" 2>/dev/null || true; }
+live_tag() { cat "$STATE/live-tag" 2>/dev/null || true; }
+
+# 앱 컨테이너 안에서 주소 하나를 읽는다 (바깥에 연 포트가 없다)
+app_get() {
+  compose "$1" exec -T app node -e \
+    "fetch('http://127.0.0.1:'+process.env.PORT+'$2').then(r=>r.ok?r.text():Promise.reject(r.status)).then(t=>process.stdout.write(t),()=>process.exit(1))" 2>/dev/null
 }
 
-live_commit() { cat "$HARU_HOME/current/REVISION" 2>/dev/null || true; }
-
-# status.json — 지금 도는 커밋, 마지막 배포 시도, 마지막 백업, 마지막 확인 (state/의 작은 파일들로 다시 쓴다)
-write_status() {
-  local live_release=""
-  [ -L "$HARU_HOME/current" ] && live_release="$(basename "$(readlink "$HARU_HOME/current")")"
-  jq -n \
-    --arg live "$(live_commit)" \
-    --arg release "$live_release" \
-    --arg liveAt "$(cat "$STATE/live-at" 2>/dev/null)" \
-    --argjson attempt "$(cat "$STATE/last-attempt.json" 2>/dev/null || echo null)" \
-    --argjson backup "$(cat "$STATE/last-backup.json" 2>/dev/null || echo null)" \
-    --arg failed "$(cat "$STATE/failed-commit" 2>/dev/null)" \
-    --arg checkedAt "$(cat "$STATE/last-check" 2>/dev/null)" \
-    --arg checkError "$(cat "$STATE/last-check-error" 2>/dev/null)" \
-    '{live: {commit: $live, release: $release, since: $liveAt}, lastAttempt: $attempt, lastBackup: $backup,
-      skippedFailedCommit: (if $failed == "" then null else $failed end),
-      lastCheck: {at: $checkedAt, error: (if $checkError == "" then null else $checkError end)}}' \
-    > "$STATE/status.json.tmp" && mv "$STATE/status.json.tmp" "$STATE/status.json"
-}
-
-# 지금 도는 서버가 건강한가. 커밋을 주면 그 커밋의 빌드로 떠 있어야 통과 (/version.json은 서버가 켤 때 읽은 값)
+# 상태 확인: /api/health가 답하고, 커밋을 주면 /version.json(서버가 켤 때 읽은 빌드)이 그 커밋이어야 한다
 healthy() {
-  local want="$1" deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
+  local file="$1" want="$2" deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    if curl -fsS -m 5 "$LOCAL_URL/api/health" >/dev/null 2>&1; then
-      if [ -z "$want" ] || curl -fsS -m 5 "$LOCAL_URL/version.json" 2>/dev/null | grep -q "\"$want\""; then
-        return 0
-      fi
+    if app_get "$file" /api/health >/dev/null; then
+      if [ -z "$want" ] || app_get "$file" /version.json | grep -q "\"$want\""; then return 0; fi
     fi
     sleep 2
   done
   return 1
 }
 
-restart_server() { launchctl kickstart -k "gui/$(id -u)/$LABEL.server"; }
-# 내리기는 비동기다 — 다 내려갈 때까지 기다려야 바로 다시 올릴 수 있다
-stop_server() {
-  local i=0
-  launchctl bootout "gui/$(id -u)/$LABEL.server" 2>/dev/null || true
-  while launchctl print "gui/$(id -u)/$LABEL.server" >/dev/null 2>&1 && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
-}
-start_server() {
-  local i=0
-  until launchctl bootstrap "gui/$(id -u)" "$SERVER_PLIST" 2>/dev/null; do
-    i=$((i + 1)); [ $i -ge 10 ] && { echo "서버 작업을 올리지 못했어요 ($SERVER_PLIST)" >&2; return 1; }
-    sleep 1
-  done
-}
-
-# 운영 DB 스냅샷 하나 (온라인 백업 API라 서버가 도는 중에도 안전) → 무결성 확인 → gzip. 만든 파일 경로를 찍는다
+# 운영 DB 스냅샷 (온라인 백업 API — 앱이 도는 중에도 안전) → 한 파일로 접기 → 무결성 검사 → gzip. 만든 파일 경로를 찍는다
 snapshot_db() {
-  local kind="$1" label="$2" out tmp
+  local kind="$1" label="$2" name tmp out
   [ -f "$DB_FILE" ] || { echo "운영 DB가 없어요: $DB_FILE" >&2; return 1; }
-  out="$HARU_HOME/backups/$kind/haru-$(stamp)${label:+-$label}.sqlite"
-  tmp="$out.partial"
-  sqlite3 "$DB_FILE" ".backup '$tmp'" || { rm -f "$tmp"; return 1; }
-  # 사본은 원본처럼 WAL 모드다 — 한 파일로 접어(-wal·-shm 없이) 두고 나서 검사한다
-  sqlite3 "$tmp" 'PRAGMA journal_mode=DELETE;' >/dev/null || { rm -f "$tmp"*; return 1; }
-  if [ "$(sqlite3 "$tmp" 'PRAGMA integrity_check;')" != "ok" ]; then
+  name="haru-$(stamp)${label:+-$label}.sqlite"
+  tmp="$POB_HOME/backups/tmp/$name"
+  out="$POB_HOME/backups/$kind/$name"
+  as_app sqlite3 "$DB_FILE" ".backup '$tmp'" || { rm -f "$tmp"*; return 1; }
+  as_app sqlite3 "$tmp" 'PRAGMA journal_mode=DELETE;' >/dev/null || { rm -f "$tmp"*; return 1; }
+  if [ "$(as_app sqlite3 "$tmp" 'PRAGMA integrity_check;')" != "ok" ]; then
     rm -f "$tmp"*; echo "백업 무결성 검사 실패" >&2; return 1
   fi
   rm -f "$tmp-wal" "$tmp-shm"
-  mv "$tmp" "$out" && gzip -9 "$out" && echo "$out.gz"
+  gzip -9 -c "$tmp" > "$out.gz.partial" && mv "$out.gz.partial" "$out.gz" && rm -f "$tmp" && chmod 600 "$out.gz" && echo "$out.gz"
 }
 
-# 폴더 안의 항목을 이름순(=때순)으로 두고 오래된 것부터 keep개만 남긴다
+# 폴더 안 항목을 이름순(=때순)으로 두고 오래된 것부터 지워 keep개만 남긴다
 prune() {
   local dir="$1" keep="$2" pattern="$3" count
-  count=$(find "$dir" -mindepth 1 -maxdepth 1 -name "$pattern" | wc -l | tr -d ' ')
+  count=$(find "$dir" -mindepth 1 -maxdepth 1 -name "$pattern" | wc -l)
   [ "$count" -gt "$keep" ] || return 0
-  find "$dir" -mindepth 1 -maxdepth 1 -name "$pattern" | sort | head -n $(( count - keep )) | while read -r old; do
-    rm -rf "$old"
-  done
+  find "$dir" -mindepth 1 -maxdepth 1 -name "$pattern" | sort | head -n $(( count - keep )) | while read -r old; do rm -rf "$old"; done
+}
+
+# status.json(전체)과 public/status.json(운영 주소 /deploy-status.json — 경로·비밀값 없이)을 state/의 작은 파일들로 다시 쓴다
+write_status() {
+  python3 - "$STATE" <<'PY'
+import json, os, sys
+st = sys.argv[1]
+def read(name):
+    try:
+        with open(os.path.join(st, name)) as f:
+            return f.read().strip() or None
+    except FileNotFoundError:
+        return None
+def read_json(name):
+    text = read(name)
+    return json.loads(text) if text else None
+attempt = read_json('last-attempt.json')
+backup = read_json('last-backup.json')
+full = {
+    'live': {'commit': read('live-commit'), 'image': read('live-tag'), 'since': read('live-at')},
+    'lastAttempt': attempt,
+    'lastBackup': backup,
+    'skippedFailedCommit': read('failed-commit'),
+    'lastCheck': {'at': read('last-check'), 'error': read('last-check-error')},
+}
+public = {
+    'live': {'commit': full['live']['commit'], 'since': full['live']['since']},
+    'lastAttempt': attempt and {k: attempt.get(k) for k in ('at', 'commit', 'result', 'failedStep')},
+    'lastBackup': backup and {'at': backup.get('at')},
+    'lastCheck': {'at': full['lastCheck']['at'], 'ok': full['lastCheck']['error'] is None},
+}
+for path, data in ((os.path.join(st, 'status.json'), full), (os.path.join(st, 'public', 'status.json'), public)):
+    with open(path + '.tmp', 'w') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(path + '.tmp', path)
+    os.chmod(path, 0o644)
+PY
 }

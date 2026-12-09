@@ -41,7 +41,7 @@ const app = createApp({
 });
 
 const web = env.WEB_DIR ? loadWebBuild(env.WEB_DIR) : null;
-const site = web ? createSite(app, web) : app;
+const site = web ? createSite(app, web, env.DEPLOY_STATUS_FILE) : app;
 
 serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST }, (info) => {
   console.log(`🏰 하루던전 ${web ? `웹 + API(/api)` : 'API'} — http://${env.HOST ?? 'localhost'}:${info.port}`);

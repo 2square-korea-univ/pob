@@ -1,0 +1,34 @@
+# 하루던전 운영 (docs/OPERATIONS.md). 프로젝트 이름 pob — 같은 기계의 다른 서비스와 섞이지 않게.
+# 바깥에 여는 포트는 없다. 밖에서는 Cloudflare 터널(tunnel)로만 app에 닿는다.
+# 배포 스크립트가 POB_HOME(운영 폴더)·POB_TAG(이미지 태그)를 넘긴다 (scripts/deploy/lib.sh).
+name: pob
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+services:
+  app:
+    image: pob-app:${POB_TAG:-live}
+    restart: unless-stopped
+    env_file: ${POB_HOME:?}/app.env
+    environment:
+      DEPLOY_STATUS_FILE: /state/status.json
+    volumes:
+      - ${POB_HOME:?}/data:/data
+      - ${POB_HOME:?}/state/public:/state:ro
+    networks: [pob]
+    logging: *logging
+
+  tunnel:
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.6.0}
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ${POB_HOME:?}/tunnel:/etc/cloudflared:ro
+    depends_on: [app]
+    networks: [pob]
+    logging: *logging
+
+networks:
+  pob: {}

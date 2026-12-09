@@ -40,7 +40,8 @@ beforeAll(() => {
     seen.push({ method: c.req.method, path: c.req.path, body: await c.req.text(), forwarded: c.req.header('x-forwarded-for') ?? null });
     return c.json({ ok: true, path: c.req.path });
   });
-  site = createSite(api, loadWebBuild(dir));
+  fs.writeFileSync(path.join(dir, '..', 'haru-deploy-status.json'), '{"live":{"commit":"aaaa"}}');
+  site = createSite(api, loadWebBuild(dir), path.join(dir, '..', 'haru-deploy-status.json'));
 });
 
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -107,6 +108,19 @@ describe('웹 화면', () => {
     expect(after.text).toBe(before.text);
     expect(after.text).toContain('aaaa');
     expect(after.res.headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe('배포 상태', () => {
+  it('/deploy-status.json은 부를 때마다 파일을 새로 읽는다', async () => {
+    const file = path.join(dir, '..', 'haru-deploy-status.json');
+    expect(JSON.parse((await get('/deploy-status.json')).text)).toEqual({ live: { commit: 'aaaa' } });
+    fs.writeFileSync(file, '{"live":{"commit":"bbbb"}}');
+    const after = await get('/deploy-status.json');
+    expect(JSON.parse(after.text)).toEqual({ live: { commit: 'bbbb' } });
+    expect(after.res.headers.get('cache-control')).toBe('no-store');
+    fs.rmSync(file);
+    expect((await get('/deploy-status.json')).res.status).toBe(404);
   });
 });
 
