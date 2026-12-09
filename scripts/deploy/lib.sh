@@ -50,7 +50,8 @@ stamp() { date -u '+%Y%m%d-%H%M%S'; }
 log() { printf '[%s] %s\n' "$(now)" "$*"; }
 
 # 컨테이너의 node 사용자(uid 1000)로 — DB 옆에 root 소유 -wal·-shm 파일이 생기면 앱이 DB를 못 연다
-as_app() { setpriv --reuid="$APP_UID" --regid="$APP_UID" --clear-groups "$@"; }
+# systemd 타이머에는 HOME이 없다 — sqlite3가 ~/.sqliterc를 찾다 매번 경고를 남기지 않게
+as_app() { HOME=/tmp setpriv --reuid="$APP_UID" --regid="$APP_UID" --clear-groups "$@"; }
 
 # 실패 알림: NOTIFY_CMD(글 한 줄을 인자로 받는 명령, 예: 메신저 웹훅 스크립트)가 있으면 부른다
 notify() { [ -n "$NOTIFY_CMD" ] && "$NOTIFY_CMD" "하루던전 운영: $1" >/dev/null 2>&1; return 0; }
