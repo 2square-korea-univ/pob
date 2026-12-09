@@ -4,11 +4,12 @@
  * 전리품은 기록 보상이다 — 사라지거나 깎이지 않는다.
  */
 import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton } from '@/components/f';
+import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';
 import type { LootItem } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -53,6 +54,7 @@ export function BagSheet({
     setSelected(null);
     onClose();
   };
+  const drag = useSheetDrag({ visible, onClose: close, reduced });
 
   return (
     <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={close}>
@@ -60,14 +62,15 @@ export function BagSheet({
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel={`${w.bag} 닫기`}>
           <View style={styles.backdrop} />
         </Pressable>
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]} accessibilityViewIsModal>
-          <View style={styles.grip} />
-          <View style={styles.head}>
-            <Text style={fType.screenTitle} accessibilityRole="header">
-              {w.bag}
-            </Text>
-            <CurrencyRow stardust={stardust} memoryStones={memoryStones} />
-          </View>
+        <Animated.View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
+          <SheetGrab drag={drag}>
+            <View style={styles.head}>
+              <Text style={fType.screenTitle} accessibilityRole="header">
+                {w.bag}
+              </Text>
+              <CurrencyRow stardust={stardust} memoryStones={memoryStones} />
+            </View>
+          </SheetGrab>
 
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
             {selected ? (
@@ -136,7 +139,7 @@ export function BagSheet({
             ) : null}
           </ScrollView>
           <FButton label="닫기" tone="line" onPress={close} />
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -161,13 +164,6 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     backgroundColor: fColors.paper,
     borderTopLeftRadius: fRadius.card,
     borderTopRightRadius: fRadius.card,
-  },
-  grip: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: fColors.rule,
   },
   head: {
     flexDirection: 'row',

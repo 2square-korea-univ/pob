@@ -5,12 +5,13 @@
  * 동작 줄이기면 미끄러지지 않고 바로 뜬다.
  */
 import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton } from '@/components/f';
 import { planRange } from '@/components/plan/model';
+import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';
 import { useAppState } from '@/state/AppState';
 import { usePlans } from '@/state/Plans';
 import { useQuests } from '@/state/Quests';
@@ -40,6 +41,7 @@ export function QuestSheet({
   const { fType } = useF();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  const drag = useSheetDrag({ visible, onClose, reduced });
   const { text } = useAppTheme();
   const { showToast } = useAppState();
   const { quests, stale, swapAvailable, swap, hide } = useQuests();
@@ -81,16 +83,17 @@ export function QuestSheet({
         >
           <View style={styles.backdrop} />
         </Pressable>
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]} accessibilityViewIsModal>
-          <View style={styles.grip} />
-          <View style={styles.head}>
-            <Text style={fType.screenTitle} accessibilityRole="header">
-              {text.quests.board}
-            </Text>
-            {picking ? null : (
-              <Text style={styles.sub}>{words.intro}</Text>
-            )}
-          </View>
+        <Animated.View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
+          <SheetGrab drag={drag}>
+            <View style={styles.head}>
+              <Text style={fType.screenTitle} accessibilityRole="header">
+                {text.quests.board}
+              </Text>
+              {picking ? null : (
+                <Text style={styles.sub}>{words.intro}</Text>
+              )}
+            </View>
+          </SheetGrab>
 
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
             {picking ? (
@@ -121,7 +124,7 @@ export function QuestSheet({
             ) : null}
           </ScrollView>
           {picking ? null : <FButton label="닫기" tone="line" onPress={onClose} />}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -144,13 +147,6 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     borderTopRightRadius: fRadius.card,
     backgroundColor: fColors.paper,
     gap: fSpace.sm,
-  },
-  grip: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: fColors.rule,
   },
   head: {
     gap: fSpace['2xs'],

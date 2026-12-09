@@ -1,10 +1,11 @@
 import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FButton } from '@/components/f';
 import { Hero, MoodBadge } from '@/components/hero';
+import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -25,6 +26,7 @@ export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose
   const { fType } = useF();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  const drag = useSheetDrag({ visible, onClose, reduced });
   const fatigueName = useTheme().text.stats.fatigue;
   return (
     <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={onClose}>
@@ -37,11 +39,12 @@ export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose
         >
           <View style={styles.backdrop} />
         </Pressable>
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]} accessibilityViewIsModal>
-          <View style={styles.grip} />
-          <Text style={fType.subheading} accessibilityRole="header">
-            여섯 가지 모습과 바뀌는 조건
-          </Text>
+        <Animated.View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
+          <SheetGrab drag={drag} gap={fSpace.sm}>
+            <Text style={fType.subheading} accessibilityRole="header">
+              여섯 가지 모습과 바뀌는 조건
+            </Text>
+          </SheetGrab>
           <Text style={styles.lede}>
             모습은 윤슬의 그림과 한 줄 제안만 바꿔요. 경험치와 능력치는 그대로예요. 겹치면 위에 있는 모습이 먼저예요.{' '}
             {josa(fatigueName, '은', '는')} 애쓴 기록에 오르고, 자거나 쉬거나 시간이 지나면 내려가요.
@@ -64,7 +67,7 @@ export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose
             ))}
           </ScrollView>
           <FButton label="닫기" tone="line" onPress={onClose} />
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -87,14 +90,6 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     backgroundColor: fColors.card,
     borderTopLeftRadius: fRadius.card,
     borderTopRightRadius: fRadius.card,
-  },
-  grip: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: fColors.rule,
-    marginBottom: fSpace.xs,
   },
   lede: {
     ...fType.label,
