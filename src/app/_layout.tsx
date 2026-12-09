@@ -7,7 +7,9 @@ import { Platform } from 'react-native';
 import { BootSplash } from '@/components/common/BootSplash';
 import { FreshStartNotice } from '@/components/common/FreshStartNotice';
 import { Toast } from '@/components/common/Toast';
+import { AgeGate } from '@/components/legal/AgeGate';
 import { AppStateProvider, useAppState } from '@/state/AppState';
+import { readAgeConfirmed } from '@/state/consent';
 import { PlansProvider } from '@/state/Plans';
 import { QuestsProvider } from '@/state/Quests';
 import { TutorialProvider } from '@/state/Tutorial';
@@ -31,16 +33,19 @@ export default function RootLayout() {
   // 스플래시는 네이티브(기기 모드만 안다) → BootSplash(테마·때를 안다) → 앱 순으로 이어진다 (src/theme/firstPaint.ts)
   const [lastTheme, setLastTheme] = useState<ThemeId | null | undefined>(undefined);
   const [scenesReady, setScenesReady] = useState(false);
+  // 첫 실행 나이 확인 (undefined = 아직 읽는 중). 확인 전에는 계정을 만들지 않는다 — AppStateProvider가 확인 뒤에 뜬다
+  const [ageConfirmed, setAgeConfirmed] = useState<boolean | undefined>(undefined);
   useEffect(() => {
     void (async () => {
-      const [theme] = await Promise.all([readLastThemeId(), readLastScenePlace()]);
+      const [theme, confirmed] = await Promise.all([readLastThemeId(), readAgeConfirmed(), readLastScenePlace()]);
       setLastTheme(theme);
+      setAgeConfirmed(confirmed);
       await preloadScenes(getThemePack(theme).look, sceneLightOf(sceneTimeNow()), SCENE_PRELOAD_LIMIT_MS);
       setScenesReady(true);
     })();
   }, []);
   useDevSceneHour();
-  const ready = (fontsLoaded || !!fontError) && lastTheme !== undefined && scenesReady; // 글꼴을 못 불러와도 시스템 글꼴로 뜬다
+  const ready = (fontsLoaded || !!fontError) && lastTheme !== undefined && ageConfirmed !== undefined && scenesReady; // 글꼴을 못 불러와도 시스템 글꼴로 뜬다
 
   return (
     <>
@@ -49,7 +54,12 @@ export default function RootLayout() {
           <title>하루던전</title>
         </Head>
       ) : null}
-      {ready ? (
+      {ready && !ageConfirmed ? (
+        <ThemeProvider themeId={lastTheme}>
+          <AgeGate onConfirm={() => setAgeConfirmed(true)} />
+        </ThemeProvider>
+      ) : null}
+      {ready && ageConfirmed ? (
         <AppStateProvider initialThemeId={lastTheme}>
           <TutorialProvider>
             <QuestsProvider>
@@ -85,6 +95,7 @@ function Screens() {
       <Stack.Screen name="plaza/[id]" />
       <Stack.Screen name="plaza/write" />
       <Stack.Screen name="plaza/mine" />
+      <Stack.Screen name="legal/[doc]" />
       <Stack.Screen name="dev/hero" />
     </Stack>
   );

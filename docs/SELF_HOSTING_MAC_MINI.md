@@ -2,6 +2,8 @@
 
 `server/`(Hono + Drizzle + better-sqlite3)를 개인 맥미니에서 상시 구동하기 위한 가이드. 소규모 개인/지인용 서비스를 전제로 한다(단일 서버, 단일 SQLite 파일).
 
+> 지금 지인에게 연 운영 서버는 이 문서가 아니라 **`docs/OPERATIONS.md`**(VPS, Docker compose, Cloudflare 터널, 머지마다 자동 배포, 매일 백업)로 돈다. 이 문서는 환경변수 뜻·시크릿 교체·맥에서 직접 띄우는 법의 참고로 남긴다.
+
 ## 요구 사항
 
 - **Node.js >= 20** (`server/package.json`의 `engines.node`). `node -v`로 확인, 없으면 `nvm install 20` 또는 공식 인스톨러.

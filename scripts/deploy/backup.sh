@@ -21,6 +21,8 @@ main() {
   prune "$POB_HOME/backups/daily" "$KEEP_DAILY" 'haru-*.sqlite.gz'
   prune "$POB_HOME/backups/photos" "$KEEP_DAILY" '*'
   prune "$POB_HOME/backups/pre-restore" "$KEEP_PRE_DEPLOY" 'haru-*.sqlite.gz'
+  # 배포·복원 직전 백업도 KEEP_DAILY일을 넘기지 않는다 — 지운 데이터가 백업에 남는 기간을 처리방침과 같게
+  find "$POB_HOME/backups/pre-deploy" "$POB_HOME/backups/pre-restore" -name 'haru-*.sqlite.gz' -mtime +"$KEEP_DAILY" -delete
 
   printf '{"at":"%s","db":"%s","photos":%s}\n' "$(now)" "$db" "$([ -n "$photos" ] && printf '"%s"' "$photos" || echo null)" \
     > "$STATE/last-backup.json"
