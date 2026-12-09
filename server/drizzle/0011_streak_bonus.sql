@@ -1,0 +1,1 @@
+ALTER TABLE `adventures` ADD `streak_bonus_xp` integer DEFAULT 0 NOT NULL;

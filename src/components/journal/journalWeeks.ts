@@ -132,7 +132,8 @@ export function buildJournal({
       const weeksAgo = Math.round((thisMonday - monday) / 7);
       const dates = [...new Set(weekRows.map((r) => r.record.date))].sort();
       const days = dates.length;
-      const xp = weekRows.reduce((sum, r) => sum + (r.adventure ? recordXpOf(r.adventure) : 0), 0);
+      // 실제로 오른 경험치만 — 예시 기록의 경험치는 프로필에 들어간 적이 없어 합에서 뺀다 (줄에는 예시로 보인다)
+      const xp = weekRows.reduce((sum, r) => sum + (r.adventure && !r.example ? recordXpOf(r.adventure) : 0), 0);
       const mondayIso = isoFromDayNumber(monday);
       const thisWeek = weeksAgo === 0;
       return {

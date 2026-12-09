@@ -16,3 +16,16 @@ export function streakDays(recordDates: Iterable<string>, today: string): number
   }
   return n;
 }
+
+/** 연속 기록 경험치 보너스 — 이어 쓴 날 하루마다 +2, 10일(+20)까지 (docs/GAME_SYSTEM.md 3절) */
+export const STREAK_BONUS_XP_PER_DAY = 2;
+export const STREAK_BONUS_MAX_DAYS = 10;
+
+/**
+ * 기록 한 건에 붙는 연속 기록 보너스. days는 그 기록을 만들 때 센 연속 기록(`streakDays` — 그 기록 날까지 저장한
+ * 기록으로, 만드는 기록 자신은 아직 세지 않는다). 처음 쓰는 날은 0, 어제에 이어 쓰면 +2.
+ */
+export function streakBonusXp(days: number): number {
+  const n = Math.min(Math.max(0, Math.floor(days)), STREAK_BONUS_MAX_DAYS);
+  return n * STREAK_BONUS_XP_PER_DAY;
+}

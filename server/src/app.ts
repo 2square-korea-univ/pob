@@ -16,6 +16,7 @@ import {
   questIdsOfTags,
   questSignalsOf,
   STARTER_RECORD_TAG,
+  streakBonusXp,
   THEME_ACCESS,
   themedLoot,
   todayIso,
@@ -49,6 +50,7 @@ import { applyAdventureRewards } from './game/rewards.js';
 import { ensureBoard, hideQuest, progressQuests, type QuestActionError, swapQuest } from './game/quests.js';
 import { entryToHeroRecord, loadFatigue } from './game/fatigue.js';
 import { skillGainsForEntry } from './game/skills.js';
+import { loadStreakDays } from './game/streak.js';
 import { deleteEntry, deletedEntryOwner, unshareAdventure } from './game/recordDelete.js';
 import { recordTimeOf } from './game/recordTime.js';
 import { createStarterData } from './game/starter.js';
@@ -592,6 +594,10 @@ export function createApp({
     const skillGains = skillGainsForEntry(db, userId, entryRow);
     const entryRecord = entryToHeroRecord(entryRow);
     const recoveryDrop = hasRecoveryDrop(loadFatigue(db, userId, { today: entryRow.date }), rollRecovery(entryRow.id));
+    // 연속 기록 경험치 보너스 — 이 기록 날까지 저장한 기록으로 센 연속 기록 (이 기록 자신은 아직 세지 않는다).
+    // 키워드 엔진이 경험치에 넣고(mock·openai·library 모두 같은 값), LLM이 경험치를 정하는 claude·local에는 서버가 더한다
+    const streak = loadStreakDays(db, userId, entryRow.date);
+    const streakBonus = streakBonusXp(streak);
     const withLoot = (result: AdventureResult): AdventureResult => {
       const guaranteed = firstRecord ? { ...result, loot: withFirstRecordLoot(result.loot, theme) } : result;
       return recoveryDrop ? withRecoveryDrop(guaranteed, theme, entryRecord) : guaranteed;
@@ -606,7 +612,7 @@ export function createApp({
         displayName: user?.displayName ?? '모험가',
         level: profile?.level ?? 1,
         className: classNameFor(theme, profile?.level ?? 1),
-        streakDays: profile?.streakDays ?? 0,
+        streakDays: streak,
       },
       theme: themeId,
       recentStories,
@@ -632,6 +638,7 @@ export function createApp({
         narrativeJson: JSON.stringify(draft.narrative),
         statDeltasJson: statDeltasToJson(draft.statDeltas),
         xpGained: draft.xpGained,
+        streakBonusXp: streakBonus,
         currencyGained: draft.currencyGained,
         lootJson: lootToJson(draft.loot),
         titleSlot: draft.titleSlot,
@@ -702,6 +709,8 @@ export function createApp({
     );
     adventure.privacyWarnings = privacyWarnings;
     adventure.skillGains = skillGains;
+    if (generatedBy === 'claude' || generatedBy === 'local') adventure.xpGained += streakBonus;
+    if (streakBonus > 0) adventure.streakBonusXp = streakBonus;
 
     const now = new Date().toISOString();
     await db.insert(adventures).values({
@@ -715,6 +724,7 @@ export function createApp({
       narrativeJson: JSON.stringify(adventure.narrative),
       statDeltasJson: statDeltasToJson(adventure.statDeltas),
       xpGained: adventure.xpGained,
+      streakBonusXp: streakBonus,
       currencyGained: adventure.currencyGained,
       lootJson: lootToJson(adventure.loot),
       titleSlot: adventure.titleSlot,

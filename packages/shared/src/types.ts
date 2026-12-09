@@ -155,6 +155,8 @@ export interface AdventureResult {
   narrative: string[]; // 줄 단위 서사
   statDeltas: StatDelta[];
   xpGained: number;
+  /** xpGained 안에 든 연속 기록 보너스 (GAME_SYSTEM 3절). 없으면 보너스 없이 만든 기록 */
+  streakBonusXp?: number;
   currencyGained: number; // 별가루
   loot: LootItem[];
   /** 오늘의 칭호 칸. 칸이 생기기 전 기록에서 칸에 맞추지 못한 칭호는 null (titleBadge 문장만 있다) */
