@@ -47,7 +47,8 @@ build_release() {
 
   step=build-web
   log "웹 빌드"
-  (cd "$rdir" && EXPO_PUBLIC_API_BASE_URL=/api npx expo export --platform web --output-dir dist) || return 1
+  # Metro 캐시(임시 폴더)를 워커들의 개발 서버와 나눠 쓰지 않게
+  (cd "$rdir" && TMPDIR="$HARU_HOME/tmp/" EXPO_PUBLIC_API_BASE_URL=/api npx expo export --platform web --output-dir dist) || return 1
   jq -n --arg commit "$target" --arg builtAt "$(now)" '{commit: $commit, builtAt: $builtAt}' > "$rdir/dist/version.json"
 
   step=migrate

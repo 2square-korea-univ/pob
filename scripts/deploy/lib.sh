@@ -36,8 +36,6 @@ fi
 
 export PATH="$NODE_BIN_DIR:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export EXPO_NO_TELEMETRY=1 CI=1 NPM_CONFIG_AUDIT=false NPM_CONFIG_FUND=false NPM_CONFIG_UPDATE_NOTIFIER=false
-# Metro·npm 캐시를 워커들의 개발 서버와 나눠 쓰지 않게
-export TMPDIR="$HARU_HOME/tmp/"
 mkdir -p "$HARU_HOME/tmp" "$HARU_HOME/logs/deploy" "$HARU_HOME/state" "$HARU_HOME/releases" \
   "$HARU_HOME/backups/daily" "$HARU_HOME/backups/pre-deploy" "$HARU_HOME/backups/pre-restore" "$HARU_HOME/backups/photos"
 
