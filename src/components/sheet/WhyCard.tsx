@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { FCard } from '@/components/f';
 import { Hero, MoodBadge } from '@/components/hero';
 import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';

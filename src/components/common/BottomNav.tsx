@@ -2,9 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 // SDK 57의 expo-router는 react-navigation을 내장(vendored)하므로 여기서 타입을 가져온다
 import type { BottomTabBarProps } from 'expo-router/build/react-navigation/bottom-tabs';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Text } from '@/components/common/ScaledText';
 import { useTutorial } from '@/state/Tutorial';
 import { fFonts, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';

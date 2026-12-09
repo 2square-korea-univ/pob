@@ -7,8 +7,9 @@
  * 행동은 카드와 같은 펼치기(QuestHint)로 본다.
  */
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { QuestHint } from '@/components/quest/QuestHint';
 import { clockLabel, makeBase, makeWeek, minuteNow, WEEKDAY_FULL } from '@/components/plan/model';

@@ -1,6 +1,7 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { MoodTag } from '@/components/hero';
 import { LineIcon } from '@/components/f/LineIcon';
 import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';

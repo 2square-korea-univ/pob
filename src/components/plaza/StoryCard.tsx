@@ -4,8 +4,9 @@
  * 서버가 sanitize한 판타지 요약(제목·서사·능력치)만 보여 준다. 쓴 문장(원문)은 여기 오지 않는다.
  */
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { FButton, GainChip } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import type { FeedPost } from '@/types';

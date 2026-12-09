@@ -1,12 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
 import { plazaApi, plazaPhotoUrl } from '@/api/plaza';
 import { Page } from '@/components/common/Page';
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon, type LineIconName } from '@/components/f/LineIcon';
 import { SceneBand, sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';

@@ -4,8 +4,9 @@
  * 글 내용(제목·본문)은 쓴 사람 글 그대로다. 참가 인원·조회수 같은 비교 숫자는 없다.
  */
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { fFonts, fRadius, fSpace } from '@/theme/f';

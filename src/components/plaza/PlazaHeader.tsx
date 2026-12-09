@@ -4,10 +4,11 @@
  * 광고에는 말을 붙이지 않는다 — 윤슬은 광고를 거들지 않는다.
  */
 import React from 'react';
-import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { HeroMood } from '../../../packages/shared/src';
+import { Text } from '@/components/common/ScaledText';
 import { BandPill, Hero, PixelBubble, SceneBand, sceneBandHeight, useBanded } from '@/components/hero';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';

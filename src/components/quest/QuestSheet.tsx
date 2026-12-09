@@ -6,10 +6,11 @@
  * 내려 두면 몇 초 동안 아래에 "되돌리기" 알림이 뜬다 (QuestUndoBar, questUndo.ts).
  */
 import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { planRange } from '@/components/plan/model';
 import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';

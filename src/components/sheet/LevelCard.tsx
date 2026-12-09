@@ -1,6 +1,7 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { FCard, LevelRing } from '@/components/f';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';

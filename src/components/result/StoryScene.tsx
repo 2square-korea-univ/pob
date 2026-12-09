@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -11,6 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { Text } from '@/components/common/ScaledText';
 import { fFonts, fMotion, fRadius, fSpace } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';

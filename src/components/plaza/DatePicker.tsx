@@ -2,8 +2,9 @@
  * 모임·대회 날짜와 시각 고르기 — 달력 한 장(지난 날은 못 고름)과 시·분 알약. 기기 날짜 선택기 없이 웹·iOS가 같다.
  */
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { LineIcon } from '@/components/f/LineIcon';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';

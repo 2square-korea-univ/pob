@@ -1,9 +1,10 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Page } from '@/components/common/Page';
+import { Text } from '@/components/common/ScaledText';
 import { clockDigits, makeBase, makeToday, makeWeek, minuteNow, monthDay, planName, planRange, TURN_SAY, WEEKDAY_FULL, WeekTip, type PlanSlot } from '@/components/plan/model';
 import { SAY_MS, ScopeSwitch } from '@/components/plan/parts';
 import { PlanHero } from '@/components/plan/PlanHero';

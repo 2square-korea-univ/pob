@@ -3,8 +3,9 @@
  * 오늘 달성한 것이 있으면 강조색 체크(오늘 얻은 것). 누르면 퀘스트 시트. 장면 위에 뜨므로 종이 알약(glass).
  */
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { LineIcon } from '@/components/f/LineIcon';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';

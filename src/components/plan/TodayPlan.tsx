@@ -2,8 +2,9 @@
  * 계획 — 오늘 (시안 F planner.html): 끝난 계획 묻기 카드, 계획과 실제 시간표, 계획 더하기, 오늘 돌아보기.
  */
 import React, { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 
+import { Text, TextInput } from '@/components/common/ScaledText';
 import { FButton, FCard, GainChip } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { QuestToken } from '@/components/quest/QuestArt';

@@ -1,9 +1,10 @@
 import React from 'react';
-import { Platform, StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
+import { Platform, StyleProp, StyleSheet, TextStyle, View, ViewStyle } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import type { HeroMood } from '../../../packages/shared/src';
 import { HERO_MOOD_COPY } from '../../../packages/shared/src';
+import { Text } from '@/components/common/ScaledText';
 import { fSpace, moodTheme } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 

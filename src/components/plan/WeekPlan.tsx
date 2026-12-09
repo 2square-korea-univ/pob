@@ -3,9 +3,10 @@
  * 고르면 바로 저녁 계획으로 저장된다 (usePlans). 돌아보기 카드는 화면(plan.tsx)이 붙인다.
  */
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { Text } from '@/components/common/ScaledText';
 import { FCard } from '@/components/f';
 import { ACTS, WEEK_ACT_ORDER, WEEK_COPY } from '@/data/planActs';
 import {

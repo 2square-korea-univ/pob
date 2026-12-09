@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { fRadius, fSpace } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';
 

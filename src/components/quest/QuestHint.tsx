@@ -6,9 +6,10 @@
  * trailing을 주면 단추 줄 오른쪽에 붙인다 (의뢰서 종이 아래 "다른 의뢰·내려 두기") — 펼친 한 줄은 그 아래 온 폭으로.
  */
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { Text } from '@/components/common/ScaledText';
 import { LineIcon } from '@/components/f/LineIcon';
 import { fMotion, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Image, Platform, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { Image, Platform, ScrollView, StyleSheet, View, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Page } from '@/components/common/Page';
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { MIN_AGE, saveAgeConfirmed } from '@/state/consent';
 import { SPLASH_HERO_PT } from '@/theme/firstPaint';

@@ -7,7 +7,6 @@ import {
   NativeSyntheticEvent,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -16,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadStoredAccount } from '@/api/client';
 import { plazaApi } from '@/api/plaza';
 import { Page } from '@/components/common/Page';
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';

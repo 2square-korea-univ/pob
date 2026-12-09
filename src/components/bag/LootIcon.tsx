@@ -7,8 +7,9 @@
  */
 import { Image } from 'expo-image';
 import React from 'react';
-import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import type { LootItem } from '@/types';
 import { fRadius } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';

@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { recentLoot } from '@/components/bag/bagData';
@@ -8,6 +8,7 @@ import { BagSheet } from '@/components/bag/BagSheet';
 import { LootShelf } from '@/components/bag/LootShelf';
 import { Ornament } from '@/components/common/Ornament';
 import { Page } from '@/components/common/Page';
+import { Text } from '@/components/common/ScaledText';
 import { Hero, MoodTag, SceneStatusBar, useHeroScene } from '@/components/hero';
 import { planRange } from '@/components/plan/model';
 import { QuestNowCard } from '@/components/quest/QuestNowCard';

@@ -47,6 +47,8 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({ ... }); //
 
 크기는 시안 CSS에서 쓰인 값만: 화면 제목 28, 캐릭터 이름 26, 큰 한 줄 22, 제목 19, 상태 카드 제목 17, 섹션 16, 본문 16/15, 라벨 14, 캡션 13, 작은 글자 12, 픽셀 12.
 
+기기 글자 크기는 1.35배까지만 따른다(`FONT_SCALE_MAX`, `src/theme/fontScale.ts`) — iOS 일반 설정의 가장 큰 칸까지는 커지고, 접근성 크기(AX1~)에서 날짜 알약·탭 이름·Lv 칩이 잘리지 않게 그 위로는 키우지 않는다. 그래서 글은 react-native가 아니라 `@/components/common/ScaledText`의 `Text`·`TextInput`으로 쓴다(린트가 막는다).
+
 ## 4. 간격·모서리·움직임
 
 - 간격 `fSpace`: 2 · 4 · 8 · 12 · 16 · 24 · 40 · 64

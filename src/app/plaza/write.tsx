@@ -9,8 +9,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { userMessage } from '@/api/client';
 import { plazaApi, plazaPhotoUrl } from '@/api/plaza';
 import { Page } from '@/components/common/Page';
+import { Text, TextInput } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { SceneStatusBar } from '@/components/hero';

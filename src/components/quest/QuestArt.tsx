@@ -5,8 +5,9 @@
  */
 import { Image } from 'expo-image';
 import React from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { LineIcon } from '@/components/f/LineIcon';
 import { getThemePack } from '@/theme/packs';
 import { questPaperKind, type QuestPaperKind } from '@/theme/questPaper';
