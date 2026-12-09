@@ -335,6 +335,11 @@ zod 핵심 제약: `rawText` 1~2000자 필수, `date`는 `yyyy-mm-dd` 정규식,
 
 응답 200: `{ "entry": Entry }`
 
+### `DELETE /entries/:id`
+인증: 필요. 기록 지우기 (`docs/GAME_SYSTEM.md` 22절) — 원문·결과·광장 카드(응원·댓글 포함)를 지우고 그 기록이 준 보상(경험치·의뢰 보수·별가루·능력치·전리품·칭호·월드 진행도)을 되돌린다. 경험치를 빼다 레벨이 내려갈 수 있다. 그 기록으로 답한 계획은 답하기 전(`planned`)으로 돌아간다. 서버에는 id만 남는다(`deleted_entries`).
+
+응답 200: `{ "deleted": true, "already": false, "revoked": { "xpLost": 105, "currencyLost": 200, "level": 1, "leveledDown": false } }` — 저장하지 않은 기록·예시 기록이면 `revoked: null`. 같은 id를 다시 지우면 `already: true`. 아직 서버에 없는 uuid면(앱 대기열이 보내는 중) id를 먼저 남기고 200. 남의 기록이면 **404**(존재를 숨긴다). uuid가 아니고 없는 id도 404.
+
 ### `POST /adventures/generate`
 인증: 필요. 기존 `entryId`를 재사용하거나 새 `rawText`로 즉석 entry를 만든다(둘 중 하나 필수).
 
@@ -355,7 +360,7 @@ zod 핵심 제약: `rawText` 1~2000자 필수, `date`는 `yyyy-mm-dd` 정규식,
 ```
 zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(서버 `todayIso()`), `locale`은 리터럴 `ko-KR`만 허용.
 
-`id`(uuid, 선택): 앱이 정한 새 기록 id. 서버에 닿지 못할 때 앱이 만든 기록을 다시 닿았을 때 같은 id로 보낸다(앱의 기록 대기열 `src/state/recordQueue.ts`). 같은 사용자가 같은 id로 다시 보내면 새로 만들지 않고 그 기록의 결과를 **200**으로 준다 — 응답을 못 받고 다시 보내도 기록·보상이 둘이 되지 않는다(기록만 있고 결과가 없으면 이제 만든다). 다른 사용자의 id면 **409** `entry_id_taken`(그 기록에 대해서는 아무것도 알려 주지 않는다). uuid가 아니면 400. `date`는 쓴 날 그대로 보낸다.
+`id`(uuid, 선택): 앱이 정한 새 기록 id. 서버에 닿지 못할 때 앱이 만든 기록을 다시 닿았을 때 같은 id로 보낸다(앱의 기록 대기열 `src/state/recordQueue.ts`). 같은 사용자가 같은 id로 다시 보내면 새로 만들지 않고 그 기록의 결과를 **200**으로 준다 — 응답을 못 받고 다시 보내도 기록·보상이 둘이 되지 않는다(기록만 있고 결과가 없으면 이제 만든다). 다른 사용자의 id면 **409** `entry_id_taken`(그 기록에 대해서는 아무것도 알려 주지 않는다). uuid가 아니면 400. **지운 기록의 id면 410** `entry_deleted`(같은 사용자) — 되살리지 않는다. 앱 대기열은 4xx를 받으면 그 일을 버린다. 남이 지운 id면 409. `date`는 쓴 날 그대로 보낸다.
 
 `writtenAt`(ISO 8601 시각, 시간대 `Z`나 `+09:00` 붙임, 선택): 앱이 이 기기에서 쓴 때. 서버에 닿지 못할 때 쓴 기록을 나중에 보낼 때 함께 보낸다. **지난 7일 안이고 미래가 아니면** 그 시각을 기록 시각(entry `createdAt`, 일지의 "오전 9:12")으로 쓰고, 아니면 서버가 받은 때다(기기 시계를 그대로 믿지 않는다 — `server/src/game/recordTime.ts`). 새로 만드는 기록에만 쓰고, `entryId`나 이미 만든 `id`로 다시 보내면 처음 시각을 지킨다. 시각 모양이 아니면 400. 결과(adventure)의 `createdAt`은 만든 때 그대로다.
 
@@ -433,7 +438,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 ### `POST /adventures/:id/share`
 인증: 필요. 피드에 공개 게시물 생성(`feed_posts`). 번역을 채우는 중이면 끝날 때까지 기다렸다가 번역된 제목·서사로 카드를 만든다(키워드 엔진 자리값은 광장에 나가지 않는다). 최초 저장이 안 된 모험이면 이 시점에 **1회만** 보상 적용 후 `isSaved=true, isShared=true`로 갱신. 이미 저장된 모험을 공유하면 `profileDelta: null`(중복 지급 방지).
 
-동일한 adventure를 다시 공유해도 `feedPosts.adventureId` 유니크 조회로 기존 post를 재사용한다(중복 게시물 방지).
+동일한 adventure를 다시 공유해도 `feedPosts.adventureId` 유니크 조회로 기존 post를 재사용한다(중복 게시물 방지). 내린 뒤(`DELETE /adventures/:id/share`) 다시 공유하면 새 post다(응원은 처음부터, 보상은 다시 나가지 않는다).
 
 응답 200:
 ```json
@@ -444,6 +449,11 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
   "inventoryDelta": [ "..." ]
 }
 ```
+
+### `DELETE /adventures/:id/share`
+인증: 필요. 광장에서 내리기 — 이 기록의 광장 카드와 그 카드의 응원·댓글을 지우고 `isShared=false`로 둔다. 기록은 일지에 나만 보기로 남고 보상은 그대로다. 두 번 불러도 같다(`removed: false`). 남의 기록이면 404.
+
+응답 200: `{ "adventure": AdventureResult, "removed": true }`
 
 ### `GET /feed`
 인증: 필요(피드 자체는 공개 콘텐츠지만 라우트는 보호됨). `visibility=public`만, 최신순 50개.

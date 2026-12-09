@@ -379,5 +379,22 @@ export const sessions = sqliteTable(
   (t) => [index('sessions_user_idx').on(t.userId)],
 );
 
+/**
+ * 지운 기록 (docs/GAME_SYSTEM.md 22절) — 원문·결과는 지우고 id만 남긴다. 오프라인 대기열이 같은 id로 다시 보내도
+ * 그 기록이 되살아나지 않게 (POST /adventures/generate가 410으로 거절한다). 원문은 담지 않는다.
+ */
+export const deletedEntries = sqliteTable(
+  'deleted_entries',
+  {
+    /** 지운 기록(entries)의 id */
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    deletedAt: text('deleted_at').notNull(),
+  },
+  (t) => [index('deleted_entries_user_idx').on(t.userId)],
+);
+
 // 광장 사용자 글 (모임·대회·중고·과외) — 따로 둔 파일
 export * from './plazaSchema.js';

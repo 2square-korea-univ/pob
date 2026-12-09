@@ -71,6 +71,13 @@
       "when": 1796757244115,
       "tag": "0009_token_refresh",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796838733802,
+      "tag": "0010_record_delete",
+      "breakpoints": true
     }
   ]
 }

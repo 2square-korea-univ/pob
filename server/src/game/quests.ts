@@ -658,3 +658,46 @@ export function progressPlannedQuest(
     return touches;
   });
 }
+
+// ── 기록 지우기 ───────────────────────────────────────────────
+
+/**
+ * 지운 기록을 퀘스트 진행에서 뺀다 (docs/GAME_SYSTEM.md 22절). 그 기록이 센 칸을 지우고, 그 기록이 끝낸 의뢰는 끝나지
+ * 않은 것으로 돌린다 — 보수는 그 기록의 보상과 함께 revokeRewardsInTx가 뺀다. 판에 자리가 있고 기간이 남았으면 다시
+ * 진행 중, 아니면(그새 새 의뢰가 자리를 채웠거나 기간이 지남) 기간 지남으로 닫는다 — 판이 넷이 되지 않게.
+ * 다른 기록이 끝낸 의뢰는 끝난 채로 둔다: 그 보수는 그 기록의 것이다 (기록마다 받은 것은 그 기록에 묶여 있다).
+ */
+export function revokeQuestsInTx(tx: Tx, userId: string, adventureId: string, today: string, now: string) {
+  const adventure = tx
+    .select({ questsJson: adventures.questsJson })
+    .from(adventures)
+    .where(eq(adventures.id, adventureId))
+    .get();
+  const finished = new Set(
+    questTouchesFromJson(adventure?.questsJson ?? '[]')
+      .filter((t) => t.completed)
+      .map((t) => t.questId),
+  );
+  const rows = tx.select().from(quests).where(eq(quests.userId, userId)).all();
+  for (const row of rows) {
+    const counted = parseCounted(row.progressJson);
+    if (!counted.some((c) => c.adventureId === adventureId)) continue;
+    const progressJson = JSON.stringify(counted.filter((c) => c.adventureId !== adventureId));
+    if (row.status !== 'completed' || !finished.has(row.id)) {
+      tx.update(quests).set({ progressJson, updatedAt: now }).where(eq(quests.id, row.id)).run();
+      continue;
+    }
+    const seated = rows.filter((r) => r.id !== row.id && occupies(r, today)).length;
+    const reopen = row.endsOn >= today && seated < QUEST_RULES.boardSize;
+    tx.update(quests)
+      .set({
+        progressJson,
+        status: reopen ? 'active' : 'expired',
+        completedAt: null,
+        closedOn: reopen ? null : today,
+        updatedAt: now,
+      })
+      .where(eq(quests.id, row.id))
+      .run();
+  }
+}

@@ -12,6 +12,7 @@ import { FLICK_LEAD_MS } from '@/components/hero/motion';
 import { GrowingLevelPill } from '@/components/result/GrowingLevelPill';
 import { dropsFor, dropsLandMs, LootDrop } from '@/components/result/LootDrop';
 import { MoodShift } from '@/components/result/MoodShift';
+import { ConfirmSheet } from '@/components/plaza/PlazaSheets';
 import { PrivacyNote } from '@/components/result/PrivacyNote';
 import { QuestChips } from '@/components/quest/QuestChips';
 import { SentLine } from '@/components/result/SentLine';
@@ -26,7 +27,14 @@ import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { RecordTheme, useAppTheme, useRecordTheme } from '@/theme/ThemeContext';
-import { adventureBadge, questBonusOf, skillGainView, titleKeyOf } from '../../../packages/shared/src';
+import {
+  adventureBadge,
+  isStarterRecord,
+  questBonusOf,
+  recordXpOf,
+  skillGainView,
+  titleKeyOf,
+} from '../../../packages/shared/src';
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
@@ -81,6 +89,8 @@ export default function AdventureResultScreen() {
     pendingAdventure,
     savePrivate,
     shareToPlaza,
+    unshareRecord,
+    deleteRecord,
     showToast,
     profile,
     heroMood,
@@ -181,6 +191,12 @@ export default function AdventureResultScreen() {
 
   const [busy, setBusy] = useState(false);
 
+  // 일지에서 다시 연 기록: 광장에서 내리기·광장에 올리기·지우기 (docs/GAME_SYSTEM.md 22절)
+  const [sheet, setSheet] = useState<null | 'unshare' | 'delete'>(null);
+  const [working, setWorking] = useState(false);
+  /** 지운 뒤 화면을 닫는 동안 "찾지 못했어요"가 비치지 않게 */
+  const [leaving, setLeaving] = useState(false);
+
   // 저장·공유를 고르지 않고 이 화면을 떠나면(닫기, 뒤로, 밀어 닫기) 나만 보기로 저장
   const decided = useRef(false);
   const leaveSave = useRef<(() => void) | null>(null);
@@ -207,6 +223,7 @@ export default function AdventureResultScreen() {
   const toCharacter = () => router.push('/(tabs)/character');
 
   if (!adventure) {
+    if (leaving) return <Page />;
     return (
       <Page style={[styles.missing, { paddingTop }]}>
         <Text style={[fType.heading, styles.center]}>이 기록을 찾지 못했어요</Text>
@@ -230,6 +247,30 @@ export default function AdventureResultScreen() {
     shareToPlaza(adventure.id); // sanitize된 판타지 요약만 나간다 — 원문은 나가지 않는다
     router.dismissTo('/(tabs)/plaza');
   };
+
+  const example = !!record && isStarterRecord(record);
+  const shared = adventure.visibility === 'shared';
+
+  const onUnshare = async () => {
+    setWorking(true);
+    await unshareRecord(adventure.id);
+    setWorking(false);
+    setSheet(null);
+  };
+
+  const onDelete = async () => {
+    setWorking(true);
+    setLeaving(true);
+    const ok = await deleteRecord(adventure.entryId);
+    setLeaving(ok);
+    setWorking(false);
+    setSheet(null);
+    if (ok) close();
+  };
+
+  const deleteMessage = example
+    ? '일지에서 빠져요. 지운 기록은 되돌리지 못해요.'
+    : `${shared ? '광장 카드와 ' : ''}경험치 ${recordXpOf(adventure)}·능력치·전리품도 함께 빠져요. 지운 기록은 되돌리지 못해요.`;
 
   const xpBefore = profile.nextLevelXp > 0 ? profile.xp / profile.nextLevelXp : 0;
   // 이 기록이 달성한 퀘스트 보너스도 저장할 때 같이 들어간다
@@ -443,12 +484,28 @@ export default function AdventureResultScreen() {
           ) : null}
 
           {!scene.fresh ? (
-            <View style={styles.visibility}>
-              <LineIcon name={adventure.visibility === 'shared' ? 'share' : 'lock'} size={16} color={fColors.muted} />
-              <Text style={fType.caption}>
-                {adventure.visibility === 'shared' ? '광장에 올린 기록이에요' : '나만 보는 기록이에요'}
-              </Text>
-            </View>
+            <>
+              <View style={styles.visibility}>
+                <LineIcon name={shared ? 'share' : 'lock'} size={16} color={fColors.muted} />
+                <Text style={fType.caption}>{shared ? '광장에 올린 기록이에요' : '나만 보는 기록이에요'}</Text>
+              </View>
+              <View style={styles.manage}>
+                {shared ? (
+                  <FButton tone="line" size="sm" label="광장에서 내리기" onPress={() => setSheet('unshare')} style={styles.manageBtn} />
+                ) : !example ? (
+                  <FButton
+                    tone="line"
+                    size="sm"
+                    label="광장에 올리기"
+                    onPress={() => shareToPlaza(adventure.id)}
+                    disabled={storyPending}
+                    accessibilityHint="쓴 문장은 빼고 판타지 요약만 광장에 올려요"
+                    style={styles.manageBtn}
+                  />
+                ) : null}
+                <FButton tone="line" size="sm" label="기록 지우기" onPress={() => setSheet('delete')} style={styles.manageBtn} />
+              </View>
+            </>
           ) : null}
         </ScrollView>
 
@@ -483,6 +540,24 @@ export default function AdventureResultScreen() {
           </View>
         ) : null}
       <SceneStatusBar />
+      <ConfirmSheet
+        visible={sheet === 'unshare'}
+        title="광장에서 내릴까요?"
+        message="광장 카드와 받은 응원이 내려가요. 기록은 일지에 나만 보기로 남고, 경험치는 그대로예요."
+        confirmLabel="내리기"
+        busy={working}
+        onConfirm={onUnshare}
+        onClose={() => setSheet(null)}
+      />
+      <ConfirmSheet
+        visible={sheet === 'delete'}
+        title={example ? '예시 기록을 지울까요?' : '이 기록을 지울까요?'}
+        message={deleteMessage}
+        confirmLabel="지우기"
+        busy={working}
+        onConfirm={onDelete}
+        onClose={() => setSheet(null)}
+      />
       </Page>
     </RecordTheme>
   );
@@ -574,6 +649,14 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   small: {
     marginTop: fSpace.md,
+  },
+  manage: {
+    marginTop: fSpace.sm,
+    flexDirection: 'row',
+    gap: fSpace.xs,
+  },
+  manageBtn: {
+    flex: 1,
   },
   visibility: {
     marginTop: fSpace.md,

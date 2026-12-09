@@ -52,7 +52,18 @@ export function applyAdventureRewards(
   return db.transaction((tx) => applyRewardsInTx(tx, userId, adventure));
 }
 
-type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
+export type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
+
+/** Lv 1에서 다음 레벨까지 경험치. 레벨마다 1.15배 (반올림) */
+const FIRST_LEVEL_XP = 300;
+const nextOf = (levelXp: number) => Math.round(levelXp * 1.15);
+
+/** 그 레벨에서 다음 레벨까지 경험치 (Lv 1 = 300) */
+export function levelXpOf(level: number): number {
+  let need = FIRST_LEVEL_XP;
+  for (let l = 1; l < level; l++) need = nextOf(need);
+  return need;
+}
 
 /** 경험치를 더한다 — 레벨업은 넘친 만큼 이월 */
 function gainXp(profile: { xp: number; level: number; nextLevelXp: number }, gained: number) {
@@ -63,10 +74,26 @@ function gainXp(profile: { xp: number; level: number; nextLevelXp: number }, gai
   while (xp >= nextLevelXp) {
     xp -= nextLevelXp;
     level += 1;
-    nextLevelXp = Math.round(nextLevelXp * 1.15);
+    nextLevelXp = nextOf(nextLevelXp);
     leveledUp = true;
   }
   return { xp, level, nextLevelXp, leveledUp };
+}
+
+/**
+ * 경험치를 뺀다 (기록 지우기) — 더할 때의 거꾸로. 지금 레벨의 경험치보다 많이 빼면 한 레벨 아래로 내려가 그 레벨의
+ * 남은 경험치에서 뺀다. Lv 1 아래로는 내려가지 않고 0에서 멈춘다. 아래 레벨의 칸 크기는 곡선(levelXpOf)에서 다시 센다.
+ */
+export function loseXp(profile: { xp: number; level: number; nextLevelXp: number }, lost: number) {
+  let xp = profile.xp - lost;
+  let level = profile.level;
+  let nextLevelXp = profile.nextLevelXp;
+  while (xp < 0 && level > 1) {
+    level -= 1;
+    nextLevelXp = levelXpOf(level);
+    xp += nextLevelXp;
+  }
+  return { xp: Math.max(0, xp), level, nextLevelXp, leveledDown: level < profile.level };
 }
 
 /**
@@ -180,4 +207,73 @@ function applyRewardsInTx(
     },
     inventoryDelta,
   };
+}
+
+export interface RevokedRewards {
+  /** 빠진 경험치 — 기록 경험치(연속 기록 보너스 포함) + 그 기록이 받은 의뢰 보수 */
+  xpLost: number;
+  currencyLost: number;
+  level: number;
+  leveledDown: boolean;
+}
+
+/**
+ * 저장한 기록의 보상을 되돌린다 (기록 지우기, docs/GAME_SYSTEM.md 22절) — applyRewardsInTx의 거꾸로.
+ * 경험치(레벨이 내려갈 수 있다)·별가루·능력치·전리품·월드 진행도를 뺀다. 의뢰 보수는 이 기록의 quests에 적힌 것만
+ * (이 기록이 끝낸 의뢰). 칭호는 남은 기록으로 다시 세야 해서 부르는 쪽(recordDelete.ts)이 정리한다.
+ * 0 아래·100 위로는 가지 않는다 — 더할 때 잘린 만큼은 되돌리지 못하지만, 칸을 벗어나지는 않는다.
+ */
+export function revokeRewardsInTx(tx: Tx, userId: string, adventure: AdventureResult, now: string): RevokedRewards {
+  const profile = tx.select().from(profiles).where(eq(profiles.userId, userId)).get();
+  if (!profile) throw new Error(`profile not found: ${userId}`);
+
+  const questBonus = questBonusOf(adventure.quests);
+  const xpLost = adventure.xpGained + questBonus.xp;
+  const currencyLost = adventure.currencyGained + questBonus.stardust;
+  const { xp, level, nextLevelXp, leveledDown } = loseXp(profile, xpLost);
+
+  const stats = JSON.parse(profile.statsJson) as StoredStat[];
+  for (const delta of adventure.statDeltas) {
+    if (delta.key === 'fatigue') continue;
+    const stat = stats.find((s) => s.key === delta.key);
+    if (stat) stat.value = Math.max(0, Math.min(100, stat.value - delta.delta));
+  }
+
+  tx.update(profiles)
+    .set({
+      xp,
+      level,
+      nextLevelXp,
+      stardust: Math.max(0, profile.stardust - currencyLost),
+      statsJson: statsToJson(stats),
+      updatedAt: now,
+    })
+    .where(eq(profiles.userId, userId))
+    .run();
+
+  for (const item of adventure.loot) {
+    if (!isLootSlot(item.id)) continue;
+    const existing = tx
+      .select()
+      .from(userInventory)
+      .where(and(eq(userInventory.userId, userId), eq(userInventory.itemId, item.id)))
+      .get();
+    if (!existing) continue;
+    const quantity = existing.quantity - item.quantity;
+    if (quantity > 0) {
+      tx.update(userInventory).set({ quantity, updatedAt: now }).where(eq(userInventory.id, existing.id)).run();
+    } else {
+      tx.delete(userInventory).where(eq(userInventory.id, existing.id)).run();
+    }
+  }
+
+  const areaId = THEME_TO_AREA[adventure.heroTheme];
+  if (areaId) {
+    tx.update(userWorldProgress)
+      .set({ progress: sql`max(0, ${userWorldProgress.progress} - 2)`, updatedAt: now })
+      .where(and(eq(userWorldProgress.userId, userId), eq(userWorldProgress.areaId, areaId)))
+      .run();
+  }
+
+  return { xpLost, currencyLost, level, leveledDown };
 }
