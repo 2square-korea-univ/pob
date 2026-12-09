@@ -37,10 +37,10 @@
 | `data/` | 컨테이너 `/data`: `haru-dungeon.sqlite`(+WAL), `plaza-photos/`. 주인은 컨테이너 node 사용자(uid 1000) |
 | `backups/` | `daily/`(14일), `pre-deploy/`(최근 10개, 14일 넘으면 지움), `pre-restore/`, `photos/<때>/`(14일) |
 | `logs/` | `deploy.log`(한 줄 요약), `deploy/<배포>.log`(단계별 전체), `backup.log` |
-| `state/` | `status.json`(전체), `public/status.json`(운영 주소 `/deploy-status.json`), `compose.yaml`(지금 도는 것) |
-| `tunnel/` | `config.yml`, `credentials.json` (커밋 금지) |
+| `state/` | `status.json`(전체), `public/status.json`(운영 주소 `/deploy-status.json`), `compose.yaml`(지금 도는 것), `.env`(손으로 부르는 compose가 읽는 `POB_HOME`) |
+| `tunnel/` | `config.yml`, `credentials.json` (커밋 금지). 폴더째 cloudflared 컨테이너 사용자(uid 65532) 것 |
 
-앱 로그는 `docker compose -p pob logs app`.
+앱 로그는 `docker compose -p pob logs app`. 다시 띄우기는 `docker compose -p pob -f /opt/pob/state/compose.yaml restart app` — 컨테이너가 죽으면 Docker가 저절로 다시 띄운다(`restart: unless-stopped`).
 
 ## 처음 설치
 
@@ -51,6 +51,7 @@
 cloudflared tunnel create --credentials-file <받을 곳>/credentials.json <터널 이름>
 cloudflared tunnel route dns <터널 이름> <공개 주소의 호스트 이름>
 #    credentials.json과 deploy/tunnel.example.yml을 채운 config.yml을 서버의 /opt/pob/tunnel/에 둔다
+#    (config.yml의 tunnel:에는 credentials.json의 TunnelID — 이름으로 찾으려면 서버에 cert가 있어야 한다)
 
 # 2) 설치 — 운영 폴더·설정·비밀값·첫 배포·타이머
 git clone https://github.com/2square-korea-univ/pob.git /tmp/pob-install
@@ -66,7 +67,7 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 
 1. **DB 백업** — `backups/pre-deploy/`
 2. **받기** — `repo/`를 그 커밋으로
-3. **이미지 빌드** — `docker build -t pob-app:<커밋 12자리>`. 잠금 파일이 그대로면 의존성 층은 캐시에서 온다. Expo 웹 내보내기는 @2x·@3x만 있는 그림(윤슬·장면)을 배율 없는 이름으로 부르므로, 빌드가 그 이름에 @3x(없으면 @2x)를 둔다
+3. **이미지 빌드** — `docker build -t pob-app:<커밋 12자리>`. 잠금 파일이 그대로면 의존성 층은 캐시에서 오고, Metro 변환 캐시(BuildKit 캐시 마운트)가 빌드 사이에 남아 바뀐 파일만 다시 변환한다. Expo 웹 내보내기는 @2x·@3x만 있는 그림(윤슬·장면)을 배율 없는 이름으로 부르므로, 빌드가 그 이름에 @3x(없으면 @2x)를 둔다
 4. **마이그레이션** — 새 이미지로 `node dist/migrate.js` (운영 DB)
 5. **교체** — `docker compose up -d` (그 커밋의 `deploy/compose.yaml`)
 6. **상태 확인** — 컨테이너 안에서 `/api/health`가 답하고 `/version.json`이 새 커밋이어야 통과(60초 안)
@@ -117,6 +118,24 @@ docker compose -p pob -f /opt/pob/state/compose.yaml up -d --force-recreate app
 | 과금 없음 | `LLM_PROVIDER=library`, `STAT_DECIDER=keyword`, `OPENAI_API_KEY` 줄 지우기 |
 
 OpenAI 크레딧이 끝나면(429) 손대지 않아도 번역 묶음·키워드 엔진으로 넘어간다(`docs/GAME_SYSTEM.md` 13절). 앱 로그에 경고가 한 번 남는다.
+
+## 보안 점검 (공개 주소, 2026-12-10)
+
+`docs/SELF_HOSTING_MAC_MINI.md` 9절을 운영 서버에 맞춰 확인한 결과. 공개 주소로 직접 찔러 봤다.
+
+| 항목 | 결과 |
+| --- | --- |
+| `JWT_SECRET` | 서버에서 새로 뽑았다(`openssl rand -hex 32`). 값은 `app.env`(600)에만 있고 설치·배포 로그에 찍히지 않는다 |
+| `CORS_ORIGIN` | 공개 주소 하나. 다른 출처의 미리 묻기에는 허용 머리글이 없다. 웹은 같은 주소라 CORS가 필요 없다 |
+| `.env` 커밋·이미지 | 저장소에 없다. `.dockerignore`가 빼서 이미지 안에도 없다 |
+| 운영자 API | `ADMIN_TOKEN` 무작위. `/api/admin/*`은 터널을 거친 요청이면 404(토큰·`X-Forwarded-For`를 붙여도). 운영자 명령은 컨테이너 안에서 |
+| LLM 키 | `app.env`에만. 웹 빌드·로그·상태 파일에서 실제 키·`JWT_SECRET` 값을 찾아봤고 없다 |
+| 노출 경로 | Cloudflare 이름 붙은 터널 하나. 컨테이너는 포트를 열지 않는다(앱 8080은 compose 망 안에서만) |
+| 레이트 리밋·본문 상한 | 켜져 있다. 100KB 본문은 413, 토큰 없는 기록 만들기는 401 |
+| `TRUST_PROXY` | `true` — 앱에 닿는 길이 터널뿐이라 Cloudflare가 붙인 `cf-connecting-ip`를 믿는다 |
+| 보안 머리글 | HSTS, `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer`, COOP·CORP |
+| 백업 | 매일 04:10 KST, 14일. 서버 밖 사본은 아직 없다 (위 "바깥 보관") |
+| 광장 사진 | 장당 3MB, 사람당 10분 20장, 저장 전에 EXIF·GPS를 지운다. **남은 위험**: 한 사람이 상한을 하루 내내 채우면 하루 약 8GB가 쌓이고, 글에 붙지 않은 사진은 그 사람이 다음에 올릴 때만 치운다. 사람당 하루 바이트 상한과 주기 청소가 필요하다 |
 
 ## 비용 상한
 

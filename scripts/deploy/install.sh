@@ -47,6 +47,9 @@ CONF
 fi
 # shellcheck disable=SC1091
 . "$POB_HOME/deploy.env"
+# 손으로 부르는 `docker compose -p pob -f $POB_HOME/state/compose.yaml …`도 같은 값을 쓰게 — compose는 그 파일 폴더의 .env를 읽는다
+# (이미지 태그 POB_TAG는 비우면 live = 지금 도는 이미지). deploy.env를 고치면 설치를 다시 돌려 맞춘다
+printf 'POB_HOME=%s\nCLOUDFLARED_IMAGE=%s\n' "$POB_HOME" "${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.6.0}" > "$POB_HOME/state/.env"
 
 ENV_FILE="$POB_HOME/app.env"
 if [ ! -f "$ENV_FILE" ]; then
@@ -78,7 +81,8 @@ fi
 [ -d "$POB_HOME/repo/.git" ] || git clone --quiet "$REPO_URL" "$POB_HOME/repo"
 install -m 755 "$HERE"/*.sh "$POB_HOME/bin/"
 
-# 터널 파일: cloudflared 컨테이너(uid 65532)가 읽는다
+# 터널 파일: cloudflared 컨테이너(uid 65532)가 읽는다 — 폴더째 그 사용자 것 (폴더가 root 700이면 config.yml도 못 연다)
+chown 65532:65532 "$POB_HOME/tunnel" && chmod 700 "$POB_HOME/tunnel"
 if [ -f "$POB_HOME/tunnel/credentials.json" ]; then
   chown 65532:65532 "$POB_HOME/tunnel/credentials.json" && chmod 400 "$POB_HOME/tunnel/credentials.json"
 fi

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # 하루던전 운영 이미지 (docs/OPERATIONS.md) — 웹 정적 빌드와 API 서버를 한 컨테이너에서 한 주소로 낸다(웹 `/`, API `/api`).
 # 잠금 파일이 그대로면 npm ci 층을 다시 쓰므로, 의존성은 잠금 파일이 바뀔 때만 다시 받는다.
-#   docker build --build-arg COMMIT=$(git rev-parse HEAD) -t pob-app:<태그> .
+#   DOCKER_BUILDKIT=1 docker build --build-arg COMMIT=$(git rev-parse HEAD) -t pob-app:<태그> .   (BuildKit 필요 — 캐시 마운트)
 
 # ── 웹: expo export (API는 같은 주소의 /api) ──
 FROM node:24-bookworm-slim AS web
@@ -10,8 +10,11 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund --loglevel=error
 COPY . .
 ARG COMMIT=dev
-# Expo 웹 내보내기는 @2x·@3x만 있는 그림(윤슬·장면)도 배율 없는 이름(…<hash>.png)으로 부른다 — 그 이름에 @3x(없으면 @2x)를 둔다
-RUN EXPO_NO_TELEMETRY=1 CI=1 EXPO_PUBLIC_API_BASE_URL=/api npx expo export --platform web --output-dir dist \
+# Expo 웹 내보내기는 @2x·@3x만 있는 그림(윤슬·장면)도 배율 없는 이름(…<hash>.png)으로 부른다 — 그 이름에 @3x(없으면 @2x)를 둔다.
+# Metro 변환 캐시(os.tmpdir()/metro-cache)는 빌드 사이에 남긴다 — 바뀐 파일만 다시 변환해서 배포가 빨라진다
+# (캐시 열쇠가 파일 내용·설정이라 결과는 같다. 서버 빌드 캐시가 지워지면 처음처럼 다 변환할 뿐)
+RUN --mount=type=cache,id=pob-metro,target=/tmp/metro-cache \
+    EXPO_NO_TELEMETRY=1 CI=1 EXPO_PUBLIC_API_BASE_URL=/api npx expo export --platform web --output-dir dist \
  && find dist/assets -name '*@3x.*' -o -name '*@2x.*' | sort -r | while read -r f; do \
       base=$(printf '%s' "$f" | sed -e 's/@[23]x\././'); [ -e "$base" ] || cp "$f" "$base"; \
     done \
