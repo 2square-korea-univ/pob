@@ -72,6 +72,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({ ... }); //
 | `LineIcon` | 〃 | 선 아이콘 한 벌(시안 SVG 그대로) |
 | `Hero`, `PixelBubble`, `MoodTag`, `MoodBadge` | `src/components/hero` | 윤슬, 픽셀 말풍선, 모습 태그(점 + 이름), 일지·계획의 모습 이름표 |
 | `Toast` | `src/components/common` | 잉크 알약, 이모지 없이. 탭바·입력줄 위에 뜬다 |
+| `SheetGrab`, `useSheetDrag` | `src/components/sheet` | 아래에서 올라오는 시트의 손잡이 + 제목 줄. 잡고 아래로 밀면 따라 내려오고, 96pt 넘게 내리거나 휙 놓으면 닫는다(규칙 `sheetDrag.ts`). 움직임 줄이기면 튕기지 않고 바로 제자리로. 퀘스트·광장·가방·옷장·모습 규칙 시트가 쓴다 |
 | `BottomNav` | 〃 | 다섯 탭: 오늘·계획·광장·캐릭터·일지 |
 | `LootIcon`, `LootShelf`, `BagSheet` | `src/components/bag` | 전리품 그림, 캐릭터 화면 선반, 가방 시트 |
 | `LootDrop` | `src/components/result` | 기록 결과의 떨어진 전리품 줍기 |

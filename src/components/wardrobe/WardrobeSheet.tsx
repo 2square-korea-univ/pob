@@ -5,7 +5,7 @@
  * 갈아입으면 시트가 내려간 뒤 윤슬이 깜박이며 옷을 바꾼다. 숫자(레벨·능력치·개수)는 그대로다.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,6 +14,7 @@ import { FButton } from '@/components/f';
 import { Ornament } from '@/components/common/Ornament';
 import { LineIcon } from '@/components/f/LineIcon';
 import { Hero } from '@/components/hero';
+import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';
 import type { LootItem } from '@/types';
 import { useAppState } from '@/state/AppState';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
@@ -63,6 +64,7 @@ export function WardrobeSheet({
   const { fColors, fType } = useF();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  const drag = useSheetDrag({ visible, onClose, reduced });
   const { profile, heroMood, changeTheme, showToast } = useAppState();
   const { open, owned: ownedIds } = useWardrobeGate();
   const current = useAppTheme();
@@ -111,14 +113,15 @@ export function WardrobeSheet({
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="옷장 닫기">
           <View style={styles.backdrop} />
         </Pressable>
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]} accessibilityViewIsModal>
-          <View style={styles.grip} />
-          <View style={styles.head}>
-            <Text style={fType.screenTitle} accessibilityRole="header">
-              옷장
-            </Text>
-            <Text style={styles.headNote}>레벨과 능력치, 모은 개수는 그대로예요. 이름과 그림만 바뀌어요.</Text>
-          </View>
+        <Animated.View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
+          <SheetGrab drag={drag}>
+            <View style={styles.head}>
+              <Text style={fType.screenTitle} accessibilityRole="header">
+                옷장
+              </Text>
+              <Text style={styles.headNote}>레벨과 능력치, 모은 개수는 그대로예요. 이름과 그림만 바뀌어요.</Text>
+            </View>
+          </SheetGrab>
 
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
             {open ? null : (
@@ -171,7 +174,7 @@ export function WardrobeSheet({
               onPress={onClose}
             />
           </View>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -321,13 +324,6 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     backgroundColor: fColors.paper,
     borderTopLeftRadius: fRadius.card,
     borderTopRightRadius: fRadius.card,
-  },
-  grip: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: fColors.rule,
   },
   head: {
     gap: fSpace['2xs'],
