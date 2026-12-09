@@ -196,6 +196,20 @@ export function activityText(id: ActivityId, rawText: string): string {
   return (def?.negations ?? []).reduce((t, re) => t.replace(re, ' '), rawText);
 }
 
+/** 쉼 활동 낱말 중 잠 — 잠·쉼 첫 문장(engine.restOpenings)에서 잔 날과 쉰 날을 가른다 */
+const SLEEP_KEYWORDS = ['잤', '푹 자', '일찍 자', '잠들었', '낮잠', '늦잠', '꿀잠', '숙면'];
+
+/**
+ * 원문에 잠·쉼 낱말이 있으면 그 갈래 ("못 잤다"·"쉬고 싶다" 같은 반대 뜻은 지우고 본다).
+ * 지침 칩만으로 잡힌 쉼("야근하고 울었다" + 지침)은 null — 쉬었다고 쓰지 않았다
+ */
+function restOpeningKind(rawText: string): 'sleep' | 'rest' | null {
+  const text = activityText('rest', rawText);
+  const rest = ACTIVITIES.find((a) => a.id === 'rest')!;
+  if (!rest.keywords.some((k) => text.includes(k))) return null;
+  return SLEEP_KEYWORDS.some((k) => text.includes(k)) ? 'sleep' : 'rest';
+}
+
 /** 원문 + 선택 칩에서 활동 힌트를 추출한다. */
 export function extractActivities(rawText: string, tags: string[]): ActivityHint[] {
   const found = ACTIVITIES.map((def) => {
@@ -387,9 +401,12 @@ function composeNarrative(
   hints: ActivityHint[],
   mood: MoodHint,
   theme: ThemeText,
+  rawText: string,
 ): string[] {
   const has = (id: string) => hints.some((h) => h.id === id);
-  const lines: string[] = [];
+  // 잠·쉼 기록은 잠·쉼 첫 문장으로 연다 — 활동 표 차례로는 "퇴근하고 푹 잤다"가 출퇴근 줄로 시작했다 (2026-12-10 점검)
+  const restKind = has('rest') ? restOpeningKind(rawText) : null;
+  const lines: string[] = restKind ? [theme.engine.restOpenings[restKind]] : [];
   for (const def of defs) {
     // 특별 조합: 회의 + 운동은 하나의 회복 서사로 잇는다.
     if (def.id === 'meeting' && has('workout')) {
@@ -431,7 +448,7 @@ export function generateAdventureFromEntry(
     .filter((d): d is ActivityDef => !!d);
 
   const { title, heroTheme } = composeTitle(defs, seed, theme);
-  const narrative = composeNarrative(defs, hints, mood, theme);
+  const narrative = composeNarrative(defs, hints, mood, theme, entry.rawText);
   const rewards = calculateRewards(hints, mood, userProfile, theme);
   const titleSlot = titleSlotForActivities(hints);
   const privacyWarnings = detectPrivacyWarnings(entry.rawText);
