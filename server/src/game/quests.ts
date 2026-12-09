@@ -503,7 +503,7 @@ function fillBoard(tx: Tx, userId: string, today: string, now: string, pickFor?:
   return { quests: board, swapAvailable: !swapped, locked: null, today };
 }
 
-export type QuestActionError = 'not_found' | 'not_active' | 'swap_used' | 'locked';
+export type QuestActionError = 'not_found' | 'not_active' | 'swap_used' | 'locked' | 'not_hidden';
 
 /** 그 사람의 진행 중 퀘스트 하나 (없으면 오류) */
 function activeQuest(tx: Tx, userId: string, questId: string): QuestRow | QuestActionError {
@@ -551,6 +551,32 @@ export function hideQuest(
     const row = activeQuest(tx, userId, questId);
     if (typeof row === 'string') return row;
     closeQuest(tx, row.id, 'hidden', today, now);
+    return fillBoard(tx, userId, today, now) ?? 'not_found';
+  });
+}
+
+/**
+ * 숨기기 되돌리기 (POST /me/quests/:id/unhide) — 내려 둔 뒤 몇 초 뜨는 "되돌리기" 알림이 부른다 (2026-12-10 오너 결정).
+ * 오늘 숨긴 것만, 기간 안이고 그 칸을 다른 퀘스트가 차지하지 않았을 때 진행 중으로 되돌린다. 숨긴 흔적(closedOn)을 지우므로
+ * 그 칸은 물린 칸(14일)으로 세지 않고, 숨긴 동안 비워 둔 자리도 그대로 돌아온다 — 숨긴 적 없는 판과 같다.
+ * 숨긴 동안 저장한 기록은 세지 않는다(달성은 기록을 받을 때 정한다). 보상은 바뀌지 않는다.
+ */
+export function unhideQuest(
+  db: DB,
+  userId: string,
+  questId: string,
+  today: string,
+  now = new Date().toISOString(),
+): QuestBoard | QuestActionError {
+  return db.transaction((tx) => {
+    const board = fillBoard(tx, userId, today, now);
+    if (!board) return 'not_found';
+    if (board.locked) return 'locked';
+    const row = tx.select().from(quests).where(eq(quests.id, questId)).get();
+    if (!row || row.userId !== userId) return 'not_found';
+    if (row.status !== 'hidden' || row.closedOn !== today || row.endsOn < today) return 'not_hidden';
+    if (board.quests.some((q) => q.slot === row.slot)) return 'not_hidden';
+    tx.update(quests).set({ status: 'active', closedOn: null, updatedAt: now }).where(eq(quests.id, row.id)).run();
     return fillBoard(tx, userId, today, now) ?? 'not_found';
   });
 }

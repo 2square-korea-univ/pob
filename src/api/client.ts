@@ -253,6 +253,11 @@ export const api = {
     return request<QuestBoard>(`/me/quests/${encodeURIComponent(id)}/hide`, { method: 'POST' });
   },
 
+  /** 숨기기 되돌리기 — 오늘 숨긴 것만. 안 되면 409 quest_not_hidden */
+  unhideQuest(id: string) {
+    return request<QuestBoard>(`/me/quests/${encodeURIComponent(id)}/unhide`, { method: 'POST' });
+  },
+
   /** 계획 (from·to 포함, yyyy-mm-dd) */
   listPlans(from: string, to: string) {
     return request<{ plans: Plan[] }>(`/me/plans?from=${from}&to=${to}`);

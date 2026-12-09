@@ -230,6 +230,9 @@ zod: `z.object({ themeId: z.string().max(40) })`
 ### `POST /me/quests/:id/hide`
 인증: 필요. 숨기기 — 언제든. 그 자리는 오늘 비워 두고 다음 날 다른 것으로 채운다(숨긴 칸은 14일 동안 다시 주지 않는다). 응답 200: `QuestBoard`. 오류는 swap과 같다(`swap_used` 없음).
 
+### `POST /me/quests/:id/unhide`
+인증: 필요. 숨기기 되돌리기 — 앱이 내려 둔 뒤 몇 초 띄우는 "되돌리기" 알림이 부른다(2026-12-10). **오늘 숨긴 것**만, 기간 안이고 그 칸을 다른 퀘스트가 차지하지 않았을 때 진행 중으로 되돌린다. 숨긴 흔적이 남지 않는다 — 비워 둔 자리는 그대로 돌아오고, 그 칸을 물린 칸(14일)으로 세지 않는다. 바꾸기 하루 한 번과는 상관없다. 응답 200: `QuestBoard`(숨기기 전과 같은 판). 오류: 남의 것·없는 것 404 `not_found`, 숨기지 않았거나 지난 날 숨긴 것 409 `quest_not_hidden`, 튜토리얼 전 403 `quests_locked`.
+
 ### 계획 (`/me/plans`)
 계획 탭(`docs/PRODUCT_SPEC.md` 6.3, 규칙은 `docs/GAME_SYSTEM.md` 20절). 인증: 모두 필요. 남의 계획은 없는 계획처럼 404 `not_found`.
 

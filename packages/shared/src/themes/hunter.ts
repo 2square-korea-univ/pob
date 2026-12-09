@@ -169,6 +169,8 @@ export const HUNTER_THEME: ThemeText = {
     planned: '{when} 예약',
     swap: '퀘스트 교체',
     hide: '숨김',
+    hidden: '숨김 처리',
+    undo: '되돌리기',
     swapUsed: '교체 1/1 사용 · 내일 초기화',
     stale: '[오프라인] 마지막으로 받은 퀘스트 · 연결되면 교체',
     empty: '[빈 슬롯] 내일 갱신',
