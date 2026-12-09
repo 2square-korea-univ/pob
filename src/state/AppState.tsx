@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { AppState as RNAppState, Platform } from 'react-native';
 
-import { api, ApiError, EntryResponse, loadStoredAccount, request } from '@/api/client';
+import { api, ApiError, EntryResponse, loadStoredAccount, request, userMessage } from '@/api/client';
 import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
 import {
@@ -150,6 +150,13 @@ interface AppState {
   savePrivate: (id: string) => void;
   /** 광장에 올리기 — sanitize된 판타지 요약만 나간다. 원문은 절대 나가지 않는다. */
   shareToPlaza: (id: string) => void;
+  /** 광장에서 내리기 — 카드만 내리고 기록은 나만 보기로 남긴다 (보상은 그대로). 됐으면 true */
+  unshareRecord: (adventureId: string) => Promise<boolean>;
+  /**
+   * 기록 지우기 — 원문·결과·광장 카드와 그 기록이 준 보상이 빠진다 (docs/GAME_SYSTEM.md 22절). 서버에 닿아야 한다.
+   * 됐으면 true, 아니면 안내를 띄우고 false
+   */
+  deleteRecord: (entryId: string) => Promise<boolean>;
   refreshCharacter: () => Promise<void>;
   refreshInventory: () => Promise<void>;
   /**
@@ -589,8 +596,9 @@ export function AppStateProvider({
           await api.shareAdventure(job.adventureId);
         }
         markSettled(job.adventureId);
-      } catch {
-        remaining.push(job);
+      } catch (error) {
+        // 서버가 받지 않는 것(지운 기록 404 등)은 다시 보내도 소용없다
+        if (!isRejected(error)) remaining.push(job);
       }
     }
     retryQueue.current = remaining;
@@ -946,6 +954,7 @@ export function AppStateProvider({
         commentsCount: 0,
         imageVariant: safe.heroTheme,
         isMine: true,
+        adventureId: safe.id,
       };
       // 번역이 아직이면 제목·서사가 키워드 엔진 자리값이다 — 서버가 번역을 기다려 만든 카드를 받을 때까지 비워 둔다.
       // 서버에 아직 없는 기록은 올라가지 않았으니 광장에 미리 놓지 않는다
@@ -1006,6 +1015,55 @@ export function AppStateProvider({
       markFreshWhenStory,
       markSettled,
     ],
+  );
+
+  const unshareRecord = useCallback(
+    async (adventureId: string): Promise<boolean> => {
+      const queued = recordQueueRef.current.find((p) => p.job.adventure.id === adventureId);
+      if (queued) {
+        // 아직 이 기기에만 있는 기록 — 올리기로 쌓인 것을 나만 보기로 바꾼다 (서버에는 카드가 없다)
+        setRecordQueue((prev) =>
+          prev.map((p) => (p.job.adventure.id === adventureId ? { ...p, job: { ...p.job, action: 'save' } } : p)),
+        );
+      } else {
+        try {
+          await api.unshareAdventure(adventureId);
+        } catch (error) {
+          showToast(userMessage(error, '광장에서 내리지 못했어요. 잠시 뒤 다시 해 주세요.'));
+          return false;
+        }
+      }
+      retryQueue.current = retryQueue.current.filter((j) => !(j.adventureId === adventureId && j.action === 'share'));
+      setAdventures((prev) => prev.map((a) => (a.id === adventureId ? { ...a, visibility: 'private' } : a)));
+      setFeedPosts((prev) => prev.filter((p) => p.adventureId !== adventureId && p.id !== `post-${adventureId}`));
+      showToast('광장에서 내렸어요. 일지에는 나만 보기로 남아요');
+      if (!queued) void refreshFromServer();
+      return true;
+    },
+    [setRecordQueue, showToast, refreshFromServer],
+  );
+
+  const deleteRecord = useCallback(
+    async (entryId: string): Promise<boolean> => {
+      try {
+        await api.deleteEntry(entryId);
+      } catch (error) {
+        showToast(userMessage(error, '기록을 지우지 못했어요. 잠시 뒤 다시 해 주세요.'));
+        return false;
+      }
+      // 서버가 지웠다 — 이 기기에 남은 흔적(일지·모습·광장 카드·대기열·재시도)도 뺀 뒤 서버 값으로 맞춘다
+      const gone = new Set(visibleAdventures.filter((a) => a.entryId === entryId).map((a) => a.id));
+      setAdventures((prev) => prev.filter((a) => a.entryId !== entryId));
+      setHeroRecords((prev) => prev.filter((r) => r.id !== entryId));
+      setFeedPosts((prev) => prev.filter((p) => !(p.adventureId && gone.has(p.adventureId)) && !gone.has(p.id.replace(/^post-/, ''))));
+      setRecordQueue((prev) => withoutRecordJob(prev, entryId));
+      retryQueue.current = retryQueue.current.filter((j) => !gone.has(j.adventureId));
+      tickMood();
+      showToast('기록을 지웠어요');
+      void refreshFromServer();
+      return true;
+    },
+    [visibleAdventures, setRecordQueue, showToast, tickMood, refreshFromServer],
   );
 
   /** 서버의 캐릭터 요약(프로필 + 최근 해금)을 새로고침 — 오프라인이면 안전한 no-op */
@@ -1111,6 +1169,8 @@ export function AppStateProvider({
       findAdventure,
       savePrivate,
       shareToPlaza,
+      unshareRecord,
+      deleteRecord,
       refreshCharacter,
       refreshInventory,
       changeTheme,
@@ -1140,6 +1200,8 @@ export function AppStateProvider({
       findAdventure,
       savePrivate,
       shareToPlaza,
+      unshareRecord,
+      deleteRecord,
       refreshCharacter,
       refreshInventory,
       changeTheme,

@@ -6,7 +6,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { GainChip } from '@/components/f';
+import { FButton, GainChip } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import type { FeedPost } from '@/types';
 import { fRadius, fSpace } from '@/theme/f';
@@ -15,16 +15,16 @@ import { RecordTheme, useAppTheme, useTheme } from '@/theme/ThemeContext';
 
 import { KindTag } from './parts';
 
-/** 카드는 올린 때의 테마로 그린다 (능력치·전리품 이름) */
-export function StoryCard({ post }: { post: FeedPost }) {
+/** 카드는 올린 때의 테마로 그린다 (능력치·전리품 이름). onUnshare가 있으면 카드 아래에 "내리기" */
+export function StoryCard({ post, onUnshare }: { post: FeedPost; onUnshare?: () => void }) {
   return (
     <RecordTheme themeId={post.themeId}>
-      <StoryCardBody post={post} />
+      <StoryCardBody post={post} onUnshare={onUnshare} />
     </RecordTheme>
   );
 }
 
-function StoryCardBody({ post }: { post: FeedPost }) {
+function StoryCardBody({ post, onUnshare }: { post: FeedPost; onUnshare?: () => void }) {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const recordTheme = useTheme();
@@ -58,6 +58,16 @@ function StoryCardBody({ post }: { post: FeedPost }) {
       <View style={styles.note}>
         <LineIcon name="lock" size={16} color={fColors.muted} />
         <Text style={styles.noteText}>쓴 문장은 나만 봐요. 광장에는 이 요약만 보여요.</Text>
+        {onUnshare ? (
+          <FButton
+            tone="line"
+            size="sm"
+            label="내리기"
+            onPress={onUnshare}
+            accessibilityLabel="광장에서 내리기"
+            accessibilityHint="기록은 일지에 나만 보기로 남아요"
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -102,6 +112,6 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   noteText: {
     ...fType.caption,
-    flexShrink: 1,
+    flex: 1,
   },
 });

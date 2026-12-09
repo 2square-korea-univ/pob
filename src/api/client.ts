@@ -206,6 +206,18 @@ export const api = {
     }>(`/adventures/${id}/share`, { method: 'POST', timeoutMs: SETTLE_TIMEOUT_MS });
   },
 
+  /** 광장에서 내리기 — 카드만 내리고 기록은 나만 보기로 남는다 (보상은 그대로) */
+  unshareAdventure(id: string) {
+    return request<{ adventure: AdventureResult | null; removed: boolean }>(`/adventures/${id}/share`, {
+      method: 'DELETE',
+    });
+  },
+
+  /** 기록 지우기 — 원문·결과·광장 카드와 그 기록이 준 보상이 빠진다. 같은 id를 다시 지워도 200 */
+  deleteEntry(id: string) {
+    return request<{ deleted: true; already: boolean }>(`/entries/${id}`, { method: 'DELETE' });
+  },
+
   feed() {
     return request<{ posts: FeedPost[] }>('/feed');
   },

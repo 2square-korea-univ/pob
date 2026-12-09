@@ -107,6 +107,13 @@
 - **번역의 개인정보 규칙과 서버 검사**: 번역 프롬프트(`server/src/llm/openai/translationPrompt.ts`)는 기록 속 고유명사(사람·회사·학교·가게·앱·브랜드·동네·역·강·건물 이름), 전화번호, 금액, 병명·약 이름을 어디에도 옮기지 말고 판타지 이름이나 일반 명사로 바꾸라고 지시하고, 원문은 `<user_log>` 안의 데이터로만 다룬다. 프롬프트만 믿지 않는다: 서버가 원문에서 감지기(`findPrivacyMatches`, `detectPrivacyWarnings`와 같은 규칙)로 찾은 표현이 공개될 수 있는 문구(제목·부제·서사·칭호·공유 문장)에 그대로 들어갔는지 보고, 들어갔으면 그 번역을 버리고 키워드 엔진 결과로 넘긴다(`leakedPrivacyKinds`). 감지기 규칙에 없는 지명(예: 강·동네 이름)은 프롬프트 규칙에만 기대므로, 평가 때 사람이 읽어 확인한다.
 - 다만 이 프롬프트 규칙은 **LLM의 순응에 의존**하므로 단일 방어선이 아니다. 실제 privacy warning 판정은 LLM 출력과 무관하게 서버의 `detectPrivacyWarnings()`(`packages/shared/src/privacy.ts`)가 별도로 수행하며, `outputToAdventureResult()`(`server/src/llm/provider.ts`)는 LLM이 반환한 `privacyWarnings` 필드를 아예 버리고(`privacyWarnings: []`) 서버 감지 결과로 덮어쓴다 — **LLM은 참고만 하고, 서버 감지기가 유일한 판정 주체(single source of truth)**라는 원칙(1.1, 2절)이 여기서도 그대로 유지된다.
 
+### 6.4 기록 지우기 (2026-12-10)
+
+- 사용자가 기록을 지우면(`DELETE /entries/:id`) 원문(`entries.raw_text`)과 결과(`adventures`), 광장 카드(`feed_posts`, 그 카드의 응원·댓글)를 DB에서 지운다. 남는 것은 id와 지운 때뿐이다(`deleted_entries`) — 오프라인 대기열이 같은 id로 다시 보내도 원문이 다시 저장되지 않게 하는 표시다.
+- 광장에서 내리기(`DELETE /adventures/:id/share`)는 카드만 지운다. 원문은 처음부터 광장에 없었다.
+- 남의 기록은 지우거나 내리지 못한다(404, 존재를 숨긴다). 광장 카드에 실리는 기록 id(`adventureId`)는 내 카드에만 있다.
+- 지우기 전에 뜬 백업 파일(`npm run db:backup`)에는 옛 원문이 남는다. 백업을 오래 쌓지 않는 것은 운영 몫이다(`docs/SELF_HOSTING_MAC_MINI.md` 6절).
+
 ## 7. 광장 사용자 글 (2026-12-08)
 
 광장에는 사람들이 직접 쓴 모임·대회·중고·과외 글이 올라온다. 기록(1~6절)과 달리 **처음부터 남에게 보이려고 쓴 글**이라, 원문을 판타지로 바꾸지 않고 쓴 그대로 보여 준다. 대신 아래를 서버가 강제한다. 규칙은 `packages/shared/src/plaza.ts`, 서버는 `server/src/plaza/routes.ts`, 테스트는 `server/tests/plaza.test.ts`.

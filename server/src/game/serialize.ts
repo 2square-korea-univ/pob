@@ -141,6 +141,8 @@ export function feedPostRowToFeedPost(
     commentsCount: (seed.comment ?? 0) + commentsCount,
     imageVariant: row.imageVariant as FeedPost['imageVariant'],
     isMine: row.userId === currentUserId,
+    // 내 카드에만 — 광장에서 내리기(DELETE /adventures/:id/share)에 쓴다. 남의 카드에는 싣지 않는다
+    ...(row.userId === currentUserId && row.adventureId ? { adventureId: row.adventureId } : {}),
   };
 }
 

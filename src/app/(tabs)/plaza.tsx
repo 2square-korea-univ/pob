@@ -22,7 +22,7 @@ import { sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
 import { KindChips } from '@/components/plaza/KindChips';
 import { AdCard, ListingPair, MeetupCard, RaceCard } from '@/components/plaza/PlazaCards';
 import { PlazaHeader } from '@/components/plaza/PlazaHeader';
-import { HobbySheet, RegionSheet } from '@/components/plaza/PlazaSheets';
+import { ConfirmSheet, HobbySheet, RegionSheet } from '@/components/plaza/PlazaSheets';
 import { PlazaEmpty, PlazaError, PlazaLoading } from '@/components/plaza/PlazaStates';
 import { StoryCard } from '@/components/plaza/StoryCard';
 import { PLAZA_VIEWS, type PlazaView, plazaBasisLine, plazaViewLine } from '@/components/plaza/plazaText';
@@ -81,7 +81,7 @@ function isView(v: unknown): v is PlazaView {
 export default function PlazaScreen() {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
-  const { heroMood, feedPosts, skills, showToast } = useAppState();
+  const { heroMood, feedPosts, skills, showToast, unshareRecord } = useAppState();
   // 튜토리얼: 윤슬이 카드 하나 눌러 보라고 청하고, 광고가 아닌 카드를 누르면 "광장" 단계 끝
   const tutorial = useTutorial();
   const router = useRouter();
@@ -110,6 +110,17 @@ export default function PlazaScreen() {
     setAskedRegion(true);
     setRegionOpen(true);
   }
+
+  // 내 이야기 카드에서 광장에서 내리기 (기록은 일지에 나만 보기로 남는다)
+  const [unsharing, setUnsharing] = useState<string | null>(null);
+  const [unshareBusy, setUnshareBusy] = useState(false);
+  const unshare = async () => {
+    if (!unsharing) return;
+    setUnshareBusy(true);
+    await unshareRecord(unsharing);
+    setUnshareBusy(false);
+    setUnsharing(null);
+  };
 
   const [filter, setFilter] = useState<PlazaFilter>('all');
   // 내가 광장에 올린 이야기 (서버가 sanitize한 요약) — 최근 셋
@@ -186,7 +197,12 @@ export default function PlazaScreen() {
   const renderRow = (row: PlazaRow) => {
     switch (row.type) {
       case 'story':
-        return <StoryCard post={row.post} />;
+        return (
+          <StoryCard
+            post={row.post}
+            onUnshare={row.post.adventureId ? () => setUnsharing(row.post.adventureId ?? null) : undefined}
+          />
+        );
       case 'ad':
         return (
           <AdCard
@@ -261,6 +277,18 @@ export default function PlazaScreen() {
         <KindChips value={filter} counts={counts} onChange={setFilter} />
 
         {view === 'loading' ? <PlazaLoading /> : null}
+        {/* 동네 소식이 없어도 내가 올린 이야기는 보인다 (내리기도 여기서) */}
+        {view === 'empty' && filter === 'all' && myStories.length > 0 ? (
+          <View style={styles.feed}>
+            {myStories.map((post) => (
+              <StoryCard
+                key={post.id}
+                post={post}
+                onUnshare={post.adventureId ? () => setUnsharing(post.adventureId ?? null) : undefined}
+              />
+            ))}
+          </View>
+        ) : null}
         {view === 'empty' || (view === 'full' && rows.length === 0) ? (
           <PlazaEmpty areaName={areaName} onAddHobby={addHobby} onWrite={me?.suspended ? undefined : write} />
         ) : null}
@@ -308,6 +336,15 @@ export default function PlazaScreen() {
           />
         </>
       ) : null}
+      <ConfirmSheet
+        visible={unsharing !== null}
+        title="광장에서 내릴까요?"
+        message="광장 카드와 받은 응원이 내려가요. 기록은 일지에 나만 보기로 남고, 경험치는 그대로예요."
+        confirmLabel="내리기"
+        busy={unshareBusy}
+        onConfirm={unshare}
+        onClose={() => setUnsharing(null)}
+      />
     </Page>
   );
 }

@@ -220,4 +220,6 @@ export interface FeedPost {
   commentsCount: number;
   imageVariant: HeroTheme;
   isMine?: boolean;
+  /** 이 카드를 만든 기록(모험) id — 내 카드에만 온다 (광장에서 내리기) */
+  adventureId?: string;
 }

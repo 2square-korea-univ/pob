@@ -49,6 +49,7 @@ import { applyAdventureRewards } from './game/rewards.js';
 import { ensureBoard, hideQuest, progressQuests, type QuestActionError, swapQuest } from './game/quests.js';
 import { entryToHeroRecord, loadFatigue } from './game/fatigue.js';
 import { skillGainsForEntry } from './game/skills.js';
+import { deleteEntry, deletedEntryOwner, unshareAdventure } from './game/recordDelete.js';
 import { recordTimeOf } from './game/recordTime.js';
 import { createStarterData } from './game/starter.js';
 import { isFirstTutorialRecord, recordTutorialMark } from './game/tutorial.js';
@@ -437,6 +438,16 @@ export function createApp({
     return c.json({ entry: serializeEntry(row) });
   });
 
+  /**
+   * 기록 지우기 — 원문·결과·광장 카드를 지우고 그 기록이 준 보상을 되돌린다 (docs/GAME_SYSTEM.md 22절).
+   * 같은 id를 다시 지우라고 하면 200(already). 남의 기록은 없는 것처럼 404
+   */
+  app.delete('/entries/:id', (c) => {
+    const result = deleteEntry(db, currentUserId(c), c.req.param('id'), today());
+    if (result.kind === 'not_found') return errorResponse(c, 404, 'not_found', '기록을 찾을 수 없어요.');
+    return c.json({ deleted: true, already: result.already, revoked: result.revoked });
+  });
+
   // ── 모험 생성/조회/저장/공유 ────────────────────────────────
 
   const generateSchema = z
@@ -753,6 +764,13 @@ export function createApp({
       }
       entryRow = row;
     } else {
+      // 지운 기록의 id로 다시 보냈다 (오프라인 대기열) — 되살리지 않는다. 앱은 410을 받으면 그 일을 버린다
+      const gone = data.id ? deletedEntryOwner(db, data.id) : null;
+      if (gone) {
+        return gone === userId
+          ? errorResponse(c, 410, 'entry_deleted', '지운 기록이에요.')
+          : errorResponse(c, 409, 'entry_id_taken', '이미 쓰인 기록 id예요.');
+      }
       const sent = data.id ? await db.select().from(entries).where(eq(entries.id, data.id)).get() : undefined;
       if (sent) {
         // 같은 id로 다시 보냈다 — 이미 만든 결과를 준다 (만들기 전에 끊겼으면 이제 만든다)
@@ -955,6 +973,14 @@ export function createApp({
       profileDelta,
       inventoryDelta,
     });
+  });
+
+  /** 광장에서 내리기 — 광장 카드만 내리고 기록은 나만 보기로 남긴다 (보상은 그대로). 다시 올리면 새 카드다 */
+  app.delete('/adventures/:id/share', async (c) => {
+    const result = unshareAdventure(db, currentUserId(c), c.req.param('id'));
+    if (result.kind === 'not_found') return errorResponse(c, 404, 'not_found', '모험을 찾을 수 없어요.');
+    const row = await loadAdventure(c.req.param('id'));
+    return c.json({ adventure: row ? adventureRowToResult(row) : null, removed: result.removed });
   });
 
   // ── 계획 (계획 탭) — 묻기 답은 위 보통 기록 흐름을 그대로 탄다 ──
