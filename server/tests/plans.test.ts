@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { adventures, entries } from '../src/db/schema.js';
+import { entryToHeroRecord } from '../src/game/fatigue.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import {
@@ -19,6 +20,8 @@ import {
   pendingPlanOpsFor,
   PLAN_ACT_KEYS,
   planActsOfText,
+  planHeroRecord,
+  planKeptRecord,
   planRecordLine,
   planRecordTags,
   plansToAsk,
@@ -258,6 +261,42 @@ describe('끝난 계획 묻기 (POST /me/plans/:id/check)', () => {
         expect(planStatDeltas(plan), `${act} ${plan.part ?? '시각'}`).toEqual(real);
       }
     }
+  });
+
+  it('모습·피로도 미리보기 기록(planHeroRecord)은 그대로 했어로 남긴 기록과 같다 — 활동 12개 × 시각·저녁 칸', async () => {
+    const { db, app } = await makeApp();
+    const names: Record<PlanActKey, string> = {
+      run: '러닝', walk: '걷기', stretch: '스트레칭', guitar: '통기타', cook: '요리', meal: '식사',
+      study: '공부', work: '일', meet: '모임', rest: '쉬는 날', sleep: '잠', other: '그 밖',
+    };
+    for (const act of PLAN_ACT_KEYS) {
+      for (const shape of [{ startMin: 1260, endMin: 1290, part: null }, { part: 'evening' as const }]) {
+        const label = `${act} ${shape.part ?? '시각'}`;
+        const { headers } = await newAccount(app);
+        const { plan } = await addPlan(app, headers, { act, title: names[act], ...shape });
+        const body = (await (await call(app, headers, 'POST', `/me/plans/${plan.id}/check`, { result: 'kept', early: true })).json()) as any;
+        // 서버가 피로도·모습을 셀 때 쓰는 꼴 그대로 (GET /me의 profile.fatigue)
+        const real = entryToHeroRecord(db.select().from(entries).where(eq(entries.id, body.plan.entryId)).get()!);
+        // 계획 탭(src/components/plan/model.ts)이 오늘 남은 계획·이번 주 저녁에 쓰는 함수
+        const preview = planHeroRecord(plan, real.id, real.createdAt!);
+        expect(preview, label).toEqual(real);
+        expect(fatigueEffect(preview), label).toEqual(fatigueEffect(real));
+        expect(classifyRecord(preview), label).toEqual(classifyRecord(real));
+      }
+    }
+  });
+
+  it('저녁 "일" 계획 미리보기는 업무 +14 — 야근 +38로 치지 않는다 (실제 "일" 기록과 같다)', () => {
+    const evening = { date: DAY, part: 'evening' as const, startMin: 1140, endMin: 1260 };
+    const work = planHeroRecord({ ...evening, act: 'work', title: '일' }, 'w', `${DAY}T10:00:00.000Z`);
+    expect(fatigueEffect(work).load).toBe(FATIGUE_RULES.load.work);
+    expect(fatigueEffect(work).load).not.toBe(FATIGUE_RULES.load.overtime);
+    expect(classifyRecord(work).kinds).toEqual(['work']);
+    // 요리도 실제 "요리" 기록처럼 — 식사·든든으로 치지 않는다 (예전 가짜 문장 "직접 요리해서 든든하게 먹기")
+    const cook = planHeroRecord({ ...evening, act: 'cook', title: '요리' }, 'c', `${DAY}T10:00:00.000Z`);
+    expect(classifyRecord(cook)).toEqual({ kinds: [], hearty: false });
+    // 능력치 미리보기와 같은 한 줄·태그
+    expect({ rawText: work.rawText, activityTags: work.tags }).toEqual(planKeptRecord({ ...evening, act: 'work', title: '일' }));
   });
 
   it('통기타 계획: 미리보기가 기록처럼 감성 +1 (예전 어림값 +2가 아니다)', () => {

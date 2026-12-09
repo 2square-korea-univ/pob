@@ -2,7 +2,8 @@
  * 계획 탭 계산 — 저장된 계획(usePlans)과 실제 기록(heroRecords)으로 시간표·묻기·모습 미리보기를 만든다.
  *
  * "지금 모습"은 오늘 탭과 같은 앱 heroMood다. 계획 칸을 누를 때와 "남은 계획대로면 내일 아침엔", 이번 주 예상은
- * 실제 기록에 아직 하지 않은 계획을 가짜 기록(활동마다 정한 문장, planMoodText)으로 더해 같은 모습 규칙으로 계산한다.
+ * 실제 기록에 아직 하지 않은 계획을 "그대로 했어"로 남길 기록(planHeroRecord — 서버가 남기는 한 줄·태그 그대로)으로
+ * 더해 같은 모습 규칙으로 계산한다. 능력치 미리보기(planStatDeltas)와 같은 기록이라 미리보기와 실제 기록이 같다.
  * 모습은 그림과 한 줄만 바꾼다 — 가짜 기록은 경험치·능력치에 들어가지 않고 어디에도 저장되지 않는다.
  *
  * 실제 줄: 그대로 했어·바꿔서 했어는 계획 시각에 그 기록으로, 못 했어는 쉰 시간으로, 계획과 상관없는 기록은
@@ -14,7 +15,7 @@ import {
   isPlanEnded,
   josa,
   planActsOfText,
-  planMoodText,
+  planHeroRecord,
   plansToAsk,
   planStatDeltas,
   PLAN_PART_TIMES,
@@ -167,9 +168,12 @@ const end = (b: { start: number; dur: number }) => b.start + b.dur;
 
 const isStarter = (r: HeroRecord) => r.tags?.includes(STARTER_RECORD_TAG) ?? false;
 
-/** 계획을 했을 때의 가짜 기록 (모습 계산에만) */
-function planRecord(plan: Plan, kind: string): HeroRecord {
-  return { id: `plan-${kind}-${plan.id}`, date: plan.date, createdAt: isoAt(plan.date, plan.startMin), rawText: planMoodText(plan) };
+/**
+ * 계획을 "그대로 했어"로 남겼을 때의 기록 (모습 계산에만, 저장하지 않는다). 답했지만 아직 서버에 없는 "바꿔서 했어"도
+ * 쓴 한 줄을 모르니 계획대로 센다
+ */
+function planRecord(plan: Pick<Plan, 'id' | 'date' | 'act' | 'title' | 'startMin' | 'endMin' | 'part' | 'questId'>, kind: string): HeroRecord {
+  return planHeroRecord(plan, `plan-${kind}-${plan.id}`, isoAt(plan.date, plan.startMin));
 }
 
 /** 원문의 첫 마디 — 시간표 칸 이름 (소유자 화면에서만) */
@@ -614,11 +618,9 @@ function weekForecast(base: Base, picks: Picks): HeroMoodResult {
   const lastDay = shiftIsoDate(base.weekStart, 6);
   const evenings: HeroRecord[] = [];
   for (let i = base.todayIndex + 1; i < 7; i++) {
-    const act = eveningAct(base, i, picks);
+    const plan = eveningPlanAhead(base, i, picks);
     const date = shiftIsoDate(base.weekStart, i);
-    if (act) {
-      evenings.push({ id: `plan-week-${date}`, date, createdAt: isoAt(date, PLAN_PART_TIMES.evening.startMin), rawText: planMoodText({ act, title: ACTS[act].name }) });
-    }
+    if (plan) evenings.push(planRecord({ questId: null, ...plan, id: date, date }, 'week'));
   }
   const today = aheadToday(base).map((p) => planRecord(p, 'ahead'));
   return mood([...base.real, ...today, ...evenings], lastDay);

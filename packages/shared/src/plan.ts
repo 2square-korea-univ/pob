@@ -6,6 +6,7 @@
  * 계획은 보상이 아니다. 보상은 "그대로 했어·바꿔서 했어"로 남긴 기록에서만 나온다(보통 기록 흐름 그대로).
  */
 import { extractActivities, generateAdventureFromEntry } from './adventureEngine';
+import type { HeroRecord } from './heroMood';
 import { questRecordTag } from './quests';
 import type { StatKey } from './types';
 
@@ -77,8 +78,6 @@ export interface Plan {
 }
 
 interface PlanActRule {
-  /** 모습 미리보기용 가짜 기록 문장 — classifyRecord 키워드에 맞췄다. 화면에 보이지 않는다 */
-  moodText: string;
   /**
    * 키워드 엔진 칩 (activityTags) — 계획 제목이 엔진 키워드에 안 걸려도 활동이 잡히게 ("잠"·"일"·"쉬기").
    * 엔진 활동의 chipIds·피로도(fatigueEffect)가 같은 칩을 본다. 'tired'는 쓰지 않는다 — 힘든 하루까지 잡힌다
@@ -89,24 +88,19 @@ interface PlanActRule {
 }
 
 const ACT_RULES: Record<PlanActKey, PlanActRule> = {
-  run: { moodText: '러닝 50분', chip: 'workout', match: /러닝|달리기|달렸|뛰었|뛰고|조깅|마라톤|\d+(?:\.\d+)?\s*(?:km|킬로)/i },
-  walk: { moodText: '동네 걷기 30분', chip: 'workout', match: /걷기|걸었|산책|걸어서/ },
-  stretch: { moodText: '스트레칭 30분', chip: 'workout', match: /스트레칭|요가|필라테스|폼롤러/ },
-  guitar: { moodText: '통기타 연습', match: /통기타|기타 ?(?:연습|치|쳤)|기타를|우쿨렐레|피아노|악기/ },
-  cook: { moodText: '직접 요리해서 든든하게 먹기', match: /요리|해 ?먹었|만들어 ?먹|베이킹/ },
-  meal: { moodText: '저녁 먹었다', match: /(?:아침|점심|저녁) ?(?:먹|밥|식사)|식사|밥|먹었|먹고|한 끼|야식|브런치/ },
-  study: { moodText: '공부 30분', match: /공부|영어|강의|독서|책 ?읽|과제|시험|스터디/ },
-  work: { moodText: '야근', chip: 'work', match: /야근|업무|일했|근무|마감|회의|잔업/ },
-  meet: { moodText: '친구들 모임', chip: 'friend', match: /친구|모임|만났|만나서|동료랑|약속|수다/ },
-  rest: { moodText: '집에서 푹 쉬었다', chip: 'rest', match: /쉬었|쉬는|쉬고|휴식|낮잠|소파|뒹굴|집콕/ },
-  sleep: { moodText: '일찍 잤다', chip: 'sleep', match: /잤|일찍 자|잠들|수면|푹 자|꿀잠/ },
-  other: { moodText: '', match: null },
+  run: { chip: 'workout', match: /러닝|달리기|달렸|뛰었|뛰고|조깅|마라톤|\d+(?:\.\d+)?\s*(?:km|킬로)/i },
+  walk: { chip: 'workout', match: /걷기|걸었|산책|걸어서/ },
+  stretch: { chip: 'workout', match: /스트레칭|요가|필라테스|폼롤러/ },
+  guitar: { match: /통기타|기타 ?(?:연습|치|쳤)|기타를|우쿨렐레|피아노|악기/ },
+  cook: { match: /요리|해 ?먹었|만들어 ?먹|베이킹/ },
+  meal: { match: /(?:아침|점심|저녁) ?(?:먹|밥|식사)|식사|밥|먹었|먹고|한 끼|야식|브런치/ },
+  study: { match: /공부|영어|강의|독서|책 ?읽|과제|시험|스터디/ },
+  work: { chip: 'work', match: /야근|업무|일했|근무|마감|회의|잔업/ },
+  meet: { chip: 'friend', match: /친구|모임|만났|만나서|동료랑|약속|수다/ },
+  rest: { chip: 'rest', match: /쉬었|쉬는|쉬고|휴식|낮잠|소파|뒹굴|집콕/ },
+  sleep: { chip: 'sleep', match: /잤|일찍 자|잠들|수면|푹 자|꿀잠/ },
+  other: { match: null },
 };
-
-/** 모습 미리보기용 가짜 기록 문장. 그 밖(other)은 제목 그대로 */
-export function planMoodText(plan: Pick<Plan, 'act' | 'title'>): string {
-  return ACT_RULES[plan.act].moodText || plan.title;
-}
 
 /** 원문에서 잡힌 계획 활동 (활동 표 순서). 키워드 엔진 칩도 본다 */
 export function planActsOfText(rawText: string, tags: readonly string[] = []): PlanActKey[] {
@@ -137,8 +131,32 @@ export function planRecordTags(
 }
 
 /**
- * 이 계획을 "그대로 했어"로 남기면 키워드 엔진이 주는 능력치 — 서버가 남기는 기록과 같은 한 줄(planRecordLine)·태그
- * (planRecordTags)로 같은 엔진 함수(generateAdventureFromEntry)를 돌린다. 계획 미리보기(활동 고르기 칸·이번 주 칩)가 쓴다.
+ * 이 계획을 "그대로 했어"로 남긴 기록 — 서버(routes/plans.ts)가 남기는 한 줄(planRecordLine)·태그(planRecordTags) 그대로.
+ * 계획 미리보기(능력치·모습·피로도)는 모두 이 기록으로 센다 — 미리보기와 실제 기록이 어긋나지 않게 (2026-12-10 결정).
+ * 모습 계산(HeroRecord)에는 tags로 넣는다 (앱 기록처럼 moodTags + activityTags, 계획 기록은 moodTags가 없다)
+ */
+export function planKeptRecord(
+  plan: Pick<Plan, 'act' | 'title' | 'startMin' | 'endMin' | 'part'> & { questId?: string | null },
+): { rawText: string; activityTags: string[] } {
+  return { rawText: planRecordLine(plan), activityTags: planRecordTags(plan.act, 'kept', plan.questId ?? null) };
+}
+
+/**
+ * 그 기록을 모습·피로도 계산 꼴(HeroRecord)로 — 계획 탭 모습 미리보기(오늘 남은 계획·이번 주 저녁)가 쓴다.
+ * 저장하지 않고 경험치·능력치에도 들어가지 않는다. createdAt은 그 계획을 할 시각
+ */
+export function planHeroRecord(
+  plan: Pick<Plan, 'date' | 'act' | 'title' | 'startMin' | 'endMin' | 'part'> & { questId?: string | null },
+  id: string,
+  createdAt: string,
+): HeroRecord {
+  const { rawText, activityTags } = planKeptRecord(plan);
+  return { id, date: plan.date, createdAt, rawText, tags: activityTags };
+}
+
+/**
+ * 이 계획을 "그대로 했어"로 남기면 키워드 엔진이 주는 능력치 — 그 기록(planKeptRecord)으로 같은 엔진 함수
+ * (generateAdventureFromEntry)를 돌린다. 계획 미리보기(활동 고르기 칸·이번 주 칩)가 쓴다.
  * 크레딧이 끝난 뒤(docs/GAME_SYSTEM.md 13절) 실제 기록은 이 값 그대로다. OpenAI 결정기가 켜져 있으면 다를 수 있다(12절).
  */
 export function planStatDeltas(
@@ -148,9 +166,8 @@ export function planStatDeltas(
     {
       id: 'plan-preview',
       date: '2000-01-01',
-      rawText: planRecordLine(plan),
+      ...planKeptRecord(plan),
       moodTags: [],
-      activityTags: planRecordTags(plan.act, 'kept'),
       attachments: [],
       visibility: 'private',
       createdAt: '',
