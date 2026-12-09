@@ -18,8 +18,9 @@ main() {
     *) cp "$src" "$tmp" ;;
   esac || return 1
   if [ "$(sqlite3 "$tmp" 'PRAGMA integrity_check;')" != "ok" ]; then
-    rm -f "$tmp"; echo "백업 파일 무결성 검사 실패 — 복원하지 않아요" >&2; return 1
+    rm -f "$tmp"*; echo "백업 파일 무결성 검사 실패 — 복원하지 않아요" >&2; return 1
   fi
+  rm -f "$tmp-wal" "$tmp-shm"
 
   if [ -f "$DB_FILE" ]; then
     safety=$(snapshot_db pre-restore) || { rm -f "$tmp"; return 1; }
@@ -35,7 +36,7 @@ main() {
     log "사진 ← $photos"
   fi
   log "DB ← $src"
-  start_server
+  start_server || return 1
   if healthy ""; then
     log "복원 끝 — 서버 떴어요"
   else

@@ -49,6 +49,11 @@ build_release() {
   log "웹 빌드"
   # Metro 캐시(임시 폴더)를 워커들의 개발 서버와 나눠 쓰지 않게
   (cd "$rdir" && TMPDIR="$HARU_HOME/tmp/" EXPO_PUBLIC_API_BASE_URL=/api npx expo export --platform web --output-dir dist) || return 1
+  # Expo 웹 내보내기는 @2x·@3x만 있는 그림(윤슬·장면)도 배율 없는 이름(…<hash>.png)으로 부른다 — 그 이름에 @3x(없으면 @2x)를 복제해 둔다
+  find "$rdir/dist/assets" -name '*@3x.*' -o -name '*@2x.*' | sort -r | while read -r f; do
+    base="${f/@3x./.}"; base="${base/@2x./.}"
+    [ -e "$base" ] || cp -c "$f" "$base"
+  done
   jq -n --arg commit "$target" --arg builtAt "$(now)" '{commit: $commit, builtAt: $builtAt}' > "$rdir/dist/version.json"
 
   step=migrate

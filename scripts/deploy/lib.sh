@@ -30,7 +30,7 @@ fi
 : "${KEEP_RELEASES:=3}"
 : "${KEEP_DAILY:=14}"
 : "${KEEP_PRE_DEPLOY:=10}"
-: "${HEALTH_TIMEOUT:=60}"
+: "${HEALTH_TIMEOUT:=40}"
 : "${NOTIFY:=1}"
 : "${NODE_BIN_DIR:?deploy.env에 NODE_BIN_DIR(node가 있는 폴더)를 넣어 주세요}"
 
@@ -91,8 +91,19 @@ healthy() {
 }
 
 restart_server() { launchctl kickstart -k "gui/$(id -u)/$LABEL.server"; }
-stop_server() { launchctl bootout "gui/$(id -u)/$LABEL.server" 2>/dev/null || true; }
-start_server() { launchctl bootstrap "gui/$(id -u)" "$SERVER_PLIST"; }
+# 내리기는 비동기다 — 다 내려갈 때까지 기다려야 바로 다시 올릴 수 있다
+stop_server() {
+  local i=0
+  launchctl bootout "gui/$(id -u)/$LABEL.server" 2>/dev/null || true
+  while launchctl print "gui/$(id -u)/$LABEL.server" >/dev/null 2>&1 && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
+}
+start_server() {
+  local i=0
+  until launchctl bootstrap "gui/$(id -u)" "$SERVER_PLIST" 2>/dev/null; do
+    i=$((i + 1)); [ $i -ge 10 ] && { echo "서버 작업을 올리지 못했어요 ($SERVER_PLIST)" >&2; return 1; }
+    sleep 1
+  done
+}
 
 # 운영 DB 스냅샷 하나 (온라인 백업 API라 서버가 도는 중에도 안전) → 무결성 확인 → gzip. 만든 파일 경로를 찍는다
 snapshot_db() {
@@ -101,9 +112,12 @@ snapshot_db() {
   out="$HARU_HOME/backups/$kind/haru-$(stamp)${label:+-$label}.sqlite"
   tmp="$out.partial"
   sqlite3 "$DB_FILE" ".backup '$tmp'" || { rm -f "$tmp"; return 1; }
+  # 사본은 원본처럼 WAL 모드다 — 한 파일로 접어(-wal·-shm 없이) 두고 나서 검사한다
+  sqlite3 "$tmp" 'PRAGMA journal_mode=DELETE;' >/dev/null || { rm -f "$tmp"*; return 1; }
   if [ "$(sqlite3 "$tmp" 'PRAGMA integrity_check;')" != "ok" ]; then
-    rm -f "$tmp"; echo "백업 무결성 검사 실패" >&2; return 1
+    rm -f "$tmp"*; echo "백업 무결성 검사 실패" >&2; return 1
   fi
+  rm -f "$tmp-wal" "$tmp-shm"
   mv "$tmp" "$out" && gzip -9 "$out" && echo "$out.gz"
 }
 
