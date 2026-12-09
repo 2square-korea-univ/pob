@@ -115,10 +115,12 @@ export function fatigueEffect(record: HeroRecord): FatigueEffect {
   // "가볍게 뛰었다", "요가"는 몸풀기 — 피로도를 조금 내린다
   const lightOnly = !hard && LIGHT.test(text) && (!EXERCISE.test(text) || /가볍게/.test(text));
   const moved = !lightOnly && (hard || EXERCISE.test(text) || tags.includes('workout'));
+  // 계획 칩('work'·'sleep'·'rest') — "일"·"잠" 계획을 그대로 했어로 남긴 기록도 쓴 기록처럼 센다 (plan.ts)
+  const worked = WORK.test(text) || tags.includes('work');
 
   const load = Math.min(
     FATIGUE_RULES.recordMax,
-    (OVERTIME.test(text) ? L.overtime : WORK.test(text) ? L.work : 0) +
+    (OVERTIME.test(text) ? L.overtime : worked ? L.work : 0) +
       (allNighter ? L.allNighter : shortSleep ? L.shortSleep : 0) +
       (hard ? L.hardExercise : moved ? L.exercise : 0) +
       (MEETING.test(text) ? L.meeting : 0) +
@@ -128,7 +130,14 @@ export function fatigueEffect(record: HeroRecord): FatigueEffect {
   );
 
   const restText = activityText('rest', text);
-  const relief = sleptIn(text) ? R.sleep : REST.test(restText) ? R.rest : CARE.test(text) ? R.care : 1;
+  const relief =
+    sleptIn(text) || tags.includes('sleep')
+      ? R.sleep
+      : REST.test(restText) || tags.includes('rest')
+        ? R.rest
+        : CARE.test(text)
+          ? R.care
+          : 1;
   return { load, relief, light: lightOnly ? FATIGUE_RULES.light : 0 };
 }
 
@@ -142,13 +151,16 @@ export function sleptIn(text: string): boolean {
  * 일·야근·밤샘·잠 설침이 든 기록 — 쉼이 섞여도("야근하고 바로 잤다", "못 자고 누워 있었다")
  * 돌아오는 길로 세지 않고, 회복 칭호도 주지 않는다. 모습 규칙(개운한 회복)과 회복 칭호가 같은 판정을 쓴다.
  */
-function strained(text: string): boolean {
-  return OVERTIME.test(text) || WORK.test(text) || ALL_NIGHTER.test(text) || SHORT_SLEEP.test(text);
+function strained(record: HeroRecord): boolean {
+  const text = record.rawText ?? '';
+  return (
+    OVERTIME.test(text) || WORK.test(text) || ALL_NIGHTER.test(text) || SHORT_SLEEP.test(text) || !!record.tags?.includes('work')
+  );
 }
 
 /** 잠·쉼·돌봄·몸풀기가 든 기록인지 (회복 칭호를 줄 수 있는 기록). 일·야근·밤샘·잠 설침이 섞이면 아니다 */
 export function isRestfulRecord(record: HeroRecord): boolean {
-  if (record.rawText && strained(record.rawText)) return false;
+  if (record.rawText && strained(record)) return false;
   const effect = fatigueEffect(record);
   return effect.relief < 1 || effect.light > 0;
 }
@@ -158,7 +170,7 @@ export function isRestfulRecord(record: HeroRecord): boolean {
  * 일·야근·밤샘·잠 설침이 섞이면 아니다 (모습이 "돌아왔다"는데 피로도는 오르는 일이 없게).
  */
 export function isRestRecovery(record: HeroRecord): boolean {
-  if (record.rawText && strained(record.rawText)) return false;
+  if (record.rawText && strained(record)) return false;
   return fatigueEffect(record).relief < 1;
 }
 

@@ -8,12 +8,19 @@ import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import {
   applyPlanOps,
+  classifyRecord,
+  extractActivities,
+  FATIGUE_RULES,
+  fatigueEffect,
+  generateAdventureFromEntry,
   isPlanEnded,
+  isRestRecovery,
   parsePendingPlanOps,
   pendingPlanOpsFor,
   PLAN_ACT_KEYS,
   planActsOfText,
   planRecordLine,
+  planRecordTags,
   plansToAsk,
   planStatDeltas,
   queuePlanOp,
@@ -29,6 +36,21 @@ import {
  */
 
 const DAY = '2026-12-08';
+
+/** 짧은 이름 계획과 같은 뜻으로 쓴 기록 — "잠" 계획을 그대로 했어로 남긴 기록은 "잤다"와 같은 결과여야 한다 */
+const SHORT_NAMES: { act: PlanActKey; titles: string[]; written: string }[] = [
+  { act: 'sleep', titles: ['잠', '자기', '수면'], written: '잤다' },
+  { act: 'rest', titles: ['쉬기', '쉼', '쉬는 날'], written: '쉬었다' },
+  { act: 'work', titles: ['일', '근무', '작업'], written: '일했다' },
+];
+
+/** 키워드 엔진이 쓴 기록에 주는 결과 (서버 mock 프로바이더·계획 미리보기와 같은 함수) */
+function engineResult(rawText: string, activityTags: string[] = []) {
+  return generateAdventureFromEntry(
+    { id: 'e', date: DAY, rawText, moodTags: [], activityTags, attachments: [], visibility: 'private', createdAt: '' },
+    { streakDays: 0 },
+  );
+}
 
 async function makeApp() {
   const { db } = createDb(':memory:');
@@ -93,6 +115,25 @@ describe('계획 규칙 (공용)', () => {
     expect(planActsOfText('잠깐 기타 등등 정리')).not.toContain('guitar');
     expect(planActsOfText('잠깐 쉬었다')).not.toContain('sleep');
     expect(planActsOfText('메모', ['plan', 'plan:cook'])).toEqual(['cook']);
+  });
+
+  it('잠·쉼·일 계획 칩: 짧은 이름 기록도 엔진·모습·피로도가 쓴 기록(잤다·쉬었다·일했다)처럼 본다', () => {
+    for (const { act, titles, written } of SHORT_NAMES) {
+      const tags = planRecordTags(act, 'kept');
+      const real = { id: 'w', date: DAY, rawText: written, tags: [] };
+      for (const title of titles) {
+        const record = { id: 'p', date: DAY, rawText: title, tags };
+        // 힘든 하루('tired' 칩)까지 잡히지 않는다 — 활동은 하나
+        expect(extractActivities(title, tags).map((h) => h.id), title).toEqual(extractActivities(written, []).map((h) => h.id));
+        expect(classifyRecord(record).kinds, title).toEqual(classifyRecord(real).kinds);
+        expect(fatigueEffect(record), title).toEqual(fatigueEffect(real));
+        expect(isRestRecovery(record), title).toBe(isRestRecovery(real));
+      }
+    }
+    expect(fatigueEffect({ id: 'p', date: DAY, rawText: '잠', tags: planRecordTags('sleep', 'kept') }).relief).toBe(FATIGUE_RULES.relief.sleep);
+    expect(fatigueEffect({ id: 'p', date: DAY, rawText: '일', tags: planRecordTags('work', 'kept') }).load).toBe(FATIGUE_RULES.load.work);
+    // 바꿔서 했어는 칩이 없다 — 쓴 한 줄이 정한다
+    expect(planRecordTags('sleep', 'changed')).toEqual(['plan']);
   });
 
   it('끝 시각이 지난 계획만, 어제·오늘 것만, 먼저 끝난 것부터 묻는다', () => {
@@ -225,6 +266,29 @@ describe('끝난 계획 묻기 (POST /me/plans/:id/check)', () => {
     // 같으면 능력치 표준 순서, 피로도는 고르지 않는다
     expect(topStatGain([{ key: 'fatigue', delta: 3 }, { key: 'recovery', delta: 1 }, { key: 'emotion', delta: 1 }])).toEqual({ key: 'recovery', delta: 1 });
     expect(topStatGain([{ key: 'fatigue', delta: 2 }])).toBeUndefined();
+  });
+
+  it('"잠"·"일" 같은 짧은 이름 계획: 그대로 했어 기록이 쓴 기록과 같은 능력치·첫 문장·전리품 칸이고, 미리보기도 같다', async () => {
+    const { app } = await makeApp();
+    const plain = engineResult('그 밖');
+    for (const { act, titles, written } of SHORT_NAMES) {
+      const real = engineResult(written);
+      for (const title of titles) {
+        for (const shape of [{ startMin: 1260, endMin: 1350, part: null }, { part: 'evening' as const }]) {
+          const label = `${title} ${shape.part ?? '시각'}`;
+          const { headers } = await newAccount(app);
+          const { plan } = await addPlan(app, headers, { act, title, ...shape });
+          const body = (await (await call(app, headers, 'POST', `/me/plans/${plan.id}/check`, { result: 'kept', early: true })).json()) as any;
+          const adventure = body.generated.adventure;
+          const deltas = (adventure.statDeltas as { key: string; delta: number }[]).map(({ key, delta }) => ({ key, delta }));
+          expect(deltas, label).toEqual(real.statDeltas.map(({ key, delta }) => ({ key, delta })));
+          expect(deltas, `${label} — 기본 능력치가 아니다`).not.toEqual(plain.statDeltas.map(({ key, delta }) => ({ key, delta })));
+          expect(planStatDeltas(plan), `${label} 미리보기`).toEqual(deltas);
+          expect(adventure.narrative[0], label).toBe(real.narrative[0]);
+          expect(adventure.titleSlot, label).toBe(real.titleSlot);
+        }
+      }
+    }
   });
 
   it('같은 날 같은 활동 기록이 이미 있으면 새로 만들지 않고 이어 붙인다 — 보상은 그 기록의 한 번뿐', async () => {

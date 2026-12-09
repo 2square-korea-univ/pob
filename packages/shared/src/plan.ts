@@ -79,7 +79,10 @@ export interface Plan {
 interface PlanActRule {
   /** 모습 미리보기용 가짜 기록 문장 — classifyRecord 키워드에 맞췄다. 화면에 보이지 않는다 */
   moodText: string;
-  /** 키워드 엔진 칩 (activityTags) — 계획 제목이 엔진 키워드에 안 걸려도 활동이 잡히게 */
+  /**
+   * 키워드 엔진 칩 (activityTags) — 계획 제목이 엔진 키워드에 안 걸려도 활동이 잡히게 ("잠"·"일"·"쉬기").
+   * 엔진 활동의 chipIds·피로도(fatigueEffect)가 같은 칩을 본다. 'tired'는 쓰지 않는다 — 힘든 하루까지 잡힌다
+   */
   chip?: string;
   /** 원문이 이 활동인지 (같은 날 같은 활동 기록 찾기, 시간표 그림) */
   match: RegExp | null;
@@ -93,10 +96,10 @@ const ACT_RULES: Record<PlanActKey, PlanActRule> = {
   cook: { moodText: '직접 요리해서 든든하게 먹기', match: /요리|해 ?먹었|만들어 ?먹|베이킹/ },
   meal: { moodText: '저녁 먹었다', match: /(?:아침|점심|저녁) ?(?:먹|밥|식사)|식사|밥|먹었|먹고|한 끼|야식|브런치/ },
   study: { moodText: '공부 30분', match: /공부|영어|강의|독서|책 ?읽|과제|시험|스터디/ },
-  work: { moodText: '야근', match: /야근|업무|일했|근무|마감|회의|잔업/ },
+  work: { moodText: '야근', chip: 'work', match: /야근|업무|일했|근무|마감|회의|잔업/ },
   meet: { moodText: '친구들 모임', chip: 'friend', match: /친구|모임|만났|만나서|동료랑|약속|수다/ },
-  rest: { moodText: '집에서 푹 쉬었다', match: /쉬었|쉬는|쉬고|휴식|낮잠|소파|뒹굴|집콕/ },
-  sleep: { moodText: '일찍 잤다', match: /잤|일찍 자|잠들|수면|푹 자|꿀잠/ },
+  rest: { moodText: '집에서 푹 쉬었다', chip: 'rest', match: /쉬었|쉬는|쉬고|휴식|낮잠|소파|뒹굴|집콕/ },
+  sleep: { moodText: '일찍 잤다', chip: 'sleep', match: /잤|일찍 자|잠들|수면|푹 자|꿀잠/ },
   other: { moodText: '', match: null },
 };
 

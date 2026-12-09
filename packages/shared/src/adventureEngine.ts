@@ -146,7 +146,8 @@ const ACTIVITIES: ActivityDef[] = [
       // 쉬고 싶다 · 자고 싶다 — 아직 못 쉰 날
       /(?:자|쉬)고 ?싶/g,
     ],
-    chipIds: ['tired'],
+    // 'sleep'·'rest'는 계획 칩 — "잠"·"쉬기"처럼 짧은 제목의 계획을 그대로 했어로 남긴 기록도 잠·쉼이다 (plan.ts)
+    chipIds: ['tired', 'sleep', 'rest'],
     place: { priority: 7, heroTheme: 'forest' },
     actor: { priority: 4 },
     deltas: { recovery: 2, emotion: 1 },
@@ -167,6 +168,8 @@ const ACTIVITIES: ActivityDef[] = [
     id: 'work',
     label: '업무',
     keywords: ['야근', '업무', '마감', '프로젝트', '일이 많', '일했'],
+    // 계획 칩 — "일"·"근무" 같은 짧은 제목의 계획을 그대로 했어로 남긴 기록도 업무다 (plan.ts)
+    chipIds: ['work'],
     place: { priority: 8, heroTheme: 'sunset' },
     actor: { priority: 5 },
     deltas: { will: 2, intellect: 1, fatigue: 2 },
@@ -202,13 +205,16 @@ const SLEEP_KEYWORDS = ['잤', '푹 자', '일찍 자', '잠들었', '낮잠', '
 
 /**
  * 원문에 잠·쉼 낱말이 있으면 그 갈래 ("못 잤다"·"쉬고 싶다" 같은 반대 뜻은 지우고 본다).
+ * 낱말이 없으면 계획 칩('sleep'·'rest')이 정한다 — "잠" 계획도 잔 기록처럼 연다.
  * 지침 칩만으로 잡힌 쉼("야근하고 울었다" + 지침)은 null — 쉬었다고 쓰지 않았다
  */
-function restOpeningKind(rawText: string): 'sleep' | 'rest' | null {
+function restOpeningKind(rawText: string, tags: readonly string[]): 'sleep' | 'rest' | null {
   const text = activityText('rest', rawText);
   const rest = ACTIVITIES.find((a) => a.id === 'rest')!;
-  if (!rest.keywords.some((k) => text.includes(k))) return null;
-  return SLEEP_KEYWORDS.some((k) => text.includes(k)) ? 'sleep' : 'rest';
+  if (rest.keywords.some((k) => text.includes(k))) {
+    return SLEEP_KEYWORDS.some((k) => text.includes(k)) ? 'sleep' : 'rest';
+  }
+  return tags.includes('sleep') ? 'sleep' : tags.includes('rest') ? 'rest' : null;
 }
 
 /** 원문 + 선택 칩에서 활동 힌트를 추출한다. */
@@ -403,10 +409,11 @@ function composeNarrative(
   mood: MoodHint,
   theme: ThemeText,
   rawText: string,
+  tags: readonly string[],
 ): string[] {
   const has = (id: string) => hints.some((h) => h.id === id);
   // 잠·쉼 기록은 잠·쉼 첫 문장으로 연다 — 활동 표 차례로는 "퇴근하고 푹 잤다"가 출퇴근 줄로 시작했다 (2026-12-10 점검)
-  const restKind = has('rest') ? restOpeningKind(rawText) : null;
+  const restKind = has('rest') ? restOpeningKind(rawText, tags) : null;
   const lines: string[] = restKind ? [theme.engine.restOpenings[restKind]] : [];
   for (const def of defs) {
     // 특별 조합: 회의 + 운동은 하나의 회복 서사로 잇는다.
@@ -442,14 +449,15 @@ export function generateAdventureFromEntry(
   theme: ThemeText = getThemeText(null),
 ): AdventureResult {
   const seed = hashString(entry.rawText + entry.date);
-  const hints = extractActivities(entry.rawText, [...entry.moodTags, ...entry.activityTags]);
+  const tags = [...entry.moodTags, ...entry.activityTags];
+  const hints = extractActivities(entry.rawText, tags);
   const mood = inferMood(entry.rawText, entry.moodTags);
   const defs = hints
     .map((h) => ACTIVITIES.find((a) => a.id === h.id))
     .filter((d): d is ActivityDef => !!d);
 
   const { title, heroTheme } = composeTitle(defs, seed, theme);
-  const narrative = composeNarrative(defs, hints, mood, theme, entry.rawText);
+  const narrative = composeNarrative(defs, hints, mood, theme, entry.rawText, tags);
   const rewards = calculateRewards(hints, mood, userProfile, theme);
   const titleSlot = titleSlotForActivities(hints);
   const privacyWarnings = detectPrivacyWarnings(entry.rawText);
