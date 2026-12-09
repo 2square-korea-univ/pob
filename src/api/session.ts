@@ -2,11 +2,15 @@ import type { UserProfile } from '../../packages/shared/src';
 
 /**
  * 익명 세션 지키기. 익명 계정은 토큰이 곧 계정 열쇠라서, 토큰이 끝나거나(30일) 갱신으로 바뀌어도 같은 계정으로
- * 다시 받는다 (POST /auth/refresh — 끝난 토큰도 그 세션의 마지막 토큰이면 받는다).
+ * 다시 받는다 (POST /auth/refresh — 끝난 토큰도 그 세션의 마지막 토큰이면 기한 없이 받는다).
  *
  * 새 익명 계정은 둘일 때만 만든다: 기기에 토큰이 없을 때(처음 설치), 서버가 갱신을 401로 거절했을 때(계정이
  * 없어졌거나 다른 기기가 이 계정을 이어 쓰고 있다). 서버에 닿지 않거나 서버가 아플 때(네트워크·5xx·429)는
  * 토큰을 그대로 두고 던진다 — 앱은 오프라인으로 이어 가고, 다시 닿으면 같은 계정이다.
+ *
+ * 거절된 토큰은 지우지 않고 저장소의 다른 자리에 남긴다(archive) — 계정 연결이 생기면 전 계정을 되찾는 데 쓴다.
+ * 다른 기기가 이어 쓰고 있다는 거절(token_replaced — 백업으로 옮긴 기기가 대개 이렇다)이면 새 계정을 만들기 전에
+ * 화면에 알린다(confirmFreshStart, 화면이 "새로 시작"을 누르면 풀린다).
  *
  * React Native에 기대지 않는다 — 저장소와 보내기를 받아서, 서버 시험이 시계를 당겨 한 달 뒤를 돌려 본다.
  */
@@ -32,6 +36,11 @@ export interface SessionStore {
   load(): Promise<StoredSession | null>;
   save(session: StoredSession): Promise<void>;
   clear(): Promise<void>;
+  /**
+   * 서버가 다시 받지 않는 세션을 지우지 않고 다른 자리에 남긴다 (계정 연결이 생기면 전 계정을 되찾는 데 쓴다).
+   * 남기지 못하면 던진다 — 그러면 새 계정을 만들지 않는다(옛 토큰을 잃지 않게)
+   */
+  archive(session: StoredSession): Promise<void>;
 }
 
 export interface SendInit {
@@ -64,10 +73,23 @@ export function tokenIssuedAt(token: string): number | null {
 
 type Renewal = 'renewed' | 'gone';
 
-export function createSession({ store, send, now = () => Date.now() }: { store: SessionStore; send: Send; now?: () => number }) {
+export interface SessionOptions {
+  store: SessionStore;
+  send: Send;
+  now?: () => number;
+  /**
+   * 다른 기기가 이 계정을 이어 쓰고 있어 갱신이 거절됐을 때(token_replaced), 새 계정을 만들기 전에 기다린다 —
+   * 화면이 "전 기록을 찾지 못해 새로 시작" 안내를 띄우고, 누르면 풀린다. 없으면 기다리지 않는다
+   */
+  confirmFreshStart?: () => Promise<void>;
+}
+
+export function createSession({ store, send, now = () => Date.now(), confirmFreshStart }: SessionOptions) {
   let cached: StoredSession | null | undefined;
   let renewing: Promise<Renewal> | null = null;
   let ensuring: Promise<UserProfile> | null = null;
+  /** 마지막 갱신 거절의 까닭 (서버 오류 코드) — 새 계정을 만들기 전에 알릴지 정한다 */
+  let refusal: string | null = null;
 
   /** fresh면 저장소에서 다시 읽는다 — 웹의 다른 탭이 그새 새 토큰을 받아 적었을 수 있다 */
   async function load(fresh = false): Promise<StoredSession | null> {
@@ -95,12 +117,15 @@ export function createSession({ store, send, now = () => Date.now() }: { store: 
         try {
           const res = (await send('/auth/refresh', { method: 'POST', token: sent.token })) as { token: string; userId: string };
           await keep({ token: res.token, account: res.userId });
+          refusal = null;
           return 'renewed';
         } catch (error) {
           if (!isUnauthorized(error)) throw error;
           // 그새 다른 탭이 새 토큰을 받아 적었으면 그것으로 이어 간다
           const latest = await load(true);
-          return latest && latest.token !== sent.token ? 'renewed' : 'gone';
+          if (latest && latest.token !== sent.token) return 'renewed';
+          refusal = (error as ApiError).code;
+          return 'gone';
         }
       })().finally(() => {
         renewing = null;
@@ -153,7 +178,11 @@ export function createSession({ store, send, now = () => Date.now() }: { store: 
               if (!isUnauthorized(error)) throw error;
             }
           }
-          // 서버가 이 토큰을 다시 받지 않는다 (계정이 없어졌거나 다른 기기가 이어 쓰고 있다) — 이때만 새 계정
+          // 서버가 이 토큰을 다시 받지 않는다 (계정이 없어졌거나 다른 기기가 이어 쓰고 있다) — 이때만 새 계정.
+          // 옛 토큰은 지우기 전에 다른 자리에 남긴다(남기지 못하면 던진다). 다른 기기가 이어 쓰는 계정이면 먼저 알린다
+          const lost = await load();
+          if (lost) await store.archive(lost);
+          if (refusal === 'token_replaced') await confirmFreshStart?.();
           await forget();
         }
         const created = (await send('/auth/anonymous', { method: 'POST', body: { deviceName } })) as {
@@ -161,6 +190,7 @@ export function createSession({ store, send, now = () => Date.now() }: { store: 
           profile: UserProfile;
         };
         await keep({ token: created.token, account: created.profile.id });
+        refusal = null;
         return created.profile;
       })().finally(() => {
         ensuring = null;

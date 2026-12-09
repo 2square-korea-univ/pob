@@ -114,6 +114,9 @@ describe('세션 — 닿지 않으면 토큰을 지키고 새 계정을 만들�
         clear: async () => {
           stored = null;
         },
+        archive: async () => {
+          throw new Error('닿지 않을 때는 옛 토큰을 남길 일도 없다');
+        },
       },
       send,
       now: () => 1000,

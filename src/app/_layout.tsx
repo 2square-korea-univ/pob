@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { BootSplash } from '@/components/common/BootSplash';
+import { FreshStartNotice } from '@/components/common/FreshStartNotice';
 import { Toast } from '@/components/common/Toast';
 import { AppStateProvider, useAppState } from '@/state/AppState';
 import { PlansProvider } from '@/state/Plans';
@@ -50,6 +51,7 @@ export default function RootLayout() {
                 <AppTheme>
                   <Screens />
                   <Toast />
+                  <FreshStartNotice />
                 </AppTheme>
               </PlansProvider>
             </QuestsProvider>
