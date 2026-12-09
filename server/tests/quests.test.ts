@@ -174,7 +174,7 @@ describe('테마 글 (퀘스트)', () => {
   const screenWords = (theme: ThemeText) => {
     const q = theme.quests;
     return [
-      q.word, q.board, q.done, q.intro, q.paper, q.reward, q.swap, q.hide, q.swapUsed, q.stale, q.empty,
+      q.word, q.board, q.done, q.intro, q.paper, q.reward, q.swap, q.hide, q.hidden, q.undo, q.swapUsed, q.stale, q.empty,
       q.hint.show, q.hint.hide, q.now.title, q.now.meta, fillQuestText(q.now.doneMeta, { n: 2 }), questPlannedLabel(theme, '목 19시'),
       ...Object.values(q.reasons), ...Object.values(q.basis),
     ];
@@ -208,6 +208,8 @@ describe('테마 글 (퀘스트)', () => {
     const q = theme.quests;
     expect(q.intro.length, q.intro).toBeLessThanOrEqual(32);
     for (const text of [q.swap, q.hide, q.reward, q.hint.show, q.hint.hide]) expect(text.length, text).toBeLessThanOrEqual(10);
+    expect(q.hidden.length, q.hidden).toBeLessThanOrEqual(8);
+    expect(q.undo.length, q.undo).toBeLessThanOrEqual(6);
     expect(q.planned).toContain('{when}');
     expect(q.now.doneMeta).toContain('{n}');
     expect(q.hint.show).not.toBe(q.hint.hide);
@@ -441,6 +443,46 @@ describe('퀘스트 API', () => {
     const next = await t.board();
     expect(next.quests).toHaveLength(3);
     expect(slots(next.quests)).not.toContain(hidden.slot);
+  });
+
+  it('숨기기 되돌리기: 오늘 숨긴 것은 그대로 돌아오고, 숨긴 흔적(물린 칸·빈 자리)이 남지 않는다', async () => {
+    const t = await setup();
+    await t.finishTutorial();
+    const before = await t.board();
+    const hidden = before.quests[1];
+    expect((await t.post(`/me/quests/${hidden.id}/hide`)).body.quests).toHaveLength(2);
+
+    const undone = await t.post(`/me/quests/${hidden.id}/unhide`);
+    expect(undone.status).toBe(200);
+    expect(undone.body).toEqual(before);
+    expect(await t.board()).toEqual(before);
+
+    // 두 번은 안 되고, 진행 중인 것·없는 것도 안 된다
+    const again = await t.post(`/me/quests/${hidden.id}/unhide`);
+    expect([again.status, again.body.error.code]).toEqual([409, 'quest_not_hidden']);
+    expect((await t.post(`/me/quests/nope/unhide`)).status).toBe(404);
+
+    // 되돌린 뒤 다시 숨기고 되돌려도 된다 (숨기기는 언제든, 바꾸기 하루 한 번은 그대로)
+    expect((await t.post(`/me/quests/${hidden.id}/hide`)).status).toBe(200);
+    expect((await t.post(`/me/quests/${hidden.id}/unhide`)).status).toBe(200);
+    expect((await t.board()).swapAvailable).toBe(true);
+
+    // 다음 날에도 그 퀘스트는 판에 있다 (물린 칸으로 바뀌지 않음)
+    t.setDay(shiftIsoDate(DAY, 1));
+    expect((await t.board()).quests.map((q) => q.id)).toContain(hidden.id);
+  });
+
+  it('숨기기 되돌리기는 숨긴 그날만 — 다음 날에는 빈 자리가 이미 새 것으로 찼다', async () => {
+    const t = await setup();
+    await t.finishTutorial();
+    const { quests } = await t.board();
+    const hidden = quests[0];
+    await t.post(`/me/quests/${hidden.id}/hide`);
+    t.setDay(shiftIsoDate(DAY, 1));
+    const next = await t.board();
+    const late = await t.post(`/me/quests/${hidden.id}/unhide`);
+    expect([late.status, late.body.error.code]).toEqual([409, 'quest_not_hidden']);
+    expect(await t.board()).toEqual(next);
   });
 
   it('기간(7일)이 지나면 조용히 새 것으로 바뀐다 — 실패라는 말 없이', async () => {

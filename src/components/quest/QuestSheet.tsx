@@ -3,9 +3,10 @@
  * 퀘스트는 권유다: 기간은 조용히 지나가고 새 것으로 바뀐다. 남은 날을 세어 조르지 않는다.
  * "계획에 넣기"를 누르면 같은 시트 안에서 언제 할지 고른다 (QuestPlanPicker). planFor로 열면 바로 그 화면.
  * 동작 줄이기면 미끄러지지 않고 바로 뜬다.
+ * 내려 두면 몇 초 동안 아래에 "되돌리기" 알림이 뜬다 (QuestUndoBar, questUndo.ts).
  */
 import React, { useEffect, useState } from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -19,11 +20,13 @@ import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
-import { questPlannedLabel, type Plan } from '../../../packages/shared/src';
+import { questPlannedLabel, type Plan, type Quest } from '../../../packages/shared/src';
 
 import { QuestCard } from './QuestCard';
 import { questPlanFor, questPlanWhen } from './questPlan';
 import { QuestPlanPicker } from './QuestPlanPicker';
+import { undoDuration, undoText } from './questUndo';
+import { QuestUndoBar } from './QuestUndoBar';
 
 const SHEET_MAX = '88%';
 
@@ -44,7 +47,7 @@ export function QuestSheet({
   const drag = useSheetDrag({ visible, onClose, reduced });
   const { text } = useAppTheme();
   const { showToast } = useAppState();
-  const { quests, stale, swapAvailable, swap, hide } = useQuests();
+  const { quests, stale, swapAvailable, swap, hide, unhide } = useQuests();
   const plans = usePlans();
   const words = text.quests;
   const today = todayIso();
@@ -60,10 +63,32 @@ export function QuestSheet({
   /** 언제 할지 고르고 있는 퀘스트. 열 때 planFor로 정하고 닫으면 비운다 */
   const [planning, setPlanning] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
+  /** 방금 내려 둔 퀘스트 — 되돌리기 알림을 띄운다. 시트를 닫으면 사라진다 */
+  const [undo, setUndo] = useState<Quest | null>(null);
   if (shown !== visible) {
     setShown(visible);
     setPlanning(visible ? planFor : null);
+    setUndo(null);
   }
+  const reader = useScreenReader();
+  useEffect(() => {
+    const ms = undo ? undoDuration(reader) : null;
+    if (ms === null) return;
+    const timer = setTimeout(() => setUndo(null), ms);
+    return () => clearTimeout(timer);
+  }, [undo, reader]);
+
+  const hideOne = async (quest: Quest) => {
+    if (!(await hide(quest.id))) return;
+    setUndo(quest);
+    const { line, button } = undoText(quest);
+    AccessibilityInfo.announceForAccessibility(`${line}. ${button} 단추`);
+  };
+  const undoHide = () => {
+    if (!undo) return;
+    setUndo(null);
+    void unhide(undo.id);
+  };
   const picking = planning ? (quests.find((q) => q.id === planning && q.status === 'active') ?? null) : null;
 
   const saved = (plan: Plan) => {
@@ -110,7 +135,7 @@ export function QuestSheet({
                     swapAvailable={swapAvailable}
                     locked={stale}
                     onSwap={() => void swap(quest.id)}
-                    onHide={() => void hide(quest.id)}
+                    onHide={() => void hideOne(quest)}
                     onPlan={() => setPlanning(quest.id)}
                     plannedWhen={planned ? questPlanWhen(planned, today) : null}
                   />
@@ -123,11 +148,33 @@ export function QuestSheet({
               <Text style={styles.note}>{words.swapUsed}</Text>
             ) : null}
           </ScrollView>
+          {undo && !picking ? <QuestUndoBar quest={undo} onUndo={undoHide} /> : null}
           {picking ? null : <FButton label="닫기" tone="line" onPress={onClose} />}
         </Animated.View>
       </View>
     </Modal>
   );
+}
+
+/**
+ * 화면 읽기(VoiceOver·TalkBack)가 켜져 있는가 — 켜져 있으면 되돌리기 알림을 스스로 닫지 않는다.
+ * 웹은 알 길이 없어(react-native-web은 늘 true라고 답한다) 꺼진 것으로 보고 몇 초 뒤 닫는다.
+ */
+function useScreenReader(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let alive = true;
+    AccessibilityInfo.isScreenReaderEnabled()
+      .then((v) => alive && setOn(v))
+      .catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', setOn);
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, []);
+  return on;
 }
 
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({

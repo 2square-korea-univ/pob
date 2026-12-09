@@ -47,7 +47,7 @@ import {
 } from './game/serialize.js';
 import { lootTagsFor, lootToJson, statDeltasToJson, statTagsFor } from './game/store.js';
 import { applyAdventureRewards } from './game/rewards.js';
-import { ensureBoard, hideQuest, progressQuests, type QuestActionError, swapQuest } from './game/quests.js';
+import { ensureBoard, hideQuest, progressQuests, type QuestActionError, swapQuest, unhideQuest } from './game/quests.js';
 import { entryToHeroRecord, loadFatigue } from './game/fatigue.js';
 import { skillGainsForEntry } from './game/skills.js';
 import { loadStreakDays } from './game/streak.js';
@@ -334,6 +334,8 @@ export function createApp({
         return errorResponse(c, 409, 'swap_used', '오늘은 이미 하나 바꿨어요. 내일 또 바꿀 수 있어요.');
       case 'locked':
         return errorResponse(c, 403, 'quests_locked', '튜토리얼을 마치면 퀘스트가 열려요.');
+      case 'not_hidden':
+        return errorResponse(c, 409, 'quest_not_hidden', '지금은 되돌릴 수 없어요. 내일 새 퀘스트가 와요.');
     }
   };
 
@@ -350,6 +352,11 @@ export function createApp({
 
   app.post('/me/quests/:id/hide', (c) => {
     const result = hideQuest(db, currentUserId(c), c.req.param('id'), today());
+    return typeof result === 'string' ? questError(c, result) : c.json(result);
+  });
+
+  app.post('/me/quests/:id/unhide', (c) => {
+    const result = unhideQuest(db, currentUserId(c), c.req.param('id'), today());
     return typeof result === 'string' ? questError(c, result) : c.json(result);
   });
 

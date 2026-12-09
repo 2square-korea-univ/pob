@@ -31,6 +31,8 @@ interface Quests {
   swap: (id: string) => Promise<boolean>;
   /** 숨기기. 됐으면 true */
   hide: (id: string) => Promise<boolean>;
+  /** 숨기기 되돌리기 (오늘 숨긴 것만). 됐으면 true */
+  unhide: (id: string) => Promise<boolean>;
 }
 
 const QuestsContext = createContext<Quests | null>(null);
@@ -163,6 +165,7 @@ export function QuestsProvider({ children }: { children: React.ReactNode }) {
 
   const swap = useCallback((id: string) => act(() => api.swapQuest(id)), [act]);
   const hide = useCallback((id: string) => act(() => api.hideQuest(id)), [act]);
+  const unhide = useCallback((id: string) => act(() => api.unhideQuest(id)), [act]);
 
   const value = useMemo<Quests>(() => {
     // 서버에 닿지 못한 채 켜지면 앱은 기기 데모 프로필이라 튜토리얼이 처음 상태로 보인다.
@@ -176,8 +179,9 @@ export function QuestsProvider({ children }: { children: React.ReactNode }) {
       refresh,
       swap,
       hide,
+      unhide,
     };
-  }, [tutorial.completed, board, shownStale, refresh, swap, hide]);
+  }, [tutorial.completed, board, shownStale, refresh, swap, hide, unhide]);
 
   return <QuestsContext.Provider value={value}>{children}</QuestsContext.Provider>;
 }

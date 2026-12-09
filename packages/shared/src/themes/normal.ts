@@ -153,6 +153,8 @@ export const NORMAL_THEME: ThemeText = {
     planned: '{when} 출발',
     swap: '다른 의뢰',
     hide: '내려 두기',
+    hidden: '내려 둠',
+    undo: '되돌리기',
     swapUsed: '교체는 하루 한 번 · 내일 다시',
     stale: '연결되면 교체 · 지금은 마지막으로 받은 의뢰',
     empty: '빈 자리 · 내일 새 의뢰',

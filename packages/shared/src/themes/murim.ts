@@ -174,6 +174,8 @@ export const MURIM_THEME: ThemeText = {
     planned: '{when} 수련',
     swap: '다른 과제',
     hide: '내려놓기',
+    hidden: '내려놓음',
+    undo: '되돌리기',
     swapUsed: '바꾸기는 하루 한 번 · 내일 다시',
     stale: '연결되면 교체 · 지금은 마지막으로 받은 과제',
     empty: '빈 자리 · 내일 새 과제',
