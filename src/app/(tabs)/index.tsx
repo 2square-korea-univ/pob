@@ -1,11 +1,12 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
 import { Page } from '@/components/common/Page';
+import { Text } from '@/components/common/ScaledText';
 import { Hero, MoodTag, SCENE_PAPER_BAND, SCENE_WALKER_BOTTOM, SceneStatusBar, useHeroScene } from '@/components/hero';
 import { QuestPill } from '@/components/quest/QuestPill';
 import { QuestSheet } from '@/components/quest/QuestSheet';

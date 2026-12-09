@@ -5,8 +5,9 @@
  * 보너스는 저장할 때 기록 보상과 함께 들어간다.
  */
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { getThemeText, questText, type QuestTouch } from '../../../packages/shared/src';

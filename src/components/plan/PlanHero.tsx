@@ -4,8 +4,9 @@
  */
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useRef } from 'react';
-import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { GainChip } from '@/components/f';
 import { Hero, MoodTag, SceneBand, useBanded } from '@/components/hero';
 import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';

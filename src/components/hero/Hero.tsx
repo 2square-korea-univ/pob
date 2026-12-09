@@ -5,7 +5,6 @@ import {
   Pressable,
   StyleProp,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   ViewStyle,
@@ -14,6 +13,7 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import type { HeroMood, LootSlot, ScenePlace, SceneTime } from '../../../packages/shared/src';
 import { HERO_MOOD_COPY, SCENE_ASPECT, SCENE_FOOT_LINE, scenePlaceFor } from '../../../packages/shared/src';
+import { Text } from '@/components/common/ScaledText';
 import { fFonts, mix, moodTheme, statColors } from '@/theme/f';
 import { F_DAY, nightHalo, type FPalette } from '@/theme/palette';
 import { useF } from '@/theme/surface';

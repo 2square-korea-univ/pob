@@ -1,8 +1,9 @@
 import React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Page } from '@/components/common/Page';
+import { Text } from '@/components/common/ScaledText';
 import { LineIcon } from '@/components/f/LineIcon';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';

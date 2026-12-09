@@ -3,7 +3,7 @@
  * 윤슬은 상태마다 한마디씩 한다(제목 줄 말풍선, plazaText.ts plazaViewLine — 소식이 없을 때는 모습마다 다르다).
  */
 import React, { useEffect } from 'react';
-import { DimensionValue, StyleSheet, Text, View } from 'react-native';
+import { DimensionValue, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -14,6 +14,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { fRadius, fSpace } from '@/theme/f';

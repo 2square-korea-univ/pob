@@ -3,9 +3,10 @@
  * 개수는 목록을 다 불러왔을 때만 붙인다 — 불러오는 중·오류일 때 지어낸 숫자를 보이지 않게.
  */
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { PLAZA_KINDS, PLAZA_KIND_LABEL } from '../../../packages/shared/src';
+import { Text } from '@/components/common/ScaledText';
 import { fRadius, fSpace } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';
 

@@ -1,10 +1,11 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { plazaApi } from '@/api/plaza';
 import { Page } from '@/components/common/Page';
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { SceneStatusBar } from '@/components/hero';

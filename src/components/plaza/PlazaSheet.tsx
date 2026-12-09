@@ -2,10 +2,11 @@
  * 광장 시트 틀 — 아래에서 올라오는 종이 판 (가방 시트와 같은 모양). 지역·취미·연락·신고·확인이 이 틀을 쓴다.
  */
 import React from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Text } from '@/components/common/ScaledText';
 import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';

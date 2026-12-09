@@ -11,8 +11,9 @@
  * compact는 캐릭터 카드 안 한 줄: 종이 조각 위 표식 32pt · 이름 · 까닭(또는 계획 도장 글) · 작은 보상 또는 "계획에 넣기".
  */
 import React from 'react';
-import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
+import { Text } from '@/components/common/ScaledText';
 import { LineIcon, type LineIconName } from '@/components/f/LineIcon';
 import { QuestHint } from '@/components/quest/QuestHint';
 import { useAppState } from '@/state/AppState';

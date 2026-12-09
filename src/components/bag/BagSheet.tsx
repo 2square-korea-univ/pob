@@ -4,10 +4,11 @@
  * 전리품은 기록 보상이다 — 사라지거나 깎이지 않는다.
  */
 import React, { useState } from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';
 import type { LootItem } from '@/types';

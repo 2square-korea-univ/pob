@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Text } from '@/components/common/ScaledText';
 import { FButton, FCard, LevelPill } from '@/components/f';
 import { Hero, MoodTag, PixelBubble } from '@/components/hero';
 import { HERO_MOOD_COPY, HERO_MOODS, HeroMood } from '@/services/heroMood';

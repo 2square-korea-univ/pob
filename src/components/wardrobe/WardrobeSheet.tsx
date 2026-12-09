@@ -5,11 +5,12 @@
  * 갈아입으면 시트가 내려간 뒤 윤슬이 깜박이며 옷을 바꾼다. 숫자(레벨·능력치·개수)는 그대로다.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CurrencyIcon, LootIcon } from '@/components/bag/LootIcon';
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { Ornament } from '@/components/common/Ornament';
 import { LineIcon } from '@/components/f/LineIcon';

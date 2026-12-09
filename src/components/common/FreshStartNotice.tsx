@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { acceptFreshStart, FRESH_START_COPY, listenFreshStart } from '@/api/freshStart';
+import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';

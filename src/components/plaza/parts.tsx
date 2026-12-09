@@ -4,10 +4,11 @@
  */
 import { Image } from 'expo-image';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { plazaPhotoUrl } from '@/api/plaza';
 import { LootIcon } from '@/components/bag/LootIcon';
+import { Text } from '@/components/common/ScaledText';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';
 import type { LootSlot, PlazaPhoto } from '../../../packages/shared/src';

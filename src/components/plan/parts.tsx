@@ -3,7 +3,7 @@
  * 공용 부품(FCard·FButton·GainChip)에 없는 것만 여기 둔다.
  */
 import React, { useEffect, useRef } from 'react';
-import { Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -13,6 +13,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { Text } from '@/components/common/ScaledText';
 import { Hero } from '@/components/hero';
 import type { PlanIconName, PlanScope, PlanTone } from '@/data/planActs';
 import type { HeroMood } from '@/services/heroMood';
