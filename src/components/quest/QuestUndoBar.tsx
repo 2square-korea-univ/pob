@@ -11,7 +11,16 @@ import { undoText } from './questUndo';
  * 내려 둔 뒤 시트 아래에 몇 초 뜨는 알림 — 잉크 알약(전역 토스트와 같은 모양)에 되돌리기 단추.
  * 움직이지 않고 바로 놓인다(움직임 줄이기와 상관없이 같다). 언제 닫는지는 시트가 정한다 (questUndo.ts).
  */
-export function QuestUndoBar({ quest, onUndo }: { quest: Pick<Quest, 'slot' | 'themeId'>; onUndo: () => void }) {
+export function QuestUndoBar({
+  quest,
+  busy,
+  onUndo,
+}: {
+  quest: Pick<Quest, 'slot' | 'themeId'>;
+  /** 되돌리는 중 — 두 번 보내지 않게 단추를 잠근다 */
+  busy: boolean;
+  onUndo: () => void;
+}) {
   const styles = useFStyles(makeStyles);
   const { line, button } = undoText(quest);
   return (
@@ -22,9 +31,11 @@ export function QuestUndoBar({ quest, onUndo }: { quest: Pick<Quest, 'slot' | 't
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${line}, ${button}`}
+        accessibilityState={{ busy, disabled: busy }}
+        disabled={busy}
         onPress={onUndo}
         hitSlop={(fLayout.hit - 36) / 2}
-        style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.button, (pressed || busy) && styles.pressed]}
       >
         <Text style={styles.buttonText}>{button}</Text>
       </Pressable>

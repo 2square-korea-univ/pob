@@ -10,10 +10,11 @@ export const UNDO_MS = 6000;
 
 /**
  * 알림을 스스로 닫을 때까지의 시간. 화면 읽기가 켜져 있으면 닫지 않는다 — 단추까지 손가락으로 찾아갈 시간이 걸리고,
- * 시트를 닫거나 다른 의뢰를 내려 두면 그때 사라진다.
+ * 시트를 닫거나 다른 의뢰를 내려 두면 그때 사라진다. 되돌리는 중에도 닫지 않는다 — 실패하면 알림이 남아 다시 누를 수
+ * 있어야 하고, 그때부터 다시 UNDO_MS를 센다.
  */
-export function undoDuration(screenReader: boolean): number | null {
-  return screenReader ? null : UNDO_MS;
+export function undoDuration(screenReader: boolean, restoring = false): number | null {
+  return screenReader || restoring ? null : UNDO_MS;
 }
 
 /** 알림의 글: 퀘스트 이름 + 테마 말 ("숲길 한 바퀴 내려 둠"), 단추 글 ("되돌리기") */

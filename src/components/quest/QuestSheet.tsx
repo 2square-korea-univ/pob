@@ -65,6 +65,7 @@ export function QuestSheet({
   const [shown, setShown] = useState(false);
   /** 방금 내려 둔 퀘스트 — 되돌리기 알림을 띄운다. 시트를 닫으면 사라진다 */
   const [undo, setUndo] = useState<Quest | null>(null);
+  const [restoring, setRestoring] = useState(false);
   if (shown !== visible) {
     setShown(visible);
     setPlanning(visible ? planFor : null);
@@ -72,11 +73,11 @@ export function QuestSheet({
   }
   const reader = useScreenReader();
   useEffect(() => {
-    const ms = undo ? undoDuration(reader) : null;
+    const ms = undo ? undoDuration(reader, restoring) : null;
     if (ms === null) return;
     const timer = setTimeout(() => setUndo(null), ms);
     return () => clearTimeout(timer);
-  }, [undo, reader]);
+  }, [undo, reader, restoring]);
 
   const hideOne = async (quest: Quest) => {
     if (!(await hide(quest.id))) return;
@@ -84,10 +85,14 @@ export function QuestSheet({
     const { line, button } = undoText(quest);
     AccessibilityInfo.announceForAccessibility(`${line}. ${button} 단추`);
   };
-  const undoHide = () => {
-    if (!undo) return;
-    setUndo(null);
-    void unhide(undo.id);
+  // 되돌리기가 실패하면(연결 끊김 등) 알림을 남겨 다시 누를 수 있게 한다 — 성공했을 때만 닫는다
+  const undoHide = async () => {
+    if (!undo || restoring) return;
+    const quest = undo;
+    setRestoring(true);
+    const ok = await unhide(quest.id);
+    setRestoring(false);
+    if (ok) setUndo((current) => (current?.id === quest.id ? null : current));
   };
   const picking = planning ? (quests.find((q) => q.id === planning && q.status === 'active') ?? null) : null;
 
@@ -148,7 +153,7 @@ export function QuestSheet({
               <Text style={styles.note}>{words.swapUsed}</Text>
             ) : null}
           </ScrollView>
-          {undo && !picking ? <QuestUndoBar quest={undo} onUndo={undoHide} /> : null}
+          {undo && !picking ? <QuestUndoBar quest={undo} busy={restoring} onUndo={undoHide} /> : null}
           {picking ? null : <FButton label="닫기" tone="line" onPress={onClose} />}
         </Animated.View>
       </View>
