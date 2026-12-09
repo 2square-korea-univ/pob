@@ -8,7 +8,17 @@ import Animated from 'react-native-reanimated';
 
 import { FCard } from '@/components/f';
 import { ACTS, WEEK_ACT_ORDER, WEEK_COPY } from '@/data/planActs';
-import { getThemeText, planActSkillLevel, questText, type PlanActKey, type Quest } from '../../../packages/shared/src';
+import {
+  getThemeText,
+  PLAN_PART_TIMES,
+  planActSkillLevel,
+  planStatDeltas,
+  questText,
+  topStatGain,
+  type PlanActKey,
+  type Quest,
+  type StatKey,
+} from '../../../packages/shared/src';
 import { useAppState } from '@/state/AppState';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -185,6 +195,17 @@ export function DayColumn({
 
 // ── 활동 고르기 ─────────────────────────────────────────────
 
+/**
+ * 칸 아래 작은 글자: 그 저녁을 "그대로 했어"로 남기면 기록이 받는 능력치 중 가장 큰 것. 기록과 같은 엔진 함수로 센다
+ * (planStatDeltas) — 답한 계획 칸(TodayPlan)도 같은 하나(topStatGain)를 보인다
+ */
+const ACT_GAINS = Object.fromEntries(
+  WEEK_ACT_ORDER.map((key) => [
+    key,
+    topStatGain(planStatDeltas({ act: key, title: ACTS[key].name, part: 'evening', ...PLAN_PART_TIMES.evening })),
+  ]),
+) as Partial<Record<PlanActKey, { key: StatKey; delta: number }>>;
+
 export function ActPicker({
   day,
   current,
@@ -214,8 +235,8 @@ export function ActPicker({
             {row.map((key) => {
               const act = ACTS[key];
               const on = key === current;
-              const sign = act.hint && act.hint.value > 0 ? '+' : '';
-              const hint = act.hint ? `${statNames[act.hint.stat]} ${sign}${act.hint.value}` : '';
+              const gain = ACT_GAINS[key];
+              const hint = gain ? `${statNames[gain.key]} +${gain.delta}` : '';
               const level = planActSkillLevel(key, skills);
               const label = [act.name, level ? `${text.words.skill} 레벨 ${level}` : '', hint].filter(Boolean).join(', ');
               return (

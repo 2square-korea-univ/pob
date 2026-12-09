@@ -11,12 +11,16 @@ import {
   isPlanEnded,
   parsePendingPlanOps,
   pendingPlanOpsFor,
+  PLAN_ACT_KEYS,
   planActsOfText,
   planRecordLine,
   plansToAsk,
+  planStatDeltas,
   queuePlanOp,
+  topStatGain,
   type NewPlan,
   type Plan,
+  type PlanActKey,
 } from '../../packages/shared/src/index.js';
 
 /**
@@ -196,6 +200,31 @@ describe('끝난 계획 묻기 (POST /me/plans/:id/check)', () => {
     const saved = (await (await call(app, headers, 'POST', `/adventures/${body.generated.adventure.id}/save`)).json()) as any;
     expect(saved.profileDelta.xpGained).toBeGreaterThan(0);
     expect((await me(app, headers)).xp).toBe(before.xp + saved.profileDelta.xpGained);
+  });
+
+  it('계획 미리보기 능력치(planStatDeltas)는 그대로 했어로 남긴 기록의 능력치와 같다 — 활동 12개 × 시각·저녁 칸', async () => {
+    const { app } = await makeApp();
+    const names: Record<PlanActKey, string> = {
+      run: '러닝', walk: '걷기', stretch: '스트레칭', guitar: '통기타', cook: '요리', meal: '식사',
+      study: '공부', work: '일', meet: '모임', rest: '쉬는 날', sleep: '잠', other: '그 밖',
+    };
+    for (const act of PLAN_ACT_KEYS) {
+      for (const shape of [{ startMin: 1260, endMin: 1290, part: null }, { part: 'evening' as const }]) {
+        const { headers } = await newAccount(app);
+        const { plan } = await addPlan(app, headers, { act, title: names[act], ...shape });
+        const body = (await (await call(app, headers, 'POST', `/me/plans/${plan.id}/check`, { result: 'kept', early: true })).json()) as any;
+        const real = (body.generated.adventure.statDeltas as { key: string; delta: number }[]).map(({ key, delta }) => ({ key, delta }));
+        expect(planStatDeltas(plan), `${act} ${plan.part ?? '시각'}`).toEqual(real);
+      }
+    }
+  });
+
+  it('통기타 계획: 미리보기가 기록처럼 감성 +1 (예전 어림값 +2가 아니다)', () => {
+    const guitar = { act: 'guitar' as const, title: '통기타', part: 'evening' as const, startMin: 1140, endMin: 1260 };
+    expect(topStatGain(planStatDeltas(guitar))).toEqual({ key: 'emotion', delta: 1 });
+    // 같으면 능력치 표준 순서, 피로도는 고르지 않는다
+    expect(topStatGain([{ key: 'fatigue', delta: 3 }, { key: 'recovery', delta: 1 }, { key: 'emotion', delta: 1 }])).toEqual({ key: 'recovery', delta: 1 });
+    expect(topStatGain([{ key: 'fatigue', delta: 2 }])).toBeUndefined();
   });
 
   it('같은 날 같은 활동 기록이 이미 있으면 새로 만들지 않고 이어 붙인다 — 보상은 그 기록의 한 번뿐', async () => {

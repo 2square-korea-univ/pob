@@ -16,6 +16,7 @@ import {
   planActsOfText,
   planMoodText,
   plansToAsk,
+  planStatDeltas,
   PLAN_PART_TIMES,
   STARTER_RECORD_TAG,
   type NewPlan,
@@ -623,13 +624,25 @@ function weekForecast(base: Base, picks: Picks): HeroMoodResult {
   return mood([...base.real, ...today, ...evenings], lastDay);
 }
 
-/** 남은 저녁의 능력치 어림 합: 오른 것 큰 순서로 셋 + 피로도 (시안 gains()) */
+/** 그 저녁에 할 계획 — 고르는 중이면 그 활동의 새 저녁 계획 모양, 아니면 저장된 계획 (제목이 "그대로 했어" 한 줄이 된다) */
+function eveningPlanAhead(base: Base, i: number, picks: Picks): Pick<Plan, 'act' | 'title' | 'startMin' | 'endMin' | 'part'> | null {
+  const act = eveningAct(base, i, picks);
+  if (!act) return null;
+  const saved = eveningPlan(base.plans, shiftIsoDate(base.weekStart, i));
+  if (saved && saved.act === act && !(i in picks)) return saved;
+  return { act, title: ACTS[act].name, part: 'evening', ...PLAN_PART_TIMES.evening };
+}
+
+/**
+ * 남은 저녁의 능력치 합: 오른 것 큰 순서로 셋 + 피로도 (시안 gains()). 저녁마다 "그대로 했어"로 남길 기록을 기록과 같은
+ * 엔진 함수로 센다(planStatDeltas) — 미리보기와 실제 기록이 어긋나지 않게
+ */
 function weekGains(base: Base, ahead: number[], picks: Picks): WeekGain[] {
   const sum = new Map<StatKey, number>();
   for (const i of ahead) {
-    const act = eveningAct(base, i, picks);
-    if (!act) continue;
-    for (const [stat, v] of ACTS[act].fx) sum.set(stat, (sum.get(stat) ?? 0) + v);
+    const plan = eveningPlanAhead(base, i, picks);
+    if (!plan) continue;
+    for (const { key, delta } of planStatDeltas(plan)) sum.set(key, (sum.get(key) ?? 0) + delta);
   }
   const up = [...sum.entries()]
     .filter(([s, v]) => s !== 'fatigue' && v > 0)

@@ -2,8 +2,8 @@
  * 계획 활동 — 화면에 보이는 이름·그림·색과 윤슬의 말 (시안 F planner.html / planner-week.html).
  * 활동 키와 모습 계산·같은 활동 찾기 규칙은 공용(packages/shared/src/plan.ts)에 있다.
  *
- * hint·fx는 이번 주 저녁 칸의 "이대로면" 능력치 칩에만 쓰는 어림값이다. 실제 보상은 계획이 아니라
- * 묻기 답으로 남긴 기록의 보통 흐름에서 나온다.
+ * 능력치 숫자는 여기 두지 않는다 — 고르기 칸과 이번 주 칩은 "그대로 했어"로 남길 기록을 기록과 같은 엔진 함수로
+ * 센다(planStatDeltas).
  */
 import type { LineIconName } from '@/components/f/LineIcon';
 import type { StatKey } from '@/types';
@@ -22,30 +22,25 @@ export interface PlanAct {
   name: string;
   icon: PlanIconName;
   tone: PlanTone;
-  /** 고르기 칸 아래 작은 글자 */
-  hint: { stat: StatKey; value: number } | null;
-  /** 이번 주 칩 어림값 (순서대로 더한다, 시안 ACTS.fx) */
-  fx: readonly (readonly [StatKey, number])[];
   /** 고르면 윤슬이 하는 말 */
   say: string;
   /** 지난 칸 한 줄 앞부분 — "기타 치고" + "개운해졌어요". 그 밖은 제목으로 */
   lead: string | null;
 }
 
-/** 쉬는 날도 보상(회복 +3)이 있다 — 쉬기는 빈칸이 아니다 */
 export const ACTS: Record<PlanActKey, PlanAct> = {
-  run: { key: 'run', name: '러닝', icon: 'route', tone: 'health', hint: { stat: 'health', value: 3 }, fx: [['health', 3], ['will', 1], ['fatigue', 4]], say: '달리자!', lead: '달리고' },
-  walk: { key: 'walk', name: '걷기', icon: 'sun', tone: 'health', hint: { stat: 'health', value: 1 }, fx: [['health', 1], ['recovery', 1], ['fatigue', -1]], say: '바람 쐬러 가자', lead: '걷고' },
-  stretch: { key: 'stretch', name: '스트레칭', icon: 'leaf', tone: 'recovery', hint: { stat: 'fatigue', value: -2 }, fx: [['recovery', 1], ['health', 1], ['fatigue', -2]], say: '쭉쭉!', lead: '몸을 풀고' },
-  guitar: { key: 'guitar', name: '통기타', icon: 'music', tone: 'emotion', hint: { stat: 'emotion', value: 2 }, fx: [['emotion', 2], ['fatigue', -1]], say: '이번엔 F코드!', lead: '기타 치고' },
-  cook: { key: 'cook', name: '요리', icon: 'pot', tone: 'recovery', hint: { stat: 'recovery', value: 1 }, fx: [['recovery', 1], ['emotion', 1]], say: '맛있겠다!', lead: '요리해 먹고' },
-  meal: { key: 'meal', name: '식사', icon: 'pot', tone: 'muted', hint: { stat: 'recovery', value: 1 }, fx: [['recovery', 1]], say: '배고팠어…', lead: '밥 먹고' },
-  study: { key: 'study', name: '공부', icon: 'book', tone: 'intellect', hint: { stat: 'intellect', value: 2 }, fx: [['intellect', 2], ['fatigue', 1]], say: '하나씩 해 보자', lead: '공부하고' },
-  work: { key: 'work', name: '일', icon: 'clock', tone: 'will', hint: { stat: 'will', value: 2 }, fx: [['will', 2], ['fatigue', 2]], say: '힘내자', lead: '일하고' },
-  meet: { key: 'meet', name: '모임', icon: 'people', tone: 'social', hint: { stat: 'social', value: 2 }, fx: [['social', 2], ['emotion', 1], ['fatigue', 1]], say: '누구 만나?', lead: '사람들 만나고' },
-  rest: { key: 'rest', name: '쉬는 날', icon: 'cloud', tone: 'recovery', hint: { stat: 'recovery', value: 3 }, fx: [['recovery', 3], ['fatigue', -6]], say: '푹 쉬자', lead: '쉬고' },
-  sleep: { key: 'sleep', name: '잠', icon: 'moon', tone: 'intellect', hint: { stat: 'recovery', value: 2 }, fx: [['recovery', 2], ['fatigue', -4]], say: '내일은 쌩쌩!', lead: '자고' },
-  other: { key: 'other', name: '그 밖', icon: 'pen', tone: 'muted', hint: null, fx: [], say: '좋아!', lead: null },
+  run: { key: 'run', name: '러닝', icon: 'route', tone: 'health', say: '달리자!', lead: '달리고' },
+  walk: { key: 'walk', name: '걷기', icon: 'sun', tone: 'health', say: '바람 쐬러 가자', lead: '걷고' },
+  stretch: { key: 'stretch', name: '스트레칭', icon: 'leaf', tone: 'recovery', say: '쭉쭉!', lead: '몸을 풀고' },
+  guitar: { key: 'guitar', name: '통기타', icon: 'music', tone: 'emotion', say: '이번엔 F코드!', lead: '기타 치고' },
+  cook: { key: 'cook', name: '요리', icon: 'pot', tone: 'recovery', say: '맛있겠다!', lead: '요리해 먹고' },
+  meal: { key: 'meal', name: '식사', icon: 'pot', tone: 'muted', say: '배고팠어…', lead: '밥 먹고' },
+  study: { key: 'study', name: '공부', icon: 'book', tone: 'intellect', say: '하나씩 해 보자', lead: '공부하고' },
+  work: { key: 'work', name: '일', icon: 'clock', tone: 'will', say: '힘내자', lead: '일하고' },
+  meet: { key: 'meet', name: '모임', icon: 'people', tone: 'social', say: '누구 만나?', lead: '사람들 만나고' },
+  rest: { key: 'rest', name: '쉬는 날', icon: 'cloud', tone: 'recovery', say: '푹 쉬자', lead: '쉬고' },
+  sleep: { key: 'sleep', name: '잠', icon: 'moon', tone: 'intellect', say: '내일은 쌩쌩!', lead: '자고' },
+  other: { key: 'other', name: '그 밖', icon: 'pen', tone: 'muted', say: '좋아!', lead: null },
 };
 
 /** 이번 주 저녁 칸 고르기 8개 (시안 그대로) */
