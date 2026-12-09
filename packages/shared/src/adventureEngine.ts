@@ -1,5 +1,6 @@
 import { hobbiesInText } from './hobbies';
 import { detectPrivacyWarnings } from './privacy';
+import { streakBonusXp } from './streak';
 import { getThemeText, themedLoot } from './themes';
 import type { ActivityId, LootSlot, TitleSlot } from './themes/slots';
 import type { ThemeText } from './themes/types';
@@ -333,7 +334,7 @@ export function calculateRewards(
   // 스탯 표준 순서로 정렬 — 피로도는 항상 마지막에, 하루의 결론이 "애썼다"로 끝나도록.
   statDeltas.sort((a, b) => STAT_KEYS.indexOf(a.key) - STAT_KEYS.indexOf(b.key));
 
-  const xpGained = 50 + defs.length * 15 + Math.min(userProfile.streakDays, 10) * 2;
+  const xpGained = 50 + defs.length * 15 + streakBonusXp(userProfile.streakDays);
   const currencyGained = 60 + defs.length * 20;
 
   return { xpGained, currencyGained, statDeltas, loot: loot.slice(0, 4) };
@@ -463,6 +464,7 @@ export function generateAdventureFromEntry(
     narrative,
     statDeltas: rewards.statDeltas,
     xpGained: rewards.xpGained,
+    ...(streakBonusXp(userProfile.streakDays) > 0 ? { streakBonusXp: streakBonusXp(userProfile.streakDays) } : {}),
     currencyGained: rewards.currencyGained,
     loot: rewards.loot,
     titleSlot,

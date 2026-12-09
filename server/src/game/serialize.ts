@@ -81,6 +81,7 @@ export function adventureRowToResult(row: AdventureRow): AdventureResult {
     narrative: JSON.parse(row.narrativeJson),
     statDeltas: statDeltasFromJson(row.statDeltasJson, theme),
     xpGained: row.xpGained,
+    ...(row.streakBonusXp > 0 ? { streakBonusXp: row.streakBonusXp } : {}),
     currencyGained: row.currencyGained,
     loot: lootFromJson(row.lootJson, theme),
     ...adventureTitle(row, theme),

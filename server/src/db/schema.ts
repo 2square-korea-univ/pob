@@ -94,6 +94,8 @@ export const adventures = sqliteTable(
     /** StatDelta[]에서 label을 뺀 것 (옛 행에는 label이 남아 있다 — 읽을 때 무시) */
     statDeltasJson: text('stat_deltas_json').notNull(),
     xpGained: integer('xp_gained').notNull().default(0),
+    /** xp_gained 안에 든 연속 기록 보너스 — 만들 때 센 연속 기록으로 정하고 바뀌지 않는다 (GAME_SYSTEM 3절) */
+    streakBonusXp: integer('streak_bonus_xp').notNull().default(0),
     currencyGained: integer('currency_gained').notNull().default(0),
     /**
      * {id: 칸 id, quantity}[]. 칸이 생기기 전 행은 옛 id(wet-cloak …)의 LootItem 전체라 읽을 때 LEGACY_LOOT_ID로 칸을 찾는다.

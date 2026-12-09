@@ -2,6 +2,7 @@
  * 시안 F 공용 부품 — style.css의 .card / .btn / .gain / .chip / .lv.
  * 여러 화면(레인)이 같이 쓰는 것만 여기 둔다. 한 화면에서만 쓰는 부품은 그 화면 옆에 둔다.
  */
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
@@ -107,17 +108,20 @@ const FIGURE = /([+\-−]?\d[\d,.]*)/;
  * 피로도 +는 실패가 아니라 "많이 움직인 흔적"이라 같은 모양으로 보여 준다.
  * label 안의 숫자는 Archivo 굵게, 나머지(단위·능력치 이름)는 본문 글꼴.
  * size: md 34·글자 14 (.gain), sm 30·글자 13 (결과·계획·광장 줄 안)
+ * streakBonus: 경험치 안에 든 연속 기록 보너스 — 글은 늘리지 않고 일지 "N일째 이어 쓰는 중"과 같은 불꽃만 숫자 앞에 둔다
  */
 export function GainChip({
   label,
   stat,
   xp,
+  streakBonus,
   size = 'md',
   style,
 }: {
   label: string;
   stat?: StatKey;
   xp?: boolean;
+  streakBonus?: number;
   size?: 'md' | 'sm';
   style?: StyleProp<ViewStyle>;
 }) {
@@ -126,8 +130,15 @@ export function GainChip({
   const textStyle = [size === 'sm' ? styles.gainTextSm : styles.gainText, xp && styles.gainXpText];
   const parts = label.split(FIGURE).filter((p) => p !== '');
   return (
-    <View style={[styles.gain, size === 'sm' && styles.gainSm, xp && styles.gainXp, style]} accessible accessibilityLabel={label}>
+    <View
+      style={[styles.gain, size === 'sm' && styles.gainSm, xp && styles.gainXp, style]}
+      accessible
+      accessibilityLabel={streakBonus ? `${label}, 이어 쓴 날 보너스 +${streakBonus} 포함` : label}
+    >
       {stat && !xp ? <View style={[styles.dot, { backgroundColor: fColors.stats[stat] }]} /> : null}
+      {streakBonus ? (
+        <Ionicons name="flame-outline" size={size === 'sm' ? 14 : 16} color={xp ? fColors.accentInk : fColors.ink} />
+      ) : null}
       <Text style={textStyle}>
         {parts.map((part, i) =>
           FIGURE.test(part) ? (

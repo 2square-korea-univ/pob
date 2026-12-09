@@ -44,9 +44,11 @@ import { forgetUnsaved, rememberUnsaved, settleUnsaved, type SettleOutcome } fro
 import {
   getThemeText,
   isLootSlot,
+  isStarterRecord,
   type Skill,
   skillBook,
   skillGainsFor,
+  streakDays,
   titleKeyOf,
   titleText,
   withFirstRecordLoot,
@@ -717,8 +719,12 @@ export function AppStateProvider({
         createdAt: new Date().toISOString(),
       };
       const theme = getThemeText(profile.themeId);
-      // 서버와 같게 연속 기록 경험치 보너스는 넣지 않는다 (서버 생성은 한 번도 채워지지 않은 profiles.streak_days를 읽는다)
-      const generated = generateAdventureFromEntry(entry, { streakDays: 0 }, theme);
+      // 서버와 같게 연속 기록 경험치 보너스 — 이 기기의 일지 기록 날짜로 센 연속 기록 (예시 기록은 세지 않는다)
+      const streak = streakDays(
+        visibleHeroRecords.filter((r) => !isStarterRecord(r) && r.date <= entry.date).map((r) => r.date),
+        entry.date,
+      );
+      const generated = generateAdventureFromEntry(entry, { streakDays: streak }, theme);
       // 숙련도는 서버와 같은 사전·규칙으로 — 이 기기의 일지 기록 위에 쌓는다
       const skillGains = skillGainsFor({ rawText, tags: moodTagIds, date: entry.date }, visibleAdventures);
       const result = {
