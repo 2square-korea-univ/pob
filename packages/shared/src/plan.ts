@@ -5,8 +5,9 @@
  * 시각은 그날 0시부터 분(기기 시각)이다 — 서버는 사용자 시간대를 모르므로 끝났는지는 앱이 정한다.
  * 계획은 보상이 아니다. 보상은 "그대로 했어·바꿔서 했어"로 남긴 기록에서만 나온다(보통 기록 흐름 그대로).
  */
-import { extractActivities } from './adventureEngine';
+import { extractActivities, generateAdventureFromEntry } from './adventureEngine';
 import { questRecordTag } from './quests';
+import type { StatKey } from './types';
 
 /** 계획됨 · 그대로 했어 · 바꿔서 했어 · 못 했어(쉰 시간으로 남는다) */
 export const PLAN_STATUSES = ['planned', 'kept', 'changed', 'skipped'] as const;
@@ -130,6 +131,37 @@ export function planRecordTags(
   const chip = ACT_RULES[act].chip;
   // 퀘스트를 넣은 계획을 그대로 했으면 그 퀘스트를 맞는 기록으로 센다
   return [PLAN_RECORD_TAG, `${PLAN_ACT_TAG_PREFIX}${act}`, ...(chip ? [chip] : []), ...(questId ? [questRecordTag(questId)] : [])];
+}
+
+/**
+ * 이 계획을 "그대로 했어"로 남기면 키워드 엔진이 주는 능력치 — 서버가 남기는 기록과 같은 한 줄(planRecordLine)·태그
+ * (planRecordTags)로 같은 엔진 함수(generateAdventureFromEntry)를 돌린다. 계획 미리보기(활동 고르기 칸·이번 주 칩)가 쓴다.
+ * 크레딧이 끝난 뒤(docs/GAME_SYSTEM.md 13절) 실제 기록은 이 값 그대로다. OpenAI 결정기가 켜져 있으면 다를 수 있다(12절).
+ */
+export function planStatDeltas(
+  plan: Pick<Plan, 'act' | 'title' | 'startMin' | 'endMin' | 'part'>,
+): { key: StatKey; delta: number }[] {
+  const { statDeltas } = generateAdventureFromEntry(
+    {
+      id: 'plan-preview',
+      date: '2000-01-01',
+      rawText: planRecordLine(plan),
+      moodTags: [],
+      activityTags: planRecordTags(plan.act, 'kept'),
+      attachments: [],
+      visibility: 'private',
+      createdAt: '',
+    },
+    { streakDays: 0 },
+  );
+  return statDeltas.map(({ key, delta }) => ({ key, delta }));
+}
+
+/** 가장 크게 오른 능력치 하나 (피로도 빼고, 같으면 능력치 표준 순서) — 계획 고르기 칸과 답한 계획 칸이 같은 것을 보이게 */
+export function topStatGain<T extends { key: StatKey; delta: number }>(deltas: readonly T[]): T | undefined {
+  return deltas
+    .filter((d) => d.key !== 'fatigue' && d.delta > 0)
+    .reduce<T | undefined>((best, d) => (!best || d.delta > best.delta ? d : best), undefined);
 }
 
 /** 30 → "30분", 90 → "1시간 30분" */

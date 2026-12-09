@@ -14,7 +14,7 @@ import type { HeroMood } from '@/services/heroMood';
 import type { AdventureResult } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
-import { josa, PLAN_TITLE_MAX, planActSkillLevel, type NewPlan, type Plan, type PlanActKey, type Quest, type QuestTouch } from '../../../packages/shared/src';
+import { josa, PLAN_TITLE_MAX, planActSkillLevel, topStatGain, type NewPlan, type Plan, type PlanActKey, type Quest, type QuestTouch } from '../../../packages/shared/src';
 import { useAppState } from '@/state/AppState';
 
 import { ActualBlock, clockDigits, clockLabel, durationLabel, Lane, PlanSlot, TimeBlock, TodayModel } from './model';
@@ -136,10 +136,7 @@ export function DoneCard({ answer, name, onUndo }: { answer: LastAnswer; /** 화
         : answer.kind === 'skipped'
           ? `${name} 시간은 쉰 시간으로 남겼어요`
           : '연결되면 기록으로 남길게요';
-  const top =
-    answer.kind === 'generated'
-      ? [...answer.adventure.statDeltas].filter((d) => d.key !== 'fatigue' && d.delta > 0).sort((a, b) => b.delta - a.delta)[0]
-      : undefined;
+  const top = answer.kind === 'generated' ? topStatGain(answer.adventure.statDeltas) : undefined;
   return (
     <FCard style={styles.doneCard}>
       <View style={styles.done} accessibilityLiveRegion="polite">
