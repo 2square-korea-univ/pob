@@ -1,0 +1,14 @@
+#!/bin/bash
+# 하루던전 운영 상태 한눈에 (docs/OPERATIONS.md) — 지금 도는 커밋, 마지막 배포 시도·실패 단계, 마지막 백업, 컨테이너, 타이머.
+# shellcheck source=lib.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib.sh"
+write_status
+cat "$STATE/status.json"
+echo "── 컨테이너 (pob)"
+docker compose -p pob ps --format 'table {{.Name}}\t{{.Image}}\t{{.Status}}'
+echo "── 타이머"
+systemctl list-timers --all --no-pager 'pob-*' | head -n 4
+[ -f "$LIVE_COMPOSE" ] && { printf '── /version.json → '; app_get "$LIVE_COMPOSE" /version.json || echo "응답 없음"; }
+[ -n "$PUBLIC_URL" ] && { printf '── 공개 주소 %s/api/health → ' "$PUBLIC_URL"; curl -fsS -m 10 "$PUBLIC_URL/api/health" || echo "응답 없음"; echo; }
+echo "── 최근 배포"
+tail -n 5 "$POB_HOME/logs/deploy.log" 2>/dev/null

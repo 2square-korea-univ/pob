@@ -28,6 +28,7 @@ import { usePlans } from '@/state/Plans';
 import { useQuests } from '@/state/Quests';
 import { useTutorial } from '@/state/Tutorial';
 import { FirstDayLine } from '@/components/tutorial/FirstDayCard';
+import { LegalLinks } from '@/components/legal/LegalLinks';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -210,6 +211,8 @@ export default function CharacterScreen() {
             }}
           />
         ) : null}
+
+        <LegalLinks />
       </ScrollView>
 
       <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />

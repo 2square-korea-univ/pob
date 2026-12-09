@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import React, { createContext, useContext, useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 
 import { sceneLightOf, type SceneLight, type ThemeId } from '../../packages/shared/src';
 import { fTypeOf, type FTypeSet } from './f';
@@ -84,8 +84,11 @@ export function SurfaceProvider({ look, root = false, children }: { look: ThemeL
   const value = lookOf(look, mode, light);
   const page = value.fColors.paper;
   useEffect(() => {
+    if (!root) return;
     // 화면 뒤 바탕(키보드가 올라올 때·화면이 바뀔 때 잠깐 비치는 자리)도 바탕 색으로
-    if (root) SystemUI.setBackgroundColorAsync(page).catch(() => {});
+    SystemUI.setBackgroundColorAsync(page).catch(() => {});
+    // 웹: 홈 화면 웹 앱(iOS)의 상태 막대·브라우저 테두리도 바탕 색으로 (처음 색은 +html.tsx 첫 칠 스크립트)
+    if (Platform.OS === 'web') document.querySelector('meta[name="theme-color"]')?.setAttribute('content', page);
   }, [root, page]);
   return (
     <SurfaceContext.Provider value={value}>

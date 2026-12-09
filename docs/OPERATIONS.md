@@ -1,0 +1,143 @@
+# 운영 (OPERATIONS)
+
+지인에게 여는 운영 서버를 VPS(리눅스, Docker)에서 늘 돌리는 방법이다. 개발 서버(`npm run dev`, 워커 워크트리)와는 기계·DB·설정이 모두 다르다. 환경변수 하나하나의 뜻과 시크릿 교체는 `docs/SELF_HOSTING_MAC_MINI.md`에 있다.
+
+## 한눈에
+
+```
+휴대폰 브라우저 ─https─▶ Cloudflare ─터널─▶ tunnel 컨테이너 ─▶ app 컨테이너 :8080 (바깥에 연 포트 없음)
+                                                                ├─ /        웹 정적 빌드 (이미지 안 /app/dist)
+                                                                ├─ /api/*   API (앞의 /api를 떼고 넘김)
+                                                                └─ /data    운영 폴더 data/ (SQLite, 광장 사진)
+```
+
+- 웹과 API가 한 주소다(`server/src/web.ts`). 웹 빌드는 `EXPO_PUBLIC_API_BASE_URL=/api`로 만들어 주소가 바뀌어도 다시 빌드할 필요가 없고, CORS도 쓰지 않는다.
+- 웹 로그인 토큰은 브라우저의 그 주소(origin)에 묶인다. 주소를 바꾸면 웹 사용자는 새 익명 계정이 되므로 공개 주소는 오래 쓸 것으로 정한다.
+- Docker compose 프로젝트 이름은 `pob`다. 같은 기계의 다른 서비스(다른 compose 프로젝트·네트워크·볼륨)와 섞이지 않고, 그쪽을 멈추거나 다시 켜지 않는다.
+
+## 저장소에 있는 것
+
+| 파일 | 내용 |
+| --- | --- |
+| `Dockerfile` | 웹(`expo export`) + 서버 번들(서버·`migrate.js`·`plaza-admin.js`) → node 24 이미지. 잠금 파일이 그대로면 `npm ci` 층을 다시 쓴다 |
+| `deploy/compose.yaml` | `app`(이미지 `pob-app:<태그>`, `restart: unless-stopped`, 로그 10MB×3)과 `tunnel`(cloudflared). 열린 포트 없음 |
+| `deploy/tunnel.example.yml` | 터널 설정 틀 |
+| `scripts/deploy/` | `install.sh`(처음 한 번), `deploy.sh`(자동 배포), `backup.sh`, `restore.sh`, `status.sh`, `lib.sh` |
+
+그 기계에만 맞는 값과 비밀값은 운영 폴더에만 있고 커밋하지 않는다.
+
+## 운영 폴더 `/opt/pob`
+
+| 자리 | 내용 |
+| --- | --- |
+| `deploy.env` | 설정: 저장소 주소, 브랜치, 공개 주소, cloudflared 이미지, 보관 개수, 알림 명령. 비밀값 없음 |
+| `app.env` | 컨테이너 환경변수(권한 600): `JWT_SECRET`·`ADMIN_TOKEN`·`CORS_ORIGIN`·`TRUST_PROXY`·번역 설정 |
+| `repo/` | GitHub 공개 저장소 체크아웃 (이미지 빌드 재료) |
+| `bin/` | `scripts/deploy/*.sh` 사본. 배포가 성공하면 그 커밋의 것으로 바뀐다. 타이머는 여기를 부른다 |
+| `data/` | 컨테이너 `/data`: `haru-dungeon.sqlite`(+WAL), `plaza-photos/`. 주인은 컨테이너 node 사용자(uid 1000) |
+| `backups/` | `daily/`(14일), `pre-deploy/`(최근 10개, 14일 넘으면 지움), `pre-restore/`, `photos/<때>/`(14일) |
+| `logs/` | `deploy.log`(한 줄 요약), `deploy/<배포>.log`(단계별 전체), `backup.log` |
+| `state/` | `status.json`(전체), `public/status.json`(운영 주소 `/deploy-status.json`), `compose.yaml`(지금 도는 것) |
+| `tunnel/` | `config.yml`, `credentials.json` (커밋 금지) |
+
+앱 로그는 `docker compose -p pob logs app`.
+
+## 처음 설치
+
+필요한 것(서버): docker·compose, git, sqlite3, rsync, python3, openssl, curl. root로 한다.
+
+```bash
+# 1) 터널 — Cloudflare 계정에 공개 주소의 도메인 영역이 있어야 한다. 기존 터널·cert 파일은 건드리지 않는다
+cloudflared tunnel create --credentials-file <받을 곳>/credentials.json <터널 이름>
+cloudflared tunnel route dns <터널 이름> <공개 주소의 호스트 이름>
+#    credentials.json과 deploy/tunnel.example.yml을 채운 config.yml을 서버의 /opt/pob/tunnel/에 둔다
+
+# 2) 설치 — 운영 폴더·설정·비밀값·첫 배포·타이머
+git clone https://github.com/2square-korea-univ/pob.git /tmp/pob-install
+POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/deploy/install.sh \
+  --translation-from <번역 설정 줄만 담은 파일>
+```
+
+`install.sh`는 다시 돌려도 된다. `deploy.env`·`app.env`가 있으면 그대로 두고 스크립트·타이머만 다시 쓴다. 번역 설정 파일은 옮긴 뒤 지운다.
+
+## 자동 배포
+
+`pob-deploy.timer`가 3분마다 `deploy.sh`를 부른다. main에 새 커밋이 있으면:
+
+1. **DB 백업** — `backups/pre-deploy/`
+2. **받기** — `repo/`를 그 커밋으로
+3. **이미지 빌드** — `docker build -t pob-app:<커밋 12자리>`. 잠금 파일이 그대로면 의존성 층은 캐시에서 온다. Expo 웹 내보내기는 @2x·@3x만 있는 그림(윤슬·장면)을 배율 없는 이름으로 부르므로, 빌드가 그 이름에 @3x(없으면 @2x)를 둔다
+4. **마이그레이션** — 새 이미지로 `node dist/migrate.js` (운영 DB)
+5. **교체** — `docker compose up -d` (그 커밋의 `deploy/compose.yaml`)
+6. **상태 확인** — 컨테이너 안에서 `/api/health`가 답하고 `/version.json`이 새 커밋이어야 통과(60초 안)
+
+실패하면:
+
+- 1~4단계 실패: 도는 컨테이너는 그대로다.
+- 6단계 실패: 직전 이미지(`state/live-tag`)와 직전 compose로 다시 띄운다. 직전 것도 안 뜨고 이번에 마이그레이션이 돌았으면 1단계 백업으로 DB까지 되돌린다.
+- 실패한 커밋은 main이 움직일 때까지 다시 빌드하지 않는다. 고친 커밋을 머지하면 다음 확인에서 배포된다. 같은 커밋을 다시 해 보려면 `/opt/pob/bin/deploy.sh --force`.
+- 성공하면 `pob-app:live` 태그를 옮기고, `pob-app` 이미지는 지금 것·직전 것과 최근 몇 개만 남긴다. 다른 서비스의 이미지·빌드 캐시는 건드리지 않는다.
+
+**지금 버전과 실패를 보는 곳**
+
+- 운영 주소 `/deploy-status.json` — 지금 도는 커밋과 때, 마지막 배포 시도(커밋·결과·실패 단계), 마지막 백업 때. 결과는 `succeeded`·`failed`(빌드까지 실패, 도는 버전 그대로)·`rolled-back`·`rolled-back-with-db`·`failed-down`(앱이 안 뜸)
+- 운영 주소 `/version.json` — 지금 앱이 켤 때 읽은 빌드의 커밋
+- 서버에서 `/opt/pob/bin/status.sh` — 위 내용 + 컨테이너·타이머 + 최근 배포 로그. 그 배포의 전체 로그는 `logs/deploy/<배포>.log`
+- `deploy.env`의 `NOTIFY_CMD`에 명령을 넣으면 실패 때 글 한 줄로 부른다(지금은 비어 있다)
+
+## 백업과 복원
+
+`pob-backup.timer`가 매일 04:10(KST) `backup.sh`를 부른다. 운영 DB를 온라인 백업 API로 떠서 한 파일로 접고 무결성 검사 후 gzip으로 두고, 광장 사진은 바뀌지 않은 파일을 전날 것과 하드링크로 묶어 날짜 폴더로 둔다. 14일보다 오래된 것은 지운다. 지운 기록·사진도 백업에서 14일 뒤에 사라진다(개인정보 처리방침의 보관 기간과 같게 둔다).
+
+복원:
+
+```bash
+/opt/pob/bin/restore.sh /opt/pob/backups/daily/haru-<때>.sqlite.gz [/opt/pob/backups/photos/<같은 날 때>]
+```
+
+앱을 멈추고, 지금 DB를 `backups/pre-restore/`로 한 번 더 떠 두고, 바꾸고, 다시 켜서 상태 확인까지 한다. 백업 파일이 무결성 검사를 통과하지 못하면 아무것도 바꾸지 않는다.
+
+**바깥 보관**: 백업은 지금 VPS 안에만 있다. VPS 디스크나 계정을 잃으면 같이 잃는다. 백업에는 기록 원문이 들어 있어 맡길 곳은 오너가 정한다. 가장 단순한 방법은 오너의 맥에서 하루 한 번 받아 오는 것이다:
+
+```bash
+rsync -a --delete root@<VPS>:/opt/pob/backups/daily/ ~/<보관 폴더>/pob-backups/daily/
+```
+
+## 번역 바꾸기
+
+`/opt/pob/app.env` 아래쪽 "번역·능력치" 블록만 고치고 앱 컨테이너를 다시 만든다.
+
+```bash
+docker compose -p pob -f /opt/pob/state/compose.yaml up -d --force-recreate app
+```
+
+| 쓰임 | 설정 |
+| --- | --- |
+| OpenAI 번역 (기록당 약 $0.0095) | `LLM_PROVIDER=openai`, `OPENAI_API_KEY=…` (`STAT_DECIDER` 비우면 OpenAI 능력치) |
+| 과금 없음 | `LLM_PROVIDER=library`, `STAT_DECIDER=keyword`, `OPENAI_API_KEY` 줄 지우기 |
+
+OpenAI 크레딧이 끝나면(429) 손대지 않아도 번역 묶음·키워드 엔진으로 넘어간다(`docs/GAME_SYSTEM.md` 13절). 앱 로그에 경고가 한 번 남는다.
+
+## 비용 상한
+
+지금 있는 것: 기록 만들기 사람당 1분 8번(`server/src/app.ts` `DEFAULT_RATE_LIMITS.generate`), 익명 계정 만들기 IP당 5분 10번, 광장 글 하루 3~10개, 사진 10분 20장. **사람당 하루 기록 수 상한은 없다.** 한 사람이 1분 8번을 하루 내내 채우면 OpenAI로 하루 약 $110까지 갈 수 있다(크레딧이 선불이면 남은 크레딧까지만).
+
+## 운영자 (광장 검수)
+
+운영자 API(`/api/admin/*`)는 터널을 거친 요청이면 없는 것처럼 404다(`server/src/web.ts`). 서버 안에서만 부른다.
+
+```bash
+docker compose -p pob exec app sh -c 'PLAZA_API_URL=http://127.0.0.1:$PORT/api node dist/plaza-admin.js queue'
+```
+
+## 웹 앱 (PWA)
+
+- `public/manifest.webmanifest`(이름 하루던전, `display: standalone`, 노말 낮 바탕 색), 아이콘 `public/icons/`(윤슬, `scripts/pwa/make_icons.py`로 다시 만든다), `src/app/+html.tsx`의 iOS 머리글(홈 화면 이름, 상태 막대, apple-touch-icon).
+- 상태 막대·브라우저 테두리 색(`theme-color`)은 앱 바탕을 따른다 — 처음은 첫 칠 스크립트(`src/theme/firstPaint.ts`), 뒤로는 `src/theme/surface.tsx`.
+- 새 버전: 화면 HTML은 `no-cache`라 새로 열면 새 버전이다. 홈 화면 앱을 닫지 않고 두었다가 10분 넘게 지나 다시 보면 `/version.json`을 확인해 새 버전이면 새로 연다(`src/utils/webUpdate.ts`). 서비스 워커는 쓰지 않는다(오래된 버전이 남는 일이 없게).
+
+아이폰에서 홈 화면에 추가: Safari로 공개 주소 열기 → 아래 가운데 공유 단추 → "홈 화면에 추가".
+
+## 시험 배포
+
+머지 전 커밋은 운영 서버의 `repo/`에 그 브랜치를 받아 두고 `deploy.sh --ref <ref>`로 시험한다. 깨진 빌드는 공개 저장소에 올리지 않고 `git push root@<VPS>:/opt/pob/repo HEAD:refs/heads/<시험 브랜치>`로 서버 저장소에만 넣어 시험한다.

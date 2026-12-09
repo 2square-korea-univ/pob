@@ -27,6 +27,7 @@ export type FirstPaintColors = Record<string, Record<SurfaceMode, string>>;
 /**
  * 웹 첫 칠 스크립트 — HTML 머리에서 앱보다 먼저 돈다. 마지막 테마(localStorage), 지금 시각(개발 중이면 ?hour=),
  * 브라우저 다크 모드로 앱 첫 그림과 같은 바탕색을 html·body에 칠한다. 못 읽으면 노말 낮 바탕.
+ * 같은 색을 theme-color에도 넣는다 — 홈 화면 웹 앱(iOS)의 상태 막대와 브라우저 테두리가 바탕과 잇게 (뒤로는 surface.tsx가 맞춘다).
  */
 export function firstPaintScript(colors: FirstPaintColors, defaultThemeId: string, dev: boolean): string {
   const night = NIGHT_BY_HOUR.map((n) => (n ? 1 : 0));
@@ -40,5 +41,6 @@ var d=!!(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').ma
 var c=C[t][N[h]||d?'night':'day'];
 var s=document.createElement('style');s.id='first-paint';s.textContent='html,body{background-color:'+c+'}';
 document.head.appendChild(s);
+var m=document.querySelector&&document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',c);
 }catch(e){}})();`;
 }

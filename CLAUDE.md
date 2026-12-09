@@ -95,7 +95,7 @@ npm run db:migrate / db:seed / db:backup / skills:backfill
 - TypeScript strict 모드 유지, `any` 지양
 - 함수형 컴포넌트만 사용 (클래스 컴포넌트 금지)
 - 스타일은 파일 하단에 `StyleSheet.create(...)`로 배치
-- 컴포넌트 분류: `src/components/{common,f,hero,today,result,plan,plaza,sheet,journal,bag}` — `f`는 시안 F 공용 부품(FButton·GainChip·LevelRing·LineIcon), `hero`는 윤슬 픽셀 캐릭터
+- 컴포넌트 분류: `src/components/{common,f,hero,today,result,plan,plaza,sheet,journal,bag,legal}` (`legal`은 처리방침·약관·첫 실행 만 14세 확인) — `f`는 시안 F 공용 부품(FButton·GainChip·LevelRing·LineIcon), `hero`는 윤슬 픽셀 캐릭터
 - path alias `@/*` → `src/*`
 - 한국어 UI 카피는 반드시 위 카피 톤 원칙 준수 (docs/PRODUCT_SPEC.md 참고)
 - 새 화면/기능 추가 시 디자인 토큰(`src/theme/f.ts`·`src/theme/palette.ts`, 설명은 `docs/DESIGN_SYSTEM.md`)과 게임 시스템 정의(`docs/GAME_SYSTEM.md`)를 우선 확인하고 임의로 색상/스탯 체계를 만들지 않는다
@@ -126,6 +126,7 @@ npm run lint               # 린트
 - `docs/GAME_SYSTEM.md` — 스탯/XP/재화/루트/칭호/월드 시스템
 - `docs/PRIVACY_AND_SAFETY.md` — 프라이버시 경계, sanitize 규칙, 경고 카피, 감정 안전 규칙, 서버 강제 섹션
 - `docs/API_SPEC.md` — 서버 API 전체 계약 (엔드포인트, 인증 흐름, 인증 확장 계획)
+- `docs/OPERATIONS.md` — 운영 서버(VPS, Docker compose `pob`, Cloudflare 터널, main 머지마다 자동 배포·되돌리기, 매일 백업, PWA). 웹과 API는 한 주소(`/`, `/api`), 배포 상태는 운영 주소 `/deploy-status.json`
 - `docs/SELF_HOSTING_MAC_MINI.md` — 맥미니 셀프호스팅(설치/env/백업/Cloudflare Tunnel/launchd)
 - `docs/IMPLEMENTATION_NOTES.md` — 단계별 구현 기록 및 설계 결정, 검증 결과
 - `docs/design/F-port-plan.md` — 시안 F 옮기기 계획·결정, `docs/design/f-port/` — 레인 보고와 시안 비교 이미지

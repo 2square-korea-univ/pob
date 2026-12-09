@@ -44,6 +44,12 @@ export const envSchema = z.object({
   JWT_SECRET: z.string().min(8).default('dev-secret-change-me'),
   DATABASE_URL: z.string().default('file:./data/haru-dungeon.sqlite'),
   PORT: z.coerce.number().default(8787),
+  // 들을 주소. 비우면 모든 인터페이스(같은 와이파이 실기기 개발용). 운영은 127.0.0.1 — 터널·serve만 닿게
+  HOST: z.preprocess(blankAsUnset, z.string().optional()),
+  // 웹 정적 빌드 폴더(npx expo export --platform web의 dist). 주면 웹은 `/`, API는 `/api`로 한 주소에서 낸다 (src/web.ts)
+  WEB_DIR: z.preprocess(blankAsUnset, z.string().optional()),
+  // 배포 상태 파일(배포 스크립트가 쓴다). 주면 WEB_DIR 주소의 /deploy-status.json으로 낸다
+  DEPLOY_STATUS_FILE: z.preprocess(blankAsUnset, z.string().optional()),
   CORS_ORIGIN: z.string().default('*'),
   // TRUST_PROXY는 리버스 프록시(Cloudflare Tunnel 등) 뒤에서만 켤 것 —
   // 포트가 직접 노출된 환경에서 켜면 헤더 스푸핑으로 rate limit 우회 가능.

@@ -1,0 +1,140 @@
+# shellcheck shell=bash
+# 하루던전 운영 스크립트 공용 (docs/OPERATIONS.md) — 리눅스 서버(VPS)에서 root로, Docker compose 프로젝트 pob를 다룬다.
+# 그 기계에만 맞는 값은 운영 폴더(POB_HOME)의 deploy.env에 두고, 비밀값은 app.env(권한 600)에만 둔다. 둘 다 커밋하지 않는다.
+#
+# 운영 폴더 (POB_HOME, 기본 /opt/pob):
+#   deploy.env                 설정 (저장소 주소, 브랜치, 공개 주소, 보관 개수) — 비밀값 없음
+#   app.env                    컨테이너 환경변수: JWT_SECRET·ADMIN_TOKEN·OpenAI 등 (600)
+#   repo/                      GitHub 공개 저장소 체크아웃 (이미지 빌드 재료)
+#   bin/                       이 스크립트들 (배포가 끝날 때 새 것으로 바꾼다 — 타이머는 여기를 부른다)
+#   data/                      컨테이너 /data: 운영 DB(haru-dungeon.sqlite)와 광장 사진(plaza-photos/) — uid 1000
+#   backups/{daily,pre-deploy,pre-restore,photos}/
+#   logs/                      deploy.log(한 줄 요약), deploy/<배포>.log, backup.log
+#   state/                     status.json(전체), public/status.json(운영 주소 /deploy-status.json), compose.yaml(지금 것)
+#   tunnel/                    config.yml + credentials.json (Cloudflare 터널, 커밋 금지)
+
+set -o pipefail
+umask 022
+
+POB_HOME="${POB_HOME:-/opt/pob}"
+if [ ! -f "$POB_HOME/deploy.env" ]; then
+  echo "운영 설정이 없어요: $POB_HOME/deploy.env (scripts/deploy/install.sh 먼저)" >&2
+  exit 2
+fi
+# shellcheck disable=SC1091
+. "$POB_HOME/deploy.env"
+
+: "${REPO_URL:=https://github.com/2square-korea-univ/pob.git}"
+: "${BRANCH:=main}"
+: "${APP_UID:=1000}"
+: "${KEEP_IMAGES:=3}"
+: "${KEEP_DAILY:=14}"
+: "${KEEP_PRE_DEPLOY:=10}"
+: "${HEALTH_TIMEOUT:=60}"
+: "${CLOUDFLARED_IMAGE:=cloudflare/cloudflared:2026.6.0}"
+export POB_HOME CLOUDFLARED_IMAGE
+
+REPO="$POB_HOME/repo"
+DATA_DIR="$POB_HOME/data"
+DB_FILE="$DATA_DIR/haru-dungeon.sqlite"
+PHOTO_DIR="$DATA_DIR/plaza-photos"
+STATE="$POB_HOME/state"
+LIVE_COMPOSE="$STATE/compose.yaml"
+mkdir -p "$POB_HOME/logs/deploy" "$STATE/public" "$POB_HOME/backups/daily" "$POB_HOME/backups/pre-deploy" \
+  "$POB_HOME/backups/pre-restore" "$POB_HOME/backups/photos" "$POB_HOME/backups/tmp"
+chown "$APP_UID:$APP_UID" "$POB_HOME/backups/tmp"
+
+now() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
+stamp() { date -u '+%Y%m%d-%H%M%S'; }
+log() { printf '[%s] %s\n' "$(now)" "$*"; }
+
+# 컨테이너의 node 사용자(uid 1000)로 — DB 옆에 root 소유 -wal·-shm 파일이 생기면 앱이 DB를 못 연다
+as_app() { setpriv --reuid="$APP_UID" --regid="$APP_UID" --clear-groups "$@"; }
+
+# 실패 알림: NOTIFY_CMD(글 한 줄을 인자로 받는 명령, 예: 메신저 웹훅 스크립트)가 있으면 부른다
+notify() { [ -n "$NOTIFY_CMD" ] && "$NOTIFY_CMD" "하루던전 운영: $1" >/dev/null 2>&1; return 0; }
+
+# docker compose (프로젝트 pob). 첫 인자는 compose 파일, POB_TAG는 부르는 쪽이 넘긴다
+compose() { local file="$1"; shift; docker compose -p pob -f "$file" "$@"; }
+
+live_commit() { cat "$STATE/live-commit" 2>/dev/null || true; }
+live_tag() { cat "$STATE/live-tag" 2>/dev/null || true; }
+
+# 앱 컨테이너 안에서 주소 하나를 읽는다 (바깥에 연 포트가 없다)
+app_get() {
+  compose "$1" exec -T app node -e \
+    "fetch('http://127.0.0.1:'+process.env.PORT+'$2').then(r=>r.ok?r.text():Promise.reject(r.status)).then(t=>process.stdout.write(t),()=>process.exit(1))" 2>/dev/null
+}
+
+# 상태 확인: /api/health가 답하고, 커밋을 주면 /version.json(서버가 켤 때 읽은 빌드)이 그 커밋이어야 한다
+healthy() {
+  local file="$1" want="$2" deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    if app_get "$file" /api/health >/dev/null; then
+      if [ -z "$want" ] || app_get "$file" /version.json | grep -q "\"$want\""; then return 0; fi
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# 운영 DB 스냅샷 (온라인 백업 API — 앱이 도는 중에도 안전) → 한 파일로 접기 → 무결성 검사 → gzip. 만든 파일 경로를 찍는다
+snapshot_db() {
+  local kind="$1" label="$2" name tmp out
+  [ -f "$DB_FILE" ] || { echo "운영 DB가 없어요: $DB_FILE" >&2; return 1; }
+  name="haru-$(stamp)${label:+-$label}.sqlite"
+  tmp="$POB_HOME/backups/tmp/$name"
+  out="$POB_HOME/backups/$kind/$name"
+  as_app sqlite3 "$DB_FILE" ".backup '$tmp'" || { rm -f "$tmp"*; return 1; }
+  as_app sqlite3 "$tmp" 'PRAGMA journal_mode=DELETE;' >/dev/null || { rm -f "$tmp"*; return 1; }
+  if [ "$(as_app sqlite3 "$tmp" 'PRAGMA integrity_check;')" != "ok" ]; then
+    rm -f "$tmp"*; echo "백업 무결성 검사 실패" >&2; return 1
+  fi
+  rm -f "$tmp-wal" "$tmp-shm"
+  gzip -9 -c "$tmp" > "$out.gz.partial" && mv "$out.gz.partial" "$out.gz" && rm -f "$tmp" && chmod 600 "$out.gz" && echo "$out.gz"
+}
+
+# 폴더 안 항목을 이름순(=때순)으로 두고 오래된 것부터 지워 keep개만 남긴다
+prune() {
+  local dir="$1" keep="$2" pattern="$3" count
+  count=$(find "$dir" -mindepth 1 -maxdepth 1 -name "$pattern" | wc -l)
+  [ "$count" -gt "$keep" ] || return 0
+  find "$dir" -mindepth 1 -maxdepth 1 -name "$pattern" | sort | head -n $(( count - keep )) | while read -r old; do rm -rf "$old"; done
+}
+
+# status.json(전체)과 public/status.json(운영 주소 /deploy-status.json — 경로·비밀값 없이)을 state/의 작은 파일들로 다시 쓴다
+write_status() {
+  python3 - "$STATE" <<'PY'
+import json, os, sys
+st = sys.argv[1]
+def read(name):
+    try:
+        with open(os.path.join(st, name)) as f:
+            return f.read().strip() or None
+    except FileNotFoundError:
+        return None
+def read_json(name):
+    text = read(name)
+    return json.loads(text) if text else None
+attempt = read_json('last-attempt.json')
+backup = read_json('last-backup.json')
+full = {
+    'live': {'commit': read('live-commit'), 'image': read('live-tag'), 'since': read('live-at')},
+    'lastAttempt': attempt,
+    'lastBackup': backup,
+    'skippedFailedCommit': read('failed-commit'),
+    'lastCheck': {'at': read('last-check'), 'error': read('last-check-error')},
+}
+public = {
+    'live': {'commit': full['live']['commit'], 'since': full['live']['since']},
+    'lastAttempt': attempt and {k: attempt.get(k) for k in ('at', 'commit', 'result', 'failedStep')},
+    'lastBackup': backup and {'at': backup.get('at')},
+    'lastCheck': {'at': full['lastCheck']['at'], 'ok': full['lastCheck']['error'] is None},
+}
+for path, data in ((os.path.join(st, 'status.json'), full), (os.path.join(st, 'public', 'status.json'), public)):
+    with open(path + '.tmp', 'w') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(path + '.tmp', path)
+    os.chmod(path, 0o644)
+PY
+}
