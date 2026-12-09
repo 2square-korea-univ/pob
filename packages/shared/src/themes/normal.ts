@@ -158,6 +158,9 @@ export const NORMAL_THEME: ThemeText = {
     empty: '빈 자리 · 내일 새 의뢰',
     now: { title: '지금 의뢰', meta: '이번 주 게시판', doneMeta: '오늘 {n}건 완수' },
   },
+  plaza: {
+    tooFast: '광장이 붐비는 중 · 잠시 뒤 다시',
+  },
   engine: {
     places: {
       rain: { name: '비의 성채', verb: '통과한' },

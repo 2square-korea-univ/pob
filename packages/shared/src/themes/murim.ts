@@ -179,6 +179,9 @@ export const MURIM_THEME: ThemeText = {
     empty: '빈 자리 · 내일 새 과제',
     now: { title: '지금 수련 과제', meta: '이번 주', doneMeta: '오늘 {n}개 완수' },
   },
+  plaza: {
+    tooFast: '장터가 붐빔 · 숨 고른 뒤 다시',
+  },
   engine: {
     places: {
       rain: { name: '빗속 대숲길', verb: '걸어간' },

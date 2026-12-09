@@ -81,14 +81,19 @@ export function keyByIp(trustProxy: boolean): (c: Context) => string {
   return (c) => `ip:${resolveClientIp(c, trustProxy)}`;
 }
 
+/** 기록 쓰기·로그인 같은 기본 안내. 광장은 광장 말을 따로 넘긴다 (plaza/routes.ts) */
+export const RATE_LIMITED_MESSAGE = '모험이 너무 빨라요! 잠시 숨을 고르고 다시 시도해 주세요 🌙';
+
 /**
  * 고정 윈도우 레이트 리밋 미들웨어 팩토리.
  * bucket은 규칙별 독립된 카운터 저장소를 구분하기 위한 이름표다 (예: 'auth', 'generate').
+ * message는 429 응답의 안내 — 앱은 광장 요청이면 테마의 광장 말로 바꿔 보인다 (code는 늘 rate_limited).
  */
 export function rateLimit(
   bucket: string,
   rule: RateLimitRule,
   keyFn: (c: Context) => string,
+  message: string = RATE_LIMITED_MESSAGE,
 ): MiddlewareHandler {
   const store = getStore(bucket);
   return async (c, next) => {
@@ -104,12 +109,7 @@ export function rateLimit(
     entry.count += 1;
 
     if (entry.count > rule.max) {
-      return errorResponse(
-        c,
-        429,
-        'rate_limited',
-        '모험이 너무 빨라요! 잠시 숨을 고르고 다시 시도해 주세요 🌙',
-      );
+      return errorResponse(c, 429, 'rate_limited', message);
     }
 
     await next();

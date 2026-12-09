@@ -174,6 +174,9 @@ export const HUNTER_THEME: ThemeText = {
     empty: '[빈 슬롯] 내일 갱신',
     now: { title: '지금 퀘스트', meta: '주간', doneMeta: '오늘 {n}개 클리어' },
   },
+  plaza: {
+    tooFast: '[과부하] 잠시 후 재시도',
+  },
   engine: {
     places: {
       rain: { name: '빗속 게이트', verb: '돌파한' },

@@ -17,6 +17,7 @@ import {
   type PlazaPost,
   type PlazaPostDraft,
   type PlazaViewer,
+  getThemeText,
   hobbyOf,
   isHobbyId,
   isOnline,
@@ -71,6 +72,12 @@ const PLAZA_RATE_LIMITS = {
   block: { windowMs: 60 * 60 * 1000, max: 20 },
   contact: { windowMs: 60 * 1000, max: 30 },
 } satisfies Record<string, RateLimitRule>;
+
+/**
+ * 광장 분당 제한 안내 — 기록 쓰기의 "모험이 너무 빨라요!" 대신 광장 말 (2026-12-10 오너 결정).
+ * 앱은 지금 테마의 광장 말(ThemeText.plaza.tooFast)로 바꿔 보이고, 서버는 노말 말을 싣는다.
+ */
+const PLAZA_TOO_FAST = getThemeText('normal').plaza.tooFast;
 
 /** 운영자 정지 기본 7일 */
 const DEFAULT_SUSPEND_DAYS = 7;
@@ -174,11 +181,11 @@ export function createPlazaRoutes({ db, auth, rateLimited, byUserOrIp, adminToke
     return auth(c, next);
   });
   if (rateLimited) {
-    user.post('/posts', rateLimit('plaza-post', PLAZA_RATE_LIMITS.post, byUserOrIp));
-    user.post('/photos', rateLimit('plaza-photo', PLAZA_RATE_LIMITS.photo, byUserOrIp));
-    user.post('/posts/:id/report', rateLimit('plaza-report', PLAZA_RATE_LIMITS.report, byUserOrIp));
-    user.post('/posts/:id/block', rateLimit('plaza-block', PLAZA_RATE_LIMITS.block, byUserOrIp));
-    user.post('/posts/:id/contact', rateLimit('plaza-contact', PLAZA_RATE_LIMITS.contact, byUserOrIp));
+    user.post('/posts', rateLimit('plaza-post', PLAZA_RATE_LIMITS.post, byUserOrIp, PLAZA_TOO_FAST));
+    user.post('/photos', rateLimit('plaza-photo', PLAZA_RATE_LIMITS.photo, byUserOrIp, PLAZA_TOO_FAST));
+    user.post('/posts/:id/report', rateLimit('plaza-report', PLAZA_RATE_LIMITS.report, byUserOrIp, PLAZA_TOO_FAST));
+    user.post('/posts/:id/block', rateLimit('plaza-block', PLAZA_RATE_LIMITS.block, byUserOrIp, PLAZA_TOO_FAST));
+    user.post('/posts/:id/contact', rateLimit('plaza-contact', PLAZA_RATE_LIMITS.contact, byUserOrIp, PLAZA_TOO_FAST));
   }
 
   // ── 사람 ──
