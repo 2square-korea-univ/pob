@@ -123,6 +123,9 @@ export type RefreshResult =
  * 자리를 넘긴 토큰은 다시 갱신하지 못한다 — 새어 나간 옛 토큰으로 계정을 가져가지 못하게. 단 다음 토큰이 아직
  * 한 번도 쓰이지 않았으면(갱신 응답이 앱에 닿지 못하고 끊겼거나, 받아 적기 전에 앱이 꺼졌다) 그 토큰을 거두고 다시 준다.
  * 다음 토큰이 이미 쓰였으면 token_replaced — 그 토큰을 가진 기기가 계정을 이어 가고 있다.
+ *
+ * 끝난 토큰에 기한을 두지 않는다(1년 뒤에도 같은 계정) — 계정 연결이 생길 때까지의 결정과 까닭은 docs/API_SPEC.md
+ * "끝난 토큰의 기한". 새어 나간 옛 토큰은 기한이 아니라 서명·세션 해시·자리 넘기기가 막는다.
  */
 export async function refreshSession(db: DB, jwtSecret: string, token: string): Promise<RefreshResult> {
   const claims = await readToken(token, jwtSecret, true);

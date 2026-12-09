@@ -22,6 +22,7 @@ import type {
   TutorialState,
 } from '../../packages/shared/src';
 
+import { askFreshStart } from './freshStart';
 import { NetworkError, createSend, userMessage } from './http';
 import { ApiError, createSession } from './session';
 import { sessionStore } from './tokenStore';
@@ -34,7 +35,8 @@ export { ApiError, NetworkError, userMessage };
  * - 익명 토큰은 기기 키체인(웹은 localStorage)에 두어 앱을 다시 켜도 같은 모험가로 이어진다 (tokenStore.ts).
  *   그 토큰의 계정(서버 사용자 id)도 함께 적어 둔다 — 기기에 쌓아 둔 일을 그 계정으로만 보내려고(튜토리얼 대기열).
  * - 토큰이 끝나거나 401이 오면 같은 계정으로 새 토큰을 받는다. 새 익명 계정은 처음 설치했을 때와 서버가 그 토큰을
- *   다시 받지 않는다고 할 때만 만든다 (session.ts).
+ *   다시 받지 않는다고 할 때만 만든다 (session.ts). 거절된 토큰은 다른 자리에 남기고, 다른 기기가 이어 쓰는 계정이면
+ *   새로 시작하기 전에 안내한다 (freshStart.ts).
  * - 서버가 죽어 있으면 호출부(AppState)가 오프라인 목 모드로 폴백한다.
  */
 
@@ -52,7 +54,8 @@ const SETTLE_TIMEOUT_MS = 35_000;
 /** 서버에 한 번 보낸다 (시간 초과·닿지 않음은 NetworkError, 오류 응답은 ApiError — http.ts). 인증과 토큰 갱신은 session.ts가 한다 */
 const send = createSend({ baseUrl: BASE_URL, fetch: (url, init) => fetch(url, init), timeoutMs: REQUEST_TIMEOUT_MS });
 
-const session = createSession({ store: sessionStore, send });
+// 다른 기기가 이 계정을 이어 쓰고 있어 새로 시작할 때는 먼저 안내를 띄우고 "새로 시작"을 기다린다 (FreshStartNotice)
+const session = createSession({ store: sessionStore, send, confirmFreshStart: askFreshStart });
 
 /**
  * 지금 토큰의 계정(서버 사용자 id). 아직 계정이 없거나(처음부터 서버에 닿지 못함),

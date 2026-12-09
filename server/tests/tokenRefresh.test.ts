@@ -7,6 +7,7 @@ import { createDb, runMigrations } from '../src/db/index.js';
 import { users } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { acceptFreshStart, askFreshStart, FRESH_START_COPY, listenFreshStart } from '../../src/api/freshStart.js';
 import { ApiError, createSession, type Send, type StoredSession } from '../../src/api/session.js';
 
 /**
@@ -63,9 +64,10 @@ function sendTo(app: App, log: string[] = []): Send {
   };
 }
 
-/** 기기 저장소 흉내 — 앱을 껐다 켜도(새 createSession) 남는다 */
+/** 기기 저장소 흉내 — 앱을 껐다 켜도(새 createSession) 남는다. archived는 거절된 옛 세션을 남긴 다른 자리 */
 function memoryStore(initial: StoredSession | null = null) {
   let value = initial;
+  const archived: StoredSession[] = [];
   return {
     store: {
       load: async () => value,
@@ -75,8 +77,12 @@ function memoryStore(initial: StoredSession | null = null) {
       clear: async () => {
         value = null;
       },
+      archive: async (old: StoredSession) => {
+        archived.unshift(old);
+      },
     },
     peek: () => value,
+    archived,
   };
 }
 
@@ -130,6 +136,32 @@ describe('POST /auth/refresh', () => {
     const list = (await call(app, '/adventures', renewed.body.token)).body.adventures as { id: string }[];
     expect(list.map((a) => a.id)).toContain(adventureId);
     expect(db.select().from(users).all()).toHaveLength(1);
+  });
+
+  it('1년 동안 열지 않은 끝난 토큰도 마지막 토큰이면 같은 계정이다 — 기한을 두지 않는다(계정 연결이 생길 때까지)', async () => {
+    const { app, db } = await makeApp();
+    const { token, userId } = await signUp(app);
+    const adventureId = await writeRecord(app, token, '퇴근하고 한강 5km 달렸다');
+
+    vi.setSystemTime(START + 366 * DAY);
+    expect((await call(app, '/me', token)).body.error.code).toBe('token_expired');
+    const renewed = await refresh(app, token);
+    expect(renewed.status).toBe(200);
+    expect(renewed.body.userId).toBe(userId);
+    const list = (await call(app, '/adventures', renewed.body.token)).body.adventures as { id: string }[];
+    expect(list.map((a) => a.id)).toContain(adventureId);
+    expect(db.select().from(users).all()).toHaveLength(1);
+  });
+
+  it('1년 된 토큰이라도 자리를 넘긴 옛 토큰이면 받지 않는다 — 오래된 것이 아니라 서명·세션 해시·자리 넘기기가 막는다', async () => {
+    const { app } = await makeApp();
+    const { token } = await signUp(app);
+    const renewed = await refresh(app, token);
+    expect((await call(app, '/me', renewed.body.token)).status).toBe(200);
+    vi.setSystemTime(START + 366 * DAY);
+    expect((await refresh(app, token)).body.error.code).toBe('token_replaced');
+    // 이어 쓰는 쪽의 마지막 토큰은 1년 뒤에도 같은 계정
+    expect((await refresh(app, renewed.body.token)).status).toBe(200);
   });
 
   it('갱신 응답을 받지 못했으면(다음 토큰을 한 번도 안 씀) 같은 옛 토큰으로 다시 받고, 받지 못한 토큰은 거둔다', async () => {
@@ -215,6 +247,28 @@ describe('앱 세션 (src/api/session.ts) — 한 달 뒤에 다시 열어도 �
     expect(db.select().from(users).all()).toHaveLength(1);
   });
 
+  it('1년 만에 다시 열어도 같은 계정이다 — 새 계정도, 안내도 없다', async () => {
+    const { app, db } = await makeApp();
+    const device = memoryStore();
+    const profile = await createSession({ store: device.store, send: sendTo(app) }).ensure('iPhone');
+
+    vi.setSystemTime(START + 366 * DAY);
+    const log: string[] = [];
+    const notices: string[] = [];
+    const again = await createSession({
+      store: device.store,
+      send: sendTo(app, log),
+      confirmFreshStart: async () => {
+        notices.push('안내');
+      },
+    }).ensure('iPhone');
+    expect(again.id).toBe(profile.id);
+    expect(log).toEqual(['/auth/refresh', '/me']);
+    expect(notices).toEqual([]);
+    expect(device.archived).toEqual([]);
+    expect(db.select().from(users).all()).toHaveLength(1);
+  });
+
   it('하루 넘게 묵은 토큰은 열 때 미리 새로 받는다', async () => {
     const { app } = await makeApp();
     const device = memoryStore();
@@ -274,10 +328,148 @@ describe('앱 세션 (src/api/session.ts) — 한 달 뒤에 다시 열어도 �
     const before = await createSession({ store: device.store, send: sendTo(old.app) }).ensure();
 
     const fresh = await makeApp(); // 데이터가 없는 서버 — 이 토큰의 세션이 없다
+    const kept = device.peek()!;
     const log: string[] = [];
-    const after = await createSession({ store: device.store, send: sendTo(fresh.app, log) }).ensure();
+    const notices: string[] = [];
+    const after = await createSession({
+      store: device.store,
+      send: sendTo(fresh.app, log),
+      confirmFreshStart: async () => {
+        notices.push('안내');
+      },
+    }).ensure();
     expect(log).toEqual(['/me', '/auth/refresh', '/auth/anonymous']);
     expect(after.id).not.toBe(before.id);
     expect(device.peek()?.account).toBe(after.id);
+    // 다른 기기가 이어 쓰는 계정이 아니라(invalid_token) 안내는 없다. 옛 토큰은 그래도 남긴다
+    expect(notices).toEqual([]);
+    expect(device.archived).toEqual([kept]);
+  });
+});
+
+/** 기다리는 약속 — 안내가 떠 있는 동안을 흉내 낸다 */
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+describe('백업으로 옮긴 기기 — 자리를 넘긴 토큰이면 알리고, 옛 토큰을 남기고, 새로 시작', () => {
+  it('원래 기기가 그새 토큰을 바꿨으면(이틀 뒤) 옮긴 기기는 안내를 띄우고 "새로 시작"을 누른 뒤에야 새 계정을 만든다', async () => {
+    const { app, db } = await makeApp();
+    const phone = memoryStore();
+    const original = await createSession({ store: phone.store, send: sendTo(app) }).ensure('iPhone');
+    const adventureId = await writeRecord(app, phone.peek()!.token, '퇴근하고 12시간 푹 잤다');
+
+    // 백업: 키체인 값이 그대로 새 기기로 간다
+    const backup = { ...phone.peek()! };
+    const restored = memoryStore(backup);
+
+    // 이틀 뒤 원래 기기가 열면서 토큰을 미리 새로 받고 쓴다 → 백업 속 토큰은 자리를 넘긴 토큰
+    vi.setSystemTime(START + 2 * DAY);
+    expect((await createSession({ store: phone.store, send: sendTo(app) }).ensure('iPhone')).id).toBe(original.id);
+
+    // 옮긴 기기를 처음 연다
+    vi.setSystemTime(START + 3 * DAY);
+    const order: string[] = [];
+    const notice = deferred();
+    const opening = createSession({
+      store: restored.store,
+      send: sendTo(app, order),
+      confirmFreshStart: () => {
+        order.push('안내');
+        return notice.promise;
+      },
+    }).ensure('iPad');
+
+    // 안내가 떠 있는 동안: 새 계정은 아직 없고, 옛 토큰은 다른 자리에 남았다
+    await vi.waitFor(() => expect(order).toContain('안내'));
+    expect(order).toEqual(['/auth/refresh', '안내']);
+    expect(db.select().from(users).all()).toHaveLength(1);
+    expect(restored.archived).toEqual([backup]);
+
+    notice.resolve();
+    const fresh = await opening;
+    expect(order).toEqual(['/auth/refresh', '안내', '/auth/anonymous']);
+    expect(fresh.id).not.toBe(original.id);
+    expect(restored.peek()?.account).toBe(fresh.id);
+    expect(restored.archived[0]).toEqual({ token: backup.token, account: original.id });
+
+    // 전 계정은 서버에 그대로 — 원래 기기는 같은 계정과 기록으로 이어 간다
+    const back = createSession({ store: phone.store, send: sendTo(app) });
+    expect((await back.ensure('iPhone')).id).toBe(original.id);
+    const list = await back.call<{ adventures: { id: string }[] }>('/adventures');
+    expect(list.adventures.map((a) => a.id)).toContain(adventureId);
+  });
+
+  it('하루가 안 된 토큰이라도 원래 기기가 바꿔 쓴 지 1분이 지났으면 같은 길이다 (/me 401 → 갱신 거절 → 안내)', async () => {
+    const { app } = await makeApp();
+    const phone = memoryStore();
+    const session = createSession({ store: phone.store, send: sendTo(app) });
+    const original = await session.ensure('iPhone');
+    const backup = { ...phone.peek()! };
+
+    await session.renew(); // 원래 기기가 토큰을 바꾸고
+    await session.call('/me'); // 새 토큰을 쓴다
+    vi.setSystemTime(START + 2 * 60 * 1000);
+
+    const order: string[] = [];
+    const restored = memoryStore(backup);
+    const fresh = await createSession({
+      store: restored.store,
+      send: sendTo(app, order),
+      confirmFreshStart: async () => {
+        order.push('안내');
+      },
+    }).ensure('iPad');
+    expect(order).toEqual(['/me', '/auth/refresh', '안내', '/auth/anonymous']);
+    expect(fresh.id).not.toBe(original.id);
+    expect(restored.archived).toEqual([backup]);
+  });
+
+  it('옛 토큰을 남기지 못하면(키체인 오류) 새 계정을 만들지 않고 토큰을 그대로 둔다 — 다음에 다시', async () => {
+    const { app, db } = await makeApp();
+    const phone = memoryStore();
+    await createSession({ store: phone.store, send: sendTo(app) }).ensure();
+    const backup = { ...phone.peek()! };
+    vi.setSystemTime(START + 2 * DAY);
+    await createSession({ store: phone.store, send: sendTo(app) }).ensure();
+
+    const restored = memoryStore(backup);
+    const broken = { ...restored.store, archive: async () => Promise.reject(new Error('keychain')) };
+    const log: string[] = [];
+    await expect(createSession({ store: broken, send: sendTo(app, log), confirmFreshStart: async () => undefined }).ensure()).rejects.toThrow('keychain');
+    expect(log).not.toContain('/auth/anonymous');
+    expect(restored.peek()).toEqual(backup);
+    expect(db.select().from(users).all()).toHaveLength(1);
+  });
+
+  it('안내 다리: 화면이 붙기 전에 물어도 붙는 대로 띄우고, "새로 시작"을 눌러야 풀린다', async () => {
+    let settled = false;
+    const asked = askFreshStart().then(() => {
+      settled = true;
+    });
+    const seen: boolean[] = [];
+    const stop = listenFreshStart((open) => seen.push(open));
+    expect(seen).toEqual([true]);
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    acceptFreshStart();
+    await asked;
+    expect(settled).toBe(true);
+    expect(seen).toEqual([true, false]);
+    stop();
+  });
+
+  it('안내 문구는 짧고 풀어쓰기("~있어요")가 없다. 전 기록이 서버에 남고 계정 연결로 되찾는다고 말한다', () => {
+    const all = [FRESH_START_COPY.title, ...FRESH_START_COPY.lines, FRESH_START_COPY.button];
+    for (const line of all) {
+      expect(line).not.toMatch(/있어요|해 봐요|수 있/);
+      expect(line.length).toBeLessThanOrEqual(36);
+    }
+    expect(FRESH_START_COPY.lines.join(' ')).toMatch(/서버에 그대로 남/);
+    expect(FRESH_START_COPY.lines.join(' ')).toMatch(/계정 연결/);
   });
 });
