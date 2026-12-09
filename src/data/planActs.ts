@@ -22,8 +22,11 @@ export interface PlanAct {
   name: string;
   icon: PlanIconName;
   tone: PlanTone;
-  /** 고르기 칸 아래 작은 글자 */
-  hint: { stat: StatKey; value: number } | null;
+  /**
+   * 고르기 칸 아래 작은 글자 — 오르는 능력치 하나. 피로도는 쓰지 않는다: "피로도 −2"는 낮을수록 좋다는 말처럼
+   * 읽히고(GAME_SYSTEM 19절), 피로도는 이름 붙은 능력치가 아니라 보조 지표다 (2026-12-10 오너 결정)
+   */
+  hint: { stat: Exclude<StatKey, 'fatigue'>; value: number } | null;
   /** 이번 주 칩 어림값 (순서대로 더한다, 시안 ACTS.fx) */
   fx: readonly (readonly [StatKey, number])[];
   /** 고르면 윤슬이 하는 말 */
@@ -36,7 +39,7 @@ export interface PlanAct {
 export const ACTS: Record<PlanActKey, PlanAct> = {
   run: { key: 'run', name: '러닝', icon: 'route', tone: 'health', hint: { stat: 'health', value: 3 }, fx: [['health', 3], ['will', 1], ['fatigue', 4]], say: '달리자!', lead: '달리고' },
   walk: { key: 'walk', name: '걷기', icon: 'sun', tone: 'health', hint: { stat: 'health', value: 1 }, fx: [['health', 1], ['recovery', 1], ['fatigue', -1]], say: '바람 쐬러 가자', lead: '걷고' },
-  stretch: { key: 'stretch', name: '스트레칭', icon: 'leaf', tone: 'recovery', hint: { stat: 'fatigue', value: -2 }, fx: [['recovery', 1], ['health', 1], ['fatigue', -2]], say: '쭉쭉!', lead: '몸을 풀고' },
+  stretch: { key: 'stretch', name: '스트레칭', icon: 'leaf', tone: 'recovery', hint: { stat: 'recovery', value: 1 }, fx: [['recovery', 1], ['health', 1], ['fatigue', -2]], say: '쭉쭉!', lead: '몸을 풀고' },
   guitar: { key: 'guitar', name: '통기타', icon: 'music', tone: 'emotion', hint: { stat: 'emotion', value: 2 }, fx: [['emotion', 2], ['fatigue', -1]], say: '이번엔 F코드!', lead: '기타 치고' },
   cook: { key: 'cook', name: '요리', icon: 'pot', tone: 'recovery', hint: { stat: 'recovery', value: 1 }, fx: [['recovery', 1], ['emotion', 1]], say: '맛있겠다!', lead: '요리해 먹고' },
   meal: { key: 'meal', name: '식사', icon: 'pot', tone: 'muted', hint: { stat: 'recovery', value: 1 }, fx: [['recovery', 1]], say: '배고팠어…', lead: '밥 먹고' },
