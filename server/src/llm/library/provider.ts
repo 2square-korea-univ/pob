@@ -1,4 +1,4 @@
-import { DEFAULT_THEME_ID } from '../../../../packages/shared/src/index.js';
+import { DEFAULT_THEME_ID, type EntryKind } from '../../../../packages/shared/src/index.js';
 import { MockAdventureProvider } from '../mockProvider.js';
 import type {
   AdventureGenerationInput,
@@ -49,7 +49,7 @@ export class LibraryAdventureProvider implements AdventureGenerationProvider {
    * 한 화면에 상태창 전리품 이름과 판타지 서사가 섞이고, 그 기록은 다시 쓰지 않으니 그대로 남는다.
    * 키워드 엔진은 그 테마의 문장표로 쓰므로, 덜 다채로워도 세계는 맞는다.
    */
-  private pick(input: AdventureGenerationInput): LibraryPick {
+  private pick(input: AdventureGenerationInput, kind: EntryKind | undefined): LibraryPick {
     const theme = input.theme ?? DEFAULT_THEME_ID;
     const library = this.libraryFor(theme);
     if (!library) throw new LibraryMissError(`번역 묶음에서 고르지 못함 (${theme} 묶음 없음)`);
@@ -58,6 +58,7 @@ export class LibraryAdventureProvider implements AdventureGenerationProvider {
         rawText: input.rawText,
         tags: [...input.moodTags, ...input.activityTags],
         recentTitles: input.recentTitles ?? input.recentStories?.map((s) => s.title),
+        kind,
       },
       this.random,
     );
@@ -66,7 +67,8 @@ export class LibraryAdventureProvider implements AdventureGenerationProvider {
   }
 
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
-    const pick = this.pick(input);
+    // 기록 종류 — 능력치 결정기의 답을 기다리는 중이면 기다린다 (가는 중 기록에 다녀온 씨앗이 붙지 않게)
+    const pick = this.pick(input, await input.entryKind);
 
     const base = await this.base.generate(input);
     const { entry } = pick;

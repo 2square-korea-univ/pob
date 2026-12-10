@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-import type { StatKey } from '../../../../packages/shared/src/index.js';
+import { ENTRY_KINDS, type EntryKind, isEntryKind, type StatKey } from '../../../../packages/shared/src/index.js';
 import type { AdventureGenerationInput, AdventureGenerationOutput } from '../provider.js';
 import type { JevClient, JevRoute } from './client.js';
-import { buildJevRequest, JEV_QUESTIONS_VERSION, JEV_STAT_KEYS } from './questions.js';
+import { buildJevRequest, JEV_KIND_KEY, JEV_QUESTIONS_VERSION, JEV_STAT_KEYS } from './questions.js';
 
 /**
  * 능력치 결정기 — 기록 한 건의 능력치 증감을 정한다.
@@ -41,8 +41,20 @@ export type StatFallbackReason =
   | 'no_stats'
   /** OpenAI 하루 상한(사람당 건수·서비스 전체 비용)에 걸려 부르지 않음 — llm/budget.ts */
   | 'budget'
-  /** 한 일이 없는 기록 (isUndoneRecord) — 결정기를 부르지 않고 키워드 엔진 값을 쓴다 (docs/GAME_SYSTEM.md 23절) */
+  /**
+   * 한 일이 없는 기록 (기록 종류 plan·reluctant·thought) — 결정기의 능력치를 쓰지 않고 키워드 엔진 값을 쓴다
+   * (docs/GAME_SYSTEM.md 23절). 결정기가 정한 기록은 그 기록이 previous에 남는다
+   */
   | 'undone';
+
+/** 결정기가 답한 기록 종류 (같은 요청의 선택 질문). 확신이 낮으면 원문 규칙으로 간다 — game/entryKind.ts */
+export interface EntryKindAnswer {
+  value: EntryKind;
+  /** 고른 보기의 확신 (Jev 답의 confidence, OpenAI는 고른 보기의 확률) */
+  confidence: number;
+  /** 보기마다의 확률 (없으면 고른 보기만 1) */
+  probabilities: Record<EntryKind, number>;
+}
 
 export interface JevStatScore {
   /** 단계 0~5의 기대값 (단계별 확률을 곱해 더한 값) */
@@ -78,12 +90,18 @@ export interface StatDecisionRecord {
   tokens?: { input: number; cached: number; output: number };
   /** 이 결정기 앞에서 넘긴 결정기들의 기록 (먼저 시도한 것이 앞) */
   previous?: StatDecisionRecord[];
+  /** 이 결정기가 답한 기록 종류 (못 받았으면 없다) */
+  kind?: EntryKindAnswer;
+  /** 기록에 쓴 종류와 그 출처 — 결정기 답(decider)·원문 규칙(rules)·계획 묻기로 남긴 기록(plan_check). 맨 바깥 기록에만 */
+  entryKind?: { value: EntryKind; by: 'decider' | 'rules' | 'plan_check' };
 }
 
 export interface StatDecision {
   /** null이면 프로바이더의 statDeltas를 쓴다 */
   statDeltas: OutputStatDelta[] | null;
   record: StatDecisionRecord;
+  /** 기록 종류 답. 능력치를 넘겨도(낮은 확신) 종류 답은 따로 쓸 수 있다. 못 받았으면 null */
+  kind: EntryKindAnswer | null;
 }
 
 export interface StatDecider {
@@ -93,7 +111,7 @@ export interface StatDecider {
 /** 능력치를 정하지 않는 결정기 (STAT_DECIDER=keyword, 키 없음, 테스트 기본값) */
 export class DisabledStatDecider implements StatDecider {
   async decide(): Promise<StatDecision> {
-    return { statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: 'disabled' } };
+    return { statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: 'disabled' }, kind: null };
   }
 }
 
@@ -106,24 +124,51 @@ const scoreAnswerSchema = z.object({
   probabilities: z.record(z.string(), z.number()).optional(),
 });
 
+const choiceAnswerSchema = z.object({
+  type: z.literal('choice'),
+  choice: z.string(),
+  confidence: z.number().min(0).max(1).optional(),
+  probabilities: z.record(z.string(), z.number()).optional(),
+});
+
 const jevResponseSchema = z.object({
   model: z.string().startsWith('typesafe/jev-'),
-  answers: z.object(
-    Object.fromEntries(JEV_STAT_KEYS.map((k) => [k, scoreAnswerSchema])) as Record<
+  answers: z.object({
+    ...(Object.fromEntries(JEV_STAT_KEYS.map((k) => [k, scoreAnswerSchema])) as Record<
       StatKey,
       typeof scoreAnswerSchema
-    >,
-  ),
+    >),
+    // 거절({type: 'refusal'})·빠짐·모르는 보기는 "답 없음" — 능력치는 그대로 쓴다
+    [JEV_KIND_KEY]: z.unknown().optional(),
+  }),
   usage: z.object({ cost: z.number().optional() }).optional(),
 });
 
 export interface ParsedJevResponse {
   model: string;
   scores: Record<StatKey, JevStatScore>;
+  kind: EntryKindAnswer | null;
   costUsd: number | null;
 }
 
-/** 응답 검증: model이 typesafe/jev-로 시작, 8문항 모두 score 답, 점수 0~5. 실패하면 ZodError를 던진다 */
+/** 선택 답 → 종류 답. 모르는 보기·확신 없음은 null (원문 규칙으로 간다) */
+export function parseKindAnswer(raw: unknown): EntryKindAnswer | null {
+  const parsed = choiceAnswerSchema.safeParse(raw);
+  if (!parsed.success || !isEntryKind(parsed.data.choice)) return null;
+  const { choice, confidence, probabilities } = parsed.data;
+  const p = Object.fromEntries(
+    ENTRY_KINDS.map((k) => [k, probabilities ? round3(probabilities[k] ?? 0) : k === choice ? 1 : 0]),
+  ) as Record<EntryKind, number>;
+  const value = confidence ?? probabilities?.[choice];
+  if (value === undefined) return null;
+  return { value: choice, confidence: round3(value), probabilities: p };
+}
+
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+/** 응답 검증: model이 typesafe/jev-로 시작, 능력치 8문항 모두 score 답, 점수 0~5. 실패하면 ZodError를 던진다 */
 export function parseJevResponse(raw: unknown): ParsedJevResponse {
   const parsed = jevResponseSchema.parse(raw);
   const scores = Object.fromEntries(
@@ -133,7 +178,12 @@ export function parseJevResponse(raw: unknown): ParsedJevResponse {
       return [k, { score: a.score, confidence: a.confidence, probabilities }];
     }),
   ) as Record<StatKey, JevStatScore>;
-  return { model: parsed.model, scores, costUsd: parsed.usage?.cost ?? null };
+  return {
+    model: parsed.model,
+    scores,
+    kind: parseKindAnswer(parsed.answers[JEV_KIND_KEY]),
+    costUsd: parsed.usage?.cost ?? null,
+  };
 }
 
 // ── 점수 → statDeltas ────────────────────────────────────────
@@ -267,29 +317,35 @@ export class JevStatDecider implements StatDecider {
       });
     }
 
+    const kind = parsed.kind;
     const record: StatDecisionRecord = {
       ...base,
       model: parsed.model,
       latencyMs,
       costMicro: http.costMicro ?? (parsed.costUsd !== null ? Math.round(parsed.costUsd * 1e6) : null),
       scores: parsed.scores,
+      ...(kind ? { kind } : {}),
     };
     const low = lowConfidenceStats(parsed.scores);
     if (low.length > 0) {
-      return this.fallback('low_confidence', { ...record, lowConfidence: low });
+      return this.fallback('low_confidence', { ...record, lowConfidence: low }, kind);
     }
     const statDeltas = scoresToStatDeltas(parsed.scores);
     if (statDeltas.length === 0) {
       // 모든 능력치가 0.5 미만. "기록한 것 자체를 보상한다" 원칙상 빈 결과는 두지 않는다
-      return this.fallback('no_stats', record);
+      return this.fallback('no_stats', record, kind);
     }
-    return { statDeltas, record: { ...record, decidedBy: 'jev' } };
+    return { statDeltas, record: { ...record, decidedBy: 'jev' }, kind };
   }
 
-  private fallback(reason: StatFallbackReason, record: StatDecisionRecord): StatDecision {
+  private fallback(
+    reason: StatFallbackReason,
+    record: StatDecisionRecord,
+    kind: EntryKindAnswer | null = null,
+  ): StatDecision {
     this.log(
       `[jev] 능력치 결정 넘김 → 프로바이더 statDeltas: ${reason}${record.error ? ` (${record.error})` : ''}`,
     );
-    return { statDeltas: null, record: { ...record, decidedBy: 'fallback', fallbackReason: reason } };
+    return { statDeltas: null, record: { ...record, decidedBy: 'fallback', fallbackReason: reason }, kind };
   }
 }

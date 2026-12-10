@@ -332,7 +332,10 @@ describe('OpenAI 능력치 결정', () => {
     expect(schema).toEqual(statJsonSchema(true));
     // logprobs를 받는 모델은 단계 숫자만 받는다 — 사이에 낀 확신도 숫자가 뒤 능력치를 흔들지 않게
     expect(JSON.stringify(schema)).not.toContain('confidence');
-    expect(Object.keys(statJsonSchema(true).properties)).toHaveLength(8);
+    // 능력치 8칸 뒤 맨 끝에 기록 종류 (능력치 답이 종류 답보다 먼저 나온다)
+    expect(Object.keys(statJsonSchema(true).properties)).toHaveLength(9);
+    expect(Object.keys(statJsonSchema(true).properties).at(-1)).toBe('kind');
+    expect(body.instructions).toContain('### kind');
   });
 
   it('logprobs로 단계 확률 기대값을 점수로 쓰고 Jev 규칙으로 반영한다', async () => {

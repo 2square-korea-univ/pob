@@ -1,7 +1,7 @@
 import { activityText, extractActivities } from './adventureEngine';
 import type { HeroRecord } from './heroMood';
 import { isStarterRecord } from './starterRecord';
-import { doneTextOf } from './undone';
+import { deedTextOf } from './undone';
 import { themedLoot } from './themes';
 import type { LootSlot, TitleSlot } from './themes/slots';
 import type { ThemeText } from './themes/types';
@@ -99,8 +99,8 @@ function isHardExercise(text: string): boolean {
 export function fatigueEffect(record: HeroRecord): FatigueEffect {
   const L = FATIGUE_RULES.load;
   const R = FATIGUE_RULES.relief;
-  // 안 한 일 마디("운동 가야 하는데 귀찮아")는 애쓴 것도 쉰 것도 아니다 (undone.ts)
-  const text = record.rawText ? doneTextOf(record.rawText) : record.rawText;
+  // 안 한 일 마디("운동 가야 하는데 귀찮아")·결정기가 한 일이 없다고 본 기록은 애쓴 것도 쉰 것도 아니다 (undone.ts)
+  const text = record.rawText ? deedTextOf(record.rawText, record.kind) : record.rawText;
   if (!text) {
     const kinds = record.signals?.kinds ?? [];
     return {
@@ -154,7 +154,7 @@ export function sleptIn(text: string): boolean {
  * 돌아오는 길로 세지 않고, 회복 칭호도 주지 않는다. 모습 규칙(개운한 회복)과 회복 칭호가 같은 판정을 쓴다.
  */
 function strained(record: HeroRecord): boolean {
-  const text = doneTextOf(record.rawText ?? '');
+  const text = deedTextOf(record.rawText ?? '', record.kind);
   return (
     OVERTIME.test(text) || WORK.test(text) || ALL_NIGHTER.test(text) || SHORT_SLEEP.test(text) || !!record.tags?.includes('work')
   );

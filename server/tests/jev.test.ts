@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { NORMAL_THEME, type StatKey } from '../../packages/shared/src/index.js';
+import { ENTRY_KINDS, NORMAL_THEME, type StatKey } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { adventures } from '../src/db/schema.js';
@@ -27,7 +27,14 @@ import {
   scoresToStatDeltas,
 } from '../src/llm/jev/decider.js';
 import { createStatDecider } from '../src/llm/jev/index.js';
-import { buildJevRequest, DEFAULT_JEV_MODEL, type JevRequestBody } from '../src/llm/jev/questions.js';
+import {
+  buildJevRequest,
+  DEFAULT_JEV_MODEL,
+  JEV_KIND_KEY,
+  JEV_QUESTIONS_VERSION,
+  type JevRequestBody,
+  KIND_QUESTION,
+} from '../src/llm/jev/questions.js';
 
 /**
  * Jev 능력치 결정기 테스트. 네트워크 없음, 과금 없음 — Jev 응답은 전부 가짜이거나
@@ -104,12 +111,18 @@ function mutatedResponse(mutate: (response: ExperimentJevFile['response']) => vo
 // ── 요청 본문 ─────────────────────────────────────────────────
 
 describe('buildJevRequest', () => {
-  it('실험에서 검증한 영어판 요청 본문과 바이트 단위로 같다', () => {
+  it('능력치 질문은 실험에서 검증한 영어판 요청 본문과 바이트 단위로 같고, 기록 종류 질문이 맨 뒤에 하나 붙는다', () => {
     for (const id of ['r13', 'r16', 'r17']) {
       const file = loadExperiment(id);
       const built = buildJevRequest(input(file.record.rawText), 'typesafe/jev-1.14');
-      expect(JSON.stringify(built)).toBe(JSON.stringify(file.request));
+      const { [JEV_KIND_KEY]: kind, ...stats } = built.questions;
+      expect(JSON.stringify({ ...built, questions: stats })).toBe(JSON.stringify(file.request));
+      expect(kind).toEqual(KIND_QUESTION);
+      expect(Object.keys(built.questions).at(-1)).toBe(JEV_KIND_KEY);
     }
+    // 보기 차례는 ENTRY_KINDS 그대로 (멱등 키가 본문 해시)
+    expect(Object.keys(KIND_QUESTION.criteria)).toEqual([...ENTRY_KINDS]);
+    expect(JEV_QUESTIONS_VERSION).toBe('en-2026-12-03+kind-2026-12-10');
   });
 
   it('기록 원문은 한국어 그대로, & < > 는 이스케이프해 <user_log>에 넣는다', () => {
@@ -132,6 +145,7 @@ describe('buildJevRequest', () => {
       'recovery',
       'luck',
       'fatigue',
+      'kind',
     ]);
   });
 });
@@ -214,10 +228,12 @@ describe('JevStatDecider', () => {
       decidedBy: 'jev',
       route: 'treg',
       model: 'typesafe/jev-1.14-20261014',
-      questions: 'en-2026-12-03',
+      questions: JEV_QUESTIONS_VERSION,
       rule: { applyMin: 1.5, fillMin: 0.5, minConfidence: 0.4, minStats: 2, maxStats: 5 },
       costMicro: 73,
     });
+    // 실험 응답에는 종류 답이 없다 — 능력치는 그대로 쓰고 종류는 원문 규칙으로 간다
+    expect(decision.kind).toBeNull();
     expect(decision.record.fallbackReason).toBeUndefined();
     expect(Object.keys(decision.record.scores!)).toHaveLength(8);
     expect(decision.record.scores!.health).toMatchObject({ score: 4.12, confidence: 0.89 });
@@ -458,7 +474,11 @@ describe('POST /adventures/generate + Jev', () => {
   it('결정기를 넘기지 않으면 꺼진 상태로 기록한다', async () => {
     const { body, stored } = await generateVia(undefined, R01);
     expect(body.statsDecidedBy).toBe('fallback');
-    expect(stored).toEqual({ decidedBy: 'fallback', fallbackReason: 'disabled' });
+    expect(stored).toEqual({
+      decidedBy: 'fallback',
+      fallbackReason: 'disabled',
+      entryKind: { value: 'done', by: 'rules' },
+    });
   });
 
   it('Jev 시간 초과로 넘긴 프로바이더 값에 음수가 있어도 +1로 뒤집지 않는다', async () => {

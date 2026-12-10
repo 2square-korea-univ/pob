@@ -104,6 +104,8 @@ export interface EntryResponse {
   moodTags: string[];
   activityTags: string[];
   createdAt: string;
+  /** 결정기가 정한 기록 종류 (없으면 원문 규칙, docs/GAME_SYSTEM.md 23절) */
+  kind?: string;
 }
 
 /** POST /me/plans/:id/check — 묻기 답 (docs/API_SPEC.md "계획") */

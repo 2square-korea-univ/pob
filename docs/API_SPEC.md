@@ -85,7 +85,7 @@
 - **OpenAI 결정기**(`server/src/llm/openai/statDecider.ts`, 2026-12-04부터 기본): 아래 Jev와 같은 상태 설명·질문·단계 정의를 OpenAI 구조화 출력으로 묻고 능력치마다 단계(0~5)와 확신도를 받는다. 모델은 `OPENAI_STAT_MODEL`(기본 `gpt-6.1-terra`), temperature 0, 시간 제한 10초. 추론 없이 부를 수 있는 모델이면 단계 숫자 토큰의 logprobs로 단계별 확률을 얻어 점수(기대값)와 확신도를 계산하고, 아니면 모델이 고른 단계와 스스로 말한 확신도를 쓴다. 반영 규칙·넘김 조건·저장은 Jev와 같다. 기록당 약 $0.0005, 2~4초(번역과 동시에 나가므로 기다림은 늘지 않는다).
 - **Jev**는 2026-12-04부터 꺼 두었다(코드는 그대로). 아래는 Jev를 켰을 때의 동작이다.
 - 경로는 `JEV_PROVIDER`(`treg` | `openrouter` | `off`, 기본 `off`)로 고른다. `treg`는 Treg 경유(`TREG_TOKEN`), `openrouter`는 OpenRouter Decisions API 직접 호출(`OPENROUTER_API_KEY`, Treg 수수료가 없어 더 쌈). 고른 경로의 키가 없으면 자동으로 꺼진다. 모델은 `JEV_MODEL`(기본 `typesafe/jev-1.14`). 기록당 비용은 약 $0.0001, 지연은 Treg 경유 p50 약 3초다.
-- 질문은 영어, 기록 원문은 한국어 그대로 `& < >`만 이스케이프해 `<user_log>`에 넣는다. 능력치 8개를 각각 0~5단계 `score` 질문으로 묻는다(문구는 `docs/experiments/jev-vs-claude-2026-12-03.md`의 영어판과 같다).
+- 질문은 영어, 기록 원문은 한국어 그대로 `& < >`만 이스케이프해 `<user_log>`에 넣는다. 능력치 8개를 각각 0~5단계 `score` 질문으로 묻는다(문구는 `docs/experiments/jev-vs-claude-2026-12-03.md`의 영어판과 같다). 끝에 기록 종류를 `choice` 질문 하나로 같이 묻는다(2026-12-10, 보기 `done`·`plan`·`reluctant`·`thought`·`mixed`, `server/src/llm/jev/questions.ts`). OpenAI 결정기도 같은 요청의 구조화 출력 끝에 `kind` 칸을 두고, 값 첫 토큰의 logprobs로 보기별 확률을 센다. 종류 답은 능력치를 넘겨도(확신 낮음·올릴 것 없음) 쓴다.
 - 규칙: 점수 1.5 이상인 능력치만 반올림한 단계(1~5)만큼 올린다. 최대 5개, 2개 미만이면 0.5 이상에서 점수 큰 순서로 채운다. 피로도는 tone `fatigue`(`effort`)다.
 - **넘김(폴백)**: 호출 실패, 10초 초과, 응답 검증 실패(`model`이 `typesafe/jev-`로 시작, 8문항 모두 `score` 답, 점수 0~5, 확신도 0~1), 올릴 능력치(점수 1.5 이상) 중 확신도 0.4 미만이 하나라도 있음, 0.5 이상인 능력치가 하나도 없음 → 프로바이더가 쓴 `statDeltas`를 쓴다(mock이면 키워드 엔진 값).
 - 어느 쪽으로 정했는지와 넘김 이유, Jev 점수·확신도·단계별 확률, 모델, 지연, 비용은 `adventures.stat_decision_json`에 저장한다(서버 내부용, API로 내보내지 않음). 문턱(1.5 / 0.4)을 실제 기록으로 다시 정할 자료다.
@@ -337,7 +337,7 @@ zod 핵심 제약: `rawText` 1~2000자 필수, `date`는 `yyyy-mm-dd` 정규식,
 ### `GET /entries`
 인증: 필요. 본인 기록만, `date` 내림차순.
 
-응답 200: `{ "entries": [Entry, ...] }`
+응답 200: `{ "entries": [Entry, ...] }` — 능력치 결정기가 기록 종류를 정한 기록은 `kind`(`plan`·`reluctant`·`thought`·`mixed`·`done`)가 붙는다(아래 기록 종류).
 
 ### `GET /entries/:id`
 인증: 필요. 타인 소유면 **404**(`not_found`) — 존재 자체를 숨긴다.
@@ -416,9 +416,12 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 **연속 기록 보너스 (2026-12-10)**: `xpGained`에는 연속 기록 경험치 보너스가 들어 있고, 그 몫이 `adventure.streakBonusXp`다(0이면 칸이 없다). 이 기록 날까지 저장한 기록으로 센 연속 기록(이 기록 자신은 아직 세지 않는다) × 2, 최대 +20 — 기록을 만들 때 한 번 정해 `adventures.streak_bonus_xp`에 남긴다. 키워드 엔진이 경험치에 넣으므로 mock·openai·library가 같고, 경험치를 LLM이 정하는 claude·local에는 서버가 더한다(`docs/GAME_SYSTEM.md` 3절).
 
-**숙련도 (2026-12-08)**: `adventure.skillGains`는 이 기록이 기른 숙련도다 — `[{ "hobbyId": "running", "xp": 40, "totalXp": 80 }]`. 원문에서 취미 사전으로 찾고(번역·능력치 결정기와 상관없이, LLM 없음), 기록을 만들 때 한 번 정해 `adventures.skill_gains_json`에 남긴다 — `early`여도 첫 응답에 실린다. `xp`는 이 기록이 더한 숙련 경험치(같은 날 같은 취미의 둘째는 절반, 셋째부터는 0.2배), `totalXp`는 이 기록까지 그 취미에 모은 값(이미 저장한 기록 + 이 기록)이라 앱이 그때의 레벨·레벨 업·처음 자란 취미를 그린다. 취미가 없는 기록(출근·야근·잠·식사·청소)은 `[]`이고 능력치만 오른다. 한 기록이 기르는 취미는 원문에 나온 차례로 둘까지. 숙련도에는 저장할 때만 들어간다(`profile.skills`는 저장한 기록만 센다). 예시 기록은 `[]`. 숙련도가 생기기 전 기록은 서버가 시작할 때(또는 `npm run skills:backfill`) 저장한 차례로 채운다.
+**숙련도 (2026-12-08)**: `adventure.skillGains`는 이 기록이 기른 숙련도다 — `[{ "hobbyId": "running", "xp": 40, "totalXp": 80 }]`. 원문에서 취미 사전으로 찾고(번역·능력치 결정기와 상관없이, LLM 없음), 기록을 만들 때 한 번 정해 `adventures.skill_gains_json`에 남긴다 — `early`여도 첫 응답에 실린다(능력치 결정기가 할 일·하기 싫음·마음만으로 정하면 능력치가 올 때 `[]`로 바뀐다, 아래 기록 종류). `xp`는 이 기록이 더한 숙련 경험치(같은 날 같은 취미의 둘째는 절반, 셋째부터는 0.2배), `totalXp`는 이 기록까지 그 취미에 모은 값(이미 저장한 기록 + 이 기록)이라 앱이 그때의 레벨·레벨 업·처음 자란 취미를 그린다. 취미가 없는 기록(출근·야근·잠·식사·청소)은 `[]`이고 능력치만 오른다. 한 기록이 기르는 취미는 원문에 나온 차례로 둘까지. 숙련도에는 저장할 때만 들어간다(`profile.skills`는 저장한 기록만 센다). 예시 기록은 `[]`. 숙련도가 생기기 전 기록은 서버가 시작할 때(또는 `npm run skills:backfill`) 저장한 차례로 채운다.
 
-**한 일이 없는 기록 (2026-12-10)**: 하기 싫은 마음·"해야 하는데"·안 한 일만 쓴 기록("일 해야 되는데 너무 귀찮다", `isUndoneRecord`)이면 프로바이더와 상관없이 `adventure.titleSlot`이 `null`, `titleBadge`가 `""`이고, `loot`는 키워드 엔진이 그 글에서 잡은 칸만 남는다(번역이 고른 칸은 걷는다). 능력치 결정기를 부르지 않아 `statsDecidedBy`는 `fallback`(결정 기록 `fallbackReason: "undone"`), 경험치는 `RECORD_XP_RULES.undone`이다. 이야기(제목·서사)는 그대로 프로바이더 것이다(`docs/GAME_SYSTEM.md` 23절).
+**기록 종류와 한 일이 없는 기록 (2026-12-10)**: 기록마다 종류를 정한다 — `done`(한 일), `plan`(할 일·가는 중, "스쿼시 치러 갑니다"), `reluctant`(하기 싫음·미룸, "일 해야 되는데 너무 귀찮다"), `thought`(생각·마음만), `mixed`(한 일과 할 일이 섞임). 능력치 결정기가 능력치와 **같은 요청**에서 선택 질문으로 답하고(호출은 기록당 한 번), 확신이 0.6 미만이거나 결정기가 꺼졌거나 실패하면 원문 규칙(`entryKindByRules`)으로 정한다. 계획 탭 "그대로 했어"로 남긴 기록은 늘 `done`이다. `plan`·`reluctant`·`thought`이면 프로바이더와 상관없이 `adventure.titleSlot`이 `null`, `titleBadge`가 `""`, `skillGains`가 `[]`이고, `loot`는 키워드 엔진이 그 글에서 잡은 칸(비·힘든 하루)만 남는다(번역이 고른 칸은 걷는다). 능력치는 결정기 답이 있어도 키워드 엔진 값이라 `statsDecidedBy`는 `fallback`(결정 기록 `fallbackReason: "undone"`, 결정기 답은 `previous`에), 경험치는 `RECORD_XP_RULES.undone`이다. `mixed`는 한 일 마디만 센다. 이야기(제목·서사)는 프로바이더 것이고, 번역 묶음은 같은 종류의 씨앗에서만 고른다(`docs/GAME_SYSTEM.md` 23절).
+- 결정기가 정한 종류는 `adventure.entryKind`와 `Entry.kind`(`GET /entries`)에 실린다. 원문 규칙으로 정했으면 두 칸이 없다 — 앱이 같은 규칙으로 다시 센다.
+- `early`: 첫 응답은 원문 규칙의 종류로 만든 값이다. 결정기가 다른 종류로 답하면 능력치(`stats`)가 올 때 `statDeltas`와 함께 `xpGained`·`currencyGained`·`skillGains`·`titleSlot`·`loot`도 바뀔 수 있고, 이야기(`story`)는 종류가 정해진 뒤 쓴다. 저장 전에는 보상이 들어가지 않으므로 앱은 마지막 값을 쓴다.
+- `stat_decision_json`(서버 내부)에는 `entryKind: { "value", "by": "decider" | "rules" | "plan_check" }`와 결정기의 종류 답(`kind: { value, confidence, probabilities }`)이 남는다.
 
 **회복 드랍 (2026-12-08)**: 이 기록까지 센 피로도(`profile.fatigue`와 같은 계산, 기준일은 요청의 `date`)가 60 이상이면 0.15~0.3 확률로 `adventure.loot`에 회복 칸(`rest`) 하나가 더해지고(없고 네 개 미만일 때), 잠·쉼·몸풀기가 든 기록(일·야근·밤샘·잠 설침이 섞이지 않은)이나 `recorded` 칭호면 `titleSlot`이 `rest`가 된다. 주사위는 entry id 해시라 `early`의 늦게 오는 이야기에도 같다. 첫 기록 전리품 보장 뒤에 얹고, 경험치·별가루·능력치는 그대로다(`docs/GAME_SYSTEM.md` 19절).
 

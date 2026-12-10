@@ -81,9 +81,9 @@ export class OpenAiBudget {
   }
 }
 
-/** 상한에 걸린 기록의 능력치 — 결정기를 부르지 않고 키워드 엔진 값을 쓴다 */
+/** 상한에 걸린 기록의 능력치 — 결정기를 부르지 않고 키워드 엔진 값을 쓴다 (기록 종류는 원문 규칙) */
 export class BudgetCappedStatDecider implements StatDecider {
   async decide(): Promise<StatDecision> {
-    return { statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: 'budget' } };
+    return { statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: 'budget' }, kind: null };
   }
 }

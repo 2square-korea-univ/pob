@@ -161,6 +161,10 @@ export interface ThemeText {
      * 머뭇거린 하루도 남길 만하다고 말한다. 맺음은 closings.calm
      */
     undoneDay: string;
+    /** 앞으로 할 일·가는 중만 적은 기록("스쿼시 치러 갑니다")의 서사 한 줄 — 다녀온 일로 쓰지 않는다. 맺음은 closings.calm */
+    planDay: string;
+    /** 생각·마음만 적은 기록(결정기가 정한 종류)의 서사 한 줄 — 맺음은 closings.calm */
+    thoughtDay: string;
     /** 무대가 잡히지 않은 날의 무대 셋. 순서가 장면 분위기(새벽·밤·노을)와 짝이라 정확히 셋 */
     defaultPlaces: readonly [ThemePlace, ThemePlace, ThemePlace];
     /** 주인공이 잡히지 않은 날의 주인공 */

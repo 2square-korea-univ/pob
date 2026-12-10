@@ -1,5 +1,11 @@
 import { env } from '../env.js';
-import { DisabledStatDecider, type StatDecider, type StatDecision, type StatDecisionRecord } from './jev/decider.js';
+import {
+  DisabledStatDecider,
+  type EntryKindAnswer,
+  type StatDecider,
+  type StatDecision,
+  type StatDecisionRecord,
+} from './jev/decider.js';
 import { createStatDecider, type StatDeciderConfig } from './jev/index.js';
 import type { OpenAiResponsesClient } from './openai/client.js';
 import { getOpenAiClient } from './openai/index.js';
@@ -17,16 +23,22 @@ import type { AdventureGenerationInput } from './provider.js';
  */
 export type StatDeciderSetting = 'openai' | 'jev' | 'keyword';
 
-/** 앞 결정기가 넘기면(statDeltas: null) 다음 결정기에 묻는다. 넘긴 기록은 previous에 남긴다 */
+/**
+ * 앞 결정기가 넘기면(statDeltas: null) 다음 결정기에 묻는다. 넘긴 기록은 previous에 남긴다.
+ * 기록 종류 답은 물어본 결정기 중 확신이 가장 높은 것 (능력치를 넘긴 결정기의 종류 답도 쓸 수 있다)
+ */
 export class StatDeciderChain implements StatDecider {
   constructor(private deciders: StatDecider[]) {}
 
   async decide(input: AdventureGenerationInput): Promise<StatDecision> {
     const previous: StatDecisionRecord[] = [];
+    const kinds: EntryKindAnswer[] = [];
     for (const [i, decider] of this.deciders.entries()) {
       const result = await decider.decide(input);
+      if (result.kind) kinds.push(result.kind);
       if (result.statDeltas || i === this.deciders.length - 1) {
-        return previous.length ? { ...result, record: { ...result.record, previous } } : result;
+        const kind = kinds.reduce<EntryKindAnswer | null>((best, k) => (!best || k.confidence > best.confidence ? k : best), null);
+        return { ...result, kind, ...(previous.length ? { record: { ...result.record, previous } } : {}) };
       }
       previous.push(result.record);
     }

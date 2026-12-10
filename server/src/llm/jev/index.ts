@@ -47,5 +47,5 @@ export function createStatDecider(config: StatDeciderConfig): { decider: StatDec
   return { decider: new DisabledStatDecider(), summary: '꺼짐 (JEV_PROVIDER=off)' };
 }
 
-export type { StatDecider, StatDecision, StatDecisionRecord } from './decider.js';
+export type { EntryKindAnswer, StatDecider, StatDecision, StatDecisionRecord } from './decider.js';
 export { DisabledStatDecider } from './decider.js';

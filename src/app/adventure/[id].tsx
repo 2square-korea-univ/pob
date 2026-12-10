@@ -136,18 +136,24 @@ export default function AdventureResultScreen() {
 
   const [openedAt] = useState(() => Date.now());
 
+  // 결정기가 기록 종류를 원문 규칙과 다르게 정하면(능력치와 함께 온다) 바뀌는 모습도 그 값으로 —
+  // 모습이 바뀌는 기록은 능력치가 올 때까지 옛 모습이라 그 뒤에 읽는다 (docs/GAME_SYSTEM.md 23절)
+  const liveChange = adventure && lastMoodChange?.adventureId === adventure.id ? lastMoodChange : null;
+  const moodTo = scene.changed && !statsPending && liveChange ? liveChange.to : scene.to;
+  const playChange = scene.playChange && moodTo !== scene.from;
+
   // 윤슬 그림은 능력치가 올 때까지 옛 모습이다. 바뀌는 순간(moodSwapAt)보다 FLICK_LEAD_MS 먼저 새 모습을 넘기면
   // 윤슬이 그동안 깜박이다가 그 순간 바뀐다 — 모습 칩·한 줄(MoodShift)과 같은 순간
   const [heroShown, setHeroShown] = useState(scene.playChange ? scene.from : scene.to);
   useEffect(() => {
-    if (statsPending || heroShown === scene.to) return;
+    if (statsPending || heroShown === moodTo) return;
     const elapsed = Date.now() - openedAt;
     const swap = setTimeout(
-      () => setHeroShown(scene.to),
+      () => setHeroShown(moodTo),
       Math.max(0, moodSwapAt(scene.swapAt, elapsed) - FLICK_LEAD_MS - elapsed),
     );
     return () => clearTimeout(swap);
-  }, [statsPending, heroShown, scene, openedAt]);
+  }, [statsPending, heroShown, moodTo, scene, openedAt]);
 
   // 번역이 아직이면 윤슬이 말풍선으로 기다림을 알린다 (오래 걸리면 한 번 바꾼다)
   const [waitLine, setWaitLine] = useState<{
@@ -354,7 +360,7 @@ export default function AdventureResultScreen() {
               stageHeight={STAGE_H}
               onChanged={() =>
                 AccessibilityInfo.announceForAccessibility(
-                  `${HERO_MOOD_COPY[scene.to].name}. ${appTheme.text.mood[scene.to].line}`,
+                  `${HERO_MOOD_COPY[moodTo].name}. ${appTheme.text.mood[moodTo].line}`,
                 )
               }
               hopKey={storyPending ? (waitLine?.key ?? 0) : 0}
@@ -419,8 +425,8 @@ export default function AdventureResultScreen() {
             // 능력치가 올 때까지 옛 모습 칩·한 줄 (윤슬 그림도 옛 모습)
             <MoodShift from={scene.from} to={scene.from} play={false} swapAt={0} />
           ) : (
-            <Arrived openedAt={openedAt} run={scene.playChange} plan={swapAt}>
-              {(delay) => <MoodShift from={scene.from} to={scene.to} play={scene.playChange} swapAt={delay} />}
+            <Arrived openedAt={openedAt} run={playChange} plan={swapAt}>
+              {(delay) => <MoodShift from={scene.from} to={moodTo} play={playChange} swapAt={delay} />}
             </Arrived>
           )}
 

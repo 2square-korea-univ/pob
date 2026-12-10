@@ -18,6 +18,8 @@ export class MockAdventureProvider implements AdventureGenerationProvider {
   readonly storyOnly = true;
 
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
+    // 기록 종류 — 능력치 결정기의 답을 기다리는 중이면 기다린다 (없으면 엔진이 원문 규칙으로 정한다)
+    const kind = await input.entryKind;
     const entry: DailyEntry = {
       id: 'gen',
       date: input.date,
@@ -27,6 +29,7 @@ export class MockAdventureProvider implements AdventureGenerationProvider {
       attachments: [],
       visibility: 'private',
       createdAt: `${input.date}T12:00:00Z`,
+      ...(kind ? { kind } : {}),
     };
     // 엔진은 프로필에서 streakDays만 읽는다
     const result = generateAdventureFromEntry(entry, { streakDays: input.profile.streakDays }, getThemeText(input.theme));

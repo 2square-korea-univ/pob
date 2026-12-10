@@ -1,7 +1,7 @@
-import { extractActivities } from './adventureEngine';
+import { entryKindByRules, extractActivities } from './adventureEngine';
 import { computeFatigue, fatigueClock, fatigueEffect, isRestRecovery, type FatigueClock } from './fatigue';
 import { isStarterRecord } from './starterRecord';
-import { recordIntent } from './undone';
+import { type EntryKind, isUndoneKind, recordIntent } from './undone';
 
 export { isStarterRecord, STARTER_RECORD_TAG } from './starterRecord';
 
@@ -81,6 +81,11 @@ export interface RecordSignals {
    * "운동 가기 싫었는데 갔다"는 아니다. 오늘 기록이 이렇고 운동·업무가 없으면 지쳐 있음 (docs/GAME_SYSTEM.md 23절)
    */
   reluctant?: boolean;
+  /**
+   * 가는 중·할 거야·생각만 쓴 기록 (기록 종류 plan·thought, docs/GAME_SYSTEM.md 23절) — 모습 계산에서 빼고 본다.
+   * "스쿼시 치러 갑니다"가 오늘 마지막 기록이 되어 지쳐 있음을 활기로 바꾸지 않게
+   */
+  inert?: boolean;
 }
 
 export interface HeroRecord {
@@ -95,6 +100,11 @@ export interface HeroRecord {
   tags?: string[];
   /** 이미 나뉜 결과(Jev/서버). 있으면 키워드 분류를 건너뛴다. */
   signals?: RecordSignals;
+  /**
+   * 결정기가 정한 기록 종류 (docs/GAME_SYSTEM.md 23절). 한 일이 없는 종류("스쿼시 치러 갑니다")면 운동·업무·식사·쉼으로 세지 않는다.
+   * 없으면 원문 규칙으로 본다
+   */
+  kind?: EntryKind;
 }
 
 export type RecordClassifier = (record: HeroRecord) => RecordSignals;
@@ -121,7 +131,13 @@ const HEARTY = /배부르|배불러|배불렀|과식|야식|잔뜩 먹|많이 �
 
 /** 키워드로 기록을 운동·식사·업무·휴식으로 나눈다 (여러 개일 수 있음). 안 한 일 마디("운동 가야 하는데")는 세지 않는다 */
 export function classifyRecord(record: HeroRecord): RecordSignals {
+  // 결정기가 한 일이 없는 기록으로 봤다 — 하기 싫은 마음이면 그 신호, 계획·생각만이면 모습 계산에서 뺀다
+  if (record.kind && isUndoneKind(record.kind)) {
+    return { kinds: [], hearty: false, ...(record.kind === 'reluctant' ? { reluctant: true } : { inert: true }) };
+  }
   const raw = record.rawText ?? '';
+  // 원문 규칙으로도 가는 중·할 거야만 쓴 기록이면 뺀다
+  if (!record.kind && raw && entryKindByRules(raw, record.tags ?? []) === 'plan') return { kinds: [], hearty: false, inert: true };
   const intent = recordIntent(raw);
   const text = intent.doneText;
   const kinds = new Set<RecordKind>();
@@ -134,7 +150,8 @@ export function classifyRecord(record: HeroRecord): RecordSignals {
   }
   const hearty = HEARTY.test(text);
   if (hearty) kinds.add('meal');
-  const reluctant = intent.reluctant && !intent.saidDone;
+  // 결정기가 한 일(섞임 포함)로 봤으면 하기 싫은 마음 신호는 없다
+  const reluctant = !record.kind && intent.reluctant && !intent.saidDone;
   return { kinds: [...kinds], hearty, ...(reluctant ? { reluctant } : {}) };
 }
 
@@ -348,6 +365,7 @@ export function computeHeroMood(input: HeroMoodInput): HeroMoodResult {
       signals: record.signals ?? classify(record),
     }))
     .filter((i) => i.ago >= 0) // 앞날짜 기록은 무시
+    .filter((i) => !i.signals.inert) // 계획·생각만 쓴 기록은 모습을 움직이지 않는다
     .sort(newestFirst);
   return evaluate(items, {
     fixedFatigue: input.fatigue,

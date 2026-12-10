@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 
-import type { Skill, SkillGain, SkillRecord } from '../../../packages/shared/src/index.js';
+import type { EntryKind, Skill, SkillGain, SkillRecord } from '../../../packages/shared/src/index.js';
 import { isHobbyId, skillBook, skillGainsFor, todayIso } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries } from '../db/schema.js';
@@ -53,9 +53,15 @@ const tagsOf = (entry: EntryText) => [
   ...(JSON.parse(entry.activityTagsJson) as string[]),
 ];
 
-/** 새 기록이 기르는 숙련도 — 지금까지 저장한 기록에 이어서 */
-export function skillGainsForEntry(db: Reader, userId: string, entry: EntryText): SkillGain[] {
-  return skillGainsFor({ rawText: entry.rawText, tags: tagsOf(entry), date: entry.date }, loadSkillRecords(db, userId));
+/**
+ * 새 기록이 기르는 숙련도 — 지금까지 저장한 기록에 이어서.
+ * kind는 그 기록의 종류 — 한 일이 없는 종류("스쿼시 치러 갑니다")는 기르지 않는다 (docs/GAME_SYSTEM.md 23절)
+ */
+export function skillGainsForEntry(db: Reader, userId: string, entry: EntryText, kind?: EntryKind): SkillGain[] {
+  return skillGainsFor(
+    { rawText: entry.rawText, tags: tagsOf(entry), date: entry.date, kind },
+    loadSkillRecords(db, userId),
+  );
 }
 
 /**

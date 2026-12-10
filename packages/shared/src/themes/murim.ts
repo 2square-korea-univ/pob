@@ -223,6 +223,8 @@ export const MURIM_THEME: ThemeText = {
     meetingAndWorkout: '긴 회합에서 한 수씩 버틴 뒤, 수련터의 땀으로 기운을 다시 채웠어요.',
     emptyDay: '눈에 띄는 일은 없었지만, 오늘이라는 산길을 끝까지 걸었어요.',
     undoneDay: '오늘은 수련장 문 앞에서 한참 서성였어요. 마음이 무거운 날도 수련기의 한 장이에요.',
+    planDay: '오늘은 수련장으로 길을 나섰어요. 수련 이야기는 돌아와서 이어 써요.',
+    thoughtDay: '오늘은 정자에 앉아 생각을 가다듬었어요.',
     // 순서는 새벽·밤·노을 장면과 짝이다
     defaultPlaces: [
       { name: '새벽 안개 산길', verb: '걸어온' },
