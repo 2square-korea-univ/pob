@@ -3,6 +3,7 @@ import { Animated, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MODAL_COLUMN } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { Hero, MoodBadge } from '@/components/hero';
@@ -40,7 +41,7 @@ export function MoodRulesSheet({ visible, onClose }: { visible: boolean; onClose
         >
           <View style={styles.backdrop} />
         </Pressable>
-        <Animated.View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
+        <Animated.View style={[styles.sheet, MODAL_COLUMN, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
           <SheetGrab drag={drag} gap={fSpace.sm}>
             <Text style={fType.subheading} accessibilityRole="header">
               여섯 가지 모습과 바뀌는 조건

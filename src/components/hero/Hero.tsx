@@ -5,7 +5,6 @@ import {
   Pressable,
   StyleProp,
   StyleSheet,
-  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
@@ -13,6 +12,7 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import type { HeroMood, LootSlot, ScenePlace, SceneTime } from '../../../packages/shared/src';
 import { HERO_MOOD_COPY, SCENE_ASPECT, SCENE_FOOT_LINE, scenePlaceFor } from '../../../packages/shared/src';
+import { useAppWidth } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
 import { fFonts, mix, moodTheme, statColors } from '@/theme/f';
 import { F_DAY, nightHalo, type FPalette } from '@/theme/palette';
@@ -173,7 +173,7 @@ export function Hero({
   const { look, text } = useAppTheme();
   const reduced = useReducedMotion();
   const moving = !(still ?? reduced);
-  const { width: screenW } = useWindowDimensions();
+  const screenW = useAppWidth();
   const hidden = variant === 'stage' && !!scene?.hiddenPlace;
 
   const box = variant === 'stage' ? snapHeroBox(size ?? 320) : (size ?? (variant === 'mini' ? 80 : 64));

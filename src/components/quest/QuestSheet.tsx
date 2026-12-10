@@ -10,6 +10,7 @@ import { AccessibilityInfo, Animated, Modal, Platform, Pressable, ScrollView, St
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MODAL_COLUMN } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { planRange } from '@/components/plan/model';
@@ -114,7 +115,7 @@ export function QuestSheet({
         >
           <View style={styles.backdrop} />
         </Pressable>
-        <Animated.View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
+        <Animated.View style={[styles.sheet, MODAL_COLUMN, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
           <SheetGrab drag={drag}>
             <View style={styles.head}>
               <Text style={fType.screenTitle} accessibilityRole="header">

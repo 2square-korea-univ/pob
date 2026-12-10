@@ -1,11 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
 import { plazaApi, plazaPhotoUrl } from '@/api/plaza';
+import { useAppWidth } from '@/components/common/AppColumn';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
@@ -51,7 +52,7 @@ export default function PlazaPostScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const banded = useBanded();
-  const { width } = useWindowDimensions();
+  const width = useAppWidth();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [sheet, setSheet] = useState<Sheet>(null);

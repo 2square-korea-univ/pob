@@ -3,8 +3,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useMemo } from 'react';
-import { StyleSheet, useWindowDimensions, View, type ViewProps } from 'react-native';
+import { StyleSheet, View, type ViewProps } from 'react-native';
 
+import { useAppWidth } from '@/components/common/AppColumn';
 import { useAppState } from '@/state/AppState';
 import { lastScenePlace, sceneArtSource } from '@/theme/sceneArt';
 import { useSceneTime } from '@/theme/sceneClock';
@@ -34,7 +35,7 @@ export function SceneBand({ height, top = 0, bleed = 0 }: { height: number; top?
   const { fColors, surface, dimScene } = useF();
   const { heroMood, heroRecordsStatus } = useAppState();
   const time = useSceneTime();
-  const { width } = useWindowDimensions();
+  const width = useAppWidth();
   const light = sceneLightOf(time);
   const place = heroRecordsStatus === 'loading' ? lastScenePlace() : scenePlaceFor(heroMood.mood);
   const source = useMemo(() => sceneArtSource(look, place, light), [look, place, light]);

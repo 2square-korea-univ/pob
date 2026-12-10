@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { AppColumn } from '@/components/common/AppColumn';
 import { BootSplash } from '@/components/common/BootSplash';
 import { FreshStartNotice } from '@/components/common/FreshStartNotice';
 import { Toast } from '@/components/common/Toast';
@@ -77,12 +78,16 @@ export default function RootLayout() {
       ) : null}
       {ready && !ageConfirmed ? (
         <ThemeProvider themeId={lastTheme}>
-          <AgeGate onConfirm={() => setAgeConfirmed(true)} />
+          <AppColumn>
+            <AgeGate onConfirm={() => setAgeConfirmed(true)} />
+          </AppColumn>
         </ThemeProvider>
       ) : null}
       {ready && accountGone ? (
         <ThemeProvider themeId={null}>
-          <AccountDeleted onRestart={restart} />
+          <AppColumn>
+            <AccountDeleted onRestart={restart} />
+          </AppColumn>
         </ThemeProvider>
       ) : null}
       {ready && ageConfirmed && !accountGone ? (
@@ -91,9 +96,12 @@ export default function RootLayout() {
             <QuestsProvider>
               <PlansProvider>
                 <AppTheme>
-                  <Screens />
-                  <Toast />
-                  <FreshStartNotice />
+                  {/* 넓은 화면의 웹은 폰 폭 한 줄 (src/theme/appColumn.ts) — 화면·알림이 모두 그 안에 */}
+                  <AppColumn>
+                    <Screens />
+                    <Toast />
+                    <FreshStartNotice />
+                  </AppColumn>
                 </AppTheme>
               </PlansProvider>
             </QuestsProvider>

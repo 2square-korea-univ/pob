@@ -4,6 +4,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { acceptFreshStart, FRESH_START_COPY, listenFreshStart } from '@/api/freshStart';
+import { MODAL_COLUMN } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { fRadius, fSpace } from '@/theme/f';
@@ -26,7 +27,7 @@ export function FreshStartNotice() {
     <Modal visible={open} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={acceptFreshStart}>
       <View style={styles.root}>
         <View style={styles.backdrop} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]} accessibilityViewIsModal>
+        <View style={[styles.sheet, MODAL_COLUMN, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]} accessibilityViewIsModal>
           <Text style={fType.subheading} accessibilityRole="header">
             {FRESH_START_COPY.title}
           </Text>
