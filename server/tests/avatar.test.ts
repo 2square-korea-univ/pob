@@ -1,0 +1,417 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PNG } from 'pngjs';
+import { describe, expect, it } from 'vitest';
+
+import { AVATAR_SELFIE_LIMIT, AVATAR_SHEET_ORDER, todayIso } from '../../packages/shared/src/index.js';
+import { createApp } from '../src/app.js';
+import {
+  ImageCallError,
+  OpenAiImageGenerator,
+  imageCostMicro,
+  type AvatarImageGenerator,
+  type ImageResult,
+} from '../src/avatar/imageClient.js';
+import { loadAvatarKit } from '../src/avatar/kit.js';
+import { decodePng } from '../src/avatar/raster.js';
+import { cutSheet, SheetError } from '../src/avatar/sheet.js';
+import { createDb, runMigrations } from '../src/db/index.js';
+import { avatars } from '../src/db/schema.js';
+import { ensureCatalog } from '../src/game/starter.js';
+import { OpenAiBudget } from '../src/llm/budget.js';
+import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { kstDay, SERVICE, usageOf } from '../src/usage.js';
+
+/**
+ * 내 캐릭터 (docs/GAME_SYSTEM.md 24절) — 셀카(가짜 그림 생성, 과금 없음)·고르기·그림 내주기·지우기.
+ */
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any;
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const JPEG = fs.readFileSync(path.join(HERE, 'fixtures/plaza-48x32.jpg'));
+
+/** 자홍 바탕 위 3×2 칸마다 외곽선 있는 몸 하나 (생성 시트 흉내). blank 칸은 비운다 */
+function fakeSheet(blank: number | null = null): Buffer {
+  const W = 1536;
+  const H = 1024;
+  const png = new PNG({ width: W, height: H });
+  for (let i = 0; i < W * H; i++) png.data.set([255, 0, 255, 255], i * 4);
+  const fill = (x0: number, y0: number, x1: number, y1: number, rgb: [number, number, number]) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) png.data.set([...rgb, 255], (y * W + x) * 4);
+  };
+  for (let cell = 0; cell < 6; cell++) {
+    if (cell === blank) continue;
+    const cx = (cell % 3) * 512 + 256;
+    const bottom = Math.floor(cell / 3) * 512 + 480;
+    fill(cx - 100, bottom - 400, cx + 100, bottom, [60, 30, 25]); // 외곽선
+    fill(cx - 94, bottom - 394, cx + 94, bottom - 220, [120, 70, 50]); // 머리
+    fill(cx - 94, bottom - 220, cx + 94, bottom - 6, [90, 150, 220]); // 겉옷
+  }
+  return PNG.sync.write(png);
+}
+
+class FakeGenerator implements AvatarImageGenerator {
+  calls: { bytes: Buffer; mime: string }[] = [];
+  open = true;
+  next: () => Promise<ImageResult> = async () => ({ png: fakeSheet(), model: 'fake-image', costMicro: 64_000, latencyMs: 5 });
+  available() {
+    return this.open;
+  }
+  generateSheet(selfie: { bytes: Buffer; mime: 'image/jpeg' | 'image/png' }) {
+    this.calls.push({ bytes: selfie.bytes, mime: selfie.mime });
+    return this.next();
+  }
+}
+
+async function setup(options: { generator?: AvatarImageGenerator | null; avatarDailyMicroUsd?: number; budget?: boolean } = {}) {
+  const { db } = createDb(':memory:');
+  runMigrations(db);
+  await ensureCatalog(db);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-avatars-'));
+  const budget = options.budget ? new OpenAiBudget(db, { recordsPerUser: 30, dailyMicroUsd: 5_000_000 }) : undefined;
+  const app = createApp({
+    db,
+    jwtSecret: 'test-secret-1234',
+    corsOrigin: '*',
+    provider: new MockAdventureProvider(),
+    quiet: true,
+    rateLimits: false,
+    avatarDir: dir,
+    avatarGenerator: options.generator === undefined ? new FakeGenerator() : options.generator,
+    avatarDailyMicroUsd: options.avatarDailyMicroUsd,
+    openAiBudget: budget,
+  });
+  const signUp = async () => {
+    const res = await app.request('/auth/anonymous', { method: 'POST' });
+    const { token, user } = (await res.json()) as { token: string; user: { id: string } };
+    const call = async (method: string, url: string, body?: unknown): Promise<{ status: number; json: Json }> => {
+      const r = await app.request(url, {
+        method,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      });
+      return { status: r.status, json: await r.json() };
+    };
+    /** 셀카를 보내고 만드는 일이 끝날 때까지 기다린다 */
+    const selfie = async (bytes: Buffer = JPEG) => {
+      const sent = await call('POST', '/me/avatar/selfie', { data: bytes.toString('base64') });
+      if (sent.status !== 202) return sent;
+      for (let i = 0; i < 200; i++) {
+        const view = await call('GET', '/me/avatar');
+        if (view.json.avatar.job?.state !== 'making') return view;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error('셀카 캐릭터가 끝나지 않음');
+    };
+    return { id: user.id, token, call, selfie };
+  };
+  const file = async (url: string) => {
+    const res = await app.request(url);
+    return { status: res.status, type: res.headers.get('Content-Type'), bytes: Buffer.from(await res.arrayBuffer()) };
+  };
+  return { db, dir, app, signUp, file, budget };
+}
+
+describe('그림 처리 — 생성 시트 자르기', () => {
+  it('자홍 바탕을 지우고 모습 여섯을 윤슬 자리(몸 높이·발 줄)에 3px 격자로 세운다', () => {
+    const kit = loadAvatarKit();
+    const moods = cutSheet(decodePng(fakeSheet()), kit);
+    expect(Object.keys(moods).sort()).toEqual([...AVATAR_SHEET_ORDER].sort());
+    for (const mood of AVATAR_SHEET_ORDER) {
+      const r = moods[mood];
+      expect([r.width, r.height]).toEqual([640, 640]);
+      let top = 640;
+      let bottom = -1;
+      let magenta = 0;
+      let offGrid = 0;
+      for (let y = 0; y < 640; y++) {
+        for (let x = 0; x < 640; x++) {
+          const o = (y * 640 + x) * 4;
+          if (r.data[o + 3] === 0) continue;
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y);
+          if (r.data[o] > 200 && r.data[o + 1] < 60 && r.data[o + 2] > 200) magenta++;
+          // 3px 격자: 칸 안의 점이 모두 같다
+          const ax = x - (x % 3);
+          const ay = y - (y % 3);
+          const a = (ay * 640 + ax) * 4;
+          for (let k = 0; k < 4; k++) if (r.data[o + k] !== r.data[a + k]) offGrid++;
+        }
+      }
+      expect(offGrid).toBe(0);
+      const p = kit.placement[mood];
+      expect(magenta).toBe(0);
+      expect(Math.abs(bottom - p.bottom)).toBeLessThanOrEqual(3);
+      // 몸 높이가 윤슬과 같다 (넓어서 폭에 맞춘 모습은 낮을 수 있다)
+      expect(bottom - top).toBeLessThanOrEqual(p.bottom - p.top + 3);
+      expect(bottom - top).toBeGreaterThan(150);
+    }
+  });
+
+  it('칸이 비었으면 시트가 맞지 않는 것으로 본다', () => {
+    expect(() => cutSheet(decodePng(fakeSheet(4)), loadAvatarKit())).toThrow(SheetError);
+  });
+});
+
+describe('셀카 → 내 캐릭터', () => {
+  it('셀카를 받으면 202로 만드는 중, 끝나면 모습 여섯 × @2x·@3x 그림이 생긴다. 셀카는 어디에도 남지 않는다', async () => {
+    const generator = new FakeGenerator();
+    const t = await setup({ generator });
+    const a = await t.signUp();
+
+    const first = await a.call('GET', '/me/avatar');
+    expect(first.json.avatar).toEqual({ current: null, job: null, selfiesLeft: AVATAR_SELFIE_LIMIT, selfieOpen: true });
+
+    const sent = await a.call('POST', '/me/avatar/selfie', { data: JPEG.toString('base64') });
+    expect(sent.status).toBe(202);
+    expect(sent.json.avatar.job.state).toBe('making');
+    // 만드는 중에는 하나 더 보내지 못한다
+    expect((await a.call('POST', '/me/avatar/selfie', { data: JPEG.toString('base64') })).status).toBe(409);
+
+    let avatar = sent.json.avatar;
+    for (let i = 0; i < 200 && avatar.job?.state === 'making'; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      avatar = (await a.call('GET', '/me/avatar')).json.avatar;
+    }
+    expect(avatar.job).toBeNull();
+    expect(avatar.current).toMatchObject({ source: 'selfie', themeId: 'normal', picks: null });
+    expect(avatar.current.key).toMatch(/^[0-9a-f]{32}$/);
+    expect(avatar.selfiesLeft).toBe(AVATAR_SELFIE_LIMIT - 1);
+
+    // 그림 열두 장 (로그인 없이), 크기는 윤슬과 같다
+    for (const mood of AVATAR_SHEET_ORDER) {
+      const two = await t.file(`/avatars/${avatar.current.key}/${mood}@2x.png`);
+      const three = await t.file(`/avatars/${avatar.current.key}/${mood}@3x.png`);
+      expect([two.status, two.type, three.status]).toEqual([200, 'image/png', 200]);
+      expect([decodePng(two.bytes).width, decodePng(three.bytes).width]).toEqual([640, 960]);
+    }
+    // 폴더에는 그림 열두 장만 — 셀카(받은 JPEG)는 쓰지 않았다
+    expect(fs.readdirSync(t.dir)).toEqual([avatar.current.key]);
+    const written = fs.readdirSync(path.join(t.dir, avatar.current.key));
+    expect(written).toHaveLength(12);
+    expect(written.every((f) => /^(lively|rest|stiff|full|tired|recover)@[23]x\.png$/.test(f))).toBe(true);
+    // 그림 생성에는 메타데이터를 지운 셀카 한 장만 갔다
+    expect(generator.calls).toHaveLength(1);
+    expect(generator.calls[0].mime).toBe('image/jpeg');
+    expect(generator.calls[0].bytes.includes(Buffer.from('Exif'))).toBe(false);
+    // 비용은 그 사람 줄과 오늘 셀카 몫에 남는다
+    expect(t.db.select().from(avatars).get()!.costMicroUsd).toBe(64_000);
+    expect(usageOf(t.db, kstDay(Date.now()), SERVICE, 'avatar_micro_usd')).toBe(64_000);
+  });
+
+  it('다시 만들면 새 열쇠로 바뀌고 옛 그림은 지운다. 만들어진 것만 세어 세 번이면 닫힌다', async () => {
+    const t = await setup();
+    const a = await t.signUp();
+    const keys: string[] = [];
+    for (let i = 0; i < AVATAR_SELFIE_LIMIT; i++) {
+      const done = await a.selfie();
+      keys.push(done.json.avatar.current.key);
+      expect(done.json.avatar.selfiesLeft).toBe(AVATAR_SELFIE_LIMIT - 1 - i);
+    }
+    expect(new Set(keys).size).toBe(AVATAR_SELFIE_LIMIT);
+    expect(fs.readdirSync(t.dir)).toEqual([keys.at(-1)]);
+    expect((await t.file(`/avatars/${keys[0]}/lively@2x.png`)).status).toBe(404);
+    const over = await a.call('POST', '/me/avatar/selfie', { data: JPEG.toString('base64') });
+    expect(over.status).toBe(403);
+    expect(over.json.error.code).toBe('selfie_limit');
+    // 고르기는 그 뒤에도 된다
+    expect((await a.call('PUT', '/me/avatar/picks', { hair: 'black', outfit: 'red' })).status).toBe(200);
+  });
+
+  it('만들다 안 되면 지금 모습 그대로 failed이고 횟수는 줄지 않는다. 크레딧이 끝나면 닫혀서 고르기로 간다', async () => {
+    const generator = new FakeGenerator();
+    const t = await setup({ generator });
+    const a = await t.signUp();
+
+    generator.next = async () => {
+      throw new ImageCallError('timeout', '시간 초과');
+    };
+    const timedOut = await a.selfie();
+    expect(timedOut.json.avatar.job).toMatchObject({ state: 'failed', reason: 'failed' });
+    expect(timedOut.json.avatar.current).toBeNull();
+    expect(timedOut.json.avatar.selfiesLeft).toBe(AVATAR_SELFIE_LIMIT);
+
+    // 시트가 이상하면(칸이 빔) 역시 failed
+    generator.next = async () => ({ png: fakeSheet(2), model: 'fake-image', costMicro: 64_000, latencyMs: 5 });
+    const broken = await a.selfie();
+    expect(broken.json.avatar.job).toMatchObject({ state: 'failed', reason: 'failed' });
+    expect(broken.json.avatar.selfiesLeft).toBe(AVATAR_SELFIE_LIMIT);
+
+    generator.next = async () => {
+      generator.open = false;
+      throw new ImageCallError('quota', '크레딧 없음', 429);
+    };
+    const quota = await a.selfie();
+    expect(quota.json.avatar.job).toMatchObject({ state: 'failed', reason: 'closed' });
+    expect(quota.json.avatar.selfieOpen).toBe(false);
+    const closed = await a.call('POST', '/me/avatar/selfie', { data: JPEG.toString('base64') });
+    expect(closed.status).toBe(503);
+    expect(closed.json.error.code).toBe('selfie_closed');
+    expect(generator.calls).toHaveLength(3);
+  });
+
+  it('그림 생성이 없는 서버(키 없음)는 셀카가 닫혀 있다', async () => {
+    const t = await setup({ generator: null });
+    const a = await t.signUp();
+    expect((await a.call('GET', '/me/avatar')).json.avatar.selfieOpen).toBe(false);
+    expect((await a.call('POST', '/me/avatar/selfie', { data: JPEG.toString('base64') })).status).toBe(503);
+  });
+
+  it('오늘 셀카 몫(또는 OpenAI 전체 상한)에 닿으면 그날은 닫힌다', async () => {
+    const t = await setup({ avatarDailyMicroUsd: 100_000, budget: true });
+    const a = await t.signUp();
+    const b = await t.signUp();
+    expect((await a.selfie()).json.avatar.current.source).toBe('selfie'); // 64,000
+    expect((await b.selfie()).json.avatar.current.source).toBe('selfie'); // 128,000 — 상한을 넘었다
+    expect((await a.call('GET', '/me/avatar')).json.avatar.selfieOpen).toBe(false);
+    expect((await b.call('POST', '/me/avatar/selfie', { data: JPEG.toString('base64') })).status).toBe(503);
+
+    const c = await setup({ budget: true });
+    const d = await c.signUp();
+    c.budget!.spend(5_000_000);
+    expect((await d.call('GET', '/me/avatar')).json.avatar.selfieOpen).toBe(false);
+  });
+
+  it('JPEG·PNG가 아니면 400, 너무 크면 413', async () => {
+    const t = await setup();
+    const a = await t.signUp();
+    expect((await a.call('POST', '/me/avatar/selfie', { data: Buffer.from('hello world, not a photo').toString('base64') })).status).toBe(400);
+    const big = Buffer.alloc(2 * 1024 * 1024 + 10, 1);
+    const res = await t.app.request('/me/avatar/selfie', {
+      method: 'POST',
+      body: JSON.stringify({ data: big.toString('base64') }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${a.token}` },
+    });
+    expect(res.status).toBe(413);
+  });
+});
+
+describe('고르기 — 머리·옷 색', () => {
+  it('윤슬의 머리·겉옷 칸만 색이 바뀐다. 윤슬 그대로를 고르면 따로 그림을 두지 않는다', async () => {
+    const t = await setup();
+    const a = await t.signUp();
+    const picked = await a.call('PUT', '/me/avatar/picks', { hair: 'blonde', outfit: 'purple' });
+    expect(picked.status).toBe(200);
+    expect(picked.json.avatar.current).toMatchObject({ source: 'picked', picks: { hair: 'blonde', outfit: 'purple' } });
+    expect(picked.json.avatar.selfiesLeft).toBe(AVATAR_SELFIE_LIMIT); // 고르기는 셀카 횟수를 쓰지 않는다
+
+    const kit = loadAvatarKit();
+    const img = decodePng((await t.file(`/avatars/${picked.json.avatar.current.key}/lively@2x.png`)).bytes);
+    const stock = kit.hero.lively;
+    let hairChanged = 0;
+    let hair = 0;
+    let otherChanged = 0;
+    for (let i = 0; i < kit.mask.lively.length; i++) {
+      const same = img.data[i * 4] === stock.data[i * 4] && img.data[i * 4 + 1] === stock.data[i * 4 + 1] && img.data[i * 4 + 2] === stock.data[i * 4 + 2];
+      if (kit.mask.lively[i] === 1) {
+        hair++;
+        if (!same) hairChanged++;
+      } else if (kit.mask.lively[i] === 0 && !same) otherChanged++;
+      expect(img.data[i * 4 + 3]).toBe(stock.data[i * 4 + 3]); // 모양(투명도)은 그대로
+    }
+    expect(hair).toBeGreaterThan(1000);
+    expect(hairChanged / hair).toBeGreaterThan(0.9);
+    expect(otherChanged).toBe(0);
+
+    const plain = await a.call('PUT', '/me/avatar/picks', { hair: 'chestnut', outfit: 'blue' });
+    expect(plain.json.avatar.current).toBeNull();
+    expect(fs.readdirSync(t.dir)).toEqual([]);
+    expect((await a.call('PUT', '/me/avatar/picks', { hair: 'green', outfit: 'blue' })).status).toBe(400);
+  });
+
+  it('미리보기는 로그인 없이 같은 그림을 준다', async () => {
+    const t = await setup();
+    const ok = await t.file('/avatars/preview/black-red/lively@2x.png');
+    expect([ok.status, ok.type]).toEqual([200, 'image/png']);
+    expect(decodePng(ok.bytes).width).toBe(640);
+    expect((await t.file('/avatars/preview/black-red/tired@3x.png')).status).toBe(200);
+    expect((await t.file('/avatars/preview/green-red/lively@2x.png')).status).toBe(404);
+    expect((await t.file('/avatars/preview/black-red/dance@2x.png')).status).toBe(404);
+    expect((await t.file('/avatars/../etc/lively@2x.png')).status).toBe(404);
+  });
+});
+
+describe('지우기', () => {
+  it('윤슬로 돌아가면 그림 파일을 지운다. 셀카 횟수는 돌려주지 않는다', async () => {
+    const t = await setup();
+    const a = await t.signUp();
+    const made = await a.selfie();
+    const back = await a.call('DELETE', '/me/avatar');
+    expect(back.json.avatar).toMatchObject({ current: null, selfiesLeft: AVATAR_SELFIE_LIMIT - 1 });
+    expect(fs.readdirSync(t.dir)).toEqual([]);
+    expect((await t.file(`/avatars/${made.json.avatar.current.key}/lively@2x.png`)).status).toBe(404);
+  });
+
+  it('계정을 지우면 내 캐릭터 줄과 그림도 지운다 — 남의 것은 남는다', async () => {
+    const t = await setup();
+    const a = await t.signUp();
+    const b = await t.signUp();
+    await a.selfie();
+    const bPick = await b.call('PUT', '/me/avatar/picks', { hair: 'pink', outfit: 'yellow' });
+    expect((await a.call('DELETE', '/me')).status).toBe(200);
+    expect(t.db.select().from(avatars).all().map((r) => r.userId)).toEqual([b.id]);
+    expect(fs.readdirSync(t.dir)).toEqual([bPick.json.avatar.current.key]);
+  });
+});
+
+describe('OpenAI 이미지 클라이언트 (가짜 fetch)', () => {
+  const sheet = fakeSheet();
+  const ok = (usage: object) =>
+    new Response(JSON.stringify({ data: [{ b64_json: sheet.toString('base64') }], usage }), { status: 200 });
+
+  it('셀카와 화풍 시트를 보내고, 쓴 토큰으로 비용을 센다', async () => {
+    const sent: FormData[] = [];
+    const costs: number[] = [];
+    const gen = new OpenAiImageGenerator({
+      apiKey: 'test',
+      model: 'gpt-image-2',
+      quality: 'medium',
+      onCost: (m) => costs.push(m),
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        sent.push(init.body as FormData);
+        return ok({ input_tokens: 2957, input_tokens_details: { image_tokens: 2560, text_tokens: 397 }, output_tokens: 1372 });
+      }) as typeof fetch,
+    });
+    const result = await gen.generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('style'));
+    expect(result.png.equals(sheet)).toBe(true);
+    // 잰 값과 같다: 397×$5 + 2560×$8 + 1372×$30 (100만 토큰당) = $0.0636
+    expect(result.costMicro).toBe(63_625);
+    expect(costs).toEqual([63_625]);
+    const form = sent[0];
+    expect(form.get('model')).toBe('gpt-image-2');
+    expect(form.get('size')).toBe('1536x1024');
+    expect(form.getAll('image[]')).toHaveLength(2);
+    expect(String(form.get('prompt'))).toContain('magenta');
+  });
+
+  it('크레딧이 끝나면(429 insufficient_quota) 10분 동안 부르지 않는다', async () => {
+    let calls = 0;
+    let now = 1_000_000;
+    const gen = new OpenAiImageGenerator({
+      apiKey: 'test',
+      model: 'gpt-image-2',
+      quality: 'medium',
+      now: () => now,
+      log: () => {},
+      fetchImpl: (async () => {
+        calls++;
+        return new Response(JSON.stringify({ error: { code: 'insufficient_quota' } }), { status: 429 });
+      }) as unknown as typeof fetch,
+    });
+    await expect(gen.generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('s'))).rejects.toMatchObject({ kind: 'quota' });
+    expect(gen.available()).toBe(false);
+    await expect(gen.generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('s'))).rejects.toMatchObject({ kind: 'blocked' });
+    expect(calls).toBe(1);
+    now += 10 * 60 * 1000 + 1;
+    expect(gen.available()).toBe(true);
+  });
+
+  it('비용: 사용량이 없으면(시간 초과) 넉넉한 어림값', () => {
+    expect(imageCostMicro(undefined)).toBeGreaterThan(63_625);
+    expect(todayIso()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});

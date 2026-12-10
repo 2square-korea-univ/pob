@@ -661,6 +661,32 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 #### `GET /friends`
 인증: 필요. 응답 200 `{ "friends": [{ "name", "since" }] }` — 이름과 맺은 때만(최근 먼저). 친구의 기록·상태·순위는 싣지 않는다. 파티는 아직 없다.
 
+### 내 캐릭터 (`/me/avatar`, `/avatars/*`)
+
+셀카로 그린 캐릭터, 또는 머리·옷 색을 고른 윤슬(규칙 `docs/GAME_SYSTEM.md` 25절, 사진 경계 `docs/PRIVACY_AND_SAFETY.md` 9절, 타입 `packages/shared/src/avatar.ts`). `/me/avatar`는 인증이 필요하고, 그림(`/avatars/*`)은 로그인 없이 받는다.
+
+`AvatarView`:
+```json
+{
+  "current": { "key": "<32자 16진>", "source": "selfie", "themeId": "normal", "picks": null, "createdAt": "…" },
+  "job": null,
+  "selfiesLeft": 2,
+  "selfieOpen": true
+}
+```
+`current`가 없으면 윤슬 그대로. `source`는 `selfie`·`picked`(색 고르기면 `picks: { hair, outfit }`). `job`은 `{ state: "making", startedAt }` 또는 `{ state: "failed", reason: "closed"|"limit"|"failed", at }`. `selfieOpen`은 지금 셀카로 그릴 수 있는지(그림 생성이 켜져 있고, 쉬는 중이 아니고, 오늘 상한 안) — false면 앱은 색 고르기로 간다.
+
+| 메서드 · 경로 | 하는 일 |
+| --- | --- |
+| `GET /me/avatar` | `{ avatar: AvatarView }` |
+| `POST /me/avatar/selfie` | `{ data: base64 }`(JPEG·PNG, 2MB까지) → 202 `{ avatar }`(`job.state = making`), 약 30초 뒤 `GET`에 새 `current`. 413 `photo_too_large`, 400 `invalid_photo`, 409 `avatar_busy`(그리는 중), 403 `selfie_limit`(셀카로 세 번 만듦), 503 `selfie_closed`. 오류 몸체의 `details.avatar`에 지금 값. 한 시간 다섯 번 |
+| `PUT /me/avatar/picks` | `{ hair, outfit }` → 바로 그린다 `{ avatar }`. 기본 색(갈색·파랑)이면 그림 없이 윤슬 그대로. 그리는 중이면 409. 1분 20번 |
+| `DELETE /me/avatar` | 윤슬로 돌아가기(그림 파일도 지운다). 그리는 중이면 409 |
+| `GET /avatars/:key/:mood@2x.png` · `@3x.png` | 그림(640·960 투명 PNG, 오래 캐시). `mood`는 여섯 모습 키 |
+| `GET /avatars/preview/:hair-:outfit/:mood@2x.png` · `@3x.png` | 색 고르기 미리보기(누구에게나 같은 그림, 하루 캐시) |
+
+계정을 지우면(`DELETE /me`) 캐릭터 줄과 그림 파일도 지운다.
+
 ## curl 예시
 
 ```bash

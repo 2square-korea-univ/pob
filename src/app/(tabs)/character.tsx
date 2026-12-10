@@ -21,6 +21,8 @@ import { SheetTop } from '@/components/sheet/SheetTop';
 import { SkillsCard } from '@/components/sheet/SkillsCard';
 import { StatsCard } from '@/components/sheet/StatsCard';
 import { WhyCard } from '@/components/sheet/WhyCard';
+import { AvatarLine } from '@/components/avatar/AvatarLine';
+import { AvatarSheet } from '@/components/avatar/AvatarSheet';
 import { useWardrobeGate } from '@/components/wardrobe/useWardrobeGate';
 import { WardrobeSheet } from '@/components/wardrobe/WardrobeSheet';
 import { moodReasonLine } from '@/services/heroMood';
@@ -76,6 +78,7 @@ export default function CharacterScreen() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [bagOpen, setBagOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
   const wardrobe = useWardrobeGate();
   const quests = useQuests();
   const refreshQuests = quests.refresh;
@@ -198,6 +201,8 @@ export default function CharacterScreen() {
 
         <SkillsCard skills={skills} />
 
+        <AvatarLine onPress={() => setAvatarOpen(true)} />
+
         {/* "나중에"로 접은 첫 하루를 여기서도 다시 연다 */}
         {tutorial.folded ? <FirstDayLine /> : null}
 
@@ -208,6 +213,7 @@ export default function CharacterScreen() {
 
       <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
       <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
+      <AvatarSheet visible={avatarOpen} onClose={() => setAvatarOpen(false)} />
       <QuestSheet visible={!!questSheet} planFor={questSheet?.planFor ?? null} onClose={() => setQuestSheet(null)} />
       <BagSheet
         visible={bagOpen}

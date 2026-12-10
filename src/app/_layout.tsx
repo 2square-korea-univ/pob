@@ -12,6 +12,7 @@ import { AccountDeleted } from '@/components/legal/AccountDelete';
 import { AgeGate } from '@/components/legal/AgeGate';
 import { listenAccountDeleted } from '@/state/accountDelete';
 import { AppStateProvider, forgetAppSnapshot, useAppState } from '@/state/AppState';
+import { AvatarProvider, forgetAvatarMemory, useAvatar } from '@/state/Avatar';
 import { readAgeConfirmed } from '@/state/consent';
 import { FirstRewardProvider, useFirstReward } from '@/state/FirstReward';
 import { PlansProvider } from '@/state/Plans';
@@ -64,6 +65,7 @@ export default function RootLayout() {
     forgetAppSnapshot();
     forgetQuestMemory();
     forgetTutorialMemory();
+    forgetAvatarMemory();
     setAccountGone(false);
     setAppKey((k) => k + 1);
   };
@@ -97,14 +99,16 @@ export default function RootLayout() {
             <QuestsProvider>
               <PlansProvider>
                 <FirstRewardProvider>
-                  <AppTheme>
-                    {/* 넓은 화면의 웹은 폰 폭 한 줄 (src/theme/appColumn.ts) — 화면·알림이 모두 그 안에 */}
-                    <AppColumn>
-                      <Screens />
-                      <Toast />
-                      <FreshStartNotice />
-                    </AppColumn>
-                  </AppTheme>
+                  <AvatarProvider>
+                    <AppTheme>
+                      {/* 넓은 화면의 웹은 폰 폭 한 줄 (src/theme/appColumn.ts) — 화면·알림이 모두 그 안에 */}
+                      <AppColumn>
+                        <Screens />
+                        <Toast />
+                        <FreshStartNotice />
+                      </AppColumn>
+                    </AppTheme>
+                  </AvatarProvider>
                 </FirstRewardProvider>
               </PlansProvider>
             </QuestsProvider>
@@ -152,13 +156,14 @@ function useDevSceneHour() {
 
 /**
  * 프로필의 테마 → 화면 전체. 서버 프로필이 오기 전에는 기기에 적어 둔 마지막 테마로 시작한 프로필.
- * 첫 레벨업 코트를 입었으면 윤슬이 코트 차림이다 (GAME_SYSTEM 24절)
+ * 첫 레벨업 코트를 입었으면 윤슬이 코트 차림이다 (GAME_SYSTEM 24절). 내 캐릭터가 있으면 윤슬 자리에 (25절)
  */
 function AppTheme({ children }: { children: React.ReactNode }) {
   const { profile } = useAppState();
   const { coatOn } = useFirstReward();
+  const { hero } = useAvatar();
   return (
-    <ThemeProvider themeId={profile.themeId} outfit={coatOn ? 'coat' : null}>
+    <ThemeProvider themeId={profile.themeId} outfit={coatOn ? 'coat' : null} hero={hero}>
       {children}
     </ThemeProvider>
   );

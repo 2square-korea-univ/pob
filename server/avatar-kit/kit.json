@@ -1,0 +1,62 @@
+{
+  "size": 640,
+  "grid": 3,
+  "moods": {
+    "lively": {
+      "top": 117,
+      "bottom": 629,
+      "left": 161,
+      "right": 478,
+      "footX": 305.0
+    },
+    "full": {
+      "top": 189,
+      "bottom": 629,
+      "left": 144,
+      "right": 496,
+      "footX": 277.4
+    },
+    "recover": {
+      "top": 8,
+      "bottom": 611,
+      "left": 217,
+      "right": 556,
+      "footX": 378.6
+    },
+    "rest": {
+      "top": 290,
+      "bottom": 629,
+      "left": 56,
+      "right": 584,
+      "footX": 313.8
+    },
+    "stiff": {
+      "top": 130,
+      "bottom": 629,
+      "left": 182,
+      "right": 458,
+      "footX": 298.1
+    },
+    "tired": {
+      "top": 142,
+      "bottom": 629,
+      "left": 203,
+      "right": 436,
+      "footX": 315.4
+    }
+  },
+  "base": {
+    "hair": {
+      "rgb": "#844437",
+      "h": 10.1,
+      "s": 0.583,
+      "v": 0.518
+    },
+    "outfit": {
+      "rgb": "#69a0e3",
+      "h": 213.0,
+      "s": 0.537,
+      "v": 0.89
+    }
+  }
+}

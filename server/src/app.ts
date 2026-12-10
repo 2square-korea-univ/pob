@@ -85,6 +85,8 @@ import { type IdentityVerifier, NO_IDENTITY } from './accounts/identity.js';
 import { loadXpBoost } from './game/firstReward.js';
 import { PLAZA_PHOTO_BODY_BYTES, PLAZA_PHOTO_DAILY_BYTES, createPlazaRoutes } from './plaza/routes.js';
 import { removePhotoFiles as removePlazaPhotoFiles } from './plaza/sweep.js';
+import type { AvatarImageGenerator } from './avatar/imageClient.js';
+import { AVATAR_SELFIE_BODY_BYTES, createAvatarRoutes } from './avatar/routes.js';
 
 const SERVICE_VERSION = '0.1.0';
 
@@ -173,6 +175,14 @@ export interface AppDeps {
   identity?: IdentityVerifier;
   /** 초대 링크 앞부분 (운영 웹 주소, 예: https://example.com). 생략하면 앱이 자기 주소로 만든다 */
   publicWebUrl?: string;
+  /** 내 캐릭터 그림 폴더 (AVATAR_DIR) */
+  avatarDir?: string;
+  /** 내 캐릭터 꾸러미 폴더 (server/avatar-kit). 생략하면 작업 폴더의 avatar-kit */
+  avatarKitDir?: string;
+  /** 셀카 → 캐릭터 시트를 그리는 쪽 (avatar/imageClient.ts). 생략하면 셀카가 닫히고 고르기만 된다 */
+  avatarGenerator?: AvatarImageGenerator | null;
+  /** 셀카 캐릭터 하루 비용 상한 (µ$). 생략하면 셀카 몫이 따로 없다 (전체 상한 openAiBudget만) */
+  avatarDailyMicroUsd?: number;
 }
 
 export function createApp({
@@ -195,6 +205,10 @@ export function createApp({
   clock = Date.now,
   identity = NO_IDENTITY,
   publicWebUrl,
+  avatarDir = './data/avatars',
+  avatarKitDir,
+  avatarGenerator = null,
+  avatarDailyMicroUsd,
 }: AppDeps) {
   const app = new Hono<AppEnv>();
   const anonymousAuth = new AnonymousAuthProvider();
@@ -227,8 +241,15 @@ export function createApp({
   // 여전히 상한선 역할을 한다.
   app.use(async (c, next) => {
     const contentLength = c.req.header('Content-Length');
-    // 광장 사진 올리기만 사진 한 장(base64)만큼 더 받는다
-    const maxBytes = c.req.method === 'POST' && c.req.path === '/plaza/photos' ? PLAZA_PHOTO_BODY_BYTES : MAX_BODY_BYTES;
+    // 광장 사진 올리기와 셀카 보내기만 사진 한 장(base64)만큼 더 받는다
+    const maxBytes =
+      c.req.method !== 'POST'
+        ? MAX_BODY_BYTES
+        : c.req.path === '/plaza/photos'
+          ? PLAZA_PHOTO_BODY_BYTES
+          : c.req.path === '/me/avatar/selfie'
+            ? AVATAR_SELFIE_BODY_BYTES
+            : MAX_BODY_BYTES;
     if (contentLength && Number(contentLength) > maxBytes) {
       return errorResponse(
         c,
@@ -321,6 +342,21 @@ export function createApp({
     loadProfile: (userId) => loadUserProfile(db, userId, today()),
     publicWebUrl,
   });
+  // 내 캐릭터 (셀카·머리·옷 색 고르기) — server/src/avatar/routes.ts. 그림은 로그인 없이 /avatars/…
+  const avatar = createAvatarRoutes({
+    db,
+    dir: avatarDir,
+    kitDir: avatarKitDir,
+    generator: avatarGenerator,
+    budget: openAiBudget,
+    dailyMicroUsd: avatarDailyMicroUsd,
+    rateLimited: limits !== null,
+    byUserOrIp,
+    clock,
+    log: quiet ? () => {} : undefined,
+  });
+  app.route('/me/avatar', avatar.user);
+  app.route('/avatars', avatar.files);
 
   app.get('/me', async (c) => {
     const userId = currentUserId(c);
@@ -334,8 +370,11 @@ export function createApp({
    * 비우고 처음 화면으로 돌아간다. 다시 불러도 같다: 이미 지운 계정의 토큰은 401이다.
    */
   app.delete('/me', (c) => {
-    const { photos } = deleteAccount(db, currentUserId(c));
+    const userId = currentUserId(c);
+    const avatarKey = avatar.keyOf(userId);
+    const { photos } = deleteAccount(db, userId);
     removePlazaPhotoFiles(plazaPhotoDir, photos);
+    avatar.removeKey(avatarKey); // 내 캐릭터 줄은 계정과 함께 지워진다 (외래 키 cascade) — 그림 파일만 남았다
     return c.json({ deleted: true });
   });
 

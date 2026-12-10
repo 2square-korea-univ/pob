@@ -24,7 +24,7 @@ import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { getThemePack, THEME_LOOKS, type ThemePack } from '@/theme/packs';
 import { preloadScenes } from '@/theme/sceneArt';
 import { sceneTimeNow } from '@/theme/sceneClock';
-import { ThemePreview, useAppTheme } from '@/theme/ThemeContext';
+import { ThemePreview, useAppTheme, useAvatarPack } from '@/theme/ThemeContext';
 import {
   classNameFor,
   isThemeReady,
@@ -198,6 +198,7 @@ function ThemeCard({
 }) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
+  const { look } = useAvatarPack(pack);
   const state = wearing ? '입는 중' : locked ? '잠김' : null;
   return (
     <Pressable
@@ -209,7 +210,7 @@ function ThemeCard({
       style={({ pressed }) => [styles.card, on && styles.cardOn, pressed && styles.cardPressed]}
     >
       <Image
-        source={pack.look.hero.lively}
+        source={look.hero.lively}
         style={styles.cardHero}
         resizeMode="contain"
         fadeDuration={0}

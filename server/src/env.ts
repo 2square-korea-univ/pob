@@ -80,6 +80,18 @@ export const envSchema = z.object({
     .transform((v) => v === 'true'),
   // 친구 초대 링크 앞부분 (운영 웹 주소, 예: https://haru.example). 비우면 앱이 자기 주소로 만든다
   PUBLIC_WEB_URL: z.preprocess(blankAsUnset, z.string().url().optional()),
+  // 내 캐릭터 (셀카 → 이미지 생성, avatar/). 비우면 OPENAI_API_KEY가 있을 때 openai, 없으면 off(고르기만, 과금 없음)
+  AVATAR_SELFIE: z.preprocess(blankAsUnset, z.enum(['openai', 'off']).optional()),
+  // 기본 모델·품질은 2026-12-11 시안(5명)으로 골랐다: gpt-image-2 medium, 한 번에 약 27초·$0.064
+  OPENAI_IMAGE_MODEL: z.preprocess(blankAsUnset, z.string().default('gpt-image-2')),
+  OPENAI_IMAGE_QUALITY: z.preprocess(blankAsUnset, z.enum(['low', 'medium', 'high']).default('medium')),
+  // 셀카 캐릭터에 하루 쓰는 돈의 상한 (달러, 한국 시간 하루). OpenAI 전체 상한(OPENAI_DAILY_BUDGET_USD) 안의 몫이다 —
+  // 셀카가 기록 번역 몫을 다 쓰지 않게. 닿으면 그날 끝까지 셀카를 닫고 고르기로 보낸다
+  AVATAR_DAILY_BUDGET_USD: z.preprocess(blankAsUnset, z.coerce.number().min(0).default(2)),
+  // 내 캐릭터 그림 폴더 (모습 여섯 × @2x·@3x). 백업하지 않는다 (다시 그리면 되는 것, docs/OPERATIONS.md)
+  AVATAR_DIR: z.preprocess(blankAsUnset, z.string().default('./data/avatars')),
+  // 내 캐릭터 꾸러미 (scripts/avatar/make_kit.py가 만든 server/avatar-kit, 서버 작업 폴더 기준)
+  AVATAR_KIT_DIR: z.preprocess(blankAsUnset, z.string().default('./avatar-kit')),
 });
 
 export const env = envSchema.parse(process.env);
