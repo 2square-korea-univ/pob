@@ -1,3 +1,4 @@
+import type { FirstReward } from './firstReward';
 import type { LootSlot, TitleKey, TitleSlot } from './themes/slots';
 import type { ThemeId } from './themes/types';
 import type { QuestTouch } from './quests';
@@ -118,6 +119,10 @@ export interface UserProfile {
    * 앱은 같은 함수로 일지 기록에서 센다 (오프라인도 같은 사전으로)
    */
   skills: Skill[];
+  /** 첫 레벨업 선물 — 아공간 주머니·겨울 코트·경험치 버프권 (firstReward.ts, GAME_SYSTEM 24절). 옛 서버는 보내지 않는다 */
+  firstReward?: FirstReward;
+  /** 로그인(계정 지키기)으로 이은 곳 — apple·google·kakao (개발용 dev). 비었으면 익명 계정 */
+  linkedProviders?: string[];
 }
 
 export type Visibility = 'private' | 'shared';
@@ -160,6 +165,8 @@ export interface AdventureResult {
   xpGained: number;
   /** xpGained 안에 든 연속 기록 보너스 (GAME_SYSTEM 3절). 없으면 보너스 없이 만든 기록 */
   streakBonusXp?: number;
+  /** xpGained 안에 든 경험치 버프 몫 (GAME_SYSTEM 24절, 첫 레벨업 선물). 없으면 버프 없이 만든 기록 */
+  boostBonusXp?: number;
   currencyGained: number; // 별가루
   loot: LootItem[];
   /** 오늘의 칭호 칸. 칸이 생기기 전 기록에서 칸에 맞추지 못한 칭호는 null (titleBadge 문장만 있다) */

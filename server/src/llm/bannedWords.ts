@@ -13,6 +13,9 @@ export const BANNED_WORDS: Readonly<Record<string, readonly string[]>> = {
 /** 금지어를 품었지만 뜻이 다른 낱말. 낱말 경계가 없는 한국어라 글자 맞춤이 잘못 잡는 것만 적는다 */
 const OTHER_WORDS = [
   '장부상', // 장부를 올려 두는 상 — "부상"이 아니다
+  // 첫 레벨업 선물 이름 (오너가 지은 이름, 2026-12-10). 사람의 서열이 아니라 물건 이름의 장난이라 이 이름 그대로만 둔다 —
+  // "SSS급 헌터"처럼 사람에게 붙는 등급은 그대로 걸린다
+  'SSS급 아공간 주머니',
 ];
 
 export interface BannedHit {

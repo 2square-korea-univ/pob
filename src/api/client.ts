@@ -11,6 +11,7 @@ import {
   WorldArea,
 } from '@/types';
 import type {
+  FirstReward,
   NewPlan,
   Plan,
   PlanCheckResult,
@@ -121,6 +122,21 @@ export interface PlanCheckResponse {
   generated?: GenerateResponse;
   /** autoSave로 바로 저장했을 때의 보상 */
   saved?: { adventure: AdventureResult; profileDelta: ProfileDelta | null };
+}
+
+/** 로그인 제공자 (서버 /auth/providers). 'dev'는 개발 서버에서만 켜진다 */
+export type AuthProvider = 'apple' | 'google' | 'kakao' | 'dev';
+
+export interface FirstRewardResponse {
+  firstReward: FirstReward;
+  profile: UserProfile | null;
+}
+
+export interface InviteResponse {
+  code: string;
+  expiresAt: string;
+  /** 초대 링크 (운영 웹 주소가 정해져 있을 때). 없으면 앱이 자기 주소로 만든다 */
+  url: string | null;
 }
 
 export interface CharacterResponse {
@@ -297,6 +313,54 @@ export const api = {
       body,
       timeoutMs: GENERATE_TIMEOUT_MS, // 기록을 만들 수 있다 — 모험 생성과 같다
     });
+  },
+
+  // ── 로그인·첫 레벨업 선물·친구 초대 (docs/API_SPEC.md "계정 지키기") ──
+
+  /** 켜진 로그인 — 키가 없는 제공자는 오지 않는다 */
+  authProviders() {
+    return request<{ providers: AuthProvider[] }>('/auth/providers', { auth: false });
+  },
+
+  /** 지금 계정에 로그인을 잇는다 (기기를 잃어도 그 로그인으로 되찾는다) */
+  linkIdentity(provider: AuthProvider, idToken: string) {
+    return request<{ linked: string[]; already: boolean; profile: UserProfile | null }>('/auth/link', {
+      method: 'POST',
+      body: { provider, idToken },
+    });
+  },
+
+  /** 첫 레벨업 선물 열기 — 주머니·코트, 버프권은 로그인 전이면 보관 */
+  openFirstReward() {
+    return request<FirstRewardResponse>('/me/first-reward/open', { method: 'POST' });
+  },
+
+  /** 보관한 버프권 받기 (로그인한 계정만, 아니면 403 login_required) */
+  claimXpBoost() {
+    return request<FirstRewardResponse>('/me/first-reward/boost', { method: 'POST' });
+  },
+
+  /** 겨울 코트 입기·벗기 */
+  wearCoat(worn: boolean) {
+    return request<{ firstReward: FirstReward }>('/me/first-reward/coat', { method: 'PUT', body: { worn } });
+  },
+
+  createInvite() {
+    return request<InviteResponse>('/invites', { method: 'POST' });
+  },
+
+  previewInvite(code: string) {
+    return request<{ inviterName: string; expiresAt: string; already: boolean }>(`/invites/${encodeURIComponent(code)}`);
+  },
+
+  acceptInvite(code: string) {
+    return request<{ inviterName: string; already: boolean }>(`/invites/${encodeURIComponent(code)}/accept`, {
+      method: 'POST',
+    });
+  },
+
+  friends() {
+    return request<{ friends: { name: string; since: string }[] }>('/friends');
   },
 
   inventory() {

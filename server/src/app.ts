@@ -20,6 +20,7 @@ import {
   questSignalsOf,
   STARTER_RECORD_TAG,
   streakBonusXp,
+  boostBonusXp,
   THEME_ACCESS,
   themedLoot,
   todayIso,
@@ -68,6 +69,9 @@ import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
 import { registerPlanRoutes } from './routes/plans.js';
+import { registerAccountRoutes } from './routes/account.js';
+import { type IdentityVerifier, NO_IDENTITY } from './accounts/identity.js';
+import { loadXpBoost } from './game/firstReward.js';
 import { PLAZA_PHOTO_BODY_BYTES, PLAZA_PHOTO_DAILY_BYTES, createPlazaRoutes } from './plaza/routes.js';
 import { removePhotoFiles as removePlazaPhotoFiles } from './plaza/sweep.js';
 
@@ -82,7 +86,7 @@ const TITLE_EFFECTS: Record<string, string> = {
 
 type AppEnv = { Variables: { userId: string } };
 
-type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'comment';
+type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'comment' | 'link' | 'invite';
 
 /** 기본 레이트리밋 규칙 — 셀프호스팅 규모에 맞춘 관대한 상한이다. */
 const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
@@ -91,6 +95,8 @@ const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
   generate: { windowMs: 60 * 1000, max: 8 }, // 1분당 유저 8회 — 모험 생성(LLM 호출) 남발 방지
   reaction: { windowMs: 60 * 1000, max: 60 }, // 1분당 유저 60회
   comment: { windowMs: 60 * 1000, max: 20 }, // 1분당 유저 20회
+  link: { windowMs: 5 * 60 * 1000, max: 20 }, // 5분당 IP 20회 — 로그인 잇기·들어가기
+  invite: { windowMs: 10 * 60 * 1000, max: 20 }, // 10분당 유저 20회 — 초대 코드 보기·받기 (코드 맞혀 보기 막기)
 };
 
 const MAX_BODY_BYTES = 64 * 1024; // 64KB
@@ -152,6 +158,10 @@ export interface AppDeps {
   cappedProvider?: AdventureGenerationProvider;
   /** 하루 사용량(사진 용량)을 세는 시계 (ms). 테스트가 자정을 넘길 때만 넘긴다 */
   clock?: () => number;
+  /** 로그인(계정 지키기) 신원 확인 (accounts/identity.ts). 생략하면 아무 로그인도 켜지 않는다 */
+  identity?: IdentityVerifier;
+  /** 초대 링크 앞부분 (운영 웹 주소, 예: https://example.com). 생략하면 앱이 자기 주소로 만든다 */
+  publicWebUrl?: string;
 }
 
 export function createApp({
@@ -172,6 +182,8 @@ export function createApp({
   openAiBudget,
   cappedProvider = baseProvider,
   clock = Date.now,
+  identity = NO_IDENTITY,
+  publicWebUrl,
 }: AppDeps) {
   const app = new Hono<AppEnv>();
   const anonymousAuth = new AnonymousAuthProvider();
@@ -285,6 +297,19 @@ export function createApp({
   });
   app.route('/plaza', plaza.user);
   app.route('/admin/plaza', plaza.admin);
+
+  // 계정 지키기(로그인)·첫 레벨업 선물·친구 초대 — server/src/routes/account.ts
+  registerAccountRoutes(app, {
+    db,
+    jwtSecret,
+    identity,
+    auth,
+    limit: limits
+      ? { link: rateLimit('link', limits.link, byIp), invite: rateLimit('invite', limits.invite, byUserOrIp) }
+      : null,
+    loadProfile: (userId) => loadUserProfile(db, userId, today()),
+    publicWebUrl,
+  });
 
   app.get('/me', async (c) => {
     const userId = currentUserId(c);
@@ -645,6 +670,10 @@ export function createApp({
     // 키워드 엔진이 경험치에 넣고(mock·openai·library 모두 같은 값), LLM이 경험치를 정하는 claude·local에는 서버가 더한다
     const streak = loadStreakDays(db, userId, entryRow.date);
     const streakBonus = streakBonusXp(streak);
+    // 경험치 버프 (첫 레벨업 선물, GAME_SYSTEM 24절) — 이 기록을 쓴 때 켜져 있으면 기록 경험치(기본 + 활동)의 0.5배를 더한다.
+    // 연속 기록 보너스에는 곱하지 않는다. 경험치가 정해질 때마다(먼저 보내는 값, 종류가 바뀐 값) 같은 규칙으로 다시 센다
+    const boost = loadXpBoost(db, userId);
+    const boostOf = (xpWithStreak: number) => boostBonusXp(xpWithStreak - streakBonus, boost, entryRow.createdAt);
     // 기록 종류 (docs/GAME_SYSTEM.md 23절) — 한 일인지, 가는 중·하기 싫음처럼 아직 안 한 일인지.
     // 능력치 결정기가 같은 요청의 선택 질문으로 정하고, 확신이 낮거나 못 정하면 원문 규칙(settleEntryKind).
     // 키워드 엔진·번역 묶음·번역 결과 정리(settleUndone)·숙련도·모습이 모두 이 한 값을 쓴다.
@@ -705,6 +734,7 @@ export function createApp({
           kind,
         );
       const draft = toResult(base, ruleKind);
+      const draftBoost = boostOf(draft.xpGained);
       const now = new Date().toISOString();
       await db.insert(adventures).values({
         id: adventureId,
@@ -716,8 +746,9 @@ export function createApp({
         subtitle: draft.subtitle,
         narrativeJson: JSON.stringify(draft.narrative),
         statDeltasJson: statDeltasToJson(draft.statDeltas),
-        xpGained: draft.xpGained,
+        xpGained: draft.xpGained + draftBoost,
         streakBonusXp: streakBonus,
+        boostBonusXp: draftBoost,
         currencyGained: draft.currencyGained,
         lootJson: lootToJson(draft.loot),
         titleSlot: draft.titleSlot,
@@ -753,7 +784,8 @@ export function createApp({
           return {
             statDeltasJson: statDeltasToJson(result.statDeltas),
             statDecisionJson: JSON.stringify(stats.record),
-            xpGained: result.xpGained,
+            xpGained: result.xpGained + boostOf(result.xpGained),
+            boostBonusXp: boostOf(result.xpGained),
             currencyGained: result.currencyGained,
             skillGainsJson: JSON.stringify(skillGainsForEntry(db, userId, entryRow, d.kind.value)),
           };
@@ -809,6 +841,11 @@ export function createApp({
       adventure.xpGained = (isUndoneKind(d.kind.value) ? RECORD_XP_RULES.undone : adventure.xpGained) + streakBonus;
     }
     if (streakBonus > 0) adventure.streakBonusXp = streakBonus;
+    const boostBonus = boostOf(adventure.xpGained);
+    if (boostBonus > 0) {
+      adventure.xpGained += boostBonus;
+      adventure.boostBonusXp = boostBonus;
+    }
 
     const now = new Date().toISOString();
     await db.insert(adventures).values({
@@ -823,6 +860,7 @@ export function createApp({
       statDeltasJson: statDeltasToJson(adventure.statDeltas),
       xpGained: adventure.xpGained,
       streakBonusXp: streakBonus,
+      boostBonusXp: boostBonus,
       currencyGained: adventure.currencyGained,
       lootJson: lootToJson(adventure.loot),
       titleSlot: adventure.titleSlot,

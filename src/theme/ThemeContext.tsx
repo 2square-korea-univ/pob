@@ -3,7 +3,7 @@ import React, { createContext, useContext, useEffect, useMemo } from 'react';
 
 import { isThemeId, type ThemeId } from '../../packages/shared/src';
 import { LAST_THEME_KEY } from './firstPaint';
-import { getThemePack, type ThemePack } from './packs';
+import { getThemePack, type Outfit, type ThemePack } from './packs';
 import { preloadScenes } from './sceneArt';
 import { sceneTimeNow } from './sceneClock';
 import { SurfaceProvider } from './surface';
@@ -37,13 +37,24 @@ const DEFAULT_PACK = getThemePack(null);
 const AppThemeContext = createContext<ThemePack>(DEFAULT_PACK);
 const ScopeThemeContext = createContext<ThemePack>(DEFAULT_PACK);
 
-/** 지금 테마(프로필 themeId) → 화면 전체 (그림·글·바탕). 바뀔 때마다 기기에 적고, 그 테마 장면을 풀어 둔다 */
-export function ThemeProvider({ themeId, children }: { themeId: string | null | undefined; children: React.ReactNode }) {
-  const pack = getThemePack(themeId);
+/**
+ * 지금 테마(프로필 themeId) → 화면 전체 (그림·글·바탕). 바뀔 때마다 기기에 적고, 그 테마 장면을 풀어 둔다.
+ * outfit은 윤슬이 입은 옷 (첫 레벨업 코트) — 윤슬 그림만 바뀌고, 바뀌면 Hero가 갈아입는 깜박임을 한다
+ */
+export function ThemeProvider({
+  themeId,
+  outfit = null,
+  children,
+}: {
+  themeId: string | null | undefined;
+  outfit?: Outfit | null;
+  children: React.ReactNode;
+}) {
+  const pack = getThemePack(themeId, outfit);
   useEffect(() => {
     AsyncStorage.setItem(LAST_THEME_KEY, pack.id).catch(() => {});
     void preloadScenes(pack.look, sceneLightOf(sceneTimeNow()));
-  }, [pack]);
+  }, [pack.id, pack.look.scenes]);
   return (
     <AppThemeContext.Provider value={pack}>
       <ScopeThemeContext.Provider value={pack}>
@@ -55,14 +66,29 @@ export function ThemeProvider({ themeId, children }: { themeId: string | null | 
   );
 }
 
-/** 옷장 미리보기 — 이 안에서는 윤슬·바탕까지 그 테마로 그린다 (지금 테마는 바뀌지 않는다) */
+/** 옷장 미리보기 — 이 안에서는 윤슬·바탕까지 그 테마로 그린다 (지금 테마는 바뀌지 않는다). 입은 옷은 그대로 */
 export function ThemePreview({ themeId, children }: { themeId: ThemeId; children: React.ReactNode }) {
-  const pack = useRecordTheme(themeId);
+  const outfit = useContext(AppThemeContext).outfit;
+  const pack = useMemo(() => getThemePack(themeId, outfit), [themeId, outfit]);
   return (
     <AppThemeContext.Provider value={pack}>
       <ScopeThemeContext.Provider value={pack}>
         <SurfaceProvider look={pack.look}>{children}</SurfaceProvider>
       </ScopeThemeContext.Provider>
+    </AppThemeContext.Provider>
+  );
+}
+
+/**
+ * 이 안에서는 윤슬이 outfit 차림이다 (테마는 그대로) — 첫 레벨업 선물에서 코트를 줍기 전까지 옛 옷으로 그리려고.
+ * 옷이 바뀌면 Hero가 갈아입는 깜박임을 한다
+ */
+export function OutfitScope({ outfit, children }: { outfit: Outfit | null; children: React.ReactNode }) {
+  const app = useContext(AppThemeContext);
+  const pack = useMemo(() => getThemePack(app.id, outfit), [app.id, outfit]);
+  return (
+    <AppThemeContext.Provider value={pack}>
+      <ScopeThemeContext.Provider value={pack}>{children}</ScopeThemeContext.Provider>
     </AppThemeContext.Provider>
   );
 }

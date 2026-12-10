@@ -68,6 +68,18 @@ export const envSchema = z.object({
   PLAZA_PHOTO_DIR: z.preprocess(blankAsUnset, z.string().default('./data/plaza-photos')),
   // 광장 사진 사람당 하루 올리기 용량 (MB, 한국 시간 하루) — plaza/routes.ts PLAZA_PHOTO_DAILY_BYTES
   PLAZA_PHOTO_DAILY_MB: z.preprocess(blankAsUnset, z.coerce.number().min(0).default(30)),
+  // 로그인(계정 지키기, docs/API_SPEC.md) — 제공자별 클라이언트 id(쉼표로 여럿: iOS·Android·웹). 비우면 그 로그인이 꺼진다.
+  // 비밀값이 아니다(id_token의 aud를 맞춰 볼 뿐) — 그래도 앱 번들(EXPO_PUBLIC_*)에는 넣지 않는다
+  APPLE_CLIENT_IDS: z.preprocess(blankAsUnset, z.string().optional()),
+  GOOGLE_CLIENT_IDS: z.preprocess(blankAsUnset, z.string().optional()),
+  KAKAO_CLIENT_IDS: z.preprocess(blankAsUnset, z.string().optional()),
+  // 개발용 로그인 (아무 열쇠나 계정이 된다) — 개발 서버에서만. 프로덕션(NODE_ENV=production)에서는 켜지지 않는다
+  AUTH_DEV_LOGIN: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true'),
+  // 친구 초대 링크 앞부분 (운영 웹 주소, 예: https://haru.example). 비우면 앱이 자기 주소로 만든다
+  PUBLIC_WEB_URL: z.preprocess(blankAsUnset, z.string().url().optional()),
 });
 
 export const env = envSchema.parse(process.env);
@@ -112,6 +124,15 @@ if (env.JWT_SECRET === 'dev-secret-change-me') {
   } else {
     console.warn('[env] 개발용 기본 JWT_SECRET을 사용 중입니다. 프로덕션 배포 전 반드시 교체하세요.');
   }
+}
+
+if (isProduction && env.AUTH_DEV_LOGIN) {
+  console.warn('[env] AUTH_DEV_LOGIN=true는 프로덕션에서 무시합니다 (개발용 로그인은 켜지지 않습니다).');
+}
+
+/** 개발용 로그인을 켤지 — 프로덕션에서는 늘 꺼진다 */
+export function isDevLoginEnabled(): boolean {
+  return env.AUTH_DEV_LOGIN && !isProduction;
 }
 
 if (isProduction && env.CORS_ORIGIN === '*') {

@@ -18,6 +18,14 @@ export const HUNTER_LOOK: ThemeLook = {
     tired: require('../../../assets/themes/hunter/hero/tired.png'),
     recover: require('../../../assets/themes/hunter/hero/recover.png'),
   },
+  heroCoat: {
+    lively: require('../../../assets/themes/hunter/hero-coat/lively.png'),
+    rest: require('../../../assets/themes/hunter/hero-coat/rest.png'),
+    stiff: require('../../../assets/themes/hunter/hero-coat/stiff.png'),
+    full: require('../../../assets/themes/hunter/hero-coat/full.png'),
+    tired: require('../../../assets/themes/hunter/hero-coat/tired.png'),
+    recover: require('../../../assets/themes/hunter/hero-coat/recover.png'),
+  },
   heroFootX: { lively: -2.4, rest: -2.7, stiff: 0, full: -7.8, tired: 0, recover: 9.4 },
   loot: {
     rain: require('../../../assets/themes/hunter/loot/rain.png'),
@@ -34,6 +42,11 @@ export const HUNTER_LOOK: ThemeLook = {
   currency: {
     stardust: require('../../../assets/themes/hunter/currency/stardust.png'),
     memoryStones: require('../../../assets/themes/hunter/currency/memoryStones.png'),
+  },
+  keepsakes: {
+    pouch: require('../../../assets/themes/hunter/keepsakes/pouch.png'),
+    coat: require('../../../assets/themes/hunter/keepsakes/coat.png'),
+    boost: require('../../../assets/themes/hunter/keepsakes/boost.png'),
   },
   quest: {
     token: require('../../../assets/themes/hunter/quest/token.png'),

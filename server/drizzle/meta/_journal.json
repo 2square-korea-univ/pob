@@ -99,6 +99,13 @@
       "when": 1796889579075,
       "tag": "0013_entry_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796914839556,
+      "tag": "0014_first_reward",
+      "breakpoints": true
     }
   ]
 }

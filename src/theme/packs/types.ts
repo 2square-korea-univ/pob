@@ -6,6 +6,7 @@ import type {
   CurrencyKey,
   HeroMood,
   LootSlot,
+  PouchItem,
   SceneInfo,
   SceneLight,
   ScenePlace,
@@ -18,7 +19,9 @@ import type {
  *
  * 그림 규격 (묶음 검사가 본다):
  * - 윤슬: 640×640 투명 PNG. 파일 이름은 모습 id(lively.png …), @3x는 최근접 확대본
+ * - 윤슬 겨울 코트(heroCoat): hero-coat/ 아래 같은 규격·같은 이름 (발 자리는 hero와 같다, scripts/keepsakes/prepare_keepsakes.py)
  * - 전리품·재화: 256×256 투명 PNG (64칸 격자 ×4). 전리품 파일 이름은 칸 id
+ * - 주머니 물건(keepsakes): keepsakes/{pouch,coat,boost}.png 256×256 (64칸 ×4) — 첫 레벨업 선물 (GAME_SYSTEM 24절)
  * - 퀘스트: quest/token.png 256×256 (64칸 ×4) + token-small·stardust-small 64×64 (16칸 ×4, 16pt에 그린다)
  * - 장면: scenes/{outdoor,indoor}-{day,night}@2x·@3x.webp (780×1040·1170×1560, 1pt 격자) + scene.json.
  *   원본은 그림 워커가 넘기고 scripts/scenes/prepare_scenes.py가 격자를 맞춰 옮긴다
@@ -30,12 +33,16 @@ export interface ThemeLook {
   id: ThemeId;
   /** 윤슬 여섯 모습 */
   hero: Record<HeroMood, ImageSourcePropType>;
+  /** 겨울 코트를 입은 윤슬 여섯 모습 (첫 레벨업 선물). 발 자리·크기는 hero와 같아 heroFootX를 같이 쓴다 */
+  heroCoat: Record<HeroMood, ImageSourcePropType>;
   /** 발 위치 보정 — 그림마다 발이 상자 가운데가 아니라서 바닥 그림자를 옮긴다 (상자 대비 %) */
   heroFootX: Record<HeroMood, number>;
   /** 전리품 칸 그림 */
   loot: Record<LootSlot, ImageSourcePropType>;
   /** 재화 그림 */
   currency: Record<CurrencyKey, ImageSourcePropType>;
+  /** 아공간 주머니에 든 물건 그림 (주머니·코트·경험치 버프권) */
+  keepsakes: Record<PouchItem, ImageSourcePropType>;
   /**
    * 퀘스트 표식 (GAME_SYSTEM 19절 "의뢰서 종이") — 종이 위 핀(token, 32·64pt)과 칸·칩 안 작은 표식(tokenSmall, 16pt),
    * 보상 줄 작은 재화(stardustSmall, 16pt). 경험치 그림은 모든 테마가 같다 (src/components/quest/questArt.ts)

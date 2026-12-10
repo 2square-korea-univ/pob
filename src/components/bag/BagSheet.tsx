@@ -1,6 +1,6 @@
 /**
  * 가방 시트 — 캐릭터 화면 선반에서 아래로부터 올라온다.
- * 별가루·기억석, 모은 전리품(3열), 모은 칭호. 전리품을 누르면 위에 설명 카드가 열린다.
+ * 별가루·기억석, 아공간 주머니(첫 레벨업 선물), 모은 전리품(3열), 모은 칭호. 전리품을 누르면 위에 설명 카드가 열린다.
  * 전리품은 기록 보상이다 — 사라지거나 깎이지 않는다.
  */
 import React, { useState } from 'react';
@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MODAL_COLUMN } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
+import { PouchSection } from '@/components/reward/PouchSection';
 import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';
 import type { LootItem } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
@@ -75,6 +76,8 @@ export function BagSheet({
           </SheetGrab>
 
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+            {/* 첫 레벨업 선물을 열었으면 맨 위에 아공간 주머니 (코트·버프권, GAME_SYSTEM 24절) */}
+            <PouchSection />
             {selected ? (
               <View style={styles.detail} accessibilityLiveRegion="polite">
                 <LootIcon item={selected} size={LOOT_ICON_SIZE} />

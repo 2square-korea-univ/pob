@@ -1,0 +1,175 @@
+import type { Context, Hono, MiddlewareHandler } from 'hono';
+import { z } from 'zod';
+
+import { type AuthProviderId, AUTH_PROVIDERS, type IdentityVerifier } from '../accounts/identity.js';
+import { identityOwner, linkIdentity, linkedProviders } from '../accounts/link.js';
+import { currentUserId, issueToken } from '../auth.js';
+import type { DB } from '../db/index.js';
+import { errorResponse, parseBody } from '../errors.js';
+import {
+  claimXpBoostFor,
+  type FirstRewardError,
+  openFirstRewardFor,
+  wearCoatFor,
+} from '../game/firstReward.js';
+import { acceptInvite, ensureInvite, type InviteError, listFriends, normalizeInviteCode, previewInvite } from '../social/invites.js';
+import type { UserProfile } from '../../../packages/shared/src/index.js';
+
+/**
+ * 계정 지키기(로그인)·첫 레벨업 선물·친구 초대 (docs/API_SPEC.md). 보상(경험치·능력치·별가루·가방)은 이 길에서 바뀌지 않는다 —
+ * 버프권은 그 뒤에 쓰는 기록의 경험치에만 붙는다.
+ */
+
+export interface AccountRouteDeps {
+  db: DB;
+  jwtSecret: string;
+  identity: IdentityVerifier;
+  /** 인증 미들웨어 (/auth/link·/invites·/friends에 건다) */
+  auth: MiddlewareHandler;
+  /** 레이트리밋 — 꺼져 있으면 null */
+  limit: { link: MiddlewareHandler; invite: MiddlewareHandler } | null;
+  loadProfile: (userId: string) => Promise<UserProfile | null>;
+  /** 초대 링크 앞부분 (운영 웹 주소). 없으면 앱이 자기 주소로 만든다 */
+  publicWebUrl?: string;
+}
+
+const tokenBody = z.object({ provider: z.enum(AUTH_PROVIDERS), idToken: z.string().min(1).max(8192) });
+
+export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } }>, deps: AccountRouteDeps) {
+  const { db, identity, auth, limit } = deps;
+
+  // ── 로그인 (계정 지키기) ──────────────────────────────────
+
+  /** 켜진 로그인 단추 — 키가 없는 제공자는 나오지 않는다 */
+  app.get('/auth/providers', (c) => c.json({ providers: identity.providers() }));
+
+  if (limit) {
+    app.use('/auth/link', limit.link);
+    app.use('/auth/signin', limit.link);
+  }
+  app.use('/auth/link', auth);
+
+  const verified = async (c: Context, provider: AuthProviderId, idToken: string) => {
+    const result = await identity.verify(provider, idToken);
+    if (result.ok) return result.subject;
+    return result.reason === 'provider_off'
+      ? errorResponse(c, 404, 'provider_off', '지금은 쓸 수 없는 로그인이에요.')
+      : errorResponse(c, 401, 'invalid_identity', '로그인을 확인하지 못했어요. 다시 해 주세요.');
+  };
+
+  /** 지금 계정에 제공자 계정을 잇는다. 이은 계정은 기기를 잃어도 그 로그인으로 되찾는다 */
+  app.post('/auth/link', async (c) => {
+    const parsed = await parseBody(c, tokenBody);
+    if (!parsed.ok) return parsed.response;
+    const subject = await verified(c, parsed.data.provider, parsed.data.idToken);
+    if (typeof subject !== 'string') return subject;
+    const userId = currentUserId(c);
+    const result = linkIdentity(db, userId, parsed.data.provider, subject);
+    if (!result.ok) {
+      return result.code === 'identity_taken'
+        ? errorResponse(c, 409, 'identity_taken', '이미 다른 기록에 이어진 계정이에요.')
+        : errorResponse(c, 409, 'provider_taken', '이미 같은 곳의 다른 계정을 이었어요.');
+    }
+    return c.json({ linked: linkedProviders(db, userId), already: result.already, profile: await deps.loadProfile(userId) });
+  });
+
+  /** 이은 계정으로 들어가기 (새 기기) — 그 계정의 새 토큰. 이은 적 없는 계정이면 404 */
+  app.post('/auth/signin', async (c) => {
+    const parsed = await parseBody(c, tokenBody.extend({ deviceName: z.string().max(100).optional() }));
+    if (!parsed.ok) return parsed.response;
+    const subject = await verified(c, parsed.data.provider, parsed.data.idToken);
+    if (typeof subject !== 'string') return subject;
+    const userId = identityOwner(db, parsed.data.provider, subject);
+    if (!userId) return errorResponse(c, 404, 'not_linked', '이 계정으로 이어 둔 기록이 없어요.');
+    const token = await issueToken(db, deps.jwtSecret, userId, parsed.data.deviceName);
+    return c.json({ token, userId, profile: await deps.loadProfile(userId) });
+  });
+
+  // ── 첫 레벨업 선물 (GAME_SYSTEM 24절) ─────────────────────
+
+  const rewardError = (c: Context, error: FirstRewardError) => {
+    switch (error) {
+      case 'not_found':
+        return errorResponse(c, 404, 'not_found', '모험가를 찾을 수 없어요.');
+      case 'not_yet':
+        return errorResponse(c, 409, 'not_yet', '첫 레벨업 뒤에 열려요.');
+      case 'not_opened':
+        return errorResponse(c, 409, 'not_opened', '선물을 먼저 열어 주세요.');
+      case 'login_required':
+        return errorResponse(c, 403, 'login_required', '로그인하면 받아요.');
+    }
+  };
+
+  /** 선물 열기 — 주머니·코트가 들어오고, 버프권은 로그인 전이면 보관 */
+  app.post('/me/first-reward/open', async (c) => {
+    const userId = currentUserId(c);
+    const result = openFirstRewardFor(db, userId);
+    if (typeof result === 'string') return rewardError(c, result);
+    return c.json({ firstReward: result, profile: await deps.loadProfile(userId) });
+  });
+
+  /** 보관한 버프권 받기 — 로그인한 계정만 (아니면 403 login_required) */
+  app.post('/me/first-reward/boost', async (c) => {
+    const userId = currentUserId(c);
+    const result = claimXpBoostFor(db, userId);
+    if (typeof result === 'string') return rewardError(c, result);
+    return c.json({ firstReward: result, profile: await deps.loadProfile(userId) });
+  });
+
+  /** 코트 입기·벗기 */
+  app.put('/me/first-reward/coat', async (c) => {
+    const parsed = await parseBody(c, z.object({ worn: z.boolean() }));
+    if (!parsed.ok) return parsed.response;
+    const result = wearCoatFor(db, currentUserId(c), parsed.data.worn);
+    if (typeof result === 'string') return rewardError(c, result);
+    return c.json({ firstReward: result });
+  });
+
+  // ── 친구 초대 (링크·코드) ─────────────────────────────────
+
+  for (const path of ['/invites', '/invites/*', '/friends']) app.use(path, auth);
+  if (limit) {
+    app.get('/invites/:code', limit.invite);
+    app.post('/invites/:code/accept', limit.invite);
+  }
+
+  const inviteError = (c: Context, error: InviteError) => {
+    switch (error) {
+      case 'not_found':
+        return errorResponse(c, 404, 'not_found', '없는 코드예요.');
+      case 'expired':
+        return errorResponse(c, 410, 'invite_expired', '기한이 지난 초대예요.');
+      case 'full':
+        return errorResponse(c, 409, 'invite_full', '자리가 다 찬 초대예요.');
+      case 'own_invite':
+        return errorResponse(c, 409, 'own_invite', '내 초대 코드예요.');
+    }
+  };
+
+  const linkFor = (code: string) => (deps.publicWebUrl ? `${deps.publicWebUrl.replace(/\/$/, '')}/i/${code}` : null);
+
+  /** 내 초대 링크·코드 — 쓸 수 있는 것이 있으면 그것을 준다 */
+  app.post('/invites', (c) => {
+    const invite = ensureInvite(db, currentUserId(c));
+    return c.json({ ...invite, url: linkFor(invite.code) });
+  });
+
+  /** 초대 미리보기 — 초대한 사람 이름만 */
+  app.get('/invites/:code', (c) => {
+    const code = normalizeInviteCode(c.req.param('code'));
+    if (!code) return inviteError(c, 'not_found');
+    const result = previewInvite(db, currentUserId(c), code);
+    return typeof result === 'string' ? inviteError(c, result) : c.json(result);
+  });
+
+  /** 초대 받기 — 서로 친구 */
+  app.post('/invites/:code/accept', (c) => {
+    const code = normalizeInviteCode(c.req.param('code'));
+    if (!code) return inviteError(c, 'not_found');
+    const result = acceptInvite(db, currentUserId(c), code);
+    return typeof result === 'string' ? inviteError(c, result) : c.json(result);
+  });
+
+  /** 내 친구 이름 */
+  app.get('/friends', (c) => c.json({ friends: listFriends(db, currentUserId(c)) }));
+}
