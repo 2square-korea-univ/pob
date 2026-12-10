@@ -122,7 +122,7 @@ describe('buildJevRequest', () => {
     }
     // 보기 차례는 ENTRY_KINDS 그대로 (멱등 키가 본문 해시)
     expect(Object.keys(KIND_QUESTION.criteria)).toEqual([...ENTRY_KINDS]);
-    expect(JEV_QUESTIONS_VERSION).toBe('en-2026-12-03+kind-2026-12-10');
+    expect(JEV_QUESTIONS_VERSION).toBe('en-2026-12-03+kind-2026-12-10+plan-2026-12-10');
   });
 
   it('기록 원문은 한국어 그대로, & < > 는 이스케이프해 <user_log>에 넣는다', () => {

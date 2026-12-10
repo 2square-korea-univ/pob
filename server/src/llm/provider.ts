@@ -17,6 +17,13 @@ import {
   TITLE_SLOTS,
 } from '../../../packages/shared/src/index.js';
 
+/** 결정기 선택 질문의 계획 보기 하나 */
+export interface OpenPlanOption {
+  key: string;
+  title: string;
+  when: string;
+}
+
 /**
  * 모험 생성 프로바이더 계약.
  * LLM 경계의 JSON 스키마는 제품 스펙을 따르고(rarity 문자열 등),
@@ -63,6 +70,12 @@ export interface AdventureGenerationInput {
    * 보상 쪽(키워드 엔진)만 함께 기다린다. 없으면 원문 규칙
    */
   entryKind?: EntryKind | Promise<EntryKind>;
+  /**
+   * 한 일 기록이 끝냈을 수 있는 열린 계획 (가까운 날부터, 최대 PLAN_BONUS_RULES.maxCandidates).
+   * 있으면 능력치 결정기가 같은 요청의 선택 질문으로 "어떤 계획을 끝냈나"를 묻는다 (docs/GAME_SYSTEM.md 20절).
+   * key는 보기 키("1"…), title은 사용자가 쓴 계획 이름, when은 "2026-12-10 16:50" 같은 때
+   */
+  openPlans?: OpenPlanOption[];
 }
 
 export const statKeySchema = z.enum([

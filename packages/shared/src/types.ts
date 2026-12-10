@@ -3,6 +3,7 @@ import type { ThemeId } from './themes/types';
 import type { QuestTouch } from './quests';
 import type { Skill, SkillGain } from './skills';
 import type { TutorialState } from './tutorial';
+import type { RecordPlanLink } from './plan';
 import type { EntryKind } from './undone';
 
 /**
@@ -189,6 +190,11 @@ export interface AdventureResult {
    * 취미가 없는 기록은 빈 배열, 숙련도가 생기기 전 앱이 만든 기록은 없다
    */
   skillGains?: SkillGain[];
+  /**
+   * 이 기록과 계획 (GAME_SYSTEM 20절): 할 일 기록이 넣은 계획(made), 이 기록이 끝낸 계획과 완수 보너스(done — xpGained 안에 든다).
+   * 계획과 상관없는 기록·이 기기에서 만든 기록은 없다. 능력치(stats)와 함께 채운다 (계획 묻기로 남긴 기록은 처음부터)
+   */
+  plan?: RecordPlanLink;
   /**
    * 결정기가 정한 기록 종류 (docs/GAME_SYSTEM.md 23절) — 능력치(stats)와 함께 채운다. 없으면 원문 규칙으로 정한 기록이다.
    * 앱은 모습·피로도 계산의 기록에 이 값을 붙인다

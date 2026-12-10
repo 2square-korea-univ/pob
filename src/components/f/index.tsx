@@ -12,6 +12,8 @@ import { Text } from '@/components/common/ScaledText';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 
+import { LineIcon, type LineIconName } from './LineIcon';
+
 /** 흰 카드 (.card): 안쪽 16, 모서리 18, 한 줄 테두리 */
 export function FCard({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   const styles = useFStyles(makeStyles);
@@ -116,6 +118,8 @@ export function GainChip({
   stat,
   xp,
   streakBonus,
+  icon,
+  a11yLabel,
   size = 'md',
   style,
 }: {
@@ -123,6 +127,10 @@ export function GainChip({
   stat?: StatKey;
   xp?: boolean;
   streakBonus?: number;
+  /** 글 앞 선 아이콘 (계획 완수 보너스의 달력) */
+  icon?: LineIconName;
+  /** 읽어 주는 말이 칩 글과 다를 때 */
+  a11yLabel?: string;
   size?: 'md' | 'sm';
   style?: StyleProp<ViewStyle>;
 }) {
@@ -134,9 +142,10 @@ export function GainChip({
     <View
       style={[styles.gain, size === 'sm' && styles.gainSm, xp && styles.gainXp, style]}
       accessible
-      accessibilityLabel={streakBonus ? `${label}, 이어 쓴 날 보너스 +${streakBonus} 포함` : label}
+      accessibilityLabel={a11yLabel ?? (streakBonus ? `${label}, 이어 쓴 날 보너스 +${streakBonus} 포함` : label)}
     >
       {stat && !xp ? <View style={[styles.dot, { backgroundColor: fColors.stats[stat] }]} /> : null}
+      {icon ? <LineIcon name={icon} size={size === 'sm' ? 14 : 16} color={xp ? fColors.accentInk : fColors.ink} /> : null}
       {streakBonus ? (
         <Ionicons name="flame-outline" size={size === 'sm' ? 14 : 16} color={xp ? fColors.accentInk : fColors.ink} />
       ) : null}

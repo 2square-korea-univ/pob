@@ -2,6 +2,7 @@ import { env } from '../env.js';
 import {
   DisabledStatDecider,
   type EntryKindAnswer,
+  type PlanAnswer,
   type StatDecider,
   type StatDecision,
   type StatDecisionRecord,
@@ -37,12 +38,20 @@ export class StatDeciderChain implements StatDecider {
   async decide(input: AdventureGenerationInput): Promise<StatDecision> {
     const previous: StatDecisionRecord[] = [];
     const kinds: EntryKindAnswer[] = [];
+    const plans: PlanAnswer[] = [];
+    const surest = <T extends { confidence: number }>(list: T[]) =>
+      list.reduce<T | null>((best, k) => (!best || k.confidence > best.confidence ? k : best), null);
     for (const [i, decider] of this.deciders.entries()) {
       const result = await decider.decide(input);
       if (result.kind) kinds.push(result.kind);
+      if (result.plan) plans.push(result.plan);
       if (result.statDeltas || i === this.deciders.length - 1) {
-        const kind = kinds.reduce<EntryKindAnswer | null>((best, k) => (!best || k.confidence > best.confidence ? k : best), null);
-        return { ...result, kind, ...(previous.length ? { record: { ...result.record, previous } } : {}) };
+        return {
+          ...result,
+          kind: surest(kinds),
+          plan: surest(plans),
+          ...(previous.length ? { record: { ...result.record, previous } } : {}),
+        };
       }
       previous.push(result.record);
     }

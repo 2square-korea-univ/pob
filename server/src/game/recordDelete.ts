@@ -12,6 +12,7 @@ import {
   profiles,
   reactions,
 } from '../db/schema.js';
+import { forgetRecordPlansInTx } from './planLink.js';
 import { revokeQuestsInTx } from './quests.js';
 import { revokeRewardsInTx, type RevokedRewards, type Tx } from './rewards.js';
 import { adventureRowToResult } from './serialize.js';
@@ -130,11 +131,14 @@ export function deleteEntry(
       }
     }
 
-    // 이 기록으로 답한 계획은 답하기 전으로 (기록을 못 만들었을 때와 같다 — routes/plans.ts)
+    // 이 기록으로 끝낸 계획은 답하기 전으로 (기록을 못 만들었을 때와 같다 — routes/plans.ts). 완수 보너스는 모험의
+    // 경험치에 들어 있어 위에서 함께 되돌렸다
     tx.update(plans)
-      .set({ status: 'planned', entryId: null, checkedAt: null, updatedAt: now })
+      .set({ status: 'planned', entryId: null, checkedAt: null, bonusXp: 0, updatedAt: now })
       .where(and(eq(plans.userId, userId), eq(plans.entryId, entry.id)))
       .run();
+    // 이 할 일 기록이 넣은 계획: 아직 끝내지 않았으면 지우고, 끝냈으면 남긴다
+    forgetRecordPlansInTx(tx, userId, entry.id, now);
 
     tx.delete(entries).where(eq(entries.id, entry.id)).run();
     tx.insert(deletedEntries).values({ id: entry.id, userId, deletedAt: now }).run();

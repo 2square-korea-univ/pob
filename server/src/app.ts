@@ -5,7 +5,7 @@ import { logger } from 'hono/logger';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 
-import type { AdventurePart, AdventureResult, StatDelta } from '../../packages/shared/src/index.js';
+import type { AdventurePart, AdventureResult, RecordPlanLink, StatDelta } from '../../packages/shared/src/index.js';
 import {
   classNameFor,
   detectPrivacyWarnings,
@@ -35,6 +35,7 @@ import {
   comments,
   entries,
   feedPosts,
+  plans,
   profiles,
   reactions,
   userInventory,
@@ -53,6 +54,15 @@ import { applyAdventureRewards } from './game/rewards.js';
 import { ensureBoard, hideQuest, progressQuests, type QuestActionError, swapQuest, unhideQuest } from './game/quests.js';
 import { entryToHeroRecord, loadFatigue } from './game/fatigue.js';
 import { type Decided, type SettledKind, settleEntryKind, statsFor, storedEntryKind } from './game/entryKind.js';
+import {
+  claimPlanForEntry,
+  madeLink,
+  makePlanFromRecord,
+  openPlanCandidates,
+  openPlanOptions,
+  planBonusFor,
+  settlePlanLink,
+} from './game/planLink.js';
 import { skillGainsForEntry } from './game/skills.js';
 import { loadStreakDays } from './game/streak.js';
 import { deleteEntry, deletedEntryOwner, unshareAdventure } from './game/recordDelete.js';
@@ -61,7 +71,7 @@ import { recordTimeOf } from './game/recordTime.js';
 import { createStarterData } from './game/starter.js';
 import { isFirstTutorialRecord, recordTutorialMark } from './game/tutorial.js';
 import { BudgetCappedStatDecider, type OpenAiBudget } from './llm/budget.js';
-import { DisabledStatDecider, type StatDecider, type StatDecision } from './llm/jev/index.js';
+import { DisabledStatDecider, type StatDecider, type StatDecision, type StatDecisionRecord } from './llm/jev/index.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
 import { MockAdventureProvider } from './llm/mockProvider.js';
 import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_TITLE_LIMIT } from './llm/provider.js';
@@ -510,6 +520,8 @@ export function createApp({
        * 아니면 서버가 받은 때. 새로 만드는 기록에만 쓴다 (entryId·이미 만든 id로 다시 보내면 무시)
        */
       writtenAt: z.iso.datetime({ offset: true }).optional(),
+      /** 쓴 때의 기기 시각 (그날 0시부터 분) — 할 일 기록이 넣는 계획의 시각에 쓴다 (docs/GAME_SYSTEM.md 20절) */
+      localMin: z.number().int().min(0).max(24 * 60 - 1).optional(),
       rawText: z.string().min(1).max(2000).optional(),
       moodTags: z.array(z.string().max(30)).max(10).default([]),
       activityTags: z.array(z.string().max(30)).max(10).default([]),
@@ -600,7 +612,13 @@ export function createApp({
    * 기록 한 건으로 모험을 만든다 — 보통 기록 흐름 (POST /adventures/generate, 계획 "그대로 했어·바꿔서 했어").
    * 보상은 아직이다 (저장·공유 때). early면 키워드 엔진 값으로 먼저 저장·응답하고 능력치·이야기는 이어서 채운다.
    */
-  async function generateForEntry(userId: string, entryRow: EntryRow, early: boolean): Promise<GenerateBody> {
+  async function generateForEntry(
+    userId: string,
+    entryRow: EntryRow,
+    early: boolean,
+    /** localMin: 앱이 보낸 쓴 때(그날 0시부터 분) — 할 일 기록이 넣는 계획의 시각에 쓴다 */
+    { localMin }: { localMin?: number } = {},
+  ): Promise<GenerateBody> {
     // 2) 생성 전 프라이버시 감지 (서버가 단일 진실 공급원)
     const privacyWarnings = detectPrivacyWarnings(entryRow.rawText);
     // OpenAI 하루 상한 — 걸리면 이 기록은 OpenAI를 부르지 않는다 (번역 묶음·키워드 엔진, 화면은 평소 모양)
@@ -676,7 +694,47 @@ export function createApp({
       recentStories,
       recentTitles: recentRows.map((r) => r.title),
     };
-    // 결정기는 기록마다 한 번 — 능력치와 기록 종류를 같은 요청에서 묻는다 (decide()는 던지지 않지만 혹시 몰라 막는다)
+    // 계획 (docs/GAME_SYSTEM.md 20절, game/planLink.ts). 계획 묻기("그대로 했어·바꿔서 했어")로 남긴 기록이면 그 계획을 끝낸
+    // 기록이다 — 보너스를 바로 정한다. 아니면 이 기록이 끝냈을 수 있는 열린 계획을 결정기에 보기로 묻고(같은 요청),
+    // 할 일 기록이면 그 내용을 계획 하나로 넣는다. 보너스 경험치는 xpGained에 더한다
+    const checkedPlan = db.select().from(plans).where(and(eq(plans.userId, userId), eq(plans.entryId, entryRow.id))).get();
+    const planCandidates = checkedPlan ? [] : openPlanCandidates(db, userId, entryRow);
+    if (planCandidates.length > 0) generationInput.openPlans = openPlanOptions(planCandidates);
+    type PlanOutcome = { link: RecordPlanLink | null; bonusXp: number; info: StatDecisionRecord['planLink'] | null };
+    const checkedOutcome: PlanOutcome | null = checkedPlan
+      ? (() => {
+          const bonus = planBonusFor(db, userId, checkedPlan, entryRow, checkedPlan.status === 'changed' ? 'changed' : 'kept');
+          db.update(plans).set({ bonusXp: bonus.xp }).where(eq(plans.id, checkedPlan.id)).run();
+          return {
+            link: { done: { id: checkedPlan.id, title: checkedPlan.title, bonusXp: bonus.xp } },
+            bonusXp: bonus.xp,
+            info: { planId: checkedPlan.id, by: 'plan_check', bonusXp: bonus.xp, ...(bonus.noBonus ? { noBonus: bonus.noBonus } : {}) },
+          };
+        })()
+      : null;
+    /** 종류가 정해진 뒤 한 번 — 할 일이면 계획을 넣고, 한 일이면 끝낸 계획을 닫는다 */
+    const settlePlans = (d: Decided): PlanOutcome => {
+      if (checkedOutcome) return checkedOutcome;
+      if (d.kind.value === 'plan') {
+        const made = makePlanFromRecord(db, userId, entryRow, localMin);
+        return { link: { made: madeLink(made) }, bonusXp: 0, info: { planId: made.id, by: 'made', bonusXp: 0 } };
+      }
+      const settled = settlePlanLink(d.decision.plan, planCandidates, entryRow.rawText, tags, d.kind.value);
+      if (settled.plan) {
+        const bonus = planBonusFor(db, userId, settled.plan, entryRow);
+        if (claimPlanForEntry(db, settled.plan.id, entryRow.id, bonus.xp)) {
+          return {
+            link: { done: { id: settled.plan.id, title: settled.plan.title, bonusXp: bonus.xp } },
+            bonusXp: bonus.xp,
+            info: { planId: settled.plan.id, by: settled.by, bonusXp: bonus.xp, ...(bonus.noBonus ? { noBonus: bonus.noBonus } : {}) },
+          };
+        }
+      }
+      return { link: null, bonusXp: 0, info: null };
+    };
+    const planJsonOf = (o: PlanOutcome) => (o.link ? JSON.stringify(o.link) : null);
+
+    // 결정기는 기록마다 한 번 — 능력치와 기록 종류(와 끝낸 계획)를 같은 요청에서 묻는다 (decide()는 던지지 않지만 혹시 몰라 막는다)
     const decided: Promise<Decided> = statDecider
       .decide(generationInput)
       .catch((error: unknown): StatDecision => ({
@@ -705,6 +763,8 @@ export function createApp({
           kind,
         );
       const draft = toResult(base, ruleKind);
+      // 계획 묻기로 남긴 기록은 보너스가 처음부터 정해져 있다
+      draft.xpGained += checkedOutcome?.bonusXp ?? 0;
       const now = new Date().toISOString();
       await db.insert(adventures).values({
         id: adventureId,
@@ -727,6 +787,7 @@ export function createApp({
         heroTheme: draft.heroTheme,
         generatedBy: keywordEngine.name,
         skillGainsJson: JSON.stringify(skillGainsForEntry(db, userId, entryRow, ruleKind.value)),
+        planJson: checkedOutcome ? planJsonOf(checkedOutcome) : null,
         statsPending: true,
         storyPending: true,
         isSaved: false,
@@ -750,12 +811,14 @@ export function createApp({
           // 결정기가 키워드 밖의 쉼·걷기·만남을 알아봤으면 퀘스트가 더 움직일 수 있다 (달성은 더해지기만 한다)
           countQuests(userId, entryRow, adventureId, result.statDeltas);
           rememberKind(d.kind);
+          const planned = settlePlans(d);
           return {
             statDeltasJson: statDeltasToJson(result.statDeltas),
-            statDecisionJson: JSON.stringify(stats.record),
-            xpGained: result.xpGained,
+            statDecisionJson: JSON.stringify({ ...stats.record, ...(planned.info ? { planLink: planned.info } : {}) }),
+            xpGained: result.xpGained + planned.bonusXp,
             currencyGained: result.currencyGained,
             skillGainsJson: JSON.stringify(skillGainsForEntry(db, userId, entryRow, d.kind.value)),
+            planJson: planJsonOf(planned),
           };
         }),
         story: finishPart(adventureId, 'story', async () => {
@@ -809,6 +872,10 @@ export function createApp({
       adventure.xpGained = (isUndoneKind(d.kind.value) ? RECORD_XP_RULES.undone : adventure.xpGained) + streakBonus;
     }
     if (streakBonus > 0) adventure.streakBonusXp = streakBonus;
+    const planned = settlePlans(d);
+    adventure.xpGained += planned.bonusXp;
+    if (planned.link) adventure.plan = planned.link;
+    if (planned.info) statDecision.record = { ...statDecision.record, planLink: planned.info };
 
     const now = new Date().toISOString();
     await db.insert(adventures).values({
@@ -833,6 +900,7 @@ export function createApp({
       generatedBy,
       statDecisionJson: JSON.stringify(statDecision.record),
       skillGainsJson: JSON.stringify(skillGains),
+      planJson: planJsonOf(planned),
       isSaved: false,
       isShared: false,
       createdAt: now,
@@ -909,7 +977,7 @@ export function createApp({
       }
     }
 
-    return c.json(await generateForEntry(userId, entryRow, data.early), 201);
+    return c.json(await generateForEntry(userId, entryRow, data.early, { localMin: data.localMin }), 201);
   });
 
   app.get('/adventures', async (c) => {

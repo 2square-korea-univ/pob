@@ -376,10 +376,18 @@ export const RECORD_XP_RULES = {
   perActivity: 15,
   /**
    * 한 일이 없는 기록(isUndoneRecord — 하기 싫은 마음·해야 할 일·안 한 일·앞으로 할 일·생각만)의 경험치. 활동 몫(날씨·힘든 하루)은 더하지 않는다.
-   * 이런 기록에도 경험치를 줄지 오너에게 묻는 중이다 (2026-12-10). 답이 오면 이 숫자만 바꾼다 — 모든 생성 경로가 이 값을 쓴다.
+   * 섞인 기록(mixed)은 한 일 마디 몫(base + 활동)에 이만큼을 더한다. 2026-12-10 오너 답 "+10쯤으로" — 모든 생성 경로가 이 값을 쓴다.
+   * 할 일 기록이 만든 계획을 끝내면 계획 완수 보너스(plan.ts PLAN_BONUS_RULES)가 따로 붙는다.
    */
-  undone: 50,
+  undone: 10,
 } as const;
+
+/** 기록 종류별 기록 경험치 (연속 기록 보너스 빼고) — 한 일은 base + 활동, 한 일이 없으면 undone, 섞이면 둘 다 */
+export function recordXpFor(kind: EntryKind, activityCount: number): number {
+  if (isUndoneKind(kind)) return RECORD_XP_RULES.undone;
+  const done = RECORD_XP_RULES.base + activityCount * RECORD_XP_RULES.perActivity;
+  return kind === 'mixed' ? done + RECORD_XP_RULES.undone : done;
+}
 
 export interface RewardBundle {
   xpGained: number;
@@ -397,7 +405,7 @@ export function calculateRewards(
   moodHint: MoodHint,
   userProfile: Pick<UserProfile, 'streakDays'>,
   theme: ThemeText = getThemeText(null),
-  undone = false,
+  kind: EntryKind = 'done',
 ): RewardBundle {
   const totals = new Map<StatKey, number>();
   const loot: LootItem[] = [];
@@ -433,8 +441,7 @@ export function calculateRewards(
   // 스탯 표준 순서로 정렬 — 피로도는 항상 마지막에, 하루의 결론이 "애썼다"로 끝나도록.
   statDeltas.sort((a, b) => STAT_KEYS.indexOf(a.key) - STAT_KEYS.indexOf(b.key));
 
-  const recordXp = undone ? RECORD_XP_RULES.undone : RECORD_XP_RULES.base + defs.length * RECORD_XP_RULES.perActivity;
-  const xpGained = recordXp + streakBonusXp(userProfile.streakDays);
+  const xpGained = recordXpFor(kind, defs.length) + streakBonusXp(userProfile.streakDays);
   const currencyGained = 60 + defs.length * 20;
 
   return { xpGained, currencyGained, statDeltas, loot: loot.slice(0, 4) };
@@ -563,7 +570,7 @@ export function generateAdventureFromEntry(
   // 한 일이 없는 기록은 무대·주인공도 잡힌 활동("비의 성채를 통과한")으로 고르지 않는다
   const { title, heroTheme } = composeTitle(undone ? [] : defs, seed, theme);
   const narrative = composeNarrative(defs, hints, mood, theme, entry.rawText, tags, kind);
-  const rewards = calculateRewards(hints, mood, userProfile, theme, undone);
+  const rewards = calculateRewards(hints, mood, userProfile, theme, kind);
   // 한 일이 없는 기록은 칭호가 없다 (전리품은 이미 그 글에서 잡힌 칸뿐이다)
   const titleSlot = undone ? null : titleSlotForActivities(hints);
   const privacyWarnings = detectPrivacyWarnings(entry.rawText);
