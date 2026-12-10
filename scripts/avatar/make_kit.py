@@ -5,9 +5,12 @@
     python3 scripts/avatar/make_kit.py
 
 입력: assets/themes/normal/hero/<모습>@2x.png (노말 윤슬 여섯 모습, 640×640)
+      assets/themes/normal/hero-coat/<모습>@2x.png (첫 레벨업 선물 겨울 코트를 입은 윤슬)
 결과: server/avatar-kit/
   - normal/<모습>.png       노말 윤슬 그대로 (운영 컨테이너에는 assets가 없어서 같이 싣는다)
   - normal/<모습>.mask.png  칸 지도 (회색조, 0 = 그대로, 1 = 머리, 2 = 겉옷)
+  - normal/coat-<모습>.png, coat-<모습>.mask.png  코트 차림 윤슬과 그 칸 지도 — 고르기 캐릭터의 코트 모습,
+                            셀카 캐릭터에 코트를 입힐 때 보내는 코트 견본
   - style-sheet.png         이미지 생성에 같이 보내는 화풍 시트 (1536×1024, 여섯 모습 3×2, 자홍 바탕)
   - kit.json                모습마다 윤슬이 선 자리 (몸 높이·발 줄·발 가운데) — 셀카 캐릭터를 같은 자리에 세운다
 
@@ -18,6 +21,8 @@
   바지·가방끈·지팡이는 목도리 아래라 빠진다.
 - 겉옷: 파랑 (누운 모습의 담요도 파랑이라 같이 바뀐다 — 겉옷과 같은 색 담요로 읽힌다).
 외곽선(아주 어두운 갈색)은 어느 칸에도 넣지 않는다 — 어떤 색이든 같은 외곽선이 어울린다.
+코트 차림: 코트도 갈색이라 올린 소매가 머리로 잡힌다 — 머리는 노말 윤슬 머리 칸에서 12점 안에 있는 것만 둔다
+(코트 그림은 같은 자리에 다시 그린 것이라 머리 자리가 같다).
 
 필요한 것: Python 3, Pillow. 과금 없음. 그림이 바뀌면 다시 돌리고 결과를 확인한다(--preview로 칸을 칠한 그림).
 """
@@ -30,10 +35,11 @@ import shutil
 from collections import deque
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
 HERO = ROOT / 'assets/themes/normal/hero'
+COAT = ROOT / 'assets/themes/normal/hero-coat'
 OUT = ROOT / 'server/avatar-kit'
 MOODS = ['lively', 'full', 'recover', 'rest', 'stiff', 'tired']  # 시트 차례: 위 왼쪽부터
 NONE, HAIR, OUTFIT = 0, 1, 2
@@ -151,6 +157,19 @@ def build_mask(mood: str, im: Image.Image):
     return mask
 
 
+def coat_mask(mood: str, im: Image.Image, base: Image.Image):
+    """코트 차림 칸 지도 — 머리는 노말 윤슬 머리 칸 곁(12점)만 (코트 소매가 머리로 잡히지 않게)"""
+    mask = build_mask(mood, im)
+    near = base.point(lambda v: 255 if v == HAIR else 0).filter(ImageFilter.MaxFilter(25)).load()
+    m = mask.load()
+    W, H = im.size
+    for y in range(H):
+        for x in range(W):
+            if m[x, y] == HAIR and not near[x, y]:
+                m[x, y] = NONE
+    return mask
+
+
 def placement(im: Image.Image):
     """몸 상자와 발 가운데 (발 줄 위 8% 줄의 보이는 점 가운데)"""
     W, H = im.size
@@ -219,6 +238,9 @@ def main():
         shutil.copyfile(HERO / f'{mood}@2x.png', OUT / 'normal' / f'{mood}.png')
         mask.save(OUT / 'normal' / f'{mood}.mask.png', optimize=True)
         kit['moods'][mood] = placement(im)
+        coat = Image.open(COAT / f'{mood}@2x.png').convert('RGBA')
+        shutil.copyfile(COAT / f'{mood}@2x.png', OUT / 'normal' / f'coat-{mood}.png')
+        coat_mask(mood, coat, mask).save(OUT / 'normal' / f'coat-{mood}.mask.png', optimize=True)
     kit['base'] = {
         'hair': region_base(images['lively'], masks['lively'], HAIR),
         'outfit': region_base(images['lively'], masks['lively'], OUTFIT),

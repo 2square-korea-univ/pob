@@ -330,18 +330,6 @@ export function createApp({
   app.route('/plaza', plaza.user);
   app.route('/admin/plaza', plaza.admin);
 
-  // 계정 지키기(로그인)·첫 레벨업 선물·친구 초대 — server/src/routes/account.ts
-  registerAccountRoutes(app, {
-    db,
-    jwtSecret,
-    identity,
-    auth,
-    limit: limits
-      ? { link: rateLimit('link', limits.link, byIp), invite: rateLimit('invite', limits.invite, byUserOrIp) }
-      : null,
-    loadProfile: (userId) => loadUserProfile(db, userId, today()),
-    publicWebUrl,
-  });
   // 내 캐릭터 (셀카·머리·옷 색 고르기) — server/src/avatar/routes.ts. 그림은 로그인 없이 /avatars/…
   const avatar = createAvatarRoutes({
     db,
@@ -358,6 +346,21 @@ export function createApp({
   app.route('/me/avatar', avatar.user);
   app.route('/avatars', avatar.files);
 
+  // 계정 지키기(로그인)·첫 레벨업 선물·친구 초대 — server/src/routes/account.ts
+  registerAccountRoutes(app, {
+    db,
+    jwtSecret,
+    identity,
+    auth,
+    limit: limits
+      ? { link: rateLimit('link', limits.link, byIp), invite: rateLimit('invite', limits.invite, byUserOrIp) }
+      : null,
+    loadProfile: (userId) => loadUserProfile(db, userId, today()),
+    publicWebUrl,
+    // 겨울 코트를 받았거나 입으면 — 내 캐릭터의 코트 차림이 없으면 그리기 시작한다
+    onCoat: avatar.coatFor,
+  });
+
   app.get('/me', async (c) => {
     const userId = currentUserId(c);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
@@ -371,10 +374,11 @@ export function createApp({
    */
   app.delete('/me', (c) => {
     const userId = currentUserId(c);
-    const avatarKey = avatar.keyOf(userId);
+    const avatarKeys = avatar.keysOf(userId);
     const { photos } = deleteAccount(db, userId);
     removePlazaPhotoFiles(plazaPhotoDir, photos);
-    avatar.removeKey(avatarKey); // 내 캐릭터 줄은 계정과 함께 지워진다 (외래 키 cascade) — 그림 파일만 남았다
+    // 내 캐릭터 줄은 계정과 함께 지워진다 (외래 키 cascade) — 그림 파일(지금 모습·코트 차림)만 남았다
+    for (const key of avatarKeys) avatar.removeKey(key);
     return c.json({ deleted: true });
   });
 

@@ -10,6 +10,8 @@ import type { ThemeId } from './themes/types';
  * - 고르기: 카메라를 거절했거나 찍는 시늉만 했거나 셀카로 만들 수 없을 때. 노말 윤슬의 머리·겉옷 색만 바꾼다(과금 없음).
  * - 어느 쪽이든 결과는 같은 모양이다: 모습 여섯 × @2x·@3x 그림. 앱은 윤슬 그림 대신 이 그림을 그린다.
  * - 지금은 노말 테마 옷만 있다. 다른 테마를 입으면 그 테마 윤슬로 그린다(themeId가 다르면 쓰지 않는다).
+ * - 첫 레벨업 선물 겨울 코트: 같은 캐릭터가 코트를 입은 여섯 모습을 따로 둔다(coatKey). 셀카 캐릭터는 코트를 입은
+ *   시트를 한 번 더 그리고(셀카 하루 몫 안에서), 고르기 캐릭터는 코트 차림 윤슬의 색을 바꾼다. 없으면 코트를 입어도 지금 모습.
  */
 
 /** 시트의 모습 차례 (3×2, 위 왼쪽부터). 화풍 시트와 생성 시트가 같은 차례다 */
@@ -79,6 +81,8 @@ export interface AvatarView {
     /** 고르기로 만들었으면 고른 것 */
     picks: AvatarPicks | null;
     createdAt: string;
+    /** 겨울 코트를 입은 같은 캐릭터의 그림 폴더 열쇠. null이면 아직 없다 (코트를 입어도 지금 모습) */
+    coatKey: string | null;
   } | null;
   /** 셀카로 만드는 중이거나, 마지막 셀카가 안 됐을 때 */
   job: { state: 'making'; startedAt: string } | { state: 'failed'; reason: AvatarFailure; at: string } | null;
@@ -86,9 +90,17 @@ export interface AvatarView {
   selfiesLeft: number;
   /** 지금 셀카로 만들 수 있는지 (그림 생성이 켜져 있고 하루 상한 안) — 아니면 앱은 처음부터 고르기를 연다 */
   selfieOpen: boolean;
+  /** 코트 입은 모습을 그리는 중 (셀카 캐릭터는 약 30초) — 앱은 끝날 때까지 다시 묻는다 */
+  coatMaking: boolean;
 }
 
-export const EMPTY_AVATAR_VIEW: AvatarView = { current: null, job: null, selfiesLeft: AVATAR_SELFIE_LIMIT, selfieOpen: false };
+export const EMPTY_AVATAR_VIEW: AvatarView = {
+  current: null,
+  job: null,
+  selfiesLeft: AVATAR_SELFIE_LIMIT,
+  selfieOpen: false,
+  coatMaking: false,
+};
 
 /** 셀카 한 장의 가장 큰 크기 (바이트, base64를 풀기 전). 앱은 768pt 안으로 줄여 JPEG로 보낸다 */
 export const AVATAR_SELFIE_BYTES = 2 * 1024 * 1024;

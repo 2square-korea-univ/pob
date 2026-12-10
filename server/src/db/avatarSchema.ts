@@ -4,7 +4,7 @@ import { users } from './schema.js';
 
 /**
  * 내 캐릭터 (셀카 또는 머리·옷 색 고르기로 만든, 윤슬 대신 서는 나) — docs/GAME_SYSTEM.md 25절.
- * 그림 파일은 AVATAR_DIR/<image_key>/<모습>@2x|3x.png. 셀카는 어디에도 저장하지 않는다.
+ * 그림 파일은 AVATAR_DIR/<image_key>/<모습>@2x|3x.png (코트 차림은 <coat_key>/…). 셀카는 어디에도 저장하지 않는다.
  * 사람마다 한 줄이고, 계정을 지우면 함께 지운다(외래 키 cascade, 파일은 부르는 쪽이 지운다).
  */
 export const avatars = sqliteTable('avatars', {
@@ -20,6 +20,13 @@ export const avatars = sqliteTable('avatars', {
   /** 고르기로 만들었을 때 고른 것 AvatarPicks (JSON) */
   picksJson: text('picks_json'),
   imageCreatedAt: text('image_created_at'),
+  /**
+   * 첫 레벨업 선물 겨울 코트를 입은 같은 캐릭터 그림의 폴더 열쇠 (image_key가 바뀌면 함께 지운다).
+   * null이면 아직 없다 — 코트를 입어도 지금 모습으로 그린다
+   */
+  coatKey: text('coat_key'),
+  /** 코트 그리기가 안 된 때 — 같은 날(한국 시간)에는 다시 그리지 않는다 */
+  coatFailedAt: text('coat_failed_at'),
   /** 셀카 작업: making | failed | null */
   jobState: text('job_state'),
   /** failed일 때 까닭 AvatarFailure */

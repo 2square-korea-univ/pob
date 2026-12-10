@@ -31,6 +31,8 @@ export interface AccountRouteDeps {
   loadProfile: (userId: string) => Promise<UserProfile | null>;
   /** 초대 링크 앞부분 (운영 웹 주소). 없으면 앱이 자기 주소로 만든다 */
   publicWebUrl?: string;
+  /** 겨울 코트가 들어왔거나 입었을 때 (내 캐릭터의 코트 차림 그리기, avatar/routes.ts) */
+  onCoat?: (userId: string) => void;
 }
 
 const tokenBody = z.object({ provider: z.enum(AUTH_PROVIDERS), idToken: z.string().min(1).max(8192) });
@@ -105,6 +107,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
     const userId = currentUserId(c);
     const result = openFirstRewardFor(db, userId);
     if (typeof result === 'string') return rewardError(c, result);
+    deps.onCoat?.(userId);
     return c.json({ firstReward: result, profile: await deps.loadProfile(userId) });
   });
 
@@ -120,8 +123,10 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
   app.put('/me/first-reward/coat', async (c) => {
     const parsed = await parseBody(c, z.object({ worn: z.boolean() }));
     if (!parsed.ok) return parsed.response;
-    const result = wearCoatFor(db, currentUserId(c), parsed.data.worn);
+    const userId = currentUserId(c);
+    const result = wearCoatFor(db, userId, parsed.data.worn);
     if (typeof result === 'string') return rewardError(c, result);
+    if (parsed.data.worn) deps.onCoat?.(userId);
     return c.json({ firstReward: result });
   });
 
