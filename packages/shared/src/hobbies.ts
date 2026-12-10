@@ -1,6 +1,7 @@
 import type { QuestSignal } from './quests';
 import type { LootSlot } from './themes/slots';
 import type { StatKey } from './types';
+import { doneTextOf } from './undone';
 
 /**
  * 취미 사전 — 숙련도(skills.ts)와 광장 취미 태그(plaza.ts)가 같은 어휘를 쓴다 (docs/GAME_SYSTEM.md 21절).
@@ -216,8 +217,12 @@ function hobbyAt(hobby: Hobby, text: string): number {
   return found.length > 0 ? Math.min(...found) : -1;
 }
 
-/** 글 한 줄에 든 취미 — 원문에 나온 차례. 하지 않은 일("러닝 취소")과 다른 뜻("버스 타려고 뛰었다")은 빼고 */
-export function hobbiesInText(text: string): HobbyId[] {
+/**
+ * 글 한 줄에 든 취미 — 원문에 나온 차례. 하지 않은 일("러닝 취소", "기타 쳐야 하는데 귀찮아" — undone.ts)과
+ * 다른 뜻("버스 타려고 뛰었다")은 빼고
+ */
+export function hobbiesInText(rawText: string): HobbyId[] {
+  const text = doneTextOf(rawText);
   return HOBBIES.map((h) => ({ id: h.id, at: hobbyAt(h, text) }))
     .filter((h) => h.at >= 0)
     .sort((a, b) => a.at - b.at)

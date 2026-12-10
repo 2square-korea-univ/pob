@@ -45,6 +45,7 @@ import {
   getThemeText,
   isLootSlot,
   isStarterRecord,
+  isUndoneRecord,
   type Skill,
   skillBook,
   skillGainsFor,
@@ -735,7 +736,7 @@ export function AppStateProvider({
       const result = {
         ...generated,
         skillGains,
-        ...(firstRecord ? { loot: withFirstRecordLoot(generated.loot, theme) } : {}),
+        ...(firstRecord ? { loot: withFirstRecordLoot(generated.loot, theme, isUndoneRecord(rawText, moodTagIds)) } : {}),
       };
       // 서버와 같게: 이 기록까지 센 피로도가 높으면 회복 드랍이 조금 더 잘 나온다 (기록 id 주사위)
       const record: HeroRecord = {

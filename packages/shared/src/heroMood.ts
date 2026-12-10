@@ -1,6 +1,7 @@
 import { extractActivities } from './adventureEngine';
 import { computeFatigue, fatigueClock, fatigueEffect, isRestRecovery, type FatigueClock } from './fatigue';
 import { isStarterRecord } from './starterRecord';
+import { recordIntent } from './undone';
 
 export { isStarterRecord, STARTER_RECORD_TAG } from './starterRecord';
 
@@ -75,6 +76,11 @@ export interface RecordSignals {
   kinds: RecordKind[];
   /** "배부르게", "야식"처럼 든든하게 먹었다고 직접 쓴 기록 (든든하고 느긋 판정용) */
   hearty: boolean;
+  /**
+   * 하기 싫은 마음·해야 할 일·안 한 일을 적었고 해낸 일은 쓰지 않았다 ("일 해야 되는데 너무 귀찮다", undone.ts).
+   * "운동 가기 싫었는데 갔다"는 아니다. 오늘 기록이 이렇고 운동·업무가 없으면 지쳐 있음 (docs/GAME_SYSTEM.md 23절)
+   */
+  reluctant?: boolean;
 }
 
 export interface HeroRecord {
@@ -113,11 +119,13 @@ const EXTRA: Partial<Record<RecordKind, RegExp>> = {
 
 const HEARTY = /배부르|배불러|배불렀|과식|야식|잔뜩 먹|많이 먹|배 ?터지|든든하게 먹/;
 
-/** 키워드로 기록을 운동·식사·업무·휴식으로 나눈다 (여러 개일 수 있음). */
+/** 키워드로 기록을 운동·식사·업무·휴식으로 나눈다 (여러 개일 수 있음). 안 한 일 마디("운동 가야 하는데")는 세지 않는다 */
 export function classifyRecord(record: HeroRecord): RecordSignals {
-  const text = record.rawText ?? '';
+  const raw = record.rawText ?? '';
+  const intent = recordIntent(raw);
+  const text = intent.doneText;
   const kinds = new Set<RecordKind>();
-  for (const hint of extractActivities(text, record.tags ?? [])) {
+  for (const hint of extractActivities(raw, record.tags ?? [])) {
     const kind = ENGINE_KIND[hint.id];
     if (kind) kinds.add(kind);
   }
@@ -126,7 +134,8 @@ export function classifyRecord(record: HeroRecord): RecordSignals {
   }
   const hearty = HEARTY.test(text);
   if (hearty) kinds.add('meal');
-  return { kinds: [...kinds], hearty };
+  const reluctant = intent.reluctant && !intent.saidDone;
+  return { kinds: [...kinds], hearty, ...(reluctant ? { reluctant } : {}) };
 }
 
 // ── 규칙 ──────────────────────────────────────────────────────
@@ -159,6 +168,7 @@ export type HeroMoodRule =
   | 'no-records' // 기록이 아직 없음 → 푹 쉬는 중
   | 'away' // 마지막 기록 뒤 3일 넘게 → 푹 쉬는 중
   | 'recover' // 지쳐 있음·찌뿌둥·든든 다음에 오늘 운동, 또는 지쳐 있음 다음에 오늘 잠·쉼 → 개운한 회복
+  | 'reluctant' // 오늘 마지막 기록이 하기 싫은 마음·안 한 일이고 운동·업무는 하지 않음 → 지쳐 있음
   | 'overwork' // 최근 3일 기록 중 업무가 2건 이상이고 절반 넘음 → 지쳐 있음
   | 'high-fatigue' // 피로도 70 이상 → 지쳐 있음
   | 'hearty' // 최근 2일 모두 든든하게 먹었다고 씀 → 든든하고 느긋
@@ -286,6 +296,13 @@ function evaluate(items: Classified[], ctx: Context): HeroMoodResult {
     }
   }
 
+  // 하기 싫은 마음: 오늘 마지막 기록이 "일 해야 되는데 너무 귀찮다"처럼 하기 싫은 마음·안 한 일이고,
+  // 그 기록에 운동·업무가 없다 ("귀찮았지만 운동했다"는 운동한 기록). 이야기·칩과 같은 말을 하도록 지쳐 있음
+  const last = items[0];
+  if (last.ago === 0 && last.signals.reluctant && !has(last, 'exercise') && !has(last, 'work')) {
+    return result('tired', 'reluctant', [last.record]);
+  }
+
   const recent = within(R.workWindowDays);
   const work = recent.filter((i) => has(i, 'work'));
   if (ctx.useWork && work.length >= R.tiredWorkMin && work.length * 2 > recent.length) {
@@ -318,7 +335,7 @@ function evaluate(items: Classified[], ctx: Context): HeroMoodResult {
 /**
  * 최근 기록으로 지금 모습을 정한다. 순수 함수 — 입력을 바꾸지 않고, 보상 값은 다루지 않는다.
  * 스타터 예시 기록(isStarterRecord)과 앞날짜 기록은 세지 않는다. 피로도는 같은 기록과 시각으로 정한다(fatigue.ts).
- * 여러 조건이 겹치면 위에서부터: 푹 쉬는 중 → 개운한 회복 → 지쳐 있음 → 든든하고 느긋 → 찌뿌둥 → 활기.
+ * 여러 조건이 겹치면 위에서부터: 푹 쉬는 중 → 개운한 회복 → 지쳐 있음(하기 싫은 마음·업무·피로도) → 든든하고 느긋 → 찌뿌둥 → 활기.
  */
 export function computeHeroMood(input: HeroMoodInput): HeroMoodResult {
   const classify = input.classify ?? classifyRecord;

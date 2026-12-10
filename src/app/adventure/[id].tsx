@@ -461,16 +461,12 @@ export default function AdventureResultScreen() {
                     </Pressable>
                   </Rise>
 
-                  <Rise delay={delay + AFTER.small - AFTER.gains} run={scene.run} style={styles.small}>
-                    <SkillBasis
-                      skills={skills}
-                      sentText={sentText}
-                      subtitle={adventure.subtitle}
-                      deltas={adventure.statDeltas}
-                      trackDelay={delay + AFTER.track - AFTER.gains}
-                      run={scene.run}
-                    />
-                  </Rise>
+                  {/* 취미가 자란 기록만 숙련도 카드 (보낸 한 줄·능력치는 위에 한 번씩) */}
+                  {skills.length > 0 ? (
+                    <Rise delay={delay + AFTER.small - AFTER.gains} run={scene.run} style={styles.small}>
+                      <SkillBasis skills={skills} trackDelay={delay + AFTER.track - AFTER.gains} run={scene.run} />
+                    </Rise>
+                  ) : null}
                 </>
               )}
             </Arrived>

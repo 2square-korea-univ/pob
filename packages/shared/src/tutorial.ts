@@ -118,9 +118,16 @@ export function parseTutorial(value: unknown): TutorialState {
  */
 export const FIRST_RECORD_LOOT_SLOT: LootSlot = 'done';
 
-/** 튜토리얼 첫 기록의 전리품 — 떨어진 게 있으면 그대로, 빈손이면 FIRST_RECORD_LOOT_SLOT 하나 */
-export function withFirstRecordLoot(loot: LootItem[], theme: ThemeText): LootItem[] {
-  return loot.length > 0 ? loot : [themedLoot(FIRST_RECORD_LOOT_SLOT, 1, theme)];
+/**
+ * 한 일이 없는 첫 기록("일 해야 되는데 너무 귀찮다", isUndoneRecord)의 전리품 — 해낸 일 깃발 대신 포근한 쉼의 물건.
+ * 하기 싫은 마음을 적은 날에 "해야 할 일을 해내면" 나오는 물건을 주면 이야기와 따로 논다 (docs/GAME_SYSTEM.md 23절)
+ */
+export const FIRST_UNDONE_RECORD_LOOT_SLOT: LootSlot = 'rest';
+
+/** 튜토리얼 첫 기록의 전리품 — 떨어진 게 있으면 그대로, 빈손이면 FIRST_RECORD_LOOT_SLOT(한 일이 없는 기록이면 쉼) 하나 */
+export function withFirstRecordLoot(loot: LootItem[], theme: ThemeText, undone = false): LootItem[] {
+  if (loot.length > 0) return loot;
+  return [themedLoot(undone ? FIRST_UNDONE_RECORD_LOOT_SLOT : FIRST_RECORD_LOOT_SLOT, 1, theme)];
 }
 
 // ── 앱이 못 보낸 표시 (계정별) ──────────────────────────────────

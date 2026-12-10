@@ -156,6 +156,11 @@ export interface ThemeText {
     meetingAndWorkout: string;
     /** 활동이 하나도 잡히지 않은 날의 서사 한 줄 */
     emptyDay: string;
+    /**
+     * 한 일이 없는 기록("일 해야 되는데 너무 귀찮다", isUndoneRecord)의 서사 한 줄 — 해낸 일로 읽지 않고
+     * 머뭇거린 하루도 남길 만하다고 말한다. 맺음은 closings.calm
+     */
+    undoneDay: string;
     /** 무대가 잡히지 않은 날의 무대 셋. 순서가 장면 분위기(새벽·밤·노을)와 짝이라 정확히 셋 */
     defaultPlaces: readonly [ThemePlace, ThemePlace, ThemePlace];
     /** 주인공이 잡히지 않은 날의 주인공 */

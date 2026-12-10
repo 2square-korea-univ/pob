@@ -4,6 +4,7 @@ import { streakBonusXp } from './streak';
 import { getThemeText, themedLoot } from './themes';
 import type { ActivityId, LootSlot, TitleSlot } from './themes/slots';
 import type { ThemeText } from './themes/types';
+import { doneTextOf, recordIntent } from './undone';
 import {
   AdventureResult,
   DailyEntry,
@@ -168,6 +169,8 @@ const ACTIVITIES: ActivityDef[] = [
     id: 'work',
     label: '업무',
     keywords: ['야근', '업무', '마감', '프로젝트', '일이 많', '일했'],
+    // "일 3시간 함" — 일한 시간을 쓴 기록
+    phrases: [/(?:^|\s)일\s?(?:\d+(?:\.\d+)?|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s?시간/],
     // 계획 칩 — "일"·"근무" 같은 짧은 제목의 계획을 그대로 했어로 남긴 기록도 업무다 (plan.ts)
     chipIds: ['work'],
     place: { priority: 8, heroTheme: 'sunset' },
@@ -194,10 +197,20 @@ const ACTIVITIES: ActivityDef[] = [
   },
 ];
 
-/** 그 활동의 반대 뜻 표현("못 잤다", "쉬고 싶다")을 지운 원문 — 피로도가 잠·쉼을 엔진과 같은 기준으로 보게 */
+/** 활동의 반대 뜻 표현을 지운다 (doneText는 안 한 일 마디를 이미 지운 글) */
+function negated(def: ActivityDef | undefined, doneText: string): string {
+  return (def?.negations ?? []).reduce((t, re) => t.replace(re, ' '), doneText);
+}
+
+/**
+ * 그 활동을 찾을 글 — 안 한 일 마디("운동 가야 하는데 귀찮아", undone.ts)와 반대 뜻 표현("못 잤다", "쉬고 싶다")을 지운 원문.
+ * 피로도가 잠·쉼을 엔진과 같은 기준으로 보게 내보낸다
+ */
 export function activityText(id: ActivityId, rawText: string): string {
-  const def = ACTIVITIES.find((a) => a.id === id);
-  return (def?.negations ?? []).reduce((t, re) => t.replace(re, ' '), rawText);
+  return negated(
+    ACTIVITIES.find((a) => a.id === id),
+    doneTextOf(rawText),
+  );
 }
 
 /** 쉼 활동 낱말 중 잠 — 잠·쉼 첫 문장(engine.restOpenings)에서 잔 날과 쉰 날을 가른다 */
@@ -219,8 +232,9 @@ function restOpeningKind(rawText: string, tags: readonly string[]): 'sleep' | 'r
 
 /** 원문 + 선택 칩에서 활동 힌트를 추출한다. */
 export function extractActivities(rawText: string, tags: string[]): ActivityHint[] {
+  const doneText = doneTextOf(rawText);
   const found = ACTIVITIES.map((def) => {
-    const text = activityText(def.id, rawText);
+    const text = negated(def, doneText);
     // 키워드의 공백은 의도적 — '비 '는 '준비'·'비빔' 같은 오탐을 막는다. trim하지 말 것.
     const keyword =
       def.keywords.find((k) => text.includes(k)) ?? def.phrases?.map((re) => text.match(re)?.[0]).find(Boolean);
@@ -230,7 +244,7 @@ export function extractActivities(rawText: string, tags: string[]): ActivityHint
   });
   // 때 낱말만 잡힌 활동은 다른 활동 낱말이 없을 때만 — 취미 사전의 취미도 활동이다(요리는 식사와 어울려 빼지 않는다)
   const busy =
-    found.some((f) => f.matched && !f.onlyTime) || hobbiesInText(rawText).some((id) => id !== 'cooking');
+    found.some((f) => f.matched && !f.onlyTime) || hobbiesInText(doneText).some((id) => id !== 'cooking');
   return found
     .filter((f) => f.matched && (!f.onlyTime || !busy))
     .map((f) => ({ id: f.def.id, label: f.def.label, matched: f.matched! }));
@@ -247,6 +261,38 @@ export function lootSlotsForActivities(hints: ActivityHint[]): LootSlot[] {
   return slots;
 }
 
+// ── 한 일이 없는 기록 ─────────────────────────────────────────
+
+/** 한 일이 아닌 활동 — 날씨와 마음. 이것만 잡힌 기록은 한 일이 없는 기록이다 */
+const NOT_A_DEED: readonly string[] = ['rain', 'hardday'];
+
+/**
+ * 한 일이 없는 기록 — 하기 싫은 마음·해야 할 일·안 한 일만 적었다 ("일 해야 되는데 너무 귀찮다", docs/GAME_SYSTEM.md 23절).
+ * 한 일(활동·취미·"면접 봤다"처럼 지난 일)이 하나라도 남으면 아니다 — "귀찮았지만 운동했다"는 운동한 기록이다.
+ * 이런 기록은 칭호를 주지 않고(titleSlot null), 그 글로 잡히지 않은 전리품을 떨구지 않고(settleUndone), 윤슬은 지친 모습이 된다.
+ */
+export function isUndoneRecord(rawText: string, tags: readonly string[] = []): boolean {
+  const intent = recordIntent(rawText);
+  if (!intent.reluctant || intent.saidDone) return false;
+  if (extractActivities(rawText, [...tags]).some((h) => !NOT_A_DEED.includes(h.id))) return false;
+  return hobbiesInText(intent.doneText).length === 0;
+}
+
+/**
+ * 한 일이 없는 기록이면 칭호를 지우고 전리품은 키워드 엔진이 그 글에서 잡은 칸만 남긴다.
+ * 번역(OpenAI)이 이야기에 맞춰 고른 칭호·전리품("마감의 용을 상대한 자", 해낸 일 깃발)도 여기서 걷어서
+ * 키워드 엔진과 번역 경로가 같은 판단을 낸다. 한 일이 있는 기록은 그대로 돌려준다.
+ */
+export function settleUndone<T extends Pick<AdventureResult, 'loot' | 'titleSlot' | 'titleBadge'>>(
+  result: T,
+  rawText: string,
+  tags: readonly string[] = [],
+): T {
+  if (!isUndoneRecord(rawText, tags)) return result;
+  const slots: readonly string[] = lootSlotsForActivities(extractActivities(rawText, [...tags]));
+  return { ...result, titleSlot: null, titleBadge: '', loot: result.loot.filter((l) => slots.includes(l.id)) };
+}
+
 // ── 무드 추론 ────────────────────────────────────────────────
 
 export type MoodTone = 'tired' | 'bright' | 'calm' | 'proud';
@@ -257,8 +303,12 @@ export interface MoodHint {
   reading: string;
 }
 
-/** 감정을 진단하지 않는다 — "기운이 느껴져요" 수준의 부드러운 해석만. */
-export function inferMood(rawText: string, moodTags: string[]): MoodHint {
+/** 감정을 진단하지 않는다 — "기운이 느껴져요" 수준의 부드러운 해석만. undone이면 한 일이 없는 기록이다 (isUndoneRecord) */
+export function inferMood(rawText: string, moodTags: string[], undone = false): MoodHint {
+  if (undone) {
+    // "끝까지 걸어냈네요"처럼 해낸 일로 읽지 않는다
+    return { tone: 'tired', reading: '오늘 기록에서는 조금 무거운 마음이 느껴져요. 적어 둔 것만으로 충분해요.' };
+  }
   const tired =
     moodTags.includes('tired') || /피곤|지쳤|힘들|졸려|야근|눈물|울었/.test(rawText);
   const bright = /좋았|행복|신나|재밌|즐거|웃었|설렜/.test(rawText);
@@ -289,6 +339,22 @@ export const STAT_KEYS: readonly StatKey[] = [
   'fatigue',
 ];
 
+/**
+ * 기록 한 건의 경험치. 숫자는 여기서만 고친다 (docs/GAME_SYSTEM.md 3절·23절).
+ * 연속 기록 보너스(streak.ts)는 따로 더한다.
+ */
+export const RECORD_XP_RULES = {
+  /** 기록 한 건의 기본 — "기록한 것" 자체를 보상한다 */
+  base: 50,
+  /** 잡힌 활동 하나마다 */
+  perActivity: 15,
+  /**
+   * 한 일이 없는 기록(isUndoneRecord — 하기 싫은 마음·해야 할 일·안 한 일만)의 경험치. 활동 몫(날씨·힘든 하루)은 더하지 않는다.
+   * 이런 기록에도 경험치를 줄지 오너에게 묻는 중이다 (2026-12-10). 답이 오면 이 숫자만 바꾼다 — 모든 생성 경로가 이 값을 쓴다.
+   */
+  undone: 50,
+} as const;
+
 export interface RewardBundle {
   xpGained: number;
   currencyGained: number;
@@ -305,6 +371,7 @@ export function calculateRewards(
   moodHint: MoodHint,
   userProfile: Pick<UserProfile, 'streakDays'>,
   theme: ThemeText = getThemeText(null),
+  undone = false,
 ): RewardBundle {
   const totals = new Map<StatKey, number>();
   const loot: LootItem[] = [];
@@ -340,7 +407,8 @@ export function calculateRewards(
   // 스탯 표준 순서로 정렬 — 피로도는 항상 마지막에, 하루의 결론이 "애썼다"로 끝나도록.
   statDeltas.sort((a, b) => STAT_KEYS.indexOf(a.key) - STAT_KEYS.indexOf(b.key));
 
-  const xpGained = 50 + defs.length * 15 + streakBonusXp(userProfile.streakDays);
+  const recordXp = undone ? RECORD_XP_RULES.undone : RECORD_XP_RULES.base + defs.length * RECORD_XP_RULES.perActivity;
+  const xpGained = recordXp + streakBonusXp(userProfile.streakDays);
   const currencyGained = 60 + defs.length * 20;
 
   return { xpGained, currencyGained, statDeltas, loot: loot.slice(0, 4) };
@@ -410,7 +478,10 @@ function composeNarrative(
   theme: ThemeText,
   rawText: string,
   tags: readonly string[],
+  undone: boolean,
 ): string[] {
+  // 한 일이 없는 기록 — 머뭇거린 하루로 쓴다 (날씨·힘든 하루 줄도 "통과했다"로 읽히지 않게 쓰지 않는다)
+  if (undone) return [theme.engine.undoneDay, theme.engine.closings.calm, theme.engine.signOff];
   const has = (id: string) => hints.some((h) => h.id === id);
   // 잠·쉼 기록은 잠·쉼 첫 문장으로 연다 — 활동 표 차례로는 "퇴근하고 푹 잤다"가 출퇴근 줄로 시작했다 (2026-12-10 점검)
   const restKind = has('rest') ? restOpeningKind(rawText, tags) : null;
@@ -451,15 +522,18 @@ export function generateAdventureFromEntry(
   const seed = hashString(entry.rawText + entry.date);
   const tags = [...entry.moodTags, ...entry.activityTags];
   const hints = extractActivities(entry.rawText, tags);
-  const mood = inferMood(entry.rawText, entry.moodTags);
+  const undone = isUndoneRecord(entry.rawText, tags);
+  const mood = inferMood(entry.rawText, entry.moodTags, undone);
   const defs = hints
     .map((h) => ACTIVITIES.find((a) => a.id === h.id))
     .filter((d): d is ActivityDef => !!d);
 
-  const { title, heroTheme } = composeTitle(defs, seed, theme);
-  const narrative = composeNarrative(defs, hints, mood, theme, entry.rawText, tags);
-  const rewards = calculateRewards(hints, mood, userProfile, theme);
-  const titleSlot = titleSlotForActivities(hints);
+  // 한 일이 없는 기록은 무대·주인공도 잡힌 활동("비의 성채를 통과한")으로 고르지 않는다
+  const { title, heroTheme } = composeTitle(undone ? [] : defs, seed, theme);
+  const narrative = composeNarrative(defs, hints, mood, theme, entry.rawText, tags, undone);
+  const rewards = calculateRewards(hints, mood, userProfile, theme, undone);
+  // 한 일이 없는 기록은 칭호가 없다 (전리품은 이미 그 글에서 잡힌 칸뿐이다)
+  const titleSlot = undone ? null : titleSlotForActivities(hints);
   const privacyWarnings = detectPrivacyWarnings(entry.rawText);
 
   return {
@@ -476,7 +550,7 @@ export function generateAdventureFromEntry(
     currencyGained: rewards.currencyGained,
     loot: rewards.loot,
     titleSlot,
-    titleBadge: theme.titles[titleSlot],
+    titleBadge: titleSlot ? theme.titles[titleSlot] : '',
     privacyWarnings,
     shareCardText: `${title} — ${narrative[0]}`,
     heroTheme,

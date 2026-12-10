@@ -40,7 +40,9 @@ export type StatFallbackReason =
   | 'low_confidence'
   | 'no_stats'
   /** OpenAI 하루 상한(사람당 건수·서비스 전체 비용)에 걸려 부르지 않음 — llm/budget.ts */
-  | 'budget';
+  | 'budget'
+  /** 한 일이 없는 기록 (isUndoneRecord) — 결정기를 부르지 않고 키워드 엔진 값을 쓴다 (docs/GAME_SYSTEM.md 23절) */
+  | 'undone';
 
 export interface JevStatScore {
   /** 단계 0~5의 기대값 (단계별 확률을 곱해 더한 값) */

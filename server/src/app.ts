@@ -13,7 +13,10 @@ import {
   hasRecoveryDrop,
   isLootSlot,
   isThemeReady,
+  isUndoneRecord,
   questIdsOfTags,
+  RECORD_XP_RULES,
+  settleUndone,
   questSignalsOf,
   STARTER_RECORD_TAG,
   streakBonusXp,
@@ -57,7 +60,7 @@ import { recordTimeOf } from './game/recordTime.js';
 import { createStarterData } from './game/starter.js';
 import { isFirstTutorialRecord, recordTutorialMark } from './game/tutorial.js';
 import { BudgetCappedStatDecider, type OpenAiBudget } from './llm/budget.js';
-import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
+import { DisabledStatDecider, type StatDecider, type StatDecision } from './llm/jev/index.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
 import { MockAdventureProvider } from './llm/mockProvider.js';
 import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_TITLE_LIMIT } from './llm/provider.js';
@@ -640,10 +643,19 @@ export function createApp({
     // 키워드 엔진이 경험치에 넣고(mock·openai·library 모두 같은 값), LLM이 경험치를 정하는 claude·local에는 서버가 더한다
     const streak = loadStreakDays(db, userId, entryRow.date);
     const streakBonus = streakBonusXp(streak);
+    // 한 일이 없는 기록("일 해야 되는데 너무 귀찮다") — 번역이 고른 칭호·전리품을 걷고(settleUndone), 능력치는 키워드 엔진 값.
+    // 키워드 엔진·번역·번역 묶음이 같은 판단을 내게 원문으로 한 번 정한다 (docs/GAME_SYSTEM.md 23절)
+    const tags: string[] = [...JSON.parse(entryRow.moodTagsJson), ...JSON.parse(entryRow.activityTagsJson)];
+    const undone = isUndoneRecord(entryRow.rawText, tags);
     const withLoot = (result: AdventureResult): AdventureResult => {
-      const guaranteed = firstRecord ? { ...result, loot: withFirstRecordLoot(result.loot, theme) } : result;
+      const settled = settleUndone(result, entryRow.rawText, tags);
+      const guaranteed = firstRecord ? { ...settled, loot: withFirstRecordLoot(settled.loot, theme, undone) } : settled;
       return recoveryDrop ? withRecoveryDrop(guaranteed, theme, entryRecord) : guaranteed;
     };
+    const decideStats = (): Promise<StatDecision> =>
+      undone
+        ? Promise.resolve({ statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: 'undone' } })
+        : statDecider.decide(generationInput);
     const generationInput: AdventureGenerationInput = {
       rawText: entryRow.rawText,
       moodTags: JSON.parse(entryRow.moodTagsJson),
@@ -702,7 +714,7 @@ export function createApp({
 
       const work: LateWork = {
         stats: finishPart(adventureId, 'stats', async () => {
-          const decision = await statDecider.decide(generationInput);
+          const decision = await decideStats();
           const { statDeltas } = toResult({ ...base, statDeltas: decision.statDeltas ?? base.statDeltas });
           // 결정기가 키워드 밖의 쉼·걷기·만남을 알아봤으면 퀘스트가 더 움직일 수 있다 (달성은 더해지기만 한다)
           countQuests(userId, entryRow, adventureId, statDeltas);
@@ -734,7 +746,7 @@ export function createApp({
 
     const [{ output, generatedBy }, statDecision] = await Promise.all([
       generateAdventure(provider, generationInput),
-      statDecider.decide(generationInput),
+      decideStats(),
     ]);
 
     // 4) 검증된 출력 → 도메인 타입 → 저장 (아직 미저장 상태: isSaved=false)
@@ -751,7 +763,10 @@ export function createApp({
     );
     adventure.privacyWarnings = privacyWarnings;
     adventure.skillGains = skillGains;
-    if (generatedBy === 'claude' || generatedBy === 'local') adventure.xpGained += streakBonus;
+    // claude·local은 LLM이 경험치를 정한다 — 한 일이 없는 기록은 키워드 엔진과 같은 값으로 맞춘다
+    if (generatedBy === 'claude' || generatedBy === 'local') {
+      adventure.xpGained = (undone ? RECORD_XP_RULES.undone : adventure.xpGained) + streakBonus;
+    }
     if (streakBonus > 0) adventure.streakBonusXp = streakBonus;
 
     const now = new Date().toISOString();
