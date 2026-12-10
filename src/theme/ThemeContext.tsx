@@ -48,17 +48,20 @@ export interface AvatarHero {
   /** 이 테마일 때만 끼운다 */
   themeId: ThemeId;
   images: Record<HeroMood, ImageSourcePropType>;
+  /** 겨울 코트(첫 레벨업 선물)를 입은 같은 캐릭터 — 다 받아 둔 뒤에만. 없으면 코트를 입어도 images */
+  coatImages: Record<HeroMood, ImageSourcePropType> | null;
 }
 
 const AvatarHeroContext = createContext<AvatarHero | null>(null);
 
 /**
- * 테마 묶음에 내 캐릭터를 끼운다 (테마가 다르면 그대로). 입은 옷(첫 레벨업 코트)보다 내 캐릭터가 먼저다 —
- * 코트 차림 내 캐릭터 그림은 아직 없어서, 내 캐릭터가 있으면 코트를 입어도 내 캐릭터 그대로 그린다
+ * 테마 묶음에 내 캐릭터를 끼운다 (테마가 다르면 그대로). 코트를 입었으면 코트 입은 내 캐릭터 —
+ * 아직 없으면(그리는 중·안 됨) 코트 없이 지금 내 캐릭터 그대로 (윤슬 코트 그림으로 돌아가지 않는다)
  */
 function withAvatar(pack: ThemePack, hero: AvatarHero | null): ThemePack {
   if (!hero || hero.themeId !== pack.id) return pack;
-  return { ...pack, look: { ...pack.look, hero: hero.images } };
+  const images = pack.outfit === 'coat' && hero.coatImages ? hero.coatImages : hero.images;
+  return { ...pack, look: { ...pack.look, hero: images } };
 }
 
 /**

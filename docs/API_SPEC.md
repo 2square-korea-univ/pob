@@ -668,13 +668,16 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 `AvatarView`:
 ```json
 {
-  "current": { "key": "<32자 16진>", "source": "selfie", "themeId": "normal", "picks": null, "createdAt": "…" },
+  "current": { "key": "<32자 16진>", "source": "selfie", "themeId": "normal", "picks": null, "createdAt": "…", "coatKey": "<32자 16진>" },
   "job": null,
   "selfiesLeft": 2,
-  "selfieOpen": true
+  "selfieOpen": true,
+  "coatMaking": false
 }
 ```
 `current`가 없으면 윤슬 그대로. `source`는 `selfie`·`picked`(색 고르기면 `picks: { hair, outfit }`). `job`은 `{ state: "making", startedAt }` 또는 `{ state: "failed", reason: "closed"|"limit"|"failed", at }`. `selfieOpen`은 지금 셀카로 그릴 수 있는지(그림 생성이 켜져 있고, 쉬는 중이 아니고, 오늘 상한 안) — false면 앱은 색 고르기로 간다.
+
+`coatKey`는 첫 레벨업 선물 겨울 코트를 입은 같은 캐릭터 그림의 열쇠(같은 `/avatars/:key/…` 주소), 없으면 `null` — 코트를 입어도 지금 모습으로 그린다. `coatMaking`이면 그리는 중(셀카 캐릭터 약 30초)이라 앱은 다시 묻는다. 서버는 셀카 캐릭터가 완성되면 바로, 그리고 `GET /me/avatar`·`POST /me/first-reward/open`·`PUT /me/first-reward/coat {worn: true}` 때 코트 차림이 없고 필요하면(선물을 아직 열지 않았거나 코트를 입고 있음) 그리기 시작한다(`docs/GAME_SYSTEM.md` 25절).
 
 | 메서드 · 경로 | 하는 일 |
 | --- | --- |
@@ -685,7 +688,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 | `GET /avatars/:key/:mood@2x.png` · `@3x.png` | 그림(640·960 투명 PNG, 오래 캐시). `mood`는 여섯 모습 키 |
 | `GET /avatars/preview/:hair-:outfit/:mood@2x.png` · `@3x.png` | 색 고르기 미리보기(누구에게나 같은 그림, 하루 캐시) |
 
-계정을 지우면(`DELETE /me`) 캐릭터 줄과 그림 파일도 지운다.
+계정을 지우면(`DELETE /me`) 캐릭터 줄과 그림 파일(코트 차림까지)도 지운다.
 
 ## curl 예시
 

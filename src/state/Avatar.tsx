@@ -5,6 +5,7 @@ import { Image, PixelRatio } from 'react-native';
 import { avatarApi, avatarImageUrl } from '@/api/avatar';
 import { ApiError, loadStoredAccount } from '@/api/client';
 import { useAppState } from '@/state/AppState';
+import { useFirstReward } from '@/state/FirstReward';
 import type { AvatarHero } from '@/theme/ThemeContext';
 import {
   AVATAR_SHEET_ORDER,
@@ -20,6 +21,8 @@ import {
  *
  * - 그림은 여섯 모습을 다 받아 둔 뒤에만 윤슬 자리에 끼운다(ThemeProvider의 hero). 하나라도 못 받으면 윤슬 그대로.
  * - 셀카는 서버가 30초쯤 그린다. 그동안 2.5초마다 다시 묻는다 — 화면을 넘겨도 다 되면 바뀐다.
+ * - 겨울 코트(첫 레벨업 선물)를 입은 모습은 따로 받는다(coatKey). 서버가 셀카 뒤에 이어 그리고, 코트를 입었는데
+ *   아직 없으면 한 번 더 물어 그리게 한다. 받기 전에는 코트를 입어도 지금 모습.
  * - 마지막 캐릭터를 그 계정과 함께 기기에 적어 두어, 다음 실행에 서버를 기다리지 않고 그린다.
  */
 
@@ -77,10 +80,12 @@ export function forgetAvatarMemory() {
 
 const imageScale = (): 2 | 3 => (PixelRatio.get() >= 2.5 ? 3 : 2);
 
-/** 여섯 모습 그림을 받아 둔다. 다 받으면 끼울 그림, 하나라도 못 받으면 null */
-async function prefetchHero(current: Current): Promise<AvatarHero | null> {
+type HeroImages = Record<HeroMood, { uri: string }>;
+
+/** 그림 폴더 하나의 여섯 모습을 받아 둔다. 다 받으면 그 그림, 하나라도 못 받으면 null */
+async function prefetchSet(key: string): Promise<{ key: string; images: HeroImages } | null> {
   const scale = imageScale();
-  const urls = AVATAR_SHEET_ORDER.map((mood) => [mood, avatarImageUrl(current.key, mood, scale)] as const);
+  const urls = AVATAR_SHEET_ORDER.map((mood) => [mood, avatarImageUrl(key, mood, scale)] as const);
   try {
     // 네이티브는 true로, 웹(react-native-web)은 값 없이 끝난다 — false나 거절만 못 받은 것
     const done = await Promise.all(urls.map(([, url]) => Image.prefetch(url)));
@@ -88,17 +93,18 @@ async function prefetchHero(current: Current): Promise<AvatarHero | null> {
   } catch {
     return null;
   }
-  const images = Object.fromEntries(urls.map(([mood, uri]) => [mood, { uri }])) as Record<HeroMood, { uri: string }>;
-  return { key: current.key, themeId: current.themeId, images };
+  return { key, images: Object.fromEntries(urls.map(([mood, uri]) => [mood, { uri }])) as HeroImages };
 }
 
 export function AvatarProvider({ children }: { children: React.ReactNode }) {
   const { profile, mode } = useAppState();
+  const { coatOn } = useFirstReward();
   const account = mode === 'online' ? profile.id : null;
   const [view, setView] = useState<AvatarView>(remembered.view);
   const [loaded, setLoaded] = useState(remembered.loaded);
   const owner = useRef<string | null>(remembered.account);
-  const [fetched, setFetched] = useState<AvatarHero | null>(null);
+  const [fetched, setFetched] = useState<{ key: string; images: HeroImages } | null>(null);
+  const [coatFetched, setCoatFetched] = useState<{ key: string; images: HeroImages } | null>(null);
 
   useEffect(() => {
     remembered = { account: owner.current, view, loaded };
@@ -158,27 +164,52 @@ export function AvatarProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [account, refresh]);
 
-  // 그리는 중이면 다시 묻는다
+  // 그리는 중이면 다시 묻는다 (셀카, 그 뒤 코트 차림)
   const making = view.job?.state === 'making';
+  const polling = making || view.coatMaking === true;
   useEffect(() => {
-    if (!making || !account) return;
+    if (!polling || !account) return;
     const timer = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(timer);
-  }, [making, account, refresh]);
+  }, [polling, account, refresh]);
 
   // 그림이 바뀌면 여섯 모습을 받아 둔 뒤에 끼운다 (받기 전·지금 그림과 다른 것은 끼우지 않는다)
   const current = view.current;
+  const currentKey = current?.key ?? null;
+  const currentTheme = current?.themeId ?? null;
+  // 옛 서버·기기에 적어 둔 것에는 coatKey가 없다
+  const coatKey = current?.coatKey ?? null;
   useEffect(() => {
-    if (!current) return;
+    if (!currentKey) return;
     let live = true;
-    void prefetchHero(current).then((next) => {
+    void prefetchSet(currentKey).then((next) => {
       if (live) setFetched(next);
     });
     return () => {
       live = false;
     };
-  }, [current]);
-  const hero = current && fetched?.key === current.key ? fetched : null;
+  }, [currentKey]);
+  useEffect(() => {
+    if (!coatKey) return;
+    let live = true;
+    void prefetchSet(coatKey).then((next) => {
+      if (live) setCoatFetched(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [coatKey]);
+  const hero = useMemo<AvatarHero | null>(() => {
+    if (!currentKey || !currentTheme || fetched?.key !== currentKey) return null;
+    const coatImages = coatKey && coatFetched?.key === coatKey ? coatFetched.images : null;
+    return { key: currentKey, themeId: currentTheme, images: fetched.images, coatImages };
+  }, [currentKey, currentTheme, fetched, coatKey, coatFetched]);
+
+  // 코트를 입었는데 코트 차림이 없으면 한 번 묻는다 — 서버가 그리기 시작하고(coatMaking) 위에서 기다린다
+  const needCoat = coatOn && !!currentKey && !coatKey;
+  useEffect(() => {
+    if (needCoat) void refresh();
+  }, [needCoat, refresh]);
 
   const sendSelfie = useCallback(
     async (base64: string): Promise<SelfieSend> => {

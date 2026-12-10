@@ -36,6 +36,8 @@ export interface AvatarImageGenerator {
   /** 지금 부를 수 있는지 (키가 거절됐거나 크레딧이 끝나 쉬는 중이면 false) */
   available(): boolean;
   generateSheet(selfie: { bytes: Buffer; mime: 'image/jpeg' | 'image/png' }, styleSheet: Buffer): Promise<ImageResult>;
+  /** 내 캐릭터 시트(layoutSheet) + 코트 차림 윤슬 시트(같은 칸) → 코트를 입은 내 캐릭터 시트 */
+  generateCoat(avatarSheet: Buffer, coatSheet: Buffer): Promise<ImageResult>;
 }
 
 /** 이미지 모델 가격 (100만 토큰당 $). 2026-12-11 기준 gpt-image-2·2.5·2.6 같다 */
@@ -55,6 +57,18 @@ Keep the cozy winter adventurer outfit from Image 2: green knit scarf, blue zip-
 The same person in all six poses. Each pose sits centered in its own cell of the 3 by 2 grid, whole body inside its cell with some margin, nothing crossing into another cell.
 Background: one flat solid magenta (#FF00FF) everywhere, no floor, no shadow, no gradient. Use magenta only for the background, never on the character.
 Avoid: text, letters, numbers, frames, grid lines, photo realism, blur, extra characters.`;
+
+/**
+ * 코트 입히기 (첫 레벨업 선물). 잰 값 (2026-12-11, gpt-image-2, medium, 1536×1024, 시트 두 장): 25~27초, 약 $0.067
+ * (입력 3,328 토큰 중 그림 3,072 · 출력 1,372). 두 사람(긴 머리·안경, 짧은 머리)에서 얼굴·머리·자세가 그대로였다.
+ */
+export const COAT_PROMPT = `Image 1 is a pixel-art character sheet: one chibi character in six poses on a solid magenta background, 3 columns x 2 rows.
+Image 2 shows a reference character in the same six poses wearing a brown winter duffle coat (toggle buttons, hood, patch pockets).
+Redraw image 1 exactly: the same character in each cell, the same face, hair, glasses, skin tone, expression, scarf, shoes, props (bowl, pillow, blanket, cane, bag), the same pose, size and position in each cell, and the same high-density pixel-art style with dark outlines.
+The only change: the character now wears the brown winter duffle coat from image 2 over their clothes, drawn the way image 2 draws it for that pose (in the sleeping pose the coat shows above the blanket).
+Do not copy the face, hair or hat from image 2. Do not add a hat.
+Keep the solid flat magenta (#FF00FF) background in every cell. Use magenta only for the background, never on the character.
+Avoid: changing the person, changing hair color or length, new accessories, text, borders, shadows on the background, extra characters.`;
 
 interface RawImageResponse {
   data?: { b64_json?: string }[];
@@ -120,17 +134,30 @@ export class OpenAiImageGenerator implements AvatarImageGenerator {
     }
   }
 
-  async generateSheet(selfie: { bytes: Buffer; mime: 'image/jpeg' | 'image/png' }, styleSheet: Buffer): Promise<ImageResult> {
+  generateSheet(selfie: { bytes: Buffer; mime: 'image/jpeg' | 'image/png' }, styleSheet: Buffer): Promise<ImageResult> {
+    return this.edit(SHEET_PROMPT, [
+      { bytes: selfie.bytes, mime: selfie.mime, name: selfie.mime === 'image/png' ? 'selfie.png' : 'selfie.jpg' },
+      { bytes: styleSheet, mime: 'image/png', name: 'style.png' },
+    ]);
+  }
+
+  generateCoat(avatarSheet: Buffer, coatSheet: Buffer): Promise<ImageResult> {
+    return this.edit(COAT_PROMPT, [
+      { bytes: avatarSheet, mime: 'image/png', name: 'avatar.png' },
+      { bytes: coatSheet, mime: 'image/png', name: 'coat.png' },
+    ]);
+  }
+
+  private async edit(prompt: string, images: { bytes: Buffer; mime: string; name: string }[]): Promise<ImageResult> {
     if (!this.available()) throw new ImageCallError('blocked', '이미지 생성을 쉬는 중');
     const form = new FormData();
     form.append('model', this.options.model);
-    form.append('prompt', SHEET_PROMPT);
+    form.append('prompt', prompt);
     form.append('size', '1536x1024');
     form.append('quality', this.options.quality);
     form.append('output_format', 'png');
     form.append('n', '1');
-    form.append('image[]', new Blob([new Uint8Array(selfie.bytes)], { type: selfie.mime }), selfie.mime === 'image/png' ? 'selfie.png' : 'selfie.jpg');
-    form.append('image[]', new Blob([new Uint8Array(styleSheet)], { type: 'image/png' }), 'style.png');
+    for (const image of images) form.append('image[]', new Blob([new Uint8Array(image.bytes)], { type: image.mime }), image.name);
 
     const started = this.now();
     const controller = new AbortController();

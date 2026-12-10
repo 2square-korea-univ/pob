@@ -27,12 +27,13 @@ import { errorResponse, parseBody } from '../errors.js';
 import type { OpenAiBudget } from '../llm/budget.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { stripImageMetadata } from '../plaza/photos.js';
+import { loadFirstReward } from '../game/firstReward.js';
 import { addUsage, kstDay, SERVICE, usageOf } from '../usage.js';
 import { IMAGE_TIMEOUT_COST_MICRO, ImageCallError, type AvatarImageGenerator } from './imageClient.js';
 import { DEFAULT_KIT_DIR, loadAvatarKit } from './kit.js';
 import { decodePng, encodePng, scaleNearest, type Raster } from './raster.js';
 import { recolorAll, recolorMood } from './recolor.js';
-import { cutSheet, SheetError } from './sheet.js';
+import { cutSheet, layoutSheet, SheetError } from './sheet.js';
 
 /**
  * 내 캐릭터 API (docs/API_SPEC.md "내 캐릭터", docs/GAME_SYSTEM.md 25절).
@@ -43,6 +44,11 @@ import { cutSheet, SheetError } from './sheet.js';
  *   DELETE /me/avatar           윤슬로 돌아가기 (그림 파일도 지운다)
  *   GET    /avatars/:key/:모습@2x|3x.png          그림 (로그인 없이 — <Image>가 머리글을 못 보낸다. 열쇠는 추측할 수 없는 128비트)
  *   GET    /avatars/preview/:머리-:옷/:모습@2x|3x.png  고르기 미리보기 (누구나 같은 그림)
+ *
+ * 첫 레벨업 선물 겨울 코트: 같은 캐릭터가 코트를 입은 여섯 모습을 따로 둔다(coat_key, ensureCoat). 셀카 캐릭터는
+ * 지금 그림 여섯 장을 시트로 다시 모아 코트 차림 윤슬 시트와 함께 보내 한 번 더 그리고(셀카와 같은 하루 몫·전체 상한 안),
+ * 고르기 캐릭터는 코트 차림 윤슬의 색을 바꾼다(과금 없음). 선물을 아직 열지 않았으면(첫 하루 끝에 곧 받는다) 미리 그리고,
+ * 열었으면 입고 있을 때만 그린다. 안 되면 지금 모습 그대로 — 그날(한국 시간)은 다시 그리지 않는다.
  *
  * 셀카는 메모리에만 있다: 받은 바이트에서 메타데이터를 지워 이미지 생성에 보내고, 결과가 오면(안 와도) 버린다.
  * 디스크·DB·로그 어디에도 쓰지 않는다. 셀카로 만든 횟수는 만들어진 것만 센다(AVATAR_SELFIE_LIMIT).
@@ -111,7 +117,10 @@ export function createAvatarRoutes({
   const files = new Hono();
   /** 사람마다 돌고 있는 셀카 작업 (서버 메모리에만 — 다시 켜지면 사라지고 STALE_JOB_MS 뒤 안 된 것으로 보인다) */
   const jobs = new Map<string, Promise<void>>();
+  /** 사람마다 돌고 있는 코트 그리기 (메모리에만 — 다시 켜지면 사라지고, 다음 GET이 다시 시작한다) */
+  const coatJobs = new Map<string, Promise<void>>();
   const previews = new Map<string, Buffer>();
+  let coatReference: Buffer | null = null;
 
   // 로그인은 app.ts가 /me/*에 건다
   if (rateLimited) {
@@ -148,7 +157,8 @@ export function createAvatarRoutes({
   function viewOf(userId: string): AvatarView {
     const row = rowOf(userId);
     const selfiesLeft = Math.max(0, AVATAR_SELFIE_LIMIT - (row?.selfieCount ?? 0));
-    if (!row) return { current: null, job: null, selfiesLeft, selfieOpen: selfieOpen() };
+    const coatMaking = coatJobs.has(userId);
+    if (!row) return { current: null, job: null, selfiesLeft, selfieOpen: selfieOpen(), coatMaking };
     let job: AvatarView['job'] = null;
     if (row.jobState === 'making' && row.jobAt) {
       const stale = !jobs.has(userId) && clock() - Date.parse(row.jobAt) > STALE_JOB_MS;
@@ -165,9 +175,10 @@ export function createAvatarRoutes({
             themeId: isThemeId(row.themeId) ? row.themeId : 'normal',
             picks: parsePicks(row.picksJson),
             createdAt: row.imageCreatedAt ?? row.updatedAt,
+            coatKey: row.coatKey,
           }
         : null;
-    return { current, job, selfiesLeft, selfieOpen: selfieOpen() };
+    return { current, job, selfiesLeft, selfieOpen: selfieOpen(), coatMaking };
   }
 
   /** 셀카 한 번의 비용 — 그 사람 줄과 오늘 셀카 몫에 더한다 (전체 상한에는 그림 생성 쪽 onCost가 더한다) */
@@ -200,6 +211,94 @@ export function createAvatarRoutes({
     return key;
   }
 
+  /** 그림 폴더의 모습 여섯 장 (@2x) */
+  function readSet(key: string): Record<HeroMood, Raster> {
+    const moods = {} as Record<HeroMood, Raster>;
+    for (const mood of AVATAR_SHEET_ORDER) moods[mood] = decodePng(fs.readFileSync(path.join(dir, key, `${mood}@2x.png`)));
+    return moods;
+  }
+
+  /** 코트 차림이 필요한지: 선물을 아직 열지 않았으면 곧 받으니 미리, 열었으면 입고 있을 때만 */
+  function coatWanted(userId: string): boolean {
+    const reward = loadFirstReward(db, userId);
+    return !reward.openedAt || reward.coatWorn;
+  }
+
+  /**
+   * 지금 캐릭터의 코트 차림이 없고 필요하면 그리기 시작한다 (여러 번 불러도 한 사람에 하나).
+   * 셀카 캐릭터는 셀카가 닫혀 있으면(상한·크레딧) 다음 기회에, 그날 안 됐으면 다음 날에.
+   */
+  function ensureCoat(userId: string) {
+    if (coatJobs.has(userId)) return;
+    const row = rowOf(userId);
+    if (!row?.imageKey || row.coatKey) return;
+    if (row.source !== 'selfie' && row.source !== 'picked') return;
+    if (row.coatFailedAt && kstDay(Date.parse(row.coatFailedAt)) === kstDay(clock())) return;
+    if (!coatWanted(userId)) return;
+    if (row.source === 'selfie' && !selfieOpen()) return;
+    const picks = parsePicks(row.picksJson);
+    if (row.source === 'picked' && !picks) return;
+    const forKey = row.imageKey;
+    const job = runCoat(userId, forKey, row.source === 'picked' ? picks : null).then(
+      (stale) => {
+        coatJobs.delete(userId);
+        // 그리는 동안 캐릭터가 바뀌었으면 새 캐릭터 것을 다시
+        if (stale) ensureCoat(userId);
+      },
+      () => {
+        coatJobs.delete(userId);
+      },
+    );
+    coatJobs.set(userId, job);
+  }
+
+  /** 코트 차림 여섯 모습을 그려 둔다. 그동안 캐릭터가 바뀌었으면 버리고 true */
+  async function runCoat(userId: string, forKey: string, picks: AvatarPicks | null): Promise<boolean> {
+    let key: string;
+    try {
+      const kit = loadAvatarKit(kitDir);
+      let moods: Record<HeroMood, Raster>;
+      if (picks) {
+        moods = recolorAll(kit, picks, true);
+      } else {
+        const avatarSheet = encodePng(layoutSheet(readSet(forKey)));
+        await tick();
+        coatReference ??= encodePng(layoutSheet(kit.coat));
+        const result = await generator!.generateCoat(avatarSheet, coatReference);
+        spent(userId, result.costMicro);
+        await tick();
+        const sheet = decodePng(result.png);
+        await tick();
+        moods = cutSheet(sheet, kit);
+        await tick();
+        log(`[avatar] 코트 차림 완성 (${result.model}, ${Math.round(result.latencyMs / 100) / 10}초, $${(result.costMicro / 1e6).toFixed(4)})`);
+      }
+      key = await writeSet(moods);
+    } catch (error) {
+      let closed = false;
+      if (error instanceof ImageCallError) {
+        if (error.kind === 'timeout') spent(userId, IMAGE_TIMEOUT_COST_MICRO);
+        closed = error.kind === 'auth' || error.kind === 'quota' || error.kind === 'blocked';
+        log(`[avatar] 코트 차림 실패: ${error.kind}${error.status ? ` ${error.status}` : ''}`);
+      } else if (error instanceof SheetError) {
+        log(`[avatar] 코트 차림 시트가 맞지 않음: ${error.message}`);
+      } else {
+        log(`[avatar] 코트 차림 실패: ${(error as Error).message}`);
+      }
+      // 닫혀서 못 그린 것(크레딧·키)은 다시 열리면 그린다. 나머지는 그날은 지금 모습 그대로
+      if (!closed && rowOf(userId)?.imageKey === forKey) patch(userId, { coatFailedAt: now() });
+      return false;
+    }
+    const row = rowOf(userId);
+    if (row?.imageKey !== forKey) {
+      removeKey(key);
+      return !!row;
+    }
+    patch(userId, { coatKey: key, coatFailedAt: null });
+    removeKey(row.coatKey);
+    return false;
+  }
+
   async function runSelfie(userId: string, selfie: { bytes: Buffer; mime: 'image/jpeg' | 'image/png' }) {
     let reason: AvatarFailure = 'failed';
     try {
@@ -213,20 +312,24 @@ export function createAvatarRoutes({
       const moods = cutSheet(sheet, kit);
       await tick();
       const key = await writeSet(moods);
-      const old = rowOf(userId)?.imageKey;
+      const old = rowOf(userId);
       patch(userId, {
         imageKey: key,
         source: 'selfie',
         themeId: 'normal',
         picksJson: null,
         imageCreatedAt: now(),
+        coatKey: null,
+        coatFailedAt: null,
         jobState: null,
         jobReason: null,
         jobAt: null,
-        selfieCount: (rowOf(userId)?.selfieCount ?? 0) + 1,
+        selfieCount: (old?.selfieCount ?? 0) + 1,
       });
-      removeKey(old);
+      removeKey(old?.imageKey);
+      removeKey(old?.coatKey);
       log(`[avatar] 셀카 캐릭터 완성 (${result.model}, ${Math.round(result.latencyMs / 100) / 10}초, $${(result.costMicro / 1e6).toFixed(4)})`);
+      ensureCoat(userId);
       return;
     } catch (error) {
       if (error instanceof ImageCallError) {
@@ -244,7 +347,11 @@ export function createAvatarRoutes({
 
   // ── 라우트 ──
 
-  user.get('/', (c) => c.json({ avatar: viewOf(currentUserId(c)) }));
+  user.get('/', (c) => {
+    const userId = currentUserId(c);
+    ensureCoat(userId);
+    return c.json({ avatar: viewOf(userId) });
+  });
 
   user.post('/selfie', async (c) => {
     const parsed = await parseBody(c, z.object({ data: z.string().min(16).max(AVATAR_SELFIE_BODY_BYTES) }));
@@ -282,7 +389,6 @@ export function createAvatarRoutes({
     const row = ensureRow(userId);
     if (jobs.has(userId)) return errorResponse(c, 409, 'avatar_busy', '지금 만드는 중이에요.', { avatar: viewOf(userId) });
     const picks: AvatarPicks = parsed.data;
-    const old = row.imageKey;
     // 윤슬 그대로 고르면 그림을 따로 두지 않는다 — 앱이 품은 윤슬 그림을 쓴다
     const key = isDefaultPicks(picks) ? null : await writeSet(recolorAll(loadAvatarKit(kitDir), picks));
     patch(userId, {
@@ -291,11 +397,15 @@ export function createAvatarRoutes({
       themeId: 'normal',
       picksJson: JSON.stringify(picks),
       imageCreatedAt: key ? now() : null,
+      coatKey: null,
+      coatFailedAt: null,
       jobState: null,
       jobReason: null,
       jobAt: null,
     });
-    removeKey(old);
+    removeKey(row.imageKey);
+    removeKey(row.coatKey);
+    ensureCoat(userId);
     return c.json({ avatar: viewOf(userId) });
   });
 
@@ -304,8 +414,19 @@ export function createAvatarRoutes({
     const row = rowOf(userId);
     if (jobs.has(userId)) return errorResponse(c, 409, 'avatar_busy', '지금 만드는 중이에요.', { avatar: viewOf(userId) });
     if (row) {
-      patch(userId, { imageKey: null, source: null, picksJson: null, imageCreatedAt: null, jobState: null, jobReason: null, jobAt: null });
+      patch(userId, {
+        imageKey: null,
+        source: null,
+        picksJson: null,
+        imageCreatedAt: null,
+        coatKey: null,
+        coatFailedAt: null,
+        jobState: null,
+        jobReason: null,
+        jobAt: null,
+      });
       removeKey(row.imageKey);
+      removeKey(row.coatKey);
     }
     return c.json({ avatar: viewOf(userId) });
   });
@@ -347,10 +468,18 @@ export function createAvatarRoutes({
   return {
     user,
     files,
-    /** 계정을 지우기 전에 그 사람 그림 열쇠를 받아 두었다가, 지운 뒤 파일을 지운다 */
-    keyOf: (userId: string) => rowOf(userId)?.imageKey ?? null,
+    /** 계정을 지우기 전에 그 사람 그림 열쇠(지금 모습·코트 차림)를 받아 두었다가, 지운 뒤 파일을 지운다 */
+    keysOf: (userId: string): string[] => {
+      const row = rowOf(userId);
+      return [row?.imageKey, row?.coatKey].filter((k): k is string => !!k);
+    },
     removeKey,
-    /** 시험용: 그 사람의 셀카 작업이 끝날 때까지 */
-    settled: (userId: string) => jobs.get(userId) ?? Promise.resolve(),
+    /** 첫 레벨업 선물을 열었거나 코트를 입었을 때 — 코트 차림이 없으면 그리기 시작한다 */
+    coatFor: ensureCoat,
+    /** 시험용: 그 사람의 셀카 작업과 그 뒤 코트 그리기가 끝날 때까지 */
+    settled: async (userId: string) => {
+      await (jobs.get(userId) ?? Promise.resolve());
+      await (coatJobs.get(userId) ?? Promise.resolve());
+    },
   };
 }

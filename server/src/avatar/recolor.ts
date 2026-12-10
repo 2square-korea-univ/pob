@@ -35,9 +35,10 @@ function shift(
   return hsvToRgb(th + dh, clamp01(ts + (s - base.s) * sGain), clamp01(tv + (v - base.v)));
 }
 
-export function recolorMood(kit: AvatarKit, mood: HeroMood, picks: AvatarPicks): Raster {
-  const src = kit.hero[mood];
-  const mask = kit.mask[mood];
+/** coat면 겨울 코트를 입은 윤슬에서 (첫 레벨업 선물을 입은 고르기 캐릭터) */
+export function recolorMood(kit: AvatarKit, mood: HeroMood, picks: AvatarPicks, coat = false): Raster {
+  const src = coat ? kit.coat[mood] : kit.hero[mood];
+  const mask = coat ? kit.coatMask[mood] : kit.mask[mood];
   const out = createRaster(src.width, src.height);
   out.data.set(src.data);
   const hairHex = AVATAR_HAIR.find((h) => h.id === picks.hair)!.hex;
@@ -64,8 +65,8 @@ export function recolorMood(kit: AvatarKit, mood: HeroMood, picks: AvatarPicks):
   return out;
 }
 
-export function recolorAll(kit: AvatarKit, picks: AvatarPicks): Record<HeroMood, Raster> {
+export function recolorAll(kit: AvatarKit, picks: AvatarPicks, coat = false): Record<HeroMood, Raster> {
   const out = {} as Record<HeroMood, Raster>;
-  for (const mood of AVATAR_SHEET_ORDER) out[mood] = recolorMood(kit, mood, picks);
+  for (const mood of AVATAR_SHEET_ORDER) out[mood] = recolorMood(kit, mood, picks, coat);
   return out;
 }

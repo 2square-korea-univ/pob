@@ -165,18 +165,18 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 
 ## 셀카 캐릭터 (2026-12-11)
 
-`GAME_SYSTEM.md` 25절. `OPENAI_API_KEY`가 있으면 켜진다(`AVATAR_SELFIE=off`로 끈다). 한 사람 한 번 $0.064·약 30초(`gpt-image-2` medium), 사람당 셀카로 세 번까지. 비용은 위 하루 상한에 더하고 그 안에서 셀카 몫 $2.
+`GAME_SYSTEM.md` 25절. `OPENAI_API_KEY`가 있으면 켜진다(`AVATAR_SELFIE=off`로 끈다). 한 사람 한 번 $0.064·약 30초(`gpt-image-2` medium), 사람당 셀카로 세 번까지. 셀카 캐릭터마다 첫 레벨업 코트를 입은 모습을 한 번 더 그린다($0.067·약 27초) — 새 사람 한 명에 약 $0.13, 셀카 몫 $2로 하루 15명쯤. 비용은 위 하루 상한에 더하고 그 안에서 셀카 몫 $2(코트도 같은 몫).
 
 | `app.env` | 기본 | 뜻 |
 | --- | --- | --- |
 | `AVATAR_SELFIE` | 키가 있으면 `openai` | `off`면 셀카 닫힘(색 고르기만) |
 | `OPENAI_IMAGE_MODEL` / `OPENAI_IMAGE_QUALITY` | `gpt-image-2` / `medium` | 바꾸면 그림 품질을 다시 볼 것(low는 테두리가 물러 쓰지 않았다) |
 | `AVATAR_DAILY_BUDGET_USD` | 2 | 셀카 하루 몫 |
-| `AVATAR_DIR` | 컨테이너 `/data/avatars` | 그린 그림(사람마다 열두 장, 약 0.5MB) |
+| `AVATAR_DIR` | 컨테이너 `/data/avatars` | 그린 그림(사람마다 열두 장, 코트 차림까지 스물네 장 — 약 1MB) |
 
 - **크레딧**: OpenAI 크레딧이 2026-12-14에 끝나면 429 `insufficient_quota`가 와서 10분씩 쉬며 셀카가 닫힌다 — 앱은 색 고르기로 간다(돈이 들지 않는다). 다시 열려면 크레딧을 채우거나 다른 이미지 API를 붙인다.
 - **백업하지 않는다**: 그림은 다시 그리거나 색을 다시 고르면 되는 것이라 `backup.sh`에 넣지 않았다. 그림이 사라지면 앱은 받지 못한 그림 대신 윤슬을 그린다.
-- 셀카 사진은 어디에도 쓰지 않는다(메모리에서만). 앱 로그에는 실패할 때 `[avatar] 셀카 캐릭터 실패: <종류>` 한 줄만.
+- 셀카 사진은 어디에도 쓰지 않는다(메모리에서만). 앱 로그에는 실패할 때 `[avatar] 셀카 캐릭터 실패: <종류>` 한 줄만. 코트 차림은 `[avatar] 코트 차림 완성 (…초, $…)`·`[avatar] 코트 차림 실패: <종류>` — 안 되면 그 사람은 그날 코트 없이 지금 모습이다.
 
 ## 광장 사진 청소
 

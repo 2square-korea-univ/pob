@@ -120,6 +120,13 @@
       "when": 1796918003661,
       "tag": "0016_avatars",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796919361868,
+      "tag": "0017_avatar_coat",
+      "breakpoints": true
     }
   ]
 }

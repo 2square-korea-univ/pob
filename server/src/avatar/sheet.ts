@@ -290,3 +290,33 @@ export function cutSheet(sheet: Raster, kit: AvatarKit): Record<HeroMood, Raster
   });
   return out;
 }
+
+/**
+ * 모습 여섯 장(640) → 시트 한 장 (자르기의 거꾸로). 코트를 입힐 때 보내는 그림이다: 내 캐릭터 시트와 코트 차림 윤슬
+ * 시트를 같은 칸 자리로 그려 보내면, 이미지 생성이 칸마다 같은 자세 그대로 코트만 입힌다.
+ * 칸은 512 — 640 그림을 512로 줄여(최근접) 칸 왼쪽 위에 둔다. 바탕은 자홍(투명한 점은 자홍과 섞는다).
+ */
+export function layoutSheet(moods: Record<HeroMood, Raster>): Raster {
+  const cell = 512;
+  const W = cell * COLS;
+  const H = cell * ROWS;
+  const out = createRaster(W, H);
+  for (let i = 0; i < W * H; i++) out.data.set([255, 0, 255, 255], i * 4);
+  AVATAR_SHEET_ORDER.forEach((mood, index) => {
+    const src = moods[mood];
+    const ox = (index % COLS) * cell;
+    const oy = Math.floor(index / COLS) * cell;
+    for (let y = 0; y < cell; y++) {
+      const sy = Math.floor(((2 * y + 1) * src.height) / (2 * cell));
+      for (let x = 0; x < cell; x++) {
+        const sx = Math.floor(((2 * x + 1) * src.width) / (2 * cell));
+        const s = (sy * src.width + sx) * 4;
+        const a = src.data[s + 3] / 255;
+        if (a === 0) continue;
+        const o = ((oy + y) * W + ox + x) * 4;
+        for (let k = 0; k < 3; k++) out.data[o + k] = Math.round(src.data[s + k] * a + out.data[o + k] * (1 - a));
+      }
+    }
+  });
+  return out;
+}
