@@ -15,6 +15,7 @@ import { dropsFor, dropsLandMs, LootDrop } from '@/components/result/LootDrop';
 import { MoodShift } from '@/components/result/MoodShift';
 import { ConfirmSheet } from '@/components/plaza/PlazaSheets';
 import { PrivacyNote } from '@/components/result/PrivacyNote';
+import { PlanMadeCard } from '@/components/plan/PlanMadeCard';
 import { QuestChips } from '@/components/quest/QuestChips';
 import { SentLine } from '@/components/result/SentLine';
 import { SkillBasis } from '@/components/result/SkillBasis';
@@ -31,6 +32,7 @@ import { RecordTheme, useAppTheme, useRecordTheme } from '@/theme/ThemeContext';
 import {
   adventureBadge,
   isStarterRecord,
+  planBonusOf,
   questBonusOf,
   recordXpOf,
   skillGainView,
@@ -289,8 +291,11 @@ export default function AdventureResultScreen() {
 
   // 이 기록이 기른 숙련도 — 서버가 기록을 만들 때 정한 값(그때의 레벨)
   const skills = (adventure.skillGains ?? []).map(skillGainView);
+  // 계획 완수 보너스는 경험치에 들어 있다 — 칩은 경험치 옆에 따로 (GAME_SYSTEM 20절)
+  const planBonus = planBonusOf(adventure);
   const gains = [
-    { key: 'xp', label: `+${adventure.xpGained} XP`, xp: true as const, streakBonus: adventure.streakBonusXp },
+    { key: 'xp', label: `+${adventure.xpGained - planBonus} XP`, xp: true as const, streakBonus: adventure.streakBonusXp },
+    ...(planBonus > 0 ? [{ key: 'plan', label: `계획 +${planBonus}`, xp: true as const, icon: 'calendar' as const, a11yLabel: `계획 완수 보너스 경험치 +${planBonus}` }] : []),
     // 피로도는 기록으로 계산하는 수라(캐릭터 화면) 엔진의 애쓴 흔적 칩(+1·+2)은 띄우지 않는다 — 두 수가 엇갈리지 않게
     ...adventure.statDeltas
       .filter((d) => d.key !== 'fatigue')
@@ -443,6 +448,8 @@ export default function AdventureResultScreen() {
                           xp={'xp' in g ? g.xp : undefined}
                           streakBonus={'streakBonus' in g ? g.streakBonus : undefined}
                           stat={'stat' in g ? g.stat : undefined}
+                          icon={'icon' in g ? g.icon : undefined}
+                          a11yLabel={'a11yLabel' in g ? g.a11yLabel : undefined}
                         />
                       </Rise>
                     ))}
@@ -452,6 +459,13 @@ export default function AdventureResultScreen() {
                   {adventure.quests?.length ? (
                     <Rise delay={delay + gains.length * AFTER.gainStep} run={scene.run}>
                       <QuestChips touches={adventure.quests} />
+                    </Rise>
+                  ) : null}
+
+                  {/* 할 일 기록이 넣은 계획 — 처음 볼 때만 언제부터 언제까지를 묻는다 */}
+                  {adventure.plan?.made ? (
+                    <Rise delay={delay + gains.length * AFTER.gainStep} run={scene.run}>
+                      <PlanMadeCard made={adventure.plan.made} ask={isPending} />
                     </Rise>
                   ) : null}
 

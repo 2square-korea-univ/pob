@@ -3,10 +3,13 @@
  *
  * 서버(저장·"그대로 했어" 기록·같은 활동 찾기)와 앱(시간표·모습 미리보기)이 같은 활동 표와 규칙을 쓴다.
  * 시각은 그날 0시부터 분(기기 시각)이다 — 서버는 사용자 시간대를 모르므로 끝났는지는 앱이 정한다.
- * 계획은 보상이 아니다. 보상은 "그대로 했어·바꿔서 했어"로 남긴 기록에서만 나온다(보통 기록 흐름 그대로).
+ * 계획 자체는 보상이 아니다. 보상은 "그대로 했어·바꿔서 했어"로 남긴 기록에서 나오고(보통 기록 흐름 그대로),
+ * 계획대로 끝낸 기록에는 계획 완수 보너스(PLAN_BONUS_RULES)가 붙는다 (2026-12-10 오너 답).
  */
 import { extractActivities, generateAdventureFromEntry } from './adventureEngine';
+import { shiftIsoDate } from './date';
 import type { HeroRecord } from './heroMood';
+import { HOBBIES } from './hobbies';
 import { questRecordTag } from './quests';
 import type { StatKey } from './types';
 
@@ -54,6 +57,23 @@ export const DAY_MINUTES = 24 * 60;
 /** 가장 짧은 계획 */
 export const PLAN_MIN_MINUTES = 10;
 
+/**
+ * 계획 완수 보너스 (docs/GAME_SYSTEM.md 20절, 2026-12-10 오너 답 "계획에 넣고 기록하면 보상, 좀 더 보너스도").
+ * 계획(계획 탭에서 넣은 것, 할 일 기록이 넣은 것)을 끝낸 기록의 경험치에 더한다. 한 일 기록은 65~95, 연속 기록 보너스는
+ * 최대 +20이라 그 안에서 맞췄다 — 할 일 기록(+10) → 끝낸 기록(+65) → 보너스(+20)면 계획 없이 쓴 하루(65)보다 30 많다.
+ */
+export const PLAN_BONUS_RULES = {
+  xp: 20,
+  /** 계획을 넣고 이만큼 지난 뒤 남긴 기록만 보너스 — 넣자마자 "했다"고 쓰면 계획은 끝내되 보너스는 없다 */
+  minLeadMinutes: 30,
+  /** 하루(기록 날짜)에 받는 보너스 횟수 */
+  perDay: 2,
+  /** 한 일 기록이 끝낼 수 있는 계획: 기록 날짜와 그 앞 이틀의 열린 계획 */
+  lookbackDays: 2,
+  /** 결정기 보기로 보이는 열린 계획 수 (가까운 날부터) */
+  maxCandidates: 5,
+} as const;
+
 /** 저장된 계획 한 칸 (GET /me/plans) */
 export interface Plan {
   id: string;
@@ -72,6 +92,10 @@ export interface Plan {
   entryId: string | null;
   /** 퀘스트 시트에서 "계획에 넣기"로 만든 계획이면 그 퀘스트. 퀘스트가 바뀌거나 지나도 계획은 남는다 (표시만 빠진다) */
   questId: string | null;
+  /** 할 일 기록("스쿼시 치러 갑니다")이 넣은 계획이면 그 기록 — 그 기록을 지우면 아직 안 끝난 계획도 지운다 */
+  sourceEntryId?: string | null;
+  /** 이 계획을 끝낸 기록이 받은 계획 완수 보너스 경험치 (없으면 0) */
+  bonusXp?: number;
   checkedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -226,6 +250,120 @@ export function isValidPlanTime(startMin: number, endMin: number): boolean {
     endMin <= DAY_MINUTES &&
     endMin - startMin >= PLAN_MIN_MINUTES
   );
+}
+
+// ── 할 일 기록 → 계획 한 칸 ────────────────────────────────────
+//
+// 기록 종류가 할 일(plan — "스쿼시 치러 갑니다", "이따 저녁에 러닝할 거야")이면 서버가 그 내용을 계획 하나로 넣는다
+// (docs/GAME_SYSTEM.md 20절). 이름은 원문의 취미 말("스쿼시"), 없으면 때를 뺀 첫 낱말. 시각은 원문에 있으면 그 시각,
+// 아침·점심·저녁이면 그 칸, 없으면 쓴 때(앱이 보낸 기기 시각) 다음 10분부터 한 시간. 날은 "내일·낼·모레"를 본다.
+
+/** 계획 이름에서 뺄 때 말 */
+const WHEN_WORDS =
+  /(?:오늘|내일|낼|모레|이따가?|좀\s?이따|나중에|지금|곧|금방|이제|아침|점심|저녁|밤|새벽|오전|오후|낮|주말|퇴근\s?(?:하고|후|길)|수업\s?끝나고|\d{1,2}\s*시(?:\s*\d{1,2}\s*분|\s*반)?|\d{1,2}:\d{2})(?:에는|에도|에|엔|부터|쯤|은|는)?/g;
+/** 이름이 될 수 없는 낱말 (가는 말·끝말) */
+const NOT_A_NAME = /^(?:가|갑|간|갈|가는|가요|와|왔|하러|할|하려|하려고|해야|출발|중|거|꺼|예정|계획|좀|그냥|다시|또|나|저|우리|ㅋ+|ㅎ+)/;
+/** 낱말 끝의 토씨·가는 말 */
+const NAME_TAIL = /(?:을|를|은|는|이|가|에|에서|으로|로|하러|치러|타러|보러|하고|이랑|랑|도|하기|할|하는|하려|러)$/;
+
+/** 활동 표에서 이름이 될 만한 말 (공부·악기·요리·만남) — 밥·잠·쉼 말은 동사라 빼고 첫 낱말로 */
+const NAMED_ACTS: readonly PlanActKey[] = ['study', 'guitar', 'cook', 'meet', 'work'];
+
+interface TitleFind {
+  title: string;
+  /** 취미 사전에서 찾았으면 그 취미의 몸 쓰기 칸 */
+  act?: PlanActKey;
+}
+
+function findTitle(rawText: string): TitleFind {
+  let best: { at: number; word: string; act?: PlanActKey } | null = null;
+  for (const hobby of HOBBIES) {
+    const m = hobby.words.exec(rawText);
+    if (!m || (best !== null && m.index >= best.at)) continue;
+    // 몸 쓰는 취미는 계획 활동 표의 몸 쓰기 칸으로 (걷기·등산은 걷기, 요가는 스트레칭, 나머지 운동은 run — planActsOfText와 같게)
+    const act: PlanActKey | undefined =
+      hobby.id === 'walking' ? 'walk' : hobby.id === 'yoga' ? 'stretch' : hobby.signal === 'move' ? 'run' : undefined;
+    best = { at: m.index, word: m[0], act };
+  }
+  if (best) return { title: best.word.slice(0, PLAN_TITLE_MAX), act: best.act };
+  for (const key of NAMED_ACTS) {
+    const m = ACT_RULES[key].match?.exec(rawText);
+    if (m && m[0].length >= 2 && !/었|했|서$/.test(m[0])) return { title: m[0], act: key };
+  }
+  const words = rawText
+    .replace(WHEN_WORDS, ' ')
+    .split(/[\s.,!?~]+/)
+    .map((w) => w.replace(NAME_TAIL, ''))
+    .filter((w) => w.length > 0 && !NOT_A_NAME.test(w));
+  return { title: (words[0] ?? '계획').slice(0, 12) };
+}
+
+/** 원문에서 계획 이름 — 취미 사전의 말이 먼저 ("스쿼시", "헬스", "러닝"), 공부·만남 같은 활동 말, 없으면 때를 뺀 첫 낱말 ("여행") */
+export function planTitleOfText(rawText: string): string {
+  return findTitle(rawText).title;
+}
+
+/** 원문의 시각 → 그날 0시부터 분. 오전·오후가 없으면 1~6시는 오후로, 7~11시는 이미 지났으면(오늘) 오후로 */
+function clockOfText(rawText: string, today: boolean, localMin: number | undefined): number | null {
+  const m = /(오전|아침|새벽|오후|저녁|밤|낮)?\s*(\d{1,2})\s*(?:시(?:\s*(\d{1,2})\s*분|\s*(반))?|:(\d{2}))/.exec(rawText);
+  if (!m) return null;
+  let hour = Number(m[2]);
+  const minute = m[4] ? 30 : Number(m[3] ?? m[5] ?? 0);
+  if (hour > 24 || minute > 59) return null;
+  if (hour === 24) hour = 0;
+  const half = m[1];
+  if (half && /오후|저녁|밤|낮/.test(half) && hour < 12) hour += 12;
+  if (!half && hour >= 1 && hour <= 6) hour += 12;
+  if (!half && hour >= 7 && hour <= 11 && today && localMin !== undefined && hour * 60 + minute < localMin) hour += 12;
+  return hour * 60 + minute;
+}
+
+function partOfText(rawText: string): PlanPart | null {
+  if (/아침|새벽|오전/.test(rawText)) return 'morning';
+  if (/점심|낮/.test(rawText)) return 'day';
+  if (/저녁|밤/.test(rawText)) return 'evening';
+  return null;
+}
+
+/**
+ * 기록과 계획 — 모험(AdventureResult.plan)에 싣는다. made: 할 일 기록이 넣은 계획 (결과 화면 "계획에 넣었어" + 끝내면 +N),
+ * done: 이 기록이 끝낸 계획과 받은 계획 완수 보너스 (0이면 넣자마자 끝냈거나 하루 횟수를 넘었다 — 결과 화면에 따로 보이지 않는다).
+ * 보너스 경험치는 xpGained 안에 든다.
+ */
+export interface RecordPlanLink {
+  made?: Pick<Plan, 'id' | 'title' | 'date' | 'startMin' | 'endMin' | 'part'> & { bonusXp: number };
+  done?: { id: string; title: string; bonusXp: number };
+}
+
+/** 이 기록이 받은 계획 완수 보너스 (없으면 0) — 결과 화면이 경험치 칩에서 떼어 따로 보인다 */
+export function planBonusOf(adventure: { plan?: RecordPlanLink }): number {
+  return adventure.plan?.done?.bonusXp ?? 0;
+}
+
+/** 할 일 기록이 넣을 계획 칸 (아직 저장 전) */
+export type RecordPlanDraft = Pick<Plan, 'date' | 'startMin' | 'endMin' | 'part' | 'act' | 'title'>;
+
+/** 기본 길이 — 할 일 기록은 길이를 말하지 않는다 */
+export const RECORD_PLAN_MINUTES = 60;
+
+/**
+ * 할 일 기록 한 줄 → 계획 칸. date는 기록 날짜(기기 날짜), localMin은 앱이 보낸 쓴 때(그날 0시부터 분, 없으면 모른다).
+ * "내일·낼·모레"면 그날로, 시각("7시", "19:30", "오후 3시 반")이면 그 시각부터, 아침·점심·저녁이면 그 칸,
+ * 아무것도 없으면 쓴 때 다음 10분부터(모르면 저녁 칸). 자정을 넘지 않게 자른다.
+ */
+export function planFromRecordText(rawText: string, date: string, localMin?: number): RecordPlanDraft {
+  const found = findTitle(rawText);
+  const title = found.title;
+  const act = found.act ?? planActsOfText(title)[0] ?? 'other';
+  const offset = /모레/.test(rawText) ? 2 : /내일|(?:^|\s)낼(?=\s|$)/.test(rawText) ? 1 : 0;
+  const planDate = offset ? shiftIsoDate(date, offset) : date;
+  const clock = clockOfText(rawText, offset === 0, localMin);
+  if (clock === null) {
+    const part = partOfText(rawText) ?? (localMin === undefined ? 'evening' : null);
+    if (part) return { title, act, date: planDate, part, ...PLAN_PART_TIMES[part] };
+  }
+  const start = Math.min(clock ?? Math.ceil((localMin! + 1) / 10) * 10, DAY_MINUTES - 30);
+  return { title, act, date: planDate, part: null, startMin: start, endMin: Math.min(start + RECORD_PLAN_MINUTES, DAY_MINUTES) };
 }
 
 // ── 다시 보내기 대기열 (오프라인) ─────────────────────────────────

@@ -11,6 +11,7 @@ import React, {
 import { AppState as RNAppState, Platform } from 'react-native';
 
 import { api, ApiError, EntryResponse, loadStoredAccount, request, userMessage } from '@/api/client';
+import { minuteNow } from '@/components/plan/model';
 import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
 import {
@@ -429,6 +430,7 @@ export function AppStateProvider({
               moodTags: job.moodTags,
               date: job.date,
               writtenAt: job.createdAt,
+              localMin: minuteNow(new Date(job.createdAt)),
             });
             if (job.action === 'share') await api.shareAdventure(res.adventure.id);
             else await api.saveAdventure(res.adventure.id);
@@ -832,6 +834,7 @@ export function AppStateProvider({
           rawText,
           moodTags: moodTagIds,
           date: todayIso(),
+          localMin: minuteNow(),
         });
         openServerResult(res.adventure, rawText, moodTagIds);
         return res.adventure;

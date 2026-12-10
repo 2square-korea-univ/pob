@@ -10,17 +10,18 @@ import { LineIcon } from '@/components/f/LineIcon';
 import { QuestToken } from '@/components/quest/QuestArt';
 import { QuestChips } from '@/components/quest/QuestChips';
 import { QuestHint } from '@/components/quest/QuestHint';
-import { ACTS, ASK_COPY, DURATIONS, PlanIconName, TODAY_ACT_ORDER } from '@/data/planActs';
+import { ACTS, ASK_COPY, DURATIONS, PlanIconName } from '@/data/planActs';
 import type { HeroMood } from '@/services/heroMood';
 import type { AdventureResult } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
-import { josa, PLAN_TITLE_MAX, planActSkillLevel, topStatGain, type NewPlan, type Plan, type PlanActKey, type Quest, type QuestTouch } from '../../../packages/shared/src';
+import { josa, PLAN_BONUS_RULES, PLAN_TITLE_MAX, planActSkillLevel, planBonusOf, planFromRecordText, topStatGain, type NewPlan, type Plan, type PlanActKey, type Quest, type QuestTouch } from '../../../packages/shared/src';
 import { useAppState } from '@/state/AppState';
 
 import { ActualBlock, clockDigits, clockLabel, durationLabel, Lane, PlanSlot, TimeBlock, TodayModel } from './model';
 import { HOUR_HEIGHT, HOUR_LABEL, hourHiddenByNow, NOW_TAG } from './nowLine';
 import { HeroFace, IconTile, SecHead, toneInk, toneWash, Unfold, useGainLabel } from './parts';
+import { PlanBonusChip } from './PlanBonus';
 
 // ── 묻기 카드 ───────────────────────────────────────────────
 
@@ -121,7 +122,7 @@ export function AskCard({ plan, name, quest, today, altOpen, busy, more, onAnswe
 /** 방금 답한 것 (시안 "기록했어요" 줄) */
 export type LastAnswer =
   | { kind: 'generated'; plan: Plan; line: string; adventure: AdventureResult }
-  | { kind: 'linked'; plan: Plan; quests: readonly QuestTouch[] }
+  | { kind: 'linked'; plan: Plan; quests: readonly QuestTouch[]; bonusXp: number }
   | { kind: 'skipped'; plan: Plan }
   | { kind: 'queued'; plan: Plan; result: 'kept' | 'changed' };
 
@@ -138,6 +139,9 @@ export function DoneCard({ answer, name, onUndo }: { answer: LastAnswer; /** 화
           ? `${name} 시간은 쉰 시간으로 남겼어요`
           : '연결되면 기록으로 남길게요';
   const top = answer.kind === 'generated' ? topStatGain(answer.adventure.statDeltas) : undefined;
+  // 계획 완수 보너스는 경험치 칩 옆에 따로
+  const bonusXp = answer.kind === 'generated' ? planBonusOf(answer.adventure) : answer.kind === 'linked' ? answer.bonusXp : 0;
+  const recordXp = answer.kind === 'generated' ? answer.adventure.xpGained - bonusXp : 0;
   return (
     <FCard style={styles.doneCard}>
       <View style={styles.done} accessibilityLiveRegion="polite">
@@ -145,11 +149,12 @@ export function DoneCard({ answer, name, onUndo }: { answer: LastAnswer; /** 화
           <LineIcon name={answer.kind === 'queued' ? 'clock' : 'check'} color={fColors.focus} />
           <Text style={[fType.bodyBold, styles.flex]}>{text}</Text>
         </View>
-        {answer.kind === 'generated' || onUndo ? (
+        {answer.kind === 'generated' || onUndo || bonusXp > 0 ? (
           <View style={styles.doneFoot}>
             <View style={styles.gainsRow}>
               {top ? <GainChip label={gainLabel(top.delta, top.key)} stat={top.key} /> : null}
-              {answer.kind === 'generated' && answer.adventure.xpGained > 0 ? <GainChip label={gainLabel(answer.adventure.xpGained)} xp /> : null}
+              {recordXp > 0 ? <GainChip label={gainLabel(recordXp)} xp /> : null}
+              {bonusXp > 0 ? <PlanBonusChip xp={bonusXp} got size="md" /> : null}
             </View>
             {onUndo ? (
               <Pressable accessibilityRole="button" accessibilityLabel="되돌리기" accessibilityHint="답하기 전으로 돌아가요" onPress={onUndo} style={styles.link}>
@@ -388,7 +393,14 @@ function PlanBlock({
             : '';
   const questDone = quest?.status === 'completed';
   const questNote = quest ? `, ${questWord} ${questDone ? '달성' : '계획'}` : '';
-  const label = `계획 ${clockLabel(slot.start)} ${slot.label} ${durationLabel(slot.dur)}${questNote}${status ? `, ${status}` : ''}${slot.unsent ? ', 연결되면 보내요' : ''}`;
+  const bonus =
+    slot.plan.status === 'planned'
+      ? { xp: PLAN_BONUS_RULES.xp, got: false }
+      : (slot.plan.bonusXp ?? 0) > 0
+        ? { xp: slot.plan.bonusXp!, got: true }
+        : null;
+  const bonusNote = bonus ? (bonus.got ? `, 완수 보너스 +${bonus.xp}` : `, 끝내면 +${bonus.xp}`) : '';
+  const label = `계획 ${clockLabel(slot.start)} ${slot.label} ${durationLabel(slot.dur)}${questNote}${status ? `, ${status}` : ''}${bonusNote}${slot.unsent ? ', 연결되면 보내요' : ''}`;
   return (
     <Pressable
       accessibilityRole="button"
@@ -419,6 +431,12 @@ function PlanBlock({
       <Text numberOfLines={1} style={[styles.blkText, on ? styles.blkTextOn : quest ? styles.blkTextQuest : styles.blkTextPlan]}>
         {slot.label}
       </Text>
+      {/* 끝내면 받는 완수 보너스 (열린 계획) · 받은 보너스 (끝낸 계획) — 좁은 칸에는 빼고 읽어 주는 말에만 */}
+      {bonus && slot.cols === 1 ? (
+        <Text style={styles.blkBonus}>
+          {bonus.got ? '✓' : ''}+{bonus.xp}
+        </Text>
+      ) : null}
       {slot.unsent ? <LineIcon name="clock" size={12} color={fColors.muted} /> : null}
     </Pressable>
   );
@@ -491,6 +509,58 @@ export function PlanTimeFields({
   );
 }
 
+/** 시작·끝을 30분씩 — 끝은 시작보다 30분 이상 뒤, 자정까지 */
+const WHEN_STEP = 30;
+const DAY_END = 24 * 60;
+
+/**
+ * "언제부터 언제까지 할 거야?" — 시작과 끝 (계획 더하기와 할 일 기록의 결과 화면이 같이 쓴다).
+ * 시작을 옮기면 길이를 지킨 채 함께 옮기고, 끝은 끝만 옮긴다.
+ */
+export function PlanWhenFields({
+  start,
+  end,
+  onChange,
+}: {
+  start: number;
+  end: number;
+  onChange: (next: { start: number; end: number }) => void;
+}) {
+  const styles = useFStyles(makeStyles);
+  const { fType } = useF();
+  const moveStart = (by: number) => {
+    const s = Math.max(0, Math.min(DAY_END - WHEN_STEP, start + by));
+    const e = Math.min(DAY_END, s + (end - start));
+    onChange({ start: s, end: Math.max(e, s + WHEN_STEP) });
+  };
+  const moveEnd = (by: number) => onChange({ start, end: Math.max(start + WHEN_STEP, Math.min(DAY_END, end + by)) });
+  return (
+    <>
+      <Text style={styles.label}>언제부터 언제까지 할 거야?</Text>
+      <View style={styles.timeRow}>
+        <Text style={[styles.label, styles.timeLabel]}>시작</Text>
+        <Step label="시작 30분 앞으로" glyph="−" onPress={() => moveStart(-WHEN_STEP)} />
+        <Text style={[fType.figure, styles.clock]} accessibilityLabel={`시작 ${clockLabel(start)}`}>
+          {clockDigits(start)}
+        </Text>
+        <Step label="시작 30분 뒤로" glyph="+" onPress={() => moveStart(WHEN_STEP)} />
+      </View>
+      <View style={styles.timeRow}>
+        <Text style={[styles.label, styles.timeLabel]}>끝</Text>
+        <Step label="끝 30분 앞으로" glyph="−" onPress={() => moveEnd(-WHEN_STEP)} />
+        <Text style={[fType.figure, styles.clock]} accessibilityLabel={`끝 ${clockLabel(end % DAY_END)}`}>
+          {clockDigits(end)}
+        </Text>
+        <Step label="끝 30분 뒤로" glyph="+" onPress={() => moveEnd(WHEN_STEP)} />
+      </View>
+    </>
+  );
+}
+
+/**
+ * 계획 더하기 — 할 일을 한 줄로 쓰고 언제부터 언제까지만 고른다. 활동은 고르지 않고 글에서 알아본다
+ * (할 일 기록과 같은 planFromRecordText — 알아본 활동은 그림·숙련도 레벨로만 보인다).
+ */
 export function AddPlanCard({
   today,
   nowMin,
@@ -504,63 +574,42 @@ export function AddPlanCard({
 }) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
-  const [act, setAct] = useState<PlanActKey>('run');
-  const [title, setTitle] = useState(ACTS.run.name);
-  // 활동이 기르는 숙련도가 있으면 칩에 지금 레벨 ("러닝 Lv 3")
   const { skills } = useAppState();
-  const [edited, setEdited] = useState(false);
-  const [time, setTime] = useState(() => ({ start: nextHalfHour(nowMin, 30), dur: 30 }));
-  const { start, dur } = time;
+  const [title, setTitle] = useState('');
+  const [time, setTime] = useState(() => {
+    const start = nextHalfHour(nowMin, 60);
+    return { start, end: start + 60 };
+  });
   const name = title.trim();
-  const fits = start + dur <= 24 * 60;
-
-  const chooseAct = (key: PlanActKey) => {
-    setAct(key);
-    if (!edited) setTitle(ACTS[key].name);
-  };
+  const act: PlanActKey = name ? planFromRecordText(name, today).act : 'other';
+  const level = planActSkillLevel(act, skills);
 
   return (
     <Unfold>
       <FCard>
         <SecHead title="계획 더하기" sub="오늘" />
-        <Text style={styles.label}>무엇을 할까요?</Text>
-        <View style={styles.pills}>
-          {TODAY_ACT_ORDER.map((key) => {
-            const level = planActSkillLevel(key, skills);
-            return (
-              <Pill
-                key={key}
-                label={level ? `${ACTS[key].name} Lv ${level}` : ACTS[key].name}
-                icon={ACTS[key].icon}
-                color={toneInk(fColors, ACTS[key].tone, 70)}
-                on={key === act}
-                onPress={() => chooseAct(key)}
-              />
-            );
-          })}
+        <Text style={styles.label}>뭘 할 거야?</Text>
+        <Field value={title} onChangeText={setTitle} placeholder="스쿼시" maxLength={PLAN_TITLE_MAX} accessibilityLabel="할 일" />
+        {act !== 'other' ? (
+          <View style={styles.actSeen} accessibilityLabel={`알아본 활동 ${ACTS[act].name}${level ? ` 레벨 ${level}` : ''}`}>
+            <LineIcon name={ACTS[act].icon} size={14} color={toneInk(fColors, ACTS[act].tone, 72)} />
+            <Text style={styles.hintText}>{level ? `${ACTS[act].name} Lv ${level}` : ACTS[act].name}</Text>
+          </View>
+        ) : null}
+        <PlanWhenFields start={time.start} end={time.end} onChange={setTime} />
+        <View style={styles.bonusRow}>
+          <PlanBonusChip xp={PLAN_BONUS_RULES.xp} />
         </View>
-        <Text style={styles.label}>이름</Text>
-        <Field
-          value={title}
-          onChangeText={(t) => {
-            setTitle(t);
-            setEdited(true);
-          }}
-          placeholder={ACTS[act].name}
-          maxLength={PLAN_TITLE_MAX}
-          accessibilityLabel="계획 이름"
-        />
-        <PlanTimeFields start={start} dur={dur} onChange={setTime} />
         <View style={styles.addRow}>
           <FButton size="md" tone="line" label="닫기" onPress={onClose} style={styles.flex} />
           <FButton
             size="md"
             tone="ink"
             label="계획 넣기"
-            disabled={!name || !fits}
-            onPress={() => onSave({ date: today, startMin: start, endMin: start + dur, part: null, act, title: name })}
+            disabled={!name}
+            onPress={() => onSave({ date: today, startMin: time.start, endMin: time.end, part: null, act, title: name })}
             style={styles.flex}
-            accessibilityHint={`${clockLabel(start)}부터 ${durationLabel(dur)} 계획을 저장해요`}
+            accessibilityHint={`${clockLabel(time.start)}부터 ${durationLabel(time.end - time.start)} 계획을 저장해요`}
           />
         </View>
       </FCard>
@@ -835,6 +884,22 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     flexDirection: 'row',
     gap: fSpace.xs,
     marginTop: fSpace.md,
+  },
+  actSeen: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace['2xs'],
+    marginTop: fSpace['2xs'],
+  },
+  bonusRow: {
+    flexDirection: 'row',
+    marginTop: fSpace.sm,
+  },
+  blkBonus: {
+    ...fType.caption,
+    fontFamily: fFonts.figure,
+    color: fColors.ink2,
+    lineHeight: 16,
   },
   addBtn: {
     marginTop: fSpace.sm,

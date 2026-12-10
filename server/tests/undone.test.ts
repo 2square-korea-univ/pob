@@ -23,6 +23,8 @@ import {
   isUndoneRecord,
   recordIntent,
   RECORD_XP_RULES,
+  recordXpFor,
+  entryKindByRules,
   streakBonusXp,
   THEME_IDS,
   withFirstRecordLoot,
@@ -128,15 +130,19 @@ describe('한 일이 없는 기록 — 키워드 엔진', () => {
     }
   });
 
-  it('지금 숫자는 그대로다 — 한 일이 없는 기록도 기록 한 건의 기본과 같다 (오너 답을 기다리는 중)', () => {
-    expect(RECORD_XP_RULES.undone).toBe(RECORD_XP_RULES.base);
+  it('한 일이 없는 기록은 +10 (2026-12-10 오너 답), 섞인 기록은 한 일 몫 + 10', () => {
+    expect(RECORD_XP_RULES.undone).toBe(10);
+    for (const kind of ['plan', 'reluctant', 'thought'] as const) expect(recordXpFor(kind, 2)).toBe(10);
+    expect(recordXpFor('done', 1)).toBe(RECORD_XP_RULES.base + RECORD_XP_RULES.perActivity);
+    expect(recordXpFor('mixed', 1)).toBe(RECORD_XP_RULES.base + RECORD_XP_RULES.perActivity + 10);
   });
 
   it('한 일이 있는 기록은 그 일의 칭호를 받는다', () => {
     for (const [text, ids] of DONE) {
       const r = generateAdventureFromEntry(entry(text), { streakDays: 0 }, theme);
       expect(r.titleSlot, text).toBe(ids[0] === 'workout' ? 'workout' : 'work');
-      expect(r.xpGained, text).toBe(RECORD_XP_RULES.base + RECORD_XP_RULES.perActivity);
+      // 하기 싫은 마디가 섞인 기록은 한 일 몫 + 나머지 몫
+      expect(r.xpGained, text).toBe(recordXpFor(entryKindByRules(text, []), 1));
     }
   });
 

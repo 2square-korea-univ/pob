@@ -256,6 +256,8 @@ zod: `z.object({ themeId: z.string().max(40) })`
   "status": "planned",
   "entryId": null,
   "questId": null,
+  "sourceEntryId": null,
+  "bonusXp": 0,
   "checkedAt": null,
   "createdAt": "...",
   "updatedAt": "..."
@@ -267,7 +269,8 @@ zod: `z.object({ themeId: z.string().max(40) })`
 - `status`: `planned`(계획됨) → 묻기 답 `kept`(그대로 했어)·`changed`(바꿔서 했어)·`skipped`(못 했어).
 - `entryId`: 그대로 했어·바꿔서 했어로 남긴 기록, 또는 이어 붙인 같은 날 같은 활동 기록.
 - `questId`: 퀘스트 시트의 "계획에 넣기"로 넣은 계획이면 그 퀘스트 id, 아니면 `null`. 퀘스트가 바뀌거나 숨겨지거나 기간이 지나도 계획에는 남는다(앱은 판에 있는 퀘스트일 때만 표시를 그린다).
-- 계획 행에는 보상 값이 없다. 보상은 묻기 답으로 남긴 기록의 보통 흐름에서만 나온다.
+- `sourceEntryId`(2026-12-10): 할 일 기록("스쿼시 치러 갑니다")이 넣은 계획이면 그 기록 id, 계획 탭에서 만들었으면 `null`. 그 기록을 지우면 아직 끝내지 않은 계획은 함께 지워지고, 끝낸 계획은 남아 `null`이 된다.
+- `bonusXp`(2026-12-10): 이 계획을 끝낸 기록이 받은 완수 보너스(지금 20, 못 받았으면 0). 보너스는 그 기록의 `xpGained`에 들어 있다 — 계획 행이 보상을 따로 주지는 않는다. 규칙(30분 규칙·하루 두 번·바꿔서 했어는 없음)은 `docs/GAME_SYSTEM.md` 20절.
 
 #### `GET /me/plans?from=yyyy-mm-dd&to=yyyy-mm-dd`
 `from`부터 `to`까지(두 날 포함, 62일 안) 계획을 날짜·시작 시각 순으로. 응답 200: `{ "plans": Plan[] }`. 날짜가 틀리거나 범위가 넘치면 400 `validation_error`.
@@ -303,7 +306,7 @@ zod: `z.object({ themeId: z.string().max(40) })`
 ```
 - `planned`에서 한 번만 바뀐다. 이미 답한 계획이면(동시에 두 번, 대기열이 다시 보냄) 200 `{ "plan": Plan, "alreadyChecked": true }`이고 기록·보상은 더 생기지 않는다.
 - `skipped` — 기록도 보상도 깎기도 없다. 200 `{ "plan": Plan }`. 시간표에 쉰 시간으로 남는다.
-- `kept` — 같은 날 같은 활동 기록(예시 기록 빼고, 가장 이른 것)이 있으면 새로 만들지 않고 그 기록에 잇는다: 200 `{ "plan": Plan, "linked": true }`. 계획에 퀘스트가 붙어 있으면 그 퀘스트만 이은 기록으로 세어 `quests`(`QuestTouch[]`, 움직인 것이 없으면 칸이 없다)에 싣고, 이은 기록이 이미 저장됐으면 달성 보너스를 그때 한 번 넣는다(아직이면 그 기록을 저장할 때). 없으면 계획 제목으로 한 줄(`"기타 연습 30분"`, 칸 계획이나 숫자가 든 제목은 제목 그대로)을 기록으로 남긴다. 기록 태그 `["plan", "plan:<act>"]`(+ 러닝·걷기·스트레칭은 `workout`, 모임은 `friend`, 퀘스트 계획이면 `quest:<퀘스트 id>` — 신호가 없는 한 줄이어도 그 퀘스트를 센다).
+- `kept` — 같은 날 같은 활동 기록(예시 기록 빼고, 가장 이른 것)이 있으면 새로 만들지 않고 그 기록에 잇는다: 200 `{ "plan": Plan, "linked": true }`. 계획을 세우고 30분 뒤에 남긴 기록이면 완수 보너스를 그 기록 경험치에 더하고(저장한 기록이면 프로필에도 바로), `plan.bonusXp`에 적는다. 계획에 퀘스트가 붙어 있으면 그 퀘스트만 이은 기록으로 세어 `quests`(`QuestTouch[]`, 움직인 것이 없으면 칸이 없다)에 싣고, 이은 기록이 이미 저장됐으면 달성 보너스를 그때 한 번 넣는다(아직이면 그 기록을 저장할 때). 없으면 계획 제목으로 한 줄(`"기타 연습 30분"`, 칸 계획이나 숫자가 든 제목은 제목 그대로)을 기록으로 남긴다. 기록 태그 `["plan", "plan:<act>"]`(+ 러닝·걷기·스트레칭은 `workout`, 모임은 `friend`, 퀘스트 계획이면 `quest:<퀘스트 id>` — 신호가 없는 한 줄이어도 그 퀘스트를 센다).
 - `changed` — `text`(1–2000자)가 필요하다. 그 한 줄을 기록으로 남긴다(태그 `["plan"]`).
 - 기록을 남기면 보통 기록 흐름(`POST /adventures/generate`와 같은 함수 — 번역·능력치·전리품, 프라이버시 경고)을 지난다. 응답 201 `{ "plan": Plan, "generated": GenerateResponse }`. `early: true`면 결과 화면이 먼저 뜨고 늦은 결정은 `GET /adventures/:id/wait`로 받는다. 보상은 `POST /adventures/:id/save` 때 한 번(떠나면 저장).
 - `autoSave: true`(오프라인 대기열이 다시 보낼 때) — 결과 화면 없이 바로 나만 보기로 저장한다. 응답 201 `{ "plan", "generated", "saved": { "adventure", "profileDelta", "inventoryDelta" } }`(`saved`는 `POST /adventures/:id/save` 응답과 같다).
@@ -364,6 +367,7 @@ zod 핵심 제약: `rawText` 1~2000자 필수, `date`는 `yyyy-mm-dd` 정규식,
   "activityTags": [],
   "attachmentMetadata": [],
   "date": "2026-07-05",
+  "localMin": 1085,
   "locale": "ko-KR",
   "early": false
 }
@@ -373,6 +377,8 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 `id`(uuid, 선택): 앱이 정한 새 기록 id. 서버에 닿지 못할 때 앱이 만든 기록을 다시 닿았을 때 같은 id로 보낸다(앱의 기록 대기열 `src/state/recordQueue.ts`). 같은 사용자가 같은 id로 다시 보내면 새로 만들지 않고 그 기록의 결과를 **200**으로 준다 — 응답을 못 받고 다시 보내도 기록·보상이 둘이 되지 않는다(기록만 있고 결과가 없으면 이제 만든다). 다른 사용자의 id면 **409** `entry_id_taken`(그 기록에 대해서는 아무것도 알려 주지 않는다). uuid가 아니면 400. **지운 기록의 id면 410** `entry_deleted`(같은 사용자) — 되살리지 않는다. 앱 대기열은 4xx를 받으면 그 일을 버린다. 남이 지운 id면 409. `date`는 쓴 날 그대로 보낸다.
 
 `writtenAt`(ISO 8601 시각, 시간대 `Z`나 `+09:00` 붙임, 선택): 앱이 이 기기에서 쓴 때. 서버에 닿지 못할 때 쓴 기록을 나중에 보낼 때 함께 보낸다. **지난 7일 안이고 미래가 아니면** 그 시각을 기록 시각(entry `createdAt`, 일지의 "오전 9:12")으로 쓰고, 아니면 서버가 받은 때다(기기 시계를 그대로 믿지 않는다 — `server/src/game/recordTime.ts`). 새로 만드는 기록에만 쓰고, `entryId`나 이미 만든 `id`로 다시 보내면 처음 시각을 지킨다. 시각 모양이 아니면 400. 결과(adventure)의 `createdAt`은 만든 때 그대로다.
+
+`localMin`(정수 0–1439, 선택, 2026-12-10): 쓴 때의 기기 시각(그날 0시부터 분). 할 일 기록이 넣는 계획의 기본 시각(다음 10분부터 한 시간)에만 쓴다. 없으면 저녁 칸.
 
 `early: true`(앱이 쓰는 방식, 기본 `false`): 프로바이더가 이야기만 쓰는 경우(`openai`·`mock`)에는 기록·경험치·별가루·프라이버시 경고를 **바로** 저장·응답하고, 능력치와 판타지 번역은 서버가 이어서 채운다. 아직인 부분은 `adventure.pending`(`["stats", "story"]` 중)에 적히고, 그 칸은 그동안 키워드 엔진 값이다. 앱은 `GET /adventures/:id/wait`로 채워진 결과를 받는다. 50ms 안에 끝나는 부분(mock 번역, 꺼진 결정기, 401·429로 막힌 키)은 첫 응답에 함께 실린다. 보상까지 LLM이 정하는 `claude`·`local`은 `early`여도 다 끝난 뒤 한 번에 응답한다.
 
@@ -423,6 +429,11 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 - 결정기가 정한 종류는 `adventure.entryKind`와 `Entry.kind`(`GET /entries`)에 실린다. 원문 규칙으로 정했으면 두 칸이 없다 — 앱이 같은 규칙으로 다시 센다.
 - `early`: 첫 응답은 원문 규칙의 종류로 만든 값이다. 결정기가 다른 종류로 답하면 능력치(`stats`)가 올 때 `statDeltas`와 함께 `xpGained`·`currencyGained`·`skillGains`·`titleSlot`·`loot`도 바뀔 수 있고, 이야기(`story`)는 종류가 정해진 뒤 쓴다. 저장 전에는 보상이 들어가지 않으므로 앱은 마지막 값을 쓴다.
 - `stat_decision_json`(서버 내부)에는 `entryKind: { "value", "by": "decider" | "rules" | "plan_check" }`와 결정기의 종류 답(`kind: { value, confidence, probabilities }`)이 남는다.
+
+**계획 (2026-12-10)**: `adventure.plan`(없으면 칸이 없다, `docs/GAME_SYSTEM.md` 20절):
+- `{ "made": { "id", "title", "date", "startMin", "endMin", "part", "bonusXp": 20 } }` — 할 일 기록이 넣은 계획. `bonusXp`는 끝내면 받을 보너스. 앱은 "언제부터 언제까지"를 물어 `PATCH /me/plans/:id`로 시각을 고친다.
+- `{ "done": { "id", "title", "bonusXp": 20 } }` — 이 기록이 끝낸 계획과 받은 완수 보너스(0이면 계획만 끝냈다). 보너스는 `xpGained`에 들어 있다 — 앱은 경험치 칩에서 빼서 따로 보인다. `early`면 능력치와 함께 온다.
+- 어떤 계획을 끝냈는지: 열린 계획(기록 날짜와 그 앞 이틀, 기록보다 먼저 만든 `planned`, 가까운 날부터 다섯)이 있으면 능력치 결정기 요청에 `plan` 선택 질문(보기 `none`·`"1"`…)을 하나 더 넣는다. Jev는 `answers.plan`, OpenAI 결정기는 구조화 출력의 `plan` 칸. 확신 0.7 이상이고 `none`이 아닐 때만 잇는다. 결정기가 답하지 못하면 원문 규칙(맞는 계획이 하나뿐일 때만). `stat_decision_json`에는 `plan`(결정기 답)과 `planLink: { "planId", "by": "decider" | "rules" | "plan_check" | "made", "bonusXp", "noBonus"?: "too_soon" | "daily_cap" | "changed" }`가 남는다.
 
 **회복 드랍 (2026-12-08)**: 이 기록까지 센 피로도(`profile.fatigue`와 같은 계산, 기준일은 요청의 `date`)가 60 이상이면 0.15~0.3 확률로 `adventure.loot`에 회복 칸(`rest`) 하나가 더해지고(없고 네 개 미만일 때), 잠·쉼·몸풀기가 든 기록(일·야근·밤샘·잠 설침이 섞이지 않은)이나 `recorded` 칭호면 `titleSlot`이 `rest`가 된다. 주사위는 entry id 해시라 `early`의 늦게 오는 이야기에도 같다. 첫 기록 전리품 보장 뒤에 얹고, 경험치·별가루·능력치는 그대로다(`docs/GAME_SYSTEM.md` 19절).
 
