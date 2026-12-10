@@ -127,6 +127,18 @@ export interface PlanCheckResponse {
 /** 로그인 제공자 (서버 /auth/providers). 'dev'는 개발 서버에서만 켜진다 */
 export type AuthProvider = 'apple' | 'google' | 'kakao' | 'dev';
 
+export interface AuthProvidersResponse {
+  providers: AuthProvider[];
+  /** 웹 로그인이 제공자 화면에 싣는 클라이언트 id (Google 웹 클라이언트, Apple Services ID, 카카오 REST API 키) */
+  webClientIds?: Partial<Record<Exclude<AuthProvider, 'dev'>, string>>;
+}
+
+export interface SignInResponse {
+  token: string;
+  userId: string;
+  profile: UserProfile | null;
+}
+
 export interface FirstRewardResponse {
   firstReward: FirstReward;
   profile: UserProfile | null;
@@ -321,15 +333,39 @@ export const api = {
 
   /** 켜진 로그인 — 키가 없는 제공자는 오지 않는다 */
   authProviders() {
-    return request<{ providers: AuthProvider[] }>('/auth/providers', { auth: false });
+    return request<AuthProvidersResponse>('/auth/providers', { auth: false });
+  },
+
+  /** 로그인 nonce (되풀이 막기) — 제공자 로그인 요청에 싣고, 받은 토큰과 함께 낸다 */
+  authNonce() {
+    return request<{ nonce: string; expiresAt: string }>('/auth/nonce', { method: 'POST', auth: false });
+  },
+
+  /** 카카오 웹 로그인 — 돌아온 인가 코드를 id_token으로 (서버가 바꾼다) */
+  kakaoIdToken(code: string, redirectUri: string) {
+    return request<{ idToken: string }>('/auth/kakao/token', { method: 'POST', body: { code, redirectUri }, auth: false });
   },
 
   /** 지금 계정에 로그인을 잇는다 (기기를 잃어도 그 로그인으로 되찾는다) */
-  linkIdentity(provider: AuthProvider, idToken: string) {
+  linkIdentity(provider: AuthProvider, idToken: string, nonce?: string) {
     return request<{ linked: string[]; already: boolean; profile: UserProfile | null }>('/auth/link', {
       method: 'POST',
-      body: { provider, idToken },
+      body: { provider, idToken, nonce },
     });
+  },
+
+  /** 이어 둔 로그인으로 그 계정에 들어간다 (다른 기기) — 그 계정의 새 토큰. 이어 둔 적 없으면 404 not_linked */
+  signInIdentity(provider: AuthProvider, idToken: string, nonce?: string, deviceName?: string) {
+    return request<SignInResponse>('/auth/signin', {
+      method: 'POST',
+      body: { provider, idToken, nonce, deviceName },
+      auth: false,
+    });
+  },
+
+  /** 들어간 계정의 세션으로 바꾼다 — 지금 세션은 다른 자리에 남긴다 (session.ts adopt) */
+  adoptSession(token: string, account: string) {
+    return session.adopt({ token, account });
   },
 
   /** 첫 레벨업 선물 열기 — 주머니·코트, 버프권은 로그인 전이면 보관 */

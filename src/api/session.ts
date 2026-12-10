@@ -199,10 +199,22 @@ export function createSession({ store, send, now = () => Date.now(), confirmFres
     return ensuring;
   }
 
+  /**
+   * 다른 계정의 세션으로 바꾼다 — 이은 로그인으로 들어갔을 때(POST /auth/signin). 지금 세션이 다른 계정이면 지우지 않고
+   * 다른 자리에 남긴다(archive — 남기지 못하면 던지고 바꾸지 않는다). 같은 계정이면 새 토큰만 쓴다
+   */
+  async function adopt(next: StoredSession): Promise<void> {
+    const current = await load(true);
+    if (current && current.token !== next.token && current.account !== next.account) await store.archive(current);
+    await keep(next);
+    refusal = null;
+  }
+
   return {
     ensure,
     call,
     renew,
+    adopt,
     /** 지금 토큰의 계정. 아직 계정이 없거나 계정을 적기 전 앱이 남긴 토큰이면 null */
     account: async () => (await load())?.account ?? null,
     token: async () => (await load())?.token ?? null,

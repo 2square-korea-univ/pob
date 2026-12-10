@@ -9,7 +9,8 @@ import { verifyWithJwks } from 'hono/jwt';
  * - 세 제공자 모두 OIDC id_token을 RS256으로 서명한다. 공개 키(JWKS)는 제공자 주소에서 받아 한 시간 둔다.
  * - aud(우리 앱 id)는 서버 환경변수로만 정한다: APPLE_CLIENT_IDS(번들 id·서비스 id), GOOGLE_CLIENT_IDS(OAuth 클라이언트 id),
  *   KAKAO_CLIENT_IDS(앱 키). 비어 있는 제공자는 꺼진다 — GET /auth/providers에 나오지 않고 토큰도 받지 않는다.
- * - 꺼내는 것은 제공자 안의 사용자 id(sub) 하나다. 이메일·이름은 토큰에 있어도 읽지 않는다.
+ * - 꺼내는 것은 제공자 안의 사용자 id(sub)와 되풀이 막기용 nonce(accounts/nonce.ts)다. 이메일·이름은 토큰에 있어도 읽지 않는다.
+ * - 목록의 첫 id는 웹 로그인에도 쓴다(GET /auth/providers의 webClientIds) — 웹 id_token의 aud가 그 id다.
  * - dev는 개발용(로컬 화면 확인)이다. AUTH_DEV_LOGIN=true이고 운영(NODE_ENV=production)이 아닐 때만 켜지고,
  *   토큰 글자의 해시를 sub로 쓴다 — 아무 확인도 하지 않으므로 운영에서는 켜지 않는다.
  */
@@ -21,11 +22,16 @@ export function isAuthProvider(value: unknown): value is AuthProviderId {
   return typeof value === 'string' && (AUTH_PROVIDERS as readonly string[]).includes(value);
 }
 
-export type VerifyResult = { ok: true; subject: string } | { ok: false; reason: 'provider_off' | 'invalid_token' };
+/** 확인한 토큰 — 제공자 안의 사용자 id(sub)와 토큰에 실린 nonce(없으면 null, 개발용은 늘 null) */
+export type VerifyResult =
+  | { ok: true; subject: string; nonce: string | null }
+  | { ok: false; reason: 'provider_off' | 'invalid_token' };
 
 export interface IdentityVerifier {
   /** 켜진 제공자 (화면에 띄울 로그인 단추) */
   providers(): AuthProviderId[];
+  /** 웹 로그인이 쓰는 클라이언트 id — 제공자마다 목록의 첫 id (Google 웹 클라이언트, Apple Services ID, 카카오 REST API 키) */
+  webClientIds(): Partial<Record<Exclude<AuthProviderId, 'dev'>, string>>;
   verify(provider: AuthProviderId, idToken: string): Promise<VerifyResult>;
 }
 
@@ -105,12 +111,20 @@ export function createIdentityVerifier(config: IdentityConfig): IdentityVerifier
 
   return {
     providers: enabled,
+    webClientIds() {
+      const ids: Partial<Record<Exclude<AuthProviderId, 'dev'>, string>> = {};
+      for (const p of ['apple', 'google', 'kakao'] as const) {
+        const first = config.audiences[p]?.[0];
+        if (first) ids[p] = first;
+      }
+      return ids;
+    },
     async verify(provider, idToken) {
       if (!enabled().includes(provider)) return { ok: false, reason: 'provider_off' };
       if (provider === 'dev') {
         // 개발용: 기기가 정한 글자(8자 이상)의 해시를 sub로. 운영에서는 켜지지 않는다 (env.ts)
         if (idToken.length < 8) return { ok: false, reason: 'invalid_token' };
-        return { ok: true, subject: crypto.createHash('sha256').update(idToken).digest('hex').slice(0, 32) };
+        return { ok: true, subject: crypto.createHash('sha256').update(idToken).digest('hex').slice(0, 32), nonce: null };
       }
       const oidc = OIDC_PROVIDERS[provider];
       try {
@@ -121,9 +135,8 @@ export function createIdentityVerifier(config: IdentityConfig): IdentityVerifier
           // 받은 때(iat)는 보지 않는다 — 서버 시계가 조금 뒤처져도 방금 받은 토큰을 거절하지 않게. 끝난 때(exp)는 본다
           verification: { iss: oidc.issuer, aud: [...(config.audiences[provider] ?? [])], iat: false },
         });
-        return typeof payload.sub === 'string' && payload.sub
-          ? { ok: true, subject: payload.sub }
-          : { ok: false, reason: 'invalid_token' };
+        if (typeof payload.sub !== 'string' || !payload.sub) return { ok: false, reason: 'invalid_token' };
+        return { ok: true, subject: payload.sub, nonce: typeof payload.nonce === 'string' && payload.nonce ? payload.nonce : null };
       } catch {
         return { ok: false, reason: 'invalid_token' };
       }

@@ -1,8 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 import { api, ApiError, type AuthProvider } from '@/api/client';
-import { identityAdapters, type IdentityAdapter } from '@/api/identity';
+import type { IdentityAdapter } from '@/api/identity';
 import { useAppState } from '@/state/AppState';
+import { beginLogin, useLoginAdapters } from '@/state/login';
 import {
   boostDaysLeft,
   type FirstReward,
@@ -19,7 +20,8 @@ import {
  * 선물은 서버가 준다 (기기에서 먼저 열어 두지 않는다).
  */
 
-export type SignInResult = 'ok' | 'cancel' | 'taken' | 'error';
+/** redirect = 웹 제공자 화면으로 넘어가는 중 (돌아오면 /auth/callback이 마저 하고 알린다) */
+export type SignInResult = 'ok' | 'redirect' | 'cancel' | 'taken' | 'error';
 
 interface FirstRewardState {
   reward: FirstReward;
@@ -40,8 +42,8 @@ interface FirstRewardState {
   /** 보관한 버프권 받기 (로그인한 뒤) */
   claimBoost: () => Promise<boolean>;
   wearCoat: (worn: boolean) => Promise<void>;
-  /** 로그인 — 이으면 보관한 버프권도 바로 받는다 */
-  signIn: (provider: AuthProvider) => Promise<SignInResult>;
+  /** 로그인 — 이으면 보관한 버프권도 바로 받는다. returnTo는 웹 제공자 화면에서 돌아와 열 화면 */
+  signIn: (provider: AuthProvider, returnTo: string) => Promise<SignInResult>;
 }
 
 const FirstRewardContext = createContext<FirstRewardState | null>(null);
@@ -79,19 +81,7 @@ export function FirstRewardProvider({ children }: { children: React.ReactNode })
     setLocal(null);
   }
 
-  const [enabled, setEnabled] = useState<AuthProvider[] | null>(null);
-  useEffect(() => {
-    if (mode !== 'online' || enabled) return;
-    let alive = true;
-    api.authProviders().then(
-      (res) => alive && setEnabled(res.providers),
-      () => alive && setEnabled([]),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [mode, enabled]);
-  const providers = useMemo(() => (enabled ? identityAdapters(enabled) : null), [enabled]);
+  const providers = useLoginAdapters(mode === 'online');
 
   const open = useCallback(async () => {
     if (reward.openedAt) return true;
@@ -135,28 +125,22 @@ export function FirstRewardProvider({ children }: { children: React.ReactNode })
   );
 
   const signIn = useCallback(
-    async (provider: AuthProvider): Promise<SignInResult> => {
+    async (provider: AuthProvider, returnTo: string): Promise<SignInResult> => {
       const adapter = providers?.find((p) => p.provider === provider);
       if (!adapter) return 'error';
-      let idToken: string | null;
-      try {
-        idToken = await adapter.signIn();
-      } catch {
-        return 'error';
-      }
-      if (!idToken) return 'cancel';
-      try {
-        const res = await api.linkIdentity(provider, idToken);
-        let next = res.profile ? parseFirstReward(res.profile.firstReward) : reward;
-        // 보관한 버프권은 로그인하자마자 받는다
-        if (next.boost?.state === 'held') {
-          next = (await api.claimXpBoost().catch(() => null))?.firstReward ?? next;
-        }
-        await settle({ reward: next, linked: res.linked });
-        return 'ok';
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 409) return 'taken';
-        return 'error';
+      const result = await beginLogin(adapter, 'link', returnTo);
+      switch (result.kind) {
+        case 'linked':
+          // 보관한 버프권은 로그인하자마자 받았다 (beginLogin)
+          await settle({ reward: result.profile ? parseFirstReward(result.profile.firstReward) : reward, linked: result.linked });
+          return 'ok';
+        case 'redirect':
+        case 'cancel':
+        case 'taken':
+        case 'error':
+          return result.kind;
+        default:
+          return 'error';
       }
     },
     [providers, reward, settle],

@@ -82,6 +82,8 @@ import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
 import { registerPlanRoutes } from './routes/plans.js';
 import { registerAccountRoutes } from './routes/account.js';
 import { type IdentityVerifier, NO_IDENTITY } from './accounts/identity.js';
+import type { KakaoExchange } from './accounts/kakao.js';
+import { createNonceIssuer } from './accounts/nonce.js';
 import { loadXpBoost } from './game/firstReward.js';
 import { PLAZA_PHOTO_BODY_BYTES, PLAZA_PHOTO_DAILY_BYTES, createPlazaRoutes } from './plaza/routes.js';
 import { removePhotoFiles as removePlazaPhotoFiles } from './plaza/sweep.js';
@@ -173,6 +175,8 @@ export interface AppDeps {
   clock?: () => number;
   /** 로그인(계정 지키기) 신원 확인 (accounts/identity.ts). 생략하면 아무 로그인도 켜지 않는다 */
   identity?: IdentityVerifier;
+  /** 카카오 웹 로그인의 코드 → id_token (accounts/kakao.ts). 생략하면 카카오 웹 로그인이 코드를 바꾸지 못한다 */
+  kakaoExchange?: KakaoExchange | null;
   /** 초대 링크 앞부분 (운영 웹 주소, 예: https://example.com). 생략하면 앱이 자기 주소로 만든다 */
   publicWebUrl?: string;
   /** 내 캐릭터 그림 폴더 (AVATAR_DIR) */
@@ -204,6 +208,7 @@ export function createApp({
   cappedProvider = baseProvider,
   clock = Date.now,
   identity = NO_IDENTITY,
+  kakaoExchange = null,
   publicWebUrl,
   avatarDir = './data/avatars',
   avatarKitDir,
@@ -351,6 +356,8 @@ export function createApp({
     db,
     jwtSecret,
     identity,
+    nonces: createNonceIssuer(jwtSecret, clock),
+    kakaoExchange,
     auth,
     limit: limits
       ? { link: rateLimit('link', limits.link, byIp), invite: rateLimit('invite', limits.invite, byUserOrIp) }

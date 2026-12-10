@@ -33,6 +33,7 @@ import { useTutorial } from '@/state/Tutorial';
 import { FirstDayLine } from '@/components/tutorial/FirstDayLine';
 import { AccountDeleteLink } from '@/components/legal/AccountDelete';
 import { LegalLinks } from '@/components/legal/LegalLinks';
+import { ContinueLink } from '@/components/login/ContinueLink';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
@@ -207,6 +208,7 @@ export default function CharacterScreen() {
         {tutorial.folded ? <FirstDayLine /> : null}
 
         <LegalLinks>
+          <ContinueLink />
           <AccountDeleteLink />
         </LegalLinks>
       </ScrollView>

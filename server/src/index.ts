@@ -6,6 +6,7 @@ import { seedDemoFeed } from './db/seed.js';
 import { backfillThemeKeys } from './db/themeBackfill.js';
 import { env, isDevLoginEnabled } from './env.js';
 import { createIdentityVerifier, splitIds } from './accounts/identity.js';
+import { createKakaoExchange } from './accounts/kakao.js';
 import { backfillSkills } from './game/skills.js';
 import { ensureCatalog } from './game/starter.js';
 import { backfillTutorial } from './game/tutorial.js';
@@ -61,6 +62,8 @@ const avatarGenerator =
 // 글에 붙지 않은 광장 사진·지난 사용량 청소 — 지금 한 번, 그 뒤 한 시간마다
 startPlazaSweep(db, env.PLAZA_PHOTO_DIR);
 
+const kakaoIds = splitIds(env.KAKAO_CLIENT_IDS);
+
 const app = createApp({
   db,
   jwtSecret: env.JWT_SECRET,
@@ -79,10 +82,12 @@ const app = createApp({
     audiences: {
       apple: splitIds(env.APPLE_CLIENT_IDS),
       google: splitIds(env.GOOGLE_CLIENT_IDS),
-      kakao: splitIds(env.KAKAO_CLIENT_IDS),
+      kakao: kakaoIds,
     },
     devLogin: isDevLoginEnabled(),
   }),
+  // 카카오 웹 로그인 — 첫 id(REST API 키)로 코드를 id_token으로 바꾼다
+  kakaoExchange: kakaoIds[0] ? createKakaoExchange({ restApiKey: kakaoIds[0], clientSecret: env.KAKAO_CLIENT_SECRET }) : null,
   publicWebUrl: env.PUBLIC_WEB_URL,
   avatarDir: env.AVATAR_DIR,
   avatarKitDir: env.AVATAR_KIT_DIR,

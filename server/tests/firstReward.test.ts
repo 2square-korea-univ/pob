@@ -295,7 +295,8 @@ describe('계정 지키기 — ID 토큰 확인', () => {
     });
     expect(verifier.providers()).toEqual(['google']);
     const claims = { iss: 'https://accounts.google.com', aud: 'web-client.apps.example', sub: 'g-123', email: 'x@example.com', exp: now() + 600, iat: now() };
-    expect(await verifier.verify('google', await sign(claims, key.priv as never))).toEqual({ ok: true, subject: 'g-123' });
+    expect(await verifier.verify('google', await sign(claims, key.priv as never))).toEqual({ ok: true, subject: 'g-123', nonce: null });
+    expect(await verifier.verify('google', await sign({ ...claims, nonce: 'n-1' }, key.priv as never))).toEqual({ ok: true, subject: 'g-123', nonce: 'n-1' });
     expect((await verifier.verify('google', await sign({ ...claims, aud: 'someone-else' }, key.priv as never))).ok).toBe(false);
     expect((await verifier.verify('google', await sign({ ...claims, iss: 'https://evil.example' }, key.priv as never))).ok).toBe(false);
     expect((await verifier.verify('google', await sign({ ...claims, exp: now() - 10 }, key.priv as never))).ok).toBe(false);

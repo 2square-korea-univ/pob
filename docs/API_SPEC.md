@@ -623,19 +623,31 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 | `kakao` | `https://kauth.kakao.com/.well-known/jwks.json` | `https://kauth.kakao.com` | `KAKAO_CLIENT_IDS` (네이티브 앱 키·REST API 키, OpenID Connect 켜기) |
 | `dev` | — | — | `AUTH_DEV_LOGIN=true` + `NODE_ENV`가 production이 아닐 때만. `idToken`(8자 이상)의 해시가 곧 계정 |
 
-`aud`가 비어 있는 제공자는 꺼진다(단추가 나오지 않는다). 첫 출시 전에 남은 일: 각 콘솔 앱 등록과 클라이언트 id, 앱 쪽 제공자 화면(Apple은 `expo-apple-authentication`, Google·카카오는 네이티브 SDK 또는 웹 OIDC — 개발 빌드 필요), 로그인 요청의 nonce(되풀이 막기).
+`aud`가 비어 있는 제공자는 꺼진다(단추가 나오지 않는다). 목록의 **첫 id가 웹 로그인**에 쓰인다(Google 웹 클라이언트, Apple Services ID, 카카오 REST API 키). 카카오 웹 로그인이 코드를 바꿀 때 콘솔에서 client secret을 켰다면 `KAKAO_CLIENT_SECRET`(비밀값, 서버 환경변수에만).
+
+**nonce (되풀이 막기, `server/src/accounts/nonce.ts`)**: 앱은 로그인을 시작할 때 `POST /auth/nonce`로 받은 값을 제공자 로그인 요청에 싣고, 받은 id_token과 함께 `/auth/link`·`/auth/signin`의 `nonce`로 낸다. 서버는 토큰의 `nonce` 클레임이 그 값(또는 그 SHA-256 — iOS 네이티브 로그인)이고, 서버가 준 값(HMAC 서명)이며, 10분 안이고, 처음 쓰는 것일 때만 받는다(아니면 401 `invalid_identity`). 개발용(`dev`)은 nonce를 보지 않는다. 쓴 nonce는 끝날 때까지 메모리에 둔다 — 서버를 다시 켠 직후 10분 안에는 같은 토큰이 한 번 더 통할 수 있다.
+
+**웹 로그인 (`src/api/webLogin.ts`·`src/state/login.ts`)**: 제공자 화면으로 넘어갔다가 `<웹 주소>/auth/callback`으로 돌아온다(세 콘솔에 등록한 주소). 범위는 `openid`뿐이고 Apple은 비운다. Google은 `response_type=id_token`(# 뒤), Apple은 `code id_token` + `response_mode=fragment`(# 뒤), 카카오는 인가 코드(? 뒤)를 `POST /auth/kakao/token`으로 바꾼다. 요청마다 state를 싣고 기기에 적어 둔 것(`haru.auth.pending`, 10분)과 맞춰 본다. 앱 맨 바깥이 계정을 올리기 전에 마저 하고, 결과 한 줄을 띄운 뒤 시작한 화면으로 돌아간다.
+
+남은 일: iOS·Android 네이티브 로그인(Apple은 `expo-apple-authentication`, Google·카카오는 네이티브 SDK — 개발 빌드 필요). 그때 번들 id·iOS 클라이언트 id·네이티브 앱 키를 각 목록 뒤에 더한다.
 
 #### `GET /auth/providers`
-인증: 없음. 응답 200 `{ "providers": ["apple", "google"] }` — 켜진 제공자만.
+인증: 없음. 응답 200 `{ "providers": ["apple", "google"], "webClientIds": { "apple": "<Services ID>", "google": "<웹 클라이언트 id>" } }` — 켜진 제공자만. `webClientIds`는 각 목록의 첫 id(웹 로그인이 제공자 화면에 싣는다, 비밀값 아님).
+
+#### `POST /auth/nonce`
+인증: 없음(로그인 잇기와 같은 레이트리밋). 응답 200 `{ "nonce", "expiresAt" }` — 10분, 한 번만 쓴다.
+
+#### `POST /auth/kakao/token`
+인증: 없음. 카카오 웹 로그인이 돌아온 인가 코드를 id_token으로 바꾼다. body `{ "code", "redirectUri" }` — `redirectUri`는 https(개발은 localhost의 http)이고 길이 `/auth/callback`이어야 한다(아니면 400). 응답 200 `{ "idToken" }`. 카카오를 켜지 않았으면 404 `provider_off`, 카카오가 거절하면 401 `invalid_identity`.
 
 #### `POST /auth/link`
-인증: 필요. 지금 계정에 로그인을 잇는다. body `{ "provider": "apple", "idToken": "..." }`.
+인증: 필요. 지금 계정에 로그인을 잇는다. body `{ "provider": "apple", "idToken": "...", "nonce": "..." }` (`nonce`는 `dev` 말고는 꼭).
 응답 200 `{ "linked": ["apple"], "already": false, "profile": UserProfile }`. 이미 이은 같은 계정이면 `already: true`.
 오류: 404 `provider_off`(꺼진 제공자), 401 `invalid_identity`(확인 실패), 409 `identity_taken`(다른 계정에 이어진 제공자 계정), 409 `provider_taken`(이 계정은 같은 제공자의 다른 계정을 이미 이음).
 
 #### `POST /auth/signin`
-인증: 없음. 이은 로그인으로 그 계정에 들어간다(새 기기). body `{ "provider", "idToken", "deviceName"? }`.
-응답 200 `{ "token", "userId", "profile" }` — 세션은 `POST /auth/anonymous`와 같은 토큰·갱신 규칙. 이은 적 없는 제공자 계정이면 404 `not_linked`. 앱의 "다른 기기에서 이어 하기" 화면은 아직 없다.
+인증: 없음. 이은 로그인으로 그 계정에 들어간다(새 기기). body `{ "provider", "idToken", "nonce", "deviceName"? }`.
+응답 200 `{ "token", "userId", "profile" }` — 세션은 `POST /auth/anonymous`와 같은 토큰·갱신 규칙. 이은 적 없는 제공자 계정이면 404 `not_linked`. 앱은 "다른 기기 기록 불러오기"(첫 실행 나이 확인 화면, 캐릭터 화면 맨 아래 `/continue`)에서 부르고, 받은 세션으로 바꾼다 — 그 기기의 지금 익명 세션은 지우지 않고 옛 세션 자리에 남긴다(`src/api/session.ts` adopt). 이 세션은 다른 기기의 세션을 밀어내지 않는다(기기마다 세션 줄이 따로).
 
 #### `POST /me/first-reward/open`
 인증: 필요. 첫 레벨업 선물 열기 — 아공간 주머니·겨울 코트(입은 채로)가 들어오고, 버프권은 로그인 전이면 `held`(보관), 로그인한 계정이면 바로 `active`(7일). 이미 열었으면 그대로(같은 값).
