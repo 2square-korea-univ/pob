@@ -50,6 +50,8 @@
 | `plaza-report` | `POST /plaza/posts/:id/report` | 1시간당 20회 | userId |
 | `plaza-block` | `POST /plaza/posts/:id/block` | 1시간당 20회 | userId |
 | `plaza-contact` | `POST /plaza/posts/:id/contact` | 1분당 30회 | userId |
+| `link` | `POST /auth/link`, `POST /auth/signin` (같은 버킷) | 5분당 20회 | 클라이언트 IP |
+| `invite` | `GET /invites/:code`, `POST /invites/:code/accept` (같은 버킷) | 10분당 20회 | userId — 코드 맞혀 보기를 막는다 |
 
 광장 글은 이와 별개로 하루 개수 제한이 있다(가입 7일 안 3개, 그 뒤 10개 — 429 `daily_limit`, DB 기준이라 재시작해도 그대로).
 
@@ -156,10 +158,12 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 
 `profile.tutorial`은 튜토리얼 진행 `{ steps: { [단계]: ISO 시각 }, completedAt: string | null, unlockSeenAt: string | null }`이다. 단계는 `record`·`result`·`plan`·`plaza`·`journal`·`shelf`(`docs/GAME_SYSTEM.md` 16절). `completedAt`이 있으면 무료 테마가 `theme_entitlements`에 들어가 있다.
 
+`profile.firstReward`는 첫 레벨업 선물 `{ openedAt: string | null, coatWorn: boolean, boost: { state: "held", heldAt } | { state: "active", startsAt, endsAt } | null }`, `profile.linkedProviders`는 이은 로그인(`["apple"]` 등, 없으면 빈 배열)이다 — 아래 "계정 지키기·첫 레벨업 선물·친구 초대".
+
 ### `DELETE /me`
 인증: 필요. 계정 전체 지우기 (2026-12-10, `server/src/game/accountDelete.ts`).
 
-응답 200: `{ "deleted": true }`. 그 계정의 모든 줄을 한 트랜잭션으로 지운다 — 기록 원문·결과·지운 기록 표시, 계획, 가방, 퀘스트, 테마, 세계 진행, 공유 카드와 거기 달린 남의 응원·댓글, 내가 남긴 응원·댓글, 광장 글·사진(파일까지)·광장 이름·신고(내가 한 것, 내 글에 온 것)·차단(양쪽), 하루 사용량, 세션(토큰). 남는 것은 서비스 전체 사용량 줄(`*`, 사람 정보 없음)뿐이다. 지운 뒤 그 토큰은 401이라 다시 불러도 401이다. 앱은 세션과 그 계정의 기기 데이터를 지우고, "새로 시작"하면 `POST /auth/anonymous`로 새 계정을 만든다.
+응답 200: `{ "deleted": true }`. 그 계정의 모든 줄을 한 트랜잭션으로 지운다 — 기록 원문·결과·지운 기록 표시, 계획, 가방, 퀘스트, 테마, 세계 진행, 공유 카드와 거기 달린 남의 응원·댓글, 내가 남긴 응원·댓글, 광장 글·사진(파일까지)·광장 이름·신고(내가 한 것, 내 글에 온 것)·차단(양쪽), 하루 사용량, 세션(토큰). 이은 로그인(`auth_identities`), 내가 만든 초대 코드, 친구 사이(양쪽)도 지운다. 남는 것은 서비스 전체 사용량 줄(`*`, 사람 정보 없음)뿐이다. 지운 뒤 그 토큰은 401이라 다시 불러도 401이다. 앱은 세션과 그 계정의 기기 데이터를 지우고, "새로 시작"하면 `POST /auth/anonymous`로 새 계정을 만든다.
 
 ### `POST /me/tutorial`
 인증: 필요.
@@ -423,6 +427,8 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 **연속 기록 보너스 (2026-12-10)**: `xpGained`에는 연속 기록 경험치 보너스가 들어 있고, 그 몫이 `adventure.streakBonusXp`다(0이면 칸이 없다). 이 기록 날까지 저장한 기록으로 센 연속 기록(이 기록 자신은 아직 세지 않는다) × 2, 최대 +20 — 기록을 만들 때 한 번 정해 `adventures.streak_bonus_xp`에 남긴다. 키워드 엔진이 경험치에 넣으므로 mock·openai·library가 같고, 경험치를 LLM이 정하는 claude·local에는 서버가 더한다(`docs/GAME_SYSTEM.md` 3절).
 
+**버프권 경험치 (2026-12-11)**: 첫 레벨업 선물의 일주일 경험치 버프권이 켜져 있으면(받은 때부터 7일, 기록을 쓴 때 기준) `xpGained`에 기록 경험치(기본 + 활동, 연속 기록 보너스 뺀 값)의 0.5배(반올림)가 더 들어 있고, 그 몫이 `adventure.boostBonusXp`다(0이면 칸이 없다). 연속 기록 보너스에는 곱하지 않는다. 기록을 만들 때 한 번 정해 `adventures.boost_bonus_xp`에 남긴다(`docs/GAME_SYSTEM.md` 24절).
+
 **숙련도 (2026-12-08)**: `adventure.skillGains`는 이 기록이 기른 숙련도다 — `[{ "hobbyId": "running", "xp": 40, "totalXp": 80 }]`. 원문에서 취미 사전으로 찾고(번역·능력치 결정기와 상관없이, LLM 없음), 기록을 만들 때 한 번 정해 `adventures.skill_gains_json`에 남긴다 — `early`여도 첫 응답에 실린다(능력치 결정기가 할 일·하기 싫음·마음만으로 정하면 능력치가 올 때 `[]`로 바뀐다, 아래 기록 종류). `xp`는 이 기록이 더한 숙련 경험치(같은 날 같은 취미의 둘째는 절반, 셋째부터는 0.2배), `totalXp`는 이 기록까지 그 취미에 모은 값(이미 저장한 기록 + 이 기록)이라 앱이 그때의 레벨·레벨 업·처음 자란 취미를 그린다. 취미가 없는 기록(출근·야근·잠·식사·청소)은 `[]`이고 능력치만 오른다. 한 기록이 기르는 취미는 원문에 나온 차례로 둘까지. 숙련도에는 저장할 때만 들어간다(`profile.skills`는 저장한 기록만 센다). 예시 기록은 `[]`. 숙련도가 생기기 전 기록은 서버가 시작할 때(또는 `npm run skills:backfill`) 저장한 차례로 채운다.
 
 **기록 종류와 한 일이 없는 기록 (2026-12-10)**: 기록마다 종류를 정한다 — `done`(한 일), `plan`(할 일·가는 중, "스쿼시 치러 갑니다"), `reluctant`(하기 싫음·미룸, "일 해야 되는데 너무 귀찮다"), `thought`(생각·마음만), `mixed`(한 일과 할 일이 섞임). 능력치 결정기가 능력치와 **같은 요청**에서 선택 질문으로 답하고(호출은 기록당 한 번), 확신이 0.6 미만이거나 결정기가 꺼졌거나 실패하면 원문 규칙(`entryKindByRules`)으로 정한다. 계획 탭 "그대로 했어"로 남긴 기록은 늘 `done`이다. `plan`·`reluctant`·`thought`이면 프로바이더와 상관없이 `adventure.titleSlot`이 `null`, `titleBadge`가 `""`, `skillGains`가 `[]`이고, `loot`는 키워드 엔진이 그 글에서 잡은 칸(비·힘든 하루)만 남는다(번역이 고른 칸은 걷는다). 능력치는 결정기 답이 있어도 키워드 엔진 값이라 `statsDecidedBy`는 `fallback`(결정 기록 `fallbackReason: "undone"`, 결정기 답은 `previous`에), 경험치는 `RECORD_XP_RULES.undone`이다. `mixed`는 한 일 마디만 센다. 이야기(제목·서사)는 프로바이더 것이고, 번역 묶음은 같은 종류의 씨앗에서만 고른다(`docs/GAME_SYSTEM.md` 23절).
@@ -604,6 +610,57 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 | `POST /admin/plaza/users/:userId/suspend` | `suspend <userId> [일수] [이유]` | `{ days = 7, reason }` 정지 — 글쓰기·고치기 403, 그 사람 글은 남에게 안 보임 |
 | `POST /admin/plaza/users/:userId/unsuspend` | `unsuspend <userId>` | 정지 풀기 |
 
+### 계정 지키기·첫 레벨업 선물·친구 초대 (2026-12-11)
+
+`server/src/routes/account.ts`. 보상(경험치·능력치·별가루·가방)은 이 길에서 바뀌지 않는다 — 버프권은 그 뒤에 쓰는 기록의 경험치에만 붙는다(`docs/GAME_SYSTEM.md` 24절).
+
+**로그인 = 지금 익명 계정에 제공자 계정을 잇기.** 앱은 제공자 화면에서 받은 OIDC `id_token`만 보내고, 서버가 제공자 공개 키(JWKS, 1시간 보관·모르는 kid면 다시 받기)로 서명·`iss`·`aud`·`exp`를 확인해 `sub`만 남긴다(`server/src/accounts/identity.ts`). 이메일·이름·사진은 받지도 저장하지도 않는다. 이은 표는 `auth_identities`(제공자, sub, 계정) — 한 제공자 계정은 한 하루던전 계정에만, 한 계정은 제공자마다 하나만.
+
+| 제공자 | JWKS | `iss` | `aud` (환경변수, 쉼표로 여럿) |
+| --- | --- | --- | --- |
+| `apple` | `https://appleid.apple.com/auth/keys` | `https://appleid.apple.com` | `APPLE_CLIENT_IDS` (번들 id, 웹은 Services ID) |
+| `google` | `https://www.googleapis.com/oauth2/v3/certs` | `https://accounts.google.com`·`accounts.google.com` | `GOOGLE_CLIENT_IDS` (iOS·Android·웹 OAuth 클라이언트 id) |
+| `kakao` | `https://kauth.kakao.com/.well-known/jwks.json` | `https://kauth.kakao.com` | `KAKAO_CLIENT_IDS` (네이티브 앱 키·REST API 키, OpenID Connect 켜기) |
+| `dev` | — | — | `AUTH_DEV_LOGIN=true` + `NODE_ENV`가 production이 아닐 때만. `idToken`(8자 이상)의 해시가 곧 계정 |
+
+`aud`가 비어 있는 제공자는 꺼진다(단추가 나오지 않는다). 첫 출시 전에 남은 일: 각 콘솔 앱 등록과 클라이언트 id, 앱 쪽 제공자 화면(Apple은 `expo-apple-authentication`, Google·카카오는 네이티브 SDK 또는 웹 OIDC — 개발 빌드 필요), 로그인 요청의 nonce(되풀이 막기).
+
+#### `GET /auth/providers`
+인증: 없음. 응답 200 `{ "providers": ["apple", "google"] }` — 켜진 제공자만.
+
+#### `POST /auth/link`
+인증: 필요. 지금 계정에 로그인을 잇는다. body `{ "provider": "apple", "idToken": "..." }`.
+응답 200 `{ "linked": ["apple"], "already": false, "profile": UserProfile }`. 이미 이은 같은 계정이면 `already: true`.
+오류: 404 `provider_off`(꺼진 제공자), 401 `invalid_identity`(확인 실패), 409 `identity_taken`(다른 계정에 이어진 제공자 계정), 409 `provider_taken`(이 계정은 같은 제공자의 다른 계정을 이미 이음).
+
+#### `POST /auth/signin`
+인증: 없음. 이은 로그인으로 그 계정에 들어간다(새 기기). body `{ "provider", "idToken", "deviceName"? }`.
+응답 200 `{ "token", "userId", "profile" }` — 세션은 `POST /auth/anonymous`와 같은 토큰·갱신 규칙. 이은 적 없는 제공자 계정이면 404 `not_linked`. 앱의 "다른 기기에서 이어 하기" 화면은 아직 없다.
+
+#### `POST /me/first-reward/open`
+인증: 필요. 첫 레벨업 선물 열기 — 아공간 주머니·겨울 코트(입은 채로)가 들어오고, 버프권은 로그인 전이면 `held`(보관), 로그인한 계정이면 바로 `active`(7일). 이미 열었으면 그대로(같은 값).
+응답 200 `{ "firstReward": FirstReward, "profile": UserProfile }`. 첫 레벨업 전(Lv 1이고 튜토리얼 전)이면 409 `not_yet`.
+
+#### `POST /me/first-reward/boost`
+인증: 필요. 보관한 버프권 받기 — 받은 때부터 7일. 이미 받았으면 그대로.
+응답 200 `{ "firstReward", "profile" }`. 로그인을 잇지 않았으면 403 `login_required`("로그인하면 받아요."), 선물을 안 열었으면 409 `not_opened`.
+
+#### `PUT /me/first-reward/coat`
+인증: 필요. body `{ "worn": true }`. 응답 200 `{ "firstReward" }`. 안 열었으면 409 `not_opened`.
+
+#### `POST /invites`
+인증: 필요. 내 친구 초대 코드 — 쓸 수 있는 것이 있으면 그것, 없으면 새로(6자, 헷갈리는 글자 0·O·1·I 없음, 7일, 20명).
+응답 200 `{ "code": "K7M2QX", "expiresAt": "...", "url": "https://<PUBLIC_WEB_URL>/i/K7M2QX" | null }`.
+
+#### `GET /invites/:code`
+인증: 필요. 초대 미리보기 — 응답 200 `{ "inviterName", "expiresAt", "already" }`(초대한 사람 이름만). 오류 404 `not_found`, 410 `invite_expired`, 409 `invite_full`, 409 `own_invite`. 코드는 대소문자·띄어쓰기를 가리지 않는다.
+
+#### `POST /invites/:code/accept`
+인증: 필요(로그인하지 않은 익명 계정도 받는다). 서로 친구가 된다 — 응답 200 `{ "inviterName", "already" }`. 이미 친구면 `already: true`이고 쓴 횟수가 늘지 않는다. 오류는 미리보기와 같다.
+
+#### `GET /friends`
+인증: 필요. 응답 200 `{ "friends": [{ "name", "since" }] }` — 이름과 맺은 때만(최근 먼저). 친구의 기록·상태·순위는 싣지 않는다. 파티는 아직 없다.
+
 ## curl 예시
 
 ```bash
@@ -632,7 +689,7 @@ curl -s http://localhost:8787/feed -H "Authorization: Bearer $TOKEN"
 
 ## 인증 확장 계획 (Future Auth Providers)
 
-현재는 `AnonymousAuthProvider`(`server/src/auth.ts`) 하나만 구현되어 있다. 확장은 `AuthProvider` 인터페이스를 구현하는 방식으로 한다:
+2026-12-11부터 로그인은 익명 계정에 제공자 계정을 잇는 방식이다(위 "계정 지키기", `POST /auth/link`·`POST /auth/signin`, `auth_identities` 표). 아래는 그 전의 계획 메모로, 계정 만들기는 지금도 `AnonymousAuthProvider`(`server/src/auth.ts`) 하나다. 확장은 `AuthProvider` 인터페이스를 구현하는 방식으로 한다:
 
 ```ts
 export interface AuthProvider {

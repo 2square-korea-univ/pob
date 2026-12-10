@@ -102,6 +102,11 @@ export const MURIM_THEME: ThemeText = {
     'hard-day': '그래도 산문을 나선 자',
     recorded: '강호의 하루를 적은 이',
   },
+  keepsakes: {
+    pouch: { name: '전설의 건곤대', description: '귀한 물건을 따로 품어 두는 주머니' },
+    coat: { name: '솜 두루마기', description: '첫 경지에 오른 날 받은 솜옷' },
+    boost: { name: '수련 증진 부적', description: '한동안 수련의 깨달음이 더 붙는 부적' },
+  },
   mood: {
     lively: {
       line: '기혈이 잘 돌아요. 오늘도 가볍게!',

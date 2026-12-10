@@ -1,4 +1,5 @@
 import type { MoodTone } from '../adventureEngine';
+import type { PouchItem } from '../firstReward';
 import type { HeroMood } from '../heroMood';
 import type { QuestSignal, QuestSlot } from '../quests';
 import type { StatKey } from '../types';
@@ -67,6 +68,11 @@ export interface ThemeText {
   loot: Record<LootSlot, { name: string; description: string; flavorText: string }>;
   /** 칭호 칸 문구. 12자 이하 */
   titles: Record<TitleSlot, string>;
+  /**
+   * 첫 레벨업 선물 셋의 이름(12자 이하)·한 줄 설명(24자 이하) — 아공간 주머니·겨울 코트·경험치 버프권 (docs/GAME_SYSTEM.md 24절).
+   * 숫자(1.5배·7일)는 적지 않는다 — 화면이 XP_BOOST_MULTIPLIER·XP_BOOST_DAYS로 붙인다
+   */
+  keepsakes: Record<PouchItem, { name: string; description: string }>;
   /**
    * 모습 큰 한 줄·누르면 하는 인사·그림 대체 텍스트. 모습 이름·돌아오는 길·움직임은 고정이라 여기 없다.
    * 한 줄은 장면(바깥·안 × 아침·낮·저녁·밤) 위에 뜨므로 장소와 때를 말하지 않는다 (GAME_SYSTEM 17절)

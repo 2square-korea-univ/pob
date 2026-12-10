@@ -87,7 +87,8 @@ export function WardrobeSheet({
     [],
   );
 
-  const preview = getThemePack(selected);
+  // 입은 옷(첫 레벨업 코트)은 테마를 바꿔 입어 봐도 그대로
+  const preview = getThemePack(selected, current.outfit);
   const wearing = selected === profile.themeId;
   const owned = ownedIds.includes(selected);
   // 입을 수 있는 옷을 고르면 그 테마 장면을 미리 풀어 둔다 — 갈아입는 순간 장면이 윤슬과 같이 바뀌게
@@ -140,7 +141,7 @@ export function WardrobeSheet({
               {THEMES.map((id) => (
                 <ThemeCard
                   key={id}
-                  pack={getThemePack(id)}
+                  pack={getThemePack(id, current.outfit)}
                   on={id === selected}
                   wearing={id === profile.themeId}
                   locked={!ownedIds.includes(id)}

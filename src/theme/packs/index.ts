@@ -22,22 +22,37 @@ export const THEME_LOOKS: Readonly<Partial<Record<ThemeId, ThemeLook>>> = {
   murim: MURIM_LOOK,
 };
 
+/**
+ * 윤슬이 입은 옷. null은 테마 기본 옷, 'coat'는 첫 레벨업 선물 겨울 코트 (GAME_SYSTEM 24절).
+ * 옷은 그림만 바꾼다 — 글·숫자·장면·바탕은 그대로다.
+ */
+export type Outfit = 'coat';
+
 /** 테마 하나를 그리는 데 필요한 것: 글 + 그림 */
 export interface ThemePack {
   id: ThemeId;
   text: ThemeText;
   look: ThemeLook;
+  /** 윤슬이 입은 옷 (look.hero가 그 옷 그림이다) */
+  outfit: Outfit | null;
 }
 
-const packs = new Map<ThemeId, ThemePack>();
+const packs = new Map<string, ThemePack>();
 
-/** 테마 id → 묶음. 모르는 id·아직 묶음이 없는 id는 노말 (같은 id면 같은 객체) */
-export function getThemePack(id: string | null | undefined): ThemePack {
+/** 테마 id(+옷) → 묶음. 모르는 id·아직 묶음이 없는 id는 노말 (같은 id·옷이면 같은 객체) */
+export function getThemePack(id: string | null | undefined, outfit: Outfit | null = null): ThemePack {
   const themeId: ThemeId = isThemeId(id) && THEME_LOOKS[id] ? id : DEFAULT_THEME_ID;
-  let pack = packs.get(themeId);
+  const key = outfit ? `${themeId}:${outfit}` : themeId;
+  let pack = packs.get(key);
   if (!pack) {
-    pack = { id: themeId, text: getThemeText(themeId), look: THEME_LOOKS[themeId]! };
-    packs.set(themeId, pack);
+    const look = THEME_LOOKS[themeId]!;
+    pack = {
+      id: themeId,
+      text: getThemeText(themeId),
+      look: outfit === 'coat' ? { ...look, hero: look.heroCoat } : look,
+      outfit,
+    };
+    packs.set(key, pack);
   }
   return pack;
 }

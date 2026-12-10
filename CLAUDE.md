@@ -28,6 +28,8 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 
 **튜토리얼 "윤슬과 첫 하루"**: 새 계정은 Lv 1·빈 가방·예시 기록 3개로 시작하고, 여섯 단계(한 줄·줍기·계획·광장·일지·가방)를 해 보면 옷장(테마 고르기)이 열린다. 오늘 탭 맨 위 카드와 각 자리 윤슬의 말풍선이 안내하고, "나중에"로 접는다. 진행은 `profiles.tutorial_json`·`POST /me/tutorial`(공용 규칙 `packages/shared/src/tutorial.ts`, 앱 `src/state/Tutorial.tsx`), 자세한 것은 `docs/GAME_SYSTEM.md` 16절.
 
+**첫 레벨업 선물** (2026-12-11): 첫 레벨업(Lv 2 또는 튜토리얼을 마침)에 한 번 — 아공간 주머니(가방 맨 위 "특별한 물건" 칸, 가방 칸 수와 상관없다)·겨울 코트(윤슬이 입는 옷, `assets/themes/<테마>/hero-coat/`, 테마 묶음 `outfit`)·일주일 경험치 버프권(기록 경험치 1.5배, 연속 기록·계획·의뢰 보너스에는 곱하지 않는다). 버프권은 **로그인(익명 계정에 Apple·Google·카카오 잇기, `POST /auth/link`)해야 받고** 그 전에는 "로그인하면 받기"로 보관한다. 로그인 뒤 친구 초대(코드·`/i/<코드>` 링크), 파티는 아직 없어 숨긴다. 첫 하루 흐름의 보상 자리(`src/components/tutorial/slots/reward.tsx`)가 띄우고, 놓친 계정은 오늘 탭 윤슬 옆 주머니. 규칙 `packages/shared/src/firstReward.ts`, 서버 `server/src/routes/account.ts`·`server/src/accounts/`·`server/src/social/`, 앱 `src/state/FirstReward.tsx`·`src/components/reward/`, 문서 `docs/GAME_SYSTEM.md` 24절·`docs/API_SPEC.md` "계정 지키기". 로그인 키(`APPLE_CLIENT_IDS` 등)가 없는 제공자는 단추가 나오지 않는다 — 개발 서버만 `AUTH_DEV_LOGIN=true`.
+
 **옷장**: 캐릭터 화면 위 옷장 단추 → 옷장 시트(`src/components/wardrobe/`). 튜토리얼 전에는 잠긴 모습(미리 입어 보기만), 마치면 오늘 탭에서 한 번 해금 연출. 가진 테마(노말 + `theme_entitlements`, 프로필 `ownedThemeIds`)로만 `PUT /me/theme`. 갈아입어도 숫자·칸은 그대로, 이름·그림만 바뀌고, 지난 기록·광장 카드는 쓴 때 테마로 그린다(다르면 "○○ 테마로 쓴 기록" 한 줄). `docs/GAME_SYSTEM.md` 15절.
 
 **살아 있는 장면** (배경 C): 오늘·캐릭터 위쪽을 테마 장면 그림이 채운다. 장소는 윤슬 모습이(활기·회복·든든 → 바깥, 쉼·지침·찌뿌둥 → 안), 때는 기기 시각이 고른다(낮·밤 그림, 아침·저녁은 빛만 덧입힘). 장면은 `Hero`의 `scene`이 그려서 모습·옷과 같은 순간에 바뀌고, 최근 주운 전리품 셋이 소품으로 놓인다. 그림은 `assets/themes/<테마>/scenes/`(원본 → `scripts/scenes/prepare_scenes.py`), 규칙은 `docs/GAME_SYSTEM.md` 17절. 모습 큰 한 줄에는 장소·때를 쓰지 않는다.

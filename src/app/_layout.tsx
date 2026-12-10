@@ -13,6 +13,7 @@ import { AgeGate } from '@/components/legal/AgeGate';
 import { listenAccountDeleted } from '@/state/accountDelete';
 import { AppStateProvider, forgetAppSnapshot, useAppState } from '@/state/AppState';
 import { readAgeConfirmed } from '@/state/consent';
+import { FirstRewardProvider, useFirstReward } from '@/state/FirstReward';
 import { PlansProvider } from '@/state/Plans';
 import { forgetQuestMemory, QuestsProvider } from '@/state/Quests';
 import { forgetTutorialMemory, TutorialProvider } from '@/state/Tutorial';
@@ -95,14 +96,16 @@ export default function RootLayout() {
           <TutorialProvider>
             <QuestsProvider>
               <PlansProvider>
-                <AppTheme>
-                  {/* 넓은 화면의 웹은 폰 폭 한 줄 (src/theme/appColumn.ts) — 화면·알림이 모두 그 안에 */}
-                  <AppColumn>
-                    <Screens />
-                    <Toast />
-                    <FreshStartNotice />
-                  </AppColumn>
-                </AppTheme>
+                <FirstRewardProvider>
+                  <AppTheme>
+                    {/* 넓은 화면의 웹은 폰 폭 한 줄 (src/theme/appColumn.ts) — 화면·알림이 모두 그 안에 */}
+                    <AppColumn>
+                      <Screens />
+                      <Toast />
+                      <FreshStartNotice />
+                    </AppColumn>
+                  </AppTheme>
+                </FirstRewardProvider>
               </PlansProvider>
             </QuestsProvider>
           </TutorialProvider>
@@ -130,6 +133,7 @@ function Screens() {
       <Stack.Screen name="plaza/write" />
       <Stack.Screen name="plaza/mine" />
       <Stack.Screen name="legal/[doc]" />
+      <Stack.Screen name="i/[code]" />
       <Stack.Screen name="dev/hero" />
     </Stack>
   );
@@ -145,8 +149,16 @@ function useDevSceneHour() {
   }, [hour]);
 }
 
-/** 프로필의 테마 → 화면 전체. 서버 프로필이 오기 전에는 기기에 적어 둔 마지막 테마로 시작한 프로필 */
+/**
+ * 프로필의 테마 → 화면 전체. 서버 프로필이 오기 전에는 기기에 적어 둔 마지막 테마로 시작한 프로필.
+ * 첫 레벨업 코트를 입었으면 윤슬이 코트 차림이다 (GAME_SYSTEM 24절)
+ */
 function AppTheme({ children }: { children: React.ReactNode }) {
   const { profile } = useAppState();
-  return <ThemeProvider themeId={profile.themeId}>{children}</ThemeProvider>;
+  const { coatOn } = useFirstReward();
+  return (
+    <ThemeProvider themeId={profile.themeId} outfit={coatOn ? 'coat' : null}>
+      {children}
+    </ThemeProvider>
+  );
 }

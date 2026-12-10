@@ -4,7 +4,8 @@ import { createApp } from './app.js';
 import { createDb, runMigrations } from './db/index.js';
 import { seedDemoFeed } from './db/seed.js';
 import { backfillThemeKeys } from './db/themeBackfill.js';
-import { env } from './env.js';
+import { env, isDevLoginEnabled } from './env.js';
+import { createIdentityVerifier, splitIds } from './accounts/identity.js';
 import { backfillSkills } from './game/skills.js';
 import { ensureCatalog } from './game/starter.js';
 import { backfillTutorial } from './game/tutorial.js';
@@ -57,6 +58,16 @@ const app = createApp({
   plazaPhotoDailyBytes: Math.round(env.PLAZA_PHOTO_DAILY_MB * 1024 * 1024),
   openAiBudget,
   cappedProvider: getBudgetCappedProvider(),
+  // 로그인 — 클라이언트 id가 있는 제공자만 켠다 (docs/API_SPEC.md "계정 지키기")
+  identity: createIdentityVerifier({
+    audiences: {
+      apple: splitIds(env.APPLE_CLIENT_IDS),
+      google: splitIds(env.GOOGLE_CLIENT_IDS),
+      kakao: splitIds(env.KAKAO_CLIENT_IDS),
+    },
+    devLogin: isDevLoginEnabled(),
+  }),
+  publicWebUrl: env.PUBLIC_WEB_URL,
 });
 
 const web = env.WEB_DIR ? loadWebBuild(env.WEB_DIR) : null;

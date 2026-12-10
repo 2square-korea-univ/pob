@@ -294,7 +294,13 @@ export default function AdventureResultScreen() {
   // 계획 완수 보너스는 경험치에 들어 있다 — 칩은 경험치 옆에 따로 (GAME_SYSTEM 20절)
   const planBonus = planBonusOf(adventure);
   const gains = [
-    { key: 'xp', label: `+${adventure.xpGained - planBonus} XP`, xp: true as const, streakBonus: adventure.streakBonusXp },
+    {
+      key: 'xp',
+      label: `+${adventure.xpGained - planBonus} XP`,
+      xp: true as const,
+      streakBonus: adventure.streakBonusXp,
+      boostBonus: adventure.boostBonusXp,
+    },
     ...(planBonus > 0 ? [{ key: 'plan', label: `계획 +${planBonus}`, xp: true as const, icon: 'calendar' as const, a11yLabel: `계획 완수 보너스 경험치 +${planBonus}` }] : []),
     // 피로도는 기록으로 계산하는 수라(캐릭터 화면) 엔진의 애쓴 흔적 칩(+1·+2)은 띄우지 않는다 — 두 수가 엇갈리지 않게
     ...adventure.statDeltas
@@ -447,6 +453,7 @@ export default function AdventureResultScreen() {
                           label={g.label}
                           xp={'xp' in g ? g.xp : undefined}
                           streakBonus={'streakBonus' in g ? g.streakBonus : undefined}
+                          boostBonus={'boostBonus' in g ? g.boostBonus : undefined}
                           stat={'stat' in g ? g.stat : undefined}
                           icon={'icon' in g ? g.icon : undefined}
                           a11yLabel={'a11yLabel' in g ? g.a11yLabel : undefined}

@@ -97,6 +97,11 @@ export const HUNTER_THEME: ThemeText = {
     'hard-day': '그래도 접속한 각성자',
     recorded: '오늘을 기록한 각성자',
   },
+  keepsakes: {
+    pouch: { name: 'SSS급 아공간 주머니', description: '특수 아이템 전용 보관 슬롯' },
+    coat: { name: '방한 롱패딩', description: '첫 레벨업 보상으로 지급된 방한복' },
+    boost: { name: '경험치 부스터', description: '기록 경험치 획득량 상승 버프' },
+  },
   mood: {
     lively: {
       line: '컨디션 최상이에요!',

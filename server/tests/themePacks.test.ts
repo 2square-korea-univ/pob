@@ -10,6 +10,7 @@ import {
   generateAdventureFromEntry,
   HERO_MOODS,
   LOOT_SLOTS,
+  POUCH_ITEMS,
   SCENE_LIGHTS,
   SCENE_PLACES,
   SCENE_PROP_COUNT,
@@ -262,6 +263,44 @@ describe.each(PACKS)('묶음 검사 (픽셀·파일 이름·개인정보·장면
     expect(names('loot')).toEqual(LOOT_SLOTS.map((s) => `${s}.png`).sort());
     expect(names('currency')).toEqual(CURRENCY_KEYS.map((k) => `${k}.png`).sort());
     expect(names('hero')).toEqual(HERO_MOODS.flatMap((m) => [`${m}@2x.png`, `${m}@3x.png`]).sort());
+    expect(names('hero-coat')).toEqual(HERO_MOODS.flatMap((m) => [`${m}@2x.png`, `${m}@3x.png`]).sort());
+    expect(names('keepsakes')).toEqual(POUCH_ITEMS.map((k) => `${k}.png`).sort());
+  });
+
+  it.each(HERO_MOODS)('코트 입은 윤슬 %s: 640·960 투명, @3x는 @2x를 최근접으로 키운 그림, 발 줄이 원래 윤슬과 같다', (mood) => {
+    const x2 = readRgbaPng(path.join(dir, 'hero-coat', `${mood}@2x.png`));
+    const x3 = readRgbaPng(path.join(dir, 'hero-coat', `${mood}@3x.png`));
+    expect([x2.width, x2.height, x3.width, x3.height]).toEqual([640, 640, 960, 960]);
+    expect(alphaAt(x2, 0, 0)).toBe(0);
+    expect(alphaAt(x2, 639, 0)).toBe(0);
+    expect(isNearestUpscale(x2, x3)).toBe(true);
+    // 발 줄(맨 아래 불투명 줄)이 원래 윤슬과 같아야 바닥 그림자·장면 발 줄이 그대로 맞는다.
+    // 반투명 점은 세지 않는다 (노말 원래 윤슬 recover에 옅은 점 하나가 있다)
+    const plain = readRgbaPng(path.join(dir, 'hero', `${mood}@2x.png`));
+    const bottom = (img: typeof x2) => {
+      for (let y = img.height - 1; y >= 0; y--) {
+        for (let x = 0; x < img.width; x++) if (alphaAt(img, x, y) >= 128) return y;
+      }
+      return -1;
+    };
+    expect(Math.abs(bottom(x2) - bottom(plain))).toBeLessThanOrEqual(4);
+  });
+
+  it('주머니 물건(주머니·코트·버프권): 256×256, 네 모서리 투명, 64칸 격자 ×4', () => {
+    const bad = POUCH_ITEMS.filter((item) => {
+      const img = readRgbaPng(path.join(dir, 'keepsakes', `${item}.png`));
+      const corners = [[0, 0], [255, 0], [0, 255], [255, 255]].every(([x, y]) => alphaAt(img, x, y) === 0);
+      return img.width !== 256 || img.height !== 256 || !corners || !isIntegerGrid(img, 4);
+    });
+    expect(bad).toEqual([]);
+  });
+
+  it('주머니 물건 이름 12자·설명 24자 이하', () => {
+    const over = POUCH_ITEMS.flatMap((k) => [
+      ...(pack.keepsakes[k].name.length > 12 ? [`${k}.name: ${pack.keepsakes[k].name}`] : []),
+      ...(pack.keepsakes[k].description.length > 24 ? [`${k}.description: ${pack.keepsakes[k].description}`] : []),
+    ]);
+    expect(over).toEqual([]);
   });
 
   it('광장 카드에 실릴 수 있는 글(전리품·칭호·엔진 문장)에 개인정보 패턴이 없다', () => {

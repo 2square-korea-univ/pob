@@ -3,11 +3,14 @@ import { eq, inArray, or } from 'drizzle-orm';
 import type { DB } from '../db/index.js';
 import {
   adventures,
+  authIdentities,
   comments,
   dailyUsage,
   deletedEntries,
   entries,
   feedPosts,
+  friendships,
+  invites,
   plans,
   plazaBlocks,
   plazaMembers,
@@ -27,7 +30,8 @@ import {
 /**
  * 계정 전체 지우기 (DELETE /me, 2026-12-10). 앱 안에서 바로 지운다 — 연락으로 요청받지 않는다.
  *
- * 그 계정의 모든 줄을 한 트랜잭션으로 지운다: 기록 원문·결과·계획·가방·퀘스트·테마·튜토리얼·세션(토큰),
+ * 그 계정의 모든 줄을 한 트랜잭션으로 지운다: 기록 원문·결과·계획·가방·퀘스트·테마·튜토리얼·첫 레벨업 선물·세션(토큰),
+ * 친구·초대·로그인으로 이은 계정,
  * 광장 카드와 거기 달린 남의 응원·댓글, 내가 남긴 응원·댓글, 광장 글·사진·신고·차단, 하루 사용량.
  * 남는 것은 서비스 전체 비용 줄('*', 사람 정보 없음)과, 내 글을 신고해 이미 숨겨진 남의 글 상태뿐이다.
  * 백업 파일 안의 사본은 보관 기간(14일)이 지나면 함께 사라진다 (docs/OPERATIONS.md).
@@ -84,6 +88,11 @@ export function deleteAccount(db: DB, userId: string): DeletedAccount {
     tx.delete(themeEntitlements).where(eq(themeEntitlements.userId, userId)).run();
     tx.delete(userWorldProgress).where(eq(userWorldProgress.userId, userId)).run();
     tx.delete(dailyUsage).where(eq(dailyUsage.subject, userId)).run();
+
+    // 친구·초대·로그인으로 이은 계정 — 지운 뒤 같은 Apple·Google·카카오 계정으로 새로 이을 수 있다
+    tx.delete(friendships).where(or(eq(friendships.userA, userId), eq(friendships.userB, userId))).run();
+    tx.delete(invites).where(eq(invites.inviterId, userId)).run();
+    tx.delete(authIdentities).where(eq(authIdentities.userId, userId)).run();
 
     // 토큰 — 세션 줄이 없으면 그 토큰은 더 받지 않는다 (auth.ts requireUser)
     tx.delete(sessions).where(eq(sessions.userId, userId)).run();

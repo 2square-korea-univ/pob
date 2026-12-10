@@ -9,6 +9,7 @@ import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { Hero, MoodTag, SCENE_PAPER_BAND, SCENE_WALKER_BOTTOM, SceneStatusBar, useHeroScene } from '@/components/hero';
 import { QuestPill } from '@/components/quest/QuestPill';
+import { GiftProp } from '@/components/reward/GiftProp';
 import { QuestSheet } from '@/components/quest/QuestSheet';
 import { moodLift } from '@/components/today/moodFit';
 import { SayLine, SAY_LINE_HEIGHT } from '@/components/today/SayLine';
@@ -22,6 +23,7 @@ import { WardrobeSheet } from '@/components/wardrobe/WardrobeSheet';
 import { formatDayLong } from '@/components/sheet/recordText';
 import { computeHeroMood, moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
+import { useFirstReward } from '@/state/FirstReward';
 import { useQuests } from '@/state/Quests';
 import { useTutorial } from '@/state/Tutorial';
 import { fSpace } from '@/theme/f';
@@ -76,7 +78,9 @@ export default function TodayScreen() {
   // 튜토리얼을 마치면 한 번(4.3절): 윤슬 옆에 옷장이 툭 놓이고 말을 건다. 누르면 옷장이 열린다
   const wardrobe = useWardrobeGate();
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
-  const unlock = wardrobe.showUnlock && !waiting && !sentEntryId;
+  // 첫 레벨업 선물을 아직 열지 않았으면 선물이 먼저 (옷장은 선물을 연 다음)
+  const gift = useFirstReward();
+  const unlock = wardrobe.showUnlock && !waiting && !sentEntryId && !gift.due;
   const openWardrobe = () => {
     setWardrobeOpen(true);
     wardrobe.seeUnlock();
@@ -187,6 +191,7 @@ export default function TodayScreen() {
                     <QuestPill quests={quests.quests} onPress={() => setQuestsOpen(true)} />
                   </View>
                 ) : null}
+                <GiftProp hidden={waiting || !!sentEntryId} style={[styles.wardrobe, scene && { bottom: SCENE_WALKER_BOTTOM }]} />
                 {unlock ? (
                   <Pressable
                     accessibilityRole="button"

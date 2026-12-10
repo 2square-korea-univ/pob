@@ -112,12 +112,14 @@ const FIGURE = /([+\-−]?\d[\d,.]*)/;
  * label 안의 숫자는 Archivo 굵게, 나머지(단위·능력치 이름)는 본문 글꼴.
  * size: md 34·글자 14 (.gain), sm 30·글자 13 (결과·계획·광장 줄 안)
  * streakBonus: 경험치 안에 든 연속 기록 보너스 — 글은 늘리지 않고 일지 "N일째 이어 쓰는 중"과 같은 불꽃만 숫자 앞에 둔다
+ * boostBonus: 경험치 안에 든 버프권 경험치 (첫 레벨업 선물, GAME_SYSTEM 24절) — 표 그림 하나만 숫자 앞에 둔다
  */
 export function GainChip({
   label,
   stat,
   xp,
   streakBonus,
+  boostBonus,
   icon,
   a11yLabel,
   size = 'md',
@@ -127,6 +129,7 @@ export function GainChip({
   stat?: StatKey;
   xp?: boolean;
   streakBonus?: number;
+  boostBonus?: number;
   /** 글 앞 선 아이콘 (계획 완수 보너스의 달력) */
   icon?: LineIconName;
   /** 읽어 주는 말이 칩 글과 다를 때 */
@@ -142,12 +145,24 @@ export function GainChip({
     <View
       style={[styles.gain, size === 'sm' && styles.gainSm, xp && styles.gainXp, style]}
       accessible
-      accessibilityLabel={a11yLabel ?? (streakBonus ? `${label}, 이어 쓴 날 보너스 +${streakBonus} 포함` : label)}
+      accessibilityLabel={
+        a11yLabel ??
+        [
+          label,
+          streakBonus ? `이어 쓴 날 보너스 +${streakBonus} 포함` : null,
+          boostBonus ? `버프 +${boostBonus} 포함` : null,
+        ]
+          .filter(Boolean)
+          .join(', ')
+      }
     >
       {stat && !xp ? <View style={[styles.dot, { backgroundColor: fColors.stats[stat] }]} /> : null}
       {icon ? <LineIcon name={icon} size={size === 'sm' ? 14 : 16} color={xp ? fColors.accentInk : fColors.ink} /> : null}
       {streakBonus ? (
         <Ionicons name="flame-outline" size={size === 'sm' ? 14 : 16} color={xp ? fColors.accentInk : fColors.ink} />
+      ) : null}
+      {boostBonus ? (
+        <Ionicons name="ticket-outline" size={size === 'sm' ? 14 : 16} color={xp ? fColors.accentInk : fColors.ink} />
       ) : null}
       <Text style={textStyle}>
         {parts.map((part, i) =>

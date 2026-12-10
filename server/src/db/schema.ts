@@ -48,6 +48,11 @@ export const profiles = sqliteTable('profiles', {
   titleKeysJson: text('title_keys_json'),
   /** 튜토리얼 진행 { steps, completedAt, unlockSeenAt } — 2단계에서 쓴다 */
   tutorialJson: text('tutorial_json').notNull().default('{}'),
+  /**
+   * 첫 레벨업 선물 { openedAt, coatWorn, boost } (packages/shared/src/firstReward.ts, GAME_SYSTEM 24절).
+   * 아공간 주머니·겨울 코트는 열었을 때(openedAt) 생기고, 버프권은 로그인 전이면 held로 기다린다
+   */
+  firstRewardJson: text('first_reward_json').notNull().default('{}'),
   settingsJson: text('settings_json').notNull().default('{}'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -101,6 +106,8 @@ export const adventures = sqliteTable(
     xpGained: integer('xp_gained').notNull().default(0),
     /** xp_gained 안에 든 연속 기록 보너스 — 만들 때 센 연속 기록으로 정하고 바뀌지 않는다 (GAME_SYSTEM 3절) */
     streakBonusXp: integer('streak_bonus_xp').notNull().default(0),
+    /** xp_gained 안에 든 경험치 버프 몫 — 기록을 쓴 때 버프가 켜져 있었으면 (GAME_SYSTEM 24절). 연속 기록 보너스에는 곱하지 않는다 */
+    boostBonusXp: integer('boost_bonus_xp').notNull().default(0),
     currencyGained: integer('currency_gained').notNull().default(0),
     /**
      * {id: 칸 id, quantity}[]. 칸이 생기기 전 행은 옛 id(wet-cloak …)의 LootItem 전체라 읽을 때 LEGACY_LOOT_ID로 칸을 찾는다.
@@ -429,6 +436,68 @@ export const dailyUsage = sqliteTable(
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.day, t.subject, t.kind] }), index('daily_usage_subject_idx').on(t.subject)],
+);
+
+/**
+ * 로그인(계정 지키기)으로 이은 계정 — Apple·Google·카카오의 사용자 id (server/src/accounts/, 파티 기획 6.3).
+ * 제공자 안의 사용자 id(subject)만 둔다. 이메일·이름·전화번호는 받지 않는다. 한 제공자 계정은 하루던전 계정 하나에만 잇는다
+ */
+export const authIdentities = sqliteTable(
+  'auth_identities',
+  {
+    id: id(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** apple | google | kakao (개발용 dev는 운영에서 꺼져 있다) */
+    provider: text('provider').notNull(),
+    subject: text('subject').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('auth_identities_provider_subject').on(t.provider, t.subject),
+    index('auth_identities_user_idx').on(t.userId),
+  ],
+);
+
+/**
+ * 친구 초대 링크·코드 (server/src/social/invites.ts). 6자 코드(헷갈리는 0·O·1·I 뺌), 7일, 여럿이 쓸 수 있다.
+ * 파티는 아직 없어 kind는 friend 하나다
+ */
+export const invites = sqliteTable(
+  'invites',
+  {
+    id: id(),
+    kind: text('kind').notNull().default('friend'),
+    inviterId: text('inviter_id')
+      .notNull()
+      .references(() => users.id),
+    code: text('code').notNull().unique(),
+    expiresAt: text('expires_at').notNull(),
+    maxUses: integer('max_uses').notNull(),
+    uses: integer('uses').notNull().default(0),
+    revokedAt: text('revoked_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('invites_inviter_idx').on(t.inviterId)],
+);
+
+/** 친구 — 정렬한 짝 하나 (user_a < user_b). 초대를 받아 맺는다. 친구만으로는 서로의 상태가 보이지 않는다 */
+export const friendships = sqliteTable(
+  'friendships',
+  {
+    userA: text('user_a')
+      .notNull()
+      .references(() => users.id),
+    userB: text('user_b')
+      .notNull()
+      .references(() => users.id),
+    /** invite (닉네임 검색·파티·길드 신청은 나중에) */
+    source: text('source').notNull(),
+    inviteId: text('invite_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userA, t.userB] }), index('friendships_user_b_idx').on(t.userB)],
 );
 
 // 광장 사용자 글 (모임·대회·중고·과외) — 따로 둔 파일

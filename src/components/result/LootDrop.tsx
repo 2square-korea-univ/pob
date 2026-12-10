@@ -20,9 +20,10 @@ import Animated, {
 import { PixelSprite } from '@/components/hero';
 import { objectParticle } from '@/components/bag/bagData';
 import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from '@/components/bag/LootIcon';
+import { KeepsakeIcon } from '@/components/reward/KeepsakeIcon';
 import type { LootItem } from '@/types';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
-import { lootInTheme, type ThemeText } from '../../../packages/shared/src';
+import { lootInTheme, type PouchItem, type ThemeText } from '../../../packages/shared/src';
 
 // 반짝이 (sprites.ts의 spark와 같은 모양, 3×3)
 const SPARK = {
@@ -48,10 +49,12 @@ export function dropsLandMs(count: number): number {
 
 export interface Drop {
   key: string;
-  kind: 'loot' | 'stardust';
+  /** keepsake는 첫 레벨업 선물 (주머니·코트·버프권, GAME_SYSTEM 24절) */
+  kind: 'loot' | 'stardust' | 'keepsake';
   /** 토스트·화면 읽기: "커피의 성배", "별가루 160" */
   name: string;
   item?: LootItem;
+  keepsake?: PouchItem;
 }
 
 /**
@@ -79,6 +82,7 @@ export function LootDrop({
   run,
   floorY,
   onPick,
+  hint = '눌러서 가방에 넣어요. 안 주워도 저장할 때 가방에 들어가요',
 }: {
   drops: Drop[];
   /** 떨어지기 시작하는 시각 (ms) */
@@ -87,13 +91,16 @@ export function LootDrop({
   run: boolean;
   /** 무대 위에서 바닥까지 (pt) */
   floorY: number;
-  onPick: (line: string) => void;
+  /** 주운 것의 한 줄 ("커피의 성배를 주웠어요")과 주운 것 */
+  onPick: (line: string, drop: Drop) => void;
+  /** 화면 읽기 도움말 */
+  hint?: string;
 }) {
   const styles = useFStyles(makeStyles);
   return (
     <View style={[styles.layer, { top: floorY - ITEM }]}>
       {drops.map((d, i) => (
-        <DropItem key={d.key} drop={d} x={SLOTS[i]} delay={at + i * STEP_MS} run={run} onPick={onPick} />
+        <DropItem key={d.key} drop={d} x={SLOTS[i]} delay={at + i * STEP_MS} run={run} onPick={onPick} hint={hint} />
       ))}
     </View>
   );
@@ -105,12 +112,14 @@ function DropItem({
   delay,
   run,
   onPick,
+  hint,
 }: {
   drop: Drop;
   x: number;
   delay: number;
   run: boolean;
-  onPick: (line: string) => void;
+  onPick: (line: string, drop: Drop) => void;
+  hint: string;
 }) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
@@ -149,7 +158,7 @@ function DropItem({
   const pick = () => {
     if (picked) return;
     setPicked(true);
-    onPick(`${drop.name}${objectParticle(drop.name)} 주웠어요`);
+    onPick(`${drop.name}${objectParticle(drop.name)} 주웠어요`, drop);
     if (!run) {
       setGone(true);
       return;
@@ -182,13 +191,15 @@ function DropItem({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${drop.name} 줍기`}
-          accessibilityHint="눌러서 가방에 넣어요. 안 주워도 저장할 때 가방에 들어가요"
+          accessibilityHint={hint}
           disabled={picked}
           onPress={pick}
           style={styles.press}
         >
           {drop.kind === 'loot' && drop.item ? (
             <LootIcon item={drop.item} size={ITEM} tile={false} />
+          ) : drop.kind === 'keepsake' && drop.keepsake ? (
+            <KeepsakeIcon item={drop.keepsake} size={ITEM} />
           ) : (
             <CurrencyIcon kind="stardust" size={ITEM} />
           )}

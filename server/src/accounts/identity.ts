@@ -1,0 +1,135 @@
+import crypto from 'node:crypto';
+import type { HonoJsonWebKey } from 'hono/utils/jwt/jws';
+import { verifyWithJwks } from 'hono/jwt';
+
+/**
+ * 로그인(계정 지키기)의 신원 확인 — 앱이 Apple·Google·카카오에서 받아 온 ID 토큰(OIDC id_token)이
+ * 그 제공자가 우리 앱(aud)에 준 것인지 본다 (docs/API_SPEC.md "계정 지키기", 파티 기획 6.3).
+ *
+ * - 세 제공자 모두 OIDC id_token을 RS256으로 서명한다. 공개 키(JWKS)는 제공자 주소에서 받아 한 시간 둔다.
+ * - aud(우리 앱 id)는 서버 환경변수로만 정한다: APPLE_CLIENT_IDS(번들 id·서비스 id), GOOGLE_CLIENT_IDS(OAuth 클라이언트 id),
+ *   KAKAO_CLIENT_IDS(앱 키). 비어 있는 제공자는 꺼진다 — GET /auth/providers에 나오지 않고 토큰도 받지 않는다.
+ * - 꺼내는 것은 제공자 안의 사용자 id(sub) 하나다. 이메일·이름은 토큰에 있어도 읽지 않는다.
+ * - dev는 개발용(로컬 화면 확인)이다. AUTH_DEV_LOGIN=true이고 운영(NODE_ENV=production)이 아닐 때만 켜지고,
+ *   토큰 글자의 해시를 sub로 쓴다 — 아무 확인도 하지 않으므로 운영에서는 켜지 않는다.
+ */
+
+export const AUTH_PROVIDERS = ['apple', 'google', 'kakao', 'dev'] as const;
+export type AuthProviderId = (typeof AUTH_PROVIDERS)[number];
+
+export function isAuthProvider(value: unknown): value is AuthProviderId {
+  return typeof value === 'string' && (AUTH_PROVIDERS as readonly string[]).includes(value);
+}
+
+export type VerifyResult = { ok: true; subject: string } | { ok: false; reason: 'provider_off' | 'invalid_token' };
+
+export interface IdentityVerifier {
+  /** 켜진 제공자 (화면에 띄울 로그인 단추) */
+  providers(): AuthProviderId[];
+  verify(provider: AuthProviderId, idToken: string): Promise<VerifyResult>;
+}
+
+interface OidcProvider {
+  jwksUri: string;
+  issuer: string | RegExp;
+}
+
+/** 제공자별 공개 키 주소와 발급자. aud는 환경변수에서 */
+export const OIDC_PROVIDERS: Readonly<Record<Exclude<AuthProviderId, 'dev'>, OidcProvider>> = {
+  apple: { jwksUri: 'https://appleid.apple.com/auth/keys', issuer: 'https://appleid.apple.com' },
+  google: { jwksUri: 'https://www.googleapis.com/oauth2/v3/certs', issuer: /^(https:\/\/)?accounts\.google\.com$/ },
+  kakao: { jwksUri: 'https://kauth.kakao.com/.well-known/jwks.json', issuer: 'https://kauth.kakao.com' },
+};
+
+export interface IdentityConfig {
+  /** 제공자 → 받는 aud (비면 꺼짐) */
+  audiences: Partial<Record<Exclude<AuthProviderId, 'dev'>, readonly string[]>>;
+  /** 개발용 dev 제공자 */
+  devLogin?: boolean;
+  /** JWKS 받기 — 시험은 가짜 키를 돌려준다 */
+  fetchJwks?: (uri: string) => Promise<HonoJsonWebKey[]>;
+  /** 지금 시각 (ms) — JWKS를 두는 시간에만 쓴다 */
+  clock?: () => number;
+}
+
+/** 쉼표로 나눈 환경변수 → 목록 */
+export function splitIds(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+const JWKS_TTL_MS = 60 * 60 * 1000;
+/** 모르는 kid가 오면 키를 다시 받는다 — 제공자가 키를 바꾼 직후. 너무 자주 받지 않게 이 간격은 둔다 */
+const JWKS_REFRESH_GAP_MS = 60 * 1000;
+const JWKS_TIMEOUT_MS = 5000;
+
+async function fetchJwksOverHttp(uri: string): Promise<HonoJsonWebKey[]> {
+  const res = await fetch(uri, { signal: AbortSignal.timeout(JWKS_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`JWKS ${res.status}`);
+  const body = (await res.json()) as { keys?: unknown };
+  if (!Array.isArray(body.keys)) throw new Error('JWKS keys 없음');
+  return body.keys as HonoJsonWebKey[];
+}
+
+function kidOf(token: string): string | null {
+  try {
+    const header = JSON.parse(Buffer.from(token.split('.')[0] ?? '', 'base64url').toString('utf8')) as { kid?: unknown };
+    return typeof header.kid === 'string' ? header.kid : null;
+  } catch {
+    return null;
+  }
+}
+
+export function createIdentityVerifier(config: IdentityConfig): IdentityVerifier {
+  const fetchJwks = config.fetchJwks ?? fetchJwksOverHttp;
+  const clock = config.clock ?? Date.now;
+  const cache = new Map<string, { keys: HonoJsonWebKey[]; at: number }>();
+
+  async function keysFor(uri: string, kid: string | null): Promise<HonoJsonWebKey[]> {
+    const cached = cache.get(uri);
+    const fresh = cached && clock() - cached.at < JWKS_TTL_MS;
+    const knowsKid = !kid || cached?.keys.some((k) => k.kid === kid);
+    const mayRefetch = !cached || clock() - cached.at > JWKS_REFRESH_GAP_MS;
+    if (cached && fresh && (knowsKid || !mayRefetch)) return cached.keys;
+    const keys = await fetchJwks(uri);
+    cache.set(uri, { keys, at: clock() });
+    return keys;
+  }
+
+  const enabled = (): AuthProviderId[] => [
+    ...(['apple', 'google', 'kakao'] as const).filter((p) => (config.audiences[p]?.length ?? 0) > 0),
+    ...(config.devLogin ? (['dev'] as const) : []),
+  ];
+
+  return {
+    providers: enabled,
+    async verify(provider, idToken) {
+      if (!enabled().includes(provider)) return { ok: false, reason: 'provider_off' };
+      if (provider === 'dev') {
+        // 개발용: 기기가 정한 글자(8자 이상)의 해시를 sub로. 운영에서는 켜지지 않는다 (env.ts)
+        if (idToken.length < 8) return { ok: false, reason: 'invalid_token' };
+        return { ok: true, subject: crypto.createHash('sha256').update(idToken).digest('hex').slice(0, 32) };
+      }
+      const oidc = OIDC_PROVIDERS[provider];
+      try {
+        const keys = await keysFor(oidc.jwksUri, kidOf(idToken));
+        const payload = await verifyWithJwks(idToken, {
+          keys,
+          allowedAlgorithms: ['RS256'],
+          // 받은 때(iat)는 보지 않는다 — 서버 시계가 조금 뒤처져도 방금 받은 토큰을 거절하지 않게. 끝난 때(exp)는 본다
+          verification: { iss: oidc.issuer, aud: [...(config.audiences[provider] ?? [])], iat: false },
+        });
+        return typeof payload.sub === 'string' && payload.sub
+          ? { ok: true, subject: payload.sub }
+          : { ok: false, reason: 'invalid_token' };
+      } catch {
+        return { ok: false, reason: 'invalid_token' };
+      }
+    },
+  };
+}
+
+/** 아무 제공자도 켜지 않은 확인기 (시험·키가 없는 환경의 기본) */
+export const NO_IDENTITY: IdentityVerifier = createIdentityVerifier({ audiences: {} });

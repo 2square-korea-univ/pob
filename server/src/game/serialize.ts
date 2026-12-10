@@ -26,7 +26,9 @@ import {
   todayIso,
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
+import { linkedProviders } from '../accounts/link.js';
 import { loadFatigue } from './fatigue.js';
+import { firstRewardOf } from './firstReward.js';
 import { loadSkills, skillGainsFromJson } from './skills.js';
 import { loadStreakDays } from './streak.js';
 import {
@@ -84,6 +86,7 @@ export function adventureRowToResult(row: AdventureRow): AdventureResult {
     statDeltas: statDeltasFromJson(row.statDeltasJson, theme),
     xpGained: row.xpGained,
     ...(row.streakBonusXp > 0 ? { streakBonusXp: row.streakBonusXp } : {}),
+    ...(row.boostBonusXp > 0 ? { boostBonusXp: row.boostBonusXp } : {}),
     currencyGained: row.currencyGained,
     loot: lootFromJson(row.lootJson, theme),
     ...adventureTitle(row, theme),
@@ -222,5 +225,7 @@ export async function loadUserProfile(db: DB, userId: string, today = todayIso()
     tutorial: parseTutorial(JSON.parse(profile.tutorialJson)),
     ownedThemeIds: ownedThemes(entitled.map((e) => e.themeId)),
     skills: loadSkills(db, userId, today),
+    firstReward: firstRewardOf(profile),
+    linkedProviders: linkedProviders(db, userId),
   };
 }

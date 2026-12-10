@@ -93,6 +93,11 @@ export const NORMAL_THEME: ThemeText = {
     'hard-day': '그럼에도 걸어간 자',
     recorded: '오늘을 기록한 자',
   },
+  keepsakes: {
+    pouch: { name: 'SSS급 아공간 주머니', description: '특별한 물건을 따로 넣어 두는 주머니' },
+    coat: { name: '포근한 겨울 코트', description: '첫 레벨업 날 받은 따뜻한 코트' },
+    boost: { name: '일주일 경험치 버프권', description: '기록 경험치가 한동안 더 붙는 표' },
+  },
   mood: {
     lively: { line: '몸이 가벼워요. 오늘도 신나게!', hi: '안녕! 오늘은 뭐 했어?', alt: '손을 흔들며 통통 뛰는 윤슬' },
     rest: {
