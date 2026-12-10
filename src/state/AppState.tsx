@@ -210,6 +210,11 @@ interface SessionSnapshot {
 }
 let session: SessionSnapshot | null = null;
 
+/** 계정을 지운 뒤 — 다시 올라오는 Provider가 지운 계정의 상태로 이어 가지 않게 스냅숏을 버린다 */
+export function forgetAppSnapshot() {
+  session = null;
+}
+
 /**
  * 저장 전으로 남은 기록 하나를 나만 보기로 저장한다 (unsavedResults). 서버 save는 처음 한 번만 보상하므로
  * profileDelta가 있으면 이번에 저장한 것이다. 4xx(없는 기록·남의 기록)는 다시 보내도 소용없어 'done'.

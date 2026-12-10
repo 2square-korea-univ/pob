@@ -2,7 +2,6 @@ import { and, desc, eq, gt, inArray, isNull, ne, notInArray, or, sql } from 'dri
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
 import { z } from 'zod';
 
 import {
@@ -44,7 +43,9 @@ import {
 import { errorResponse, parseBody } from '../errors.js';
 import { loadSkills } from '../game/skills.js';
 import { type RateLimitRule, rateLimit } from '../middleware/rateLimit.js';
-import { photoExtension, stripImageMetadata } from './photos.js';
+import { addUsage, kstDay, usageOf } from '../usage.js';
+import { stripImageMetadata } from './photos.js';
+import { photoFilePath, removePhotoFiles as removeFiles } from './sweep.js';
 
 /**
  * 광장 사용자 글 API (/plaza/*)와 운영자 검수 API (/admin/plaza/*) — docs/API_SPEC.md "광장".
@@ -79,10 +80,15 @@ const PLAZA_RATE_LIMITS = {
  */
 const PLAZA_TOO_FAST = getThemeText('normal').plaza.tooFast;
 
+/**
+ * 광장 사진 사람당 하루 올리기 용량 (2026-12-10). 앱은 긴 변 1600px·JPEG 80%로 줄여 올려 한 장이 보통 0.3~0.8MB다.
+ * 하루 글 상한(10개) × 사진 3장 = 30장을 다 채워도 들어가는 30MB로 두고, 앱을 거치지 않고 3MB짜리를 몰아 올리는
+ * 경우(10분 20장 제한만이면 하루 수 GB)를 막는다. 운영에서는 PLAZA_PHOTO_DAILY_MB로 바꾼다.
+ */
+export const PLAZA_PHOTO_DAILY_BYTES = 30 * 1024 * 1024;
+
 /** 운영자 정지 기본 7일 */
 const DEFAULT_SUSPEND_DAYS = 7;
-/** 글에 붙지 않은 사진은 하루 뒤 지운다 */
-const ORPHAN_PHOTO_MS = 24 * 60 * 60 * 1000;
 const FEED_SCAN = 400;
 const FEED_LIMIT = 100;
 
@@ -95,6 +101,10 @@ export interface PlazaDeps {
   /** 비우면 운영자 API가 꺼진다(404) */
   adminToken?: string;
   photoDir: string;
+  /** 사람당 하루 사진 용량 (바이트, 한국 시간 하루) */
+  photoDailyBytes?: number;
+  /** 하루 사용량을 세는 시계 (ms) */
+  clock?: () => number;
 }
 
 // ── 검증 ──
@@ -171,7 +181,16 @@ function postState(row: PostRow): PlazaPost['state'] {
   return row.closedAt ? 'closed' : 'open';
 }
 
-export function createPlazaRoutes({ db, auth, rateLimited, byUserOrIp, adminToken, photoDir }: PlazaDeps) {
+export function createPlazaRoutes({
+  db,
+  auth,
+  rateLimited,
+  byUserOrIp,
+  adminToken,
+  photoDir,
+  photoDailyBytes = PLAZA_PHOTO_DAILY_BYTES,
+  clock = Date.now,
+}: PlazaDeps) {
   const user = new Hono<PlazaEnv>();
   const admin = new Hono<PlazaEnv>();
 
@@ -330,9 +349,7 @@ export function createPlazaRoutes({ db, auth, rateLimited, byUserOrIp, adminToke
   }
 
   function removePhotoFiles(rows: (typeof plazaPhotos.$inferSelect)[]) {
-    for (const r of rows) {
-      fs.rmSync(path.join(photoDir, `${r.id}.${photoExtension(r.mime as 'image/jpeg' | 'image/png')}`), { force: true });
-    }
+    removeFiles(photoDir, rows);
   }
 
   /** 사진을 이 글에 이 차례로 붙이고, 빠진 사진은 지운다 */
@@ -632,9 +649,14 @@ export function createPlazaRoutes({ db, auth, rateLimited, byUserOrIp, adminToke
     const clean = stripImageMetadata(raw);
     if (!clean) return errorResponse(c, 400, 'invalid_photo', 'JPEG나 PNG 사진만 올릴 수 있어요.');
     const userId = currentUserId(c);
+    // 사람당 하루 용량 — 올린 양을 센다 (지워도 돌려받지 않는다). 하루는 한국 시간 자정에 새로 시작한다
+    const day = kstDay(clock());
+    if (usageOf(db, day, userId, 'plaza_photo_bytes') + clean.bytes.length > photoDailyBytes) {
+      return errorResponse(c, 429, 'photo_daily_limit', '오늘은 사진을 더 올릴 수 없어요. 내일 다시 올려 주세요.');
+    }
     const id = crypto.randomUUID();
     fs.mkdirSync(photoDir, { recursive: true });
-    fs.writeFileSync(path.join(photoDir, `${id}.${photoExtension(clean.mime)}`), clean.bytes);
+    fs.writeFileSync(photoFilePath(photoDir, { id, mime: clean.mime }), clean.bytes);
     db.insert(plazaPhotos)
       .values({
         id,
@@ -646,22 +668,8 @@ export function createPlazaRoutes({ db, auth, rateLimited, byUserOrIp, adminToke
         createdAt: new Date().toISOString(),
       })
       .run();
-    // 글에 붙지 않고 하루가 지난 내 사진은 치운다
-    const stale = db
-      .select()
-      .from(plazaPhotos)
-      .where(
-        and(
-          eq(plazaPhotos.userId, userId),
-          isNull(plazaPhotos.postId),
-          sql`${plazaPhotos.createdAt} < ${new Date(Date.now() - ORPHAN_PHOTO_MS).toISOString()}`,
-        ),
-      )
-      .all();
-    if (stale.length > 0) {
-      db.delete(plazaPhotos).where(inArray(plazaPhotos.id, stale.map((r) => r.id))).run();
-      removePhotoFiles(stale);
-    }
+    addUsage(db, day, userId, 'plaza_photo_bytes', clean.bytes.length);
+    // 글에 붙지 않고 하루가 지난 사진은 한 시간마다 도는 청소(plaza/sweep.ts)가 치운다
     return c.json({ photo: { id, path: `/plaza/photos/${id}`, width: clean.width, height: clean.height } }, 201);
   });
 
@@ -672,7 +680,7 @@ export function createPlazaRoutes({ db, auth, rateLimited, byUserOrIp, adminToke
     if (!photo || !post || post.moderation !== 'visible' || isSuspended(author)) {
       return errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
     }
-    const file = path.join(photoDir, `${photo.id}.${photoExtension(photo.mime as 'image/jpeg' | 'image/png')}`);
+    const file = photoFilePath(photoDir, photo);
     if (!fs.existsSync(file)) return errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
     return c.body(fs.readFileSync(file), 200, {
       'Content-Type': photo.mime,

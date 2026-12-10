@@ -206,6 +206,11 @@ export function createSession({ store, send, now = () => Date.now(), confirmFres
     /** 지금 토큰의 계정. 아직 계정이 없거나 계정을 적기 전 앱이 남긴 토큰이면 null */
     account: async () => (await load())?.account ?? null,
     token: async () => (await load())?.token ?? null,
+    /**
+     * 이 기기의 세션을 지운다 — 계정을 지운 뒤(DELETE /me). 옛 토큰을 남기지 않는다(archive 안 함, 지운 계정이라).
+     * 다음 ensure()가 새 익명 계정을 만든다
+     */
+    signOut: forget,
   };
 }
 

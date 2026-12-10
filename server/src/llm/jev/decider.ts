@@ -38,7 +38,9 @@ export type StatFallbackReason =
   | 'timeout'
   | 'invalid_response'
   | 'low_confidence'
-  | 'no_stats';
+  | 'no_stats'
+  /** OpenAI 하루 상한(사람당 건수·서비스 전체 비용)에 걸려 부르지 않음 — llm/budget.ts */
+  | 'budget';
 
 export interface JevStatScore {
   /** 단계 0~5의 기대값 (단계별 확률을 곱해 더한 값) */

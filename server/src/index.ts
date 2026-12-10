@@ -8,8 +8,11 @@ import { env } from './env.js';
 import { backfillSkills } from './game/skills.js';
 import { ensureCatalog } from './game/starter.js';
 import { backfillTutorial } from './game/tutorial.js';
-import { getAdventureProvider } from './llm/index.js';
+import { OpenAiBudget } from './llm/budget.js';
+import { getAdventureProvider, getBudgetCappedProvider } from './llm/index.js';
+import { getOpenAiClient, setOpenAiCostListener } from './llm/openai/index.js';
 import { getStatDecider } from './llm/stats.js';
+import { startPlazaSweep } from './plaza/sweep.js';
 import { createSite, loadWebBuild } from './web.js';
 
 const { db, dbPath } = createDb(env.DATABASE_URL);
@@ -29,6 +32,18 @@ if (skills.adventures > 0) {
 await ensureCatalog(db);
 await seedDemoFeed(db); // 멱등 — 데모 피드가 비어 있으면 채운다
 
+// OpenAI 하루 상한 — 키가 있을 때만 (키가 없으면 아무것도 OpenAI로 가지 않는다). 응답마다 비용을 더한다
+const openAiBudget = getOpenAiClient()
+  ? new OpenAiBudget(db, {
+      recordsPerUser: env.OPENAI_DAILY_RECORDS_PER_USER,
+      dailyMicroUsd: Math.round(env.OPENAI_DAILY_BUDGET_USD * 1e6),
+    })
+  : undefined;
+if (openAiBudget) setOpenAiCostListener((micro) => openAiBudget.spend(micro));
+
+// 글에 붙지 않은 광장 사진·지난 사용량 청소 — 지금 한 번, 그 뒤 한 시간마다
+startPlazaSweep(db, env.PLAZA_PHOTO_DIR);
+
 const app = createApp({
   db,
   jwtSecret: env.JWT_SECRET,
@@ -38,6 +53,9 @@ const app = createApp({
   trustProxy: env.TRUST_PROXY,
   adminToken: env.ADMIN_TOKEN,
   plazaPhotoDir: env.PLAZA_PHOTO_DIR,
+  plazaPhotoDailyBytes: Math.round(env.PLAZA_PHOTO_DAILY_MB * 1024 * 1024),
+  openAiBudget,
+  cappedProvider: getBudgetCappedProvider(),
 });
 
 const web = env.WEB_DIR ? loadWebBuild(env.WEB_DIR) : null;
@@ -49,4 +67,9 @@ serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST }, (info) => {
   console.log(`   DB: ${dbPath}`);
   console.log(`   판타지 번역: ${getAdventureProvider().name}`);
   console.log(`   능력치 결정: ${getStatDecider().summary}`);
+  if (openAiBudget) {
+    console.log(
+      `   OpenAI 하루 상한: 사람당 ${env.OPENAI_DAILY_RECORDS_PER_USER}건, 전체 $${env.OPENAI_DAILY_BUDGET_USD} (한국 시간 자정에 새로)`,
+    );
+  }
 });

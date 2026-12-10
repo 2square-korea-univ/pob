@@ -45,9 +45,19 @@ export function priceFor(model: string): ModelPrice | null {
   return key ? OPENAI_PRICES[key] : null;
 }
 
-/** usage → 비용(µ$, 마이크로달러). 가격표에 없는 모델이면 null */
-export function costMicro(model: string, usage: OpenAiUsage | undefined): number | null {
-  const price = priceFor(model);
+/** 표에서 토큰값이 가장 비싼 모델의 가격 — 표에 없는 모델의 비용을 상한 쪽으로 셀 때 쓴다 */
+function priciest(): ModelPrice {
+  return Object.values(OPENAI_PRICES).reduce((a, b) => (b.output > a.output ? b : a));
+}
+
+/**
+ * usage → 비용(µ$, 마이크로달러). 가격표에 없는 모델이면 null.
+ * fallback 'priciest'면 표에 없는 모델도 표에서 가장 비싼 가격으로 센다 (하루 비용 상한용).
+ */
+export function costMicro(model: string, usage: OpenAiUsage, fallback: 'priciest'): number;
+export function costMicro(model: string, usage: OpenAiUsage | undefined): number | null;
+export function costMicro(model: string, usage: OpenAiUsage | undefined, fallback?: 'priciest'): number | null {
+  const price = priceFor(model) ?? (fallback === 'priciest' ? priciest() : null);
   if (!price || !usage) return null;
   const cached = usage.input_tokens_details?.cached_tokens ?? 0;
   const written = usage.input_tokens_details?.cache_write_tokens ?? 0;
@@ -56,4 +66,15 @@ export function costMicro(model: string, usage: OpenAiUsage | undefined): number
     plain * price.input + cached * price.cachedInput + written * price.cacheWrite + usage.output_tokens * price.output;
   // 100만 토큰당 $ × 토큰 = µ$
   return Math.round(dollarsPerMillion);
+}
+
+/**
+ * 응답을 받지 못한 호출(시간 초과)의 비용 어림 (µ$). OpenAI 쪽에서 끝까지 만들었다고 보고,
+ * 입력은 요청 본문 글자 수의 절반을 토큰으로, 출력은 max_output_tokens를 다 쓴 것으로 센다 — 넘치게 센다.
+ */
+export function estimateCostMicro(body: Record<string, unknown>): number {
+  const model = String(body.model ?? '');
+  const maxOutput = typeof body.max_output_tokens === 'number' ? body.max_output_tokens : 4_000;
+  const inputTokens = Math.ceil(JSON.stringify(body).length / 2);
+  return costMicro(model, { input_tokens: inputTokens, output_tokens: maxOutput }, 'priciest');
 }

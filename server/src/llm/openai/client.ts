@@ -1,4 +1,4 @@
-import { costMicro, type OpenAiUsage } from './pricing.js';
+import { costMicro, estimateCostMicro, type OpenAiUsage } from './pricing.js';
 
 /**
  * OpenAI Responses API 호출 하나. 판타지 번역과 능력치 결정이 같은 클라이언트(같은 키)를 쓴다.
@@ -57,6 +57,12 @@ export interface OpenAiClientOptions {
   fetchImpl?: typeof fetch;
   log?: (message: string) => void;
   now?: () => number;
+  /**
+   * 응답 한 번마다 그 비용(µ$)을 알린다 — 하루 비용 상한(llm/budget.ts)이 더한다. 본문이 왔으면 쓸 수 없는
+   * 응답(미완료·거절)이어도 OpenAI는 토큰값을 받으므로 센다. 시간 초과는 OpenAI 쪽에서 끝까지 만들었을 수 있어
+   * 요청 크기로 어림한 값을 센다. 가격표에 없는 모델은 표에서 가장 비싼 값으로 센다 (상한을 넘지 않는 쪽으로).
+   */
+  onCost?: (microUsd: number) => void;
 }
 
 interface RawResponse {
@@ -78,6 +84,7 @@ export class OpenAiResponsesClient {
   private fetchImpl: typeof fetch;
   private log: (message: string) => void;
   private now: () => number;
+  private onCost: (microUsd: number) => void;
   private blockedUntil = 0;
   private blockedBecause: 'auth' | 'quota' | null = null;
   private warned = new Set<'auth' | 'quota'>();
@@ -88,6 +95,7 @@ export class OpenAiResponsesClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.log = options.log ?? ((m) => console.warn(m));
     this.now = options.now ?? Date.now;
+    this.onCost = options.onCost ?? (() => {});
   }
 
   /** POST /responses. body는 Responses API 요청 그대로다 */
@@ -122,6 +130,7 @@ export class OpenAiResponsesClient {
       text = await Promise.race([res.text(), timeout]);
     } catch (err) {
       if (err instanceof TimeoutSignal) {
+        this.onCost(estimateCostMicro(body));
         throw new OpenAiCallError('timeout', `OpenAI 응답이 ${timeoutMs}ms 안에 오지 않음`);
       }
       throw new OpenAiCallError('network', err instanceof Error ? err.message : String(err));
@@ -138,6 +147,9 @@ export class OpenAiResponsesClient {
     } catch {
       throw new OpenAiCallError('invalid', '응답이 JSON이 아님', status);
     }
+    const model = raw.model ?? String(body.model);
+    const cost = costMicro(model, raw.usage);
+    this.onCost(cost ?? (raw.usage ? costMicro(model, raw.usage, 'priciest')! : estimateCostMicro(body)));
     if (raw.status !== 'completed') {
       throw new OpenAiCallError(
         'invalid',
@@ -152,14 +164,13 @@ export class OpenAiResponsesClient {
     const parts = content.filter((c) => c.type === 'output_text' && typeof c.text === 'string');
     if (parts.length === 0) throw new OpenAiCallError('invalid', '응답에 output_text가 없음', status);
 
-    const model = raw.model ?? String(body.model);
     const withLogprobs = parts.every((p) => Array.isArray(p.logprobs));
     return {
       model,
       text: parts.map((p) => p.text).join(''),
       logprobs: withLogprobs ? parts.flatMap((p) => p.logprobs ?? []) : null,
       usage: raw.usage,
-      costMicro: costMicro(model, raw.usage),
+      costMicro: cost,
       latencyMs,
     };
   }

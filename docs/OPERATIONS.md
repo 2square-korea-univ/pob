@@ -100,7 +100,7 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 
 앱을 멈추고, 지금 DB를 `backups/pre-restore/`로 한 번 더 떠 두고, 바꾸고, 다시 켜서 상태 확인까지 한다. 백업 파일이 무결성 검사를 통과하지 못하면 아무것도 바꾸지 않는다.
 
-**바깥 보관**: 백업은 지금 VPS 안에만 있다. VPS 디스크나 계정을 잃으면 같이 잃는다. 백업에는 기록 원문이 들어 있어 맡길 곳은 오너가 정한다. 가장 단순한 방법은 오너의 맥에서 하루 한 번 받아 오는 것이다:
+**바깥 보관**: 오너 결정으로 VPS 안에만 둔다(2026-12-10). VPS 디스크나 계정을 잃으면 같이 잃는다. 나중에 바깥에 두기로 하면 가장 단순한 방법은 오너의 맥에서 하루 한 번 받아 오는 것이다:
 
 ```bash
 rsync -a --delete root@<VPS>:/opt/pob/backups/daily/ ~/<보관 폴더>/pob-backups/daily/
@@ -136,12 +136,33 @@ OpenAI 크레딧이 끝나면(429) 손대지 않아도 번역 묶음·키워드 
 | 레이트 리밋·본문 상한 | 켜져 있다. 100KB 본문은 413, 토큰 없는 기록 만들기는 401 |
 | `TRUST_PROXY` | `true` — 앱에 닿는 길이 터널뿐이라 Cloudflare가 붙인 `cf-connecting-ip`를 믿는다 |
 | 보안 머리글 | HSTS, `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer`, COOP·CORP |
-| 백업 | 매일 04:10 KST, 14일. 서버 밖 사본은 아직 없다 (위 "바깥 보관") |
+| 백업 | 매일 04:10 KST, 14일. VPS 안에만 둔다 (오너 결정, 위 "바깥 보관") |
 | 광장 사진 | 장당 3MB, 사람당 10분 20장, 저장 전에 EXIF·GPS를 지운다. **남은 위험**: 한 사람이 상한을 하루 내내 채우면 하루 약 8GB가 쌓이고, 글에 붙지 않은 사진은 그 사람이 다음에 올릴 때만 치운다. 사람당 하루 바이트 상한과 주기 청소가 필요하다 |
 
 ## 비용 상한
 
-지금 있는 것: 기록 만들기 사람당 1분 8번(`server/src/app.ts` `DEFAULT_RATE_LIMITS.generate`), 익명 계정 만들기 IP당 5분 10번, 광장 글 하루 3~10개, 사진 10분 20장. **사람당 하루 기록 수 상한은 없다.** 한 사람이 1분 8번을 하루 내내 채우면 OpenAI로 하루 약 $110까지 갈 수 있다(크레딧이 선불이면 남은 크레딧까지만).
+OpenAI 하루 상한(2026-12-10 오너 결정, `server/src/llm/budget.ts`). 하루는 한국 시간 자정에 새로 시작한다.
+
+| 상한 | 기본 | `app.env` | 넘으면 |
+| --- | --- | --- | --- |
+| 사람당 하루 OpenAI 기록 | 30건 | `OPENAI_DAILY_RECORDS_PER_USER` | 그 사람의 31건째부터 그날 끝까지 번역 묶음·키워드 엔진 |
+| 서비스 전체 하루 OpenAI 비용 | $5 | `OPENAI_DAILY_BUDGET_USD` | 닿은 뒤 그날 끝까지 모든 사람이 번역 묶음·키워드 엔진 |
+| 광장 사진 사람당 하루 올리기 | 30MB | `PLAZA_PHOTO_DAILY_MB` | 그날은 429 `photo_daily_limit` |
+
+- 비용은 OpenAI 응답마다 토큰 수 × 모델 단가(`server/src/llm/openai/pricing.ts`)로 더한다. 가격표에 없는 모델은 표에서 가장 비싼 값, 시간 초과는 요청 크기로 넘치게 센다. 상한에 닿는 순간 이미 나가 있던 몇 건(한 건 약 $0.01)만큼 넘을 수 있다. 실제 청구는 OpenAI 대시보드가 기준이다.
+- 건수·돈은 DB 표 `daily_usage`에 있어 다시 켜도 그날 값이 이어진다. 30일 지난 줄은 지운다.
+- 상한에 걸려도 화면은 평소 모양이다(금액·"상한" 같은 말은 보이지 않는다). 서비스 전체 상한에 닿으면 앱 로그에 `[budget]` 한 줄이 하루 한 번 남는다. 걸린 기록의 능력치 결정 기록에는 `fallbackReason: "budget"`.
+- 바꾸려면 `/opt/pob/app.env`에 위 줄을 적고(비우면 기본값) 앱 컨테이너를 다시 만든다(`번역 바꾸기`의 명령). 오늘 쓴 돈 보기:
+
+```bash
+docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=require('better-sqlite3');const d=new D(process.env.DATABASE_URL.replace(/^file:/,''),{readonly:true});console.log(d.prepare(\"select day, amount/1e6 as usd from daily_usage where subject='*' and kind='openai_micro_usd' order by day desc limit 7\").all())"
+```
+
+그 밖의 상한: 기록 만들기 사람당 1분 8번(`server/src/app.ts` `DEFAULT_RATE_LIMITS.generate`), 익명 계정 만들기 IP당 5분 10번, 광장 글 하루 3~10개, 사진 10분 20장.
+
+## 광장 사진 청소
+
+서버가 켜질 때 한 번, 그 뒤 **한 시간마다** `server/src/plaza/sweep.ts`가 돈다: 글에 붙지 않고 **하루(24시간)** 지난 사진(글을 쓰다 그만둔 것)의 줄과 파일, 한 시간 넘은 줄 없는 사진 파일, 30일 지난 하루 사용량 줄을 지운다. 지운 것이 있으면 앱 로그에 `[sweep]` 한 줄.
 
 ## 운영자 (광장 검수)
 

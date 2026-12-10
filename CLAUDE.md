@@ -74,7 +74,7 @@ npm run db:migrate / db:seed / db:backup / skills:backfill
 
 `server/.env`의 `LLM_PROVIDER`로 전환한다. 기본은 `mock`(shared 엔진, API 키 불필요, 과금 없음). `LLM_PROVIDER=claude` + `ANTHROPIC_API_KEY` 둘 다 설정해야 실제 Claude 호출이 활성화되며(`server/src/env.ts`의 `isClaudeEnabled()`), 그렇지 않으면 자동으로 mock으로 동작한다. LLM 호출이 실패해도 `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 폴백해 서비스가 죽지 않는다. 실제 호출에 쓰이는 모델은 `ANTHROPIC_MODEL` env(기본 `claude-opus-4-8`)로 재빌드 없이 바꿀 수 있다.
 
-`LLM_PROVIDER=openai`(2026-12-04부터 쓰는 경로)는 OpenAI Responses API로 **판타지 번역**(제목·서사·칭호·전리품)을 한다 — `LLM_PROVIDER=openai` + `OPENAI_API_KEY` 둘 다 있어야 켜진다. 경험치·별가루는 키워드 엔진 값 그대로다. 번역은 제품의 핵심이라 원칙(뼈대 번역, 매번 새로, 화면 길이)이 `docs/GAME_SYSTEM.md` 11절에 있고 프롬프트는 `server/src/llm/openai/translationPrompt.ts`다. 프롬프트나 모델(`OPENAI_TRANSLATION_MODEL`, 기본 `gpt-6.2-sol`)을 바꾸면 `scripts/experiments/openai-eval/`로 다시 평가할 것(실제 호출·과금, 결과는 git 밖 폴더에). OpenAI 크레딧은 2026-12-14에 끝난다 — 그 뒤 `429 insufficient_quota`가 오면 로그 경고 한 번 + **번역 묶음**·키워드 엔진으로 넘긴다(13절).
+`LLM_PROVIDER=openai`(2026-12-04부터 쓰는 경로)는 OpenAI Responses API로 **판타지 번역**(제목·서사·칭호·전리품)을 한다 — `LLM_PROVIDER=openai` + `OPENAI_API_KEY` 둘 다 있어야 켜진다. 경험치·별가루는 키워드 엔진 값 그대로다. 번역은 제품의 핵심이라 원칙(뼈대 번역, 매번 새로, 화면 길이)이 `docs/GAME_SYSTEM.md` 11절에 있고 프롬프트는 `server/src/llm/openai/translationPrompt.ts`다. 프롬프트나 모델(`OPENAI_TRANSLATION_MODEL`, 기본 `gpt-6.2-sol`)을 바꾸면 `scripts/experiments/openai-eval/`로 다시 평가할 것(실제 호출·과금, 결과는 git 밖 폴더에). OpenAI 크레딧은 2026-12-14에 끝난다 — 그 뒤 `429 insufficient_quota`가 오면 로그 경고 한 번 + **번역 묶음**·키워드 엔진으로 넘긴다(13절). **하루 상한**(`server/src/llm/budget.ts`, 2026-12-10): 사람당 하루 30건·서비스 전체 하루 $5(토큰 × 단가)를 넘으면 그날 한국 시간 자정까지 OpenAI를 부르지 않고 같은 길로 간다 — 숫자는 `OPENAI_DAILY_RECORDS_PER_USER`·`OPENAI_DAILY_BUDGET_USD`, 화면에 금액·"상한"을 보이지 않는다.
 
 **번역 묶음**(`server/translations/<테마>/library.jsonl[.gz]`, `server/src/llm/library/`): 남은 크레딧으로 미리 만든 판타지 번역(씨앗 일상 기록 × 변주, 2026-12-07, `docs/GAME_SYSTEM.md` 14절). OpenAI가 안 되면(키 없음·401·429·시간 초과·검증 실패) 사용자 테마의 묶음에서만 사용자 기록에 가장 가까운 씨앗(핵심 낱말·키워드 엔진 활동)의 변주 중 그 사용자가 최근에 받지 않은 것을 쓰고(`generatedBy: library`), 그 테마 묶음이 없거나 맞는 씨앗이 없으면 그 테마 문장표의 mock(노말 묶음으로 넘기지 않는다 — 기록은 쓴 테마를 지니므로 세계가 섞이지 않게). 이야기만 묶음에서 오고 보상·전리품·칭호는 키워드 엔진이다. `LLM_PROVIDER=library`면 처음부터 묶음. 만들고 거르는 스크립트는 `scripts/translation-library/`(실제 호출·과금은 seeds·batch만).
 
@@ -95,7 +95,7 @@ npm run db:migrate / db:seed / db:backup / skills:backfill
 - TypeScript strict 모드 유지, `any` 지양
 - 함수형 컴포넌트만 사용 (클래스 컴포넌트 금지)
 - 스타일은 파일 하단에 `StyleSheet.create(...)`로 배치
-- 컴포넌트 분류: `src/components/{common,f,hero,today,result,plan,plaza,sheet,journal,bag,legal}` (`legal`은 처리방침·약관·첫 실행 만 14세 확인) — `f`는 시안 F 공용 부품(FButton·GainChip·LevelRing·LineIcon), `hero`는 윤슬 픽셀 캐릭터
+- 컴포넌트 분류: `src/components/{common,f,hero,today,result,plan,plaza,sheet,journal,bag,legal}` (`legal`은 처리방침·약관·첫 실행 만 14세 확인·계정 지우기) — `f`는 시안 F 공용 부품(FButton·GainChip·LevelRing·LineIcon), `hero`는 윤슬 픽셀 캐릭터
 - path alias `@/*` → `src/*`
 - 글은 react-native가 아니라 `@/components/common/ScaledText`의 `Text`·`TextInput`으로 쓴다 — 기기 글자 크기를 1.35배까지만 따른다(`src/theme/fontScale.ts`, 린트가 막는다)
 - 한국어 UI 카피는 반드시 위 카피 톤 원칙 준수 (docs/PRODUCT_SPEC.md 참고)

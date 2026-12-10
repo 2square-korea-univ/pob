@@ -69,6 +69,11 @@ JWT_SECRET=$(openssl rand -hex 32)
 ADMIN_TOKEN=$(openssl rand -hex 32)
 RUN_LIVE_LLM_TESTS=false
 
+# ── 하루 상한 (docs/OPERATIONS.md "비용 상한") — 주석을 풀어 바꾼다. 없으면 기본값 ──
+#OPENAI_DAILY_RECORDS_PER_USER=30
+#OPENAI_DAILY_BUDGET_USD=5
+#PLAZA_PHOTO_DAILY_MB=30
+
 # ── 번역·능력치 — 여기만 바꾸면 된다 (docs/OPERATIONS.md "번역 바꾸기") ──
 #   OpenAI:   LLM_PROVIDER=openai + OPENAI_API_KEY (STAT_DECIDER 비우면 OpenAI 결정기)
 #   과금 없음: LLM_PROVIDER=library, STAT_DECIDER=keyword, OPENAI_API_KEY 줄 지우기

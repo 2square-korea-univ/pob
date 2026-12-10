@@ -55,6 +55,11 @@ function parseStored(raw: string | null): Stored | null {
 /** Provider가 다시 올라와도(웹 뒤로 가기 — AppState 세션 스냅숏과 같은 까닭) 이번 실행에서 받은 판을 잃지 않게 */
 let remembered: { account: string | null; board: QuestBoard | null } = { account: null, board: null };
 
+/** 계정을 지운 뒤 — 지운 계정의 퀘스트 판을 다음 Provider가 잠깐이라도 그리지 않게 */
+export function forgetQuestMemory() {
+  remembered = { account: null, board: null };
+}
+
 export function QuestsProvider({ children }: { children: React.ReactNode }) {
   const { mode, profile, showToast } = useAppState();
   const tutorial = useTutorial();
