@@ -39,13 +39,15 @@ ENV TZ=Asia/Seoul \
     PORT=8080 \
     WEB_DIR=../dist \
     DATABASE_URL=file:/data/haru-dungeon.sqlite \
-    PLAZA_PHOTO_DIR=/data/plaza-photos
+    PLAZA_PHOTO_DIR=/data/plaza-photos \
+    AVATAR_DIR=/data/avatars
 WORKDIR /app/server
 COPY --from=server /src/server/package.json ./
 COPY --from=server /src/server/node_modules ./node_modules
 COPY --from=server /src/server/dist ./dist
 COPY server/drizzle ./drizzle
 COPY server/translations ./translations
+COPY server/avatar-kit ./avatar-kit
 COPY --from=web /src/dist /app/dist
 RUN mkdir -p /data && chown node:node /data
 USER node

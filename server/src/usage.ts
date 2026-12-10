@@ -5,10 +5,10 @@ import { dailyUsage } from './db/schema.js';
 
 /**
  * 하루 사용량 (daily_usage) — 하루는 한국 시간 자정에 새로 시작한다. 서버 프로세스의 시간대와 상관없이 같다.
- * OpenAI 비용 상한(llm/budget.ts)과 광장 사진 하루 용량(plaza/routes.ts)이 센다.
+ * OpenAI 비용 상한(llm/budget.ts), 광장 사진 하루 용량(plaza/routes.ts), 셀카 캐릭터 하루 비용(avatar/routes.ts)이 센다.
  */
 
-export type UsageKind = 'openai_records' | 'openai_micro_usd' | 'plaza_photo_bytes';
+export type UsageKind = 'openai_records' | 'openai_micro_usd' | 'plaza_photo_bytes' | 'avatar_micro_usd';
 
 /** 서비스 전체를 세는 subject (사용자 id 자리) */
 export const SERVICE = '*';

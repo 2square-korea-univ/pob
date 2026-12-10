@@ -113,6 +113,13 @@
       "when": 1796916877907,
       "tag": "0015_first_reward",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796918003661,
+      "tag": "0016_avatars",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useMemo } from 'react';
+import type { ImageSourcePropType } from 'react-native';
 
-import { isThemeId, type ThemeId } from '../../packages/shared/src';
+import { isThemeId, type HeroMood, type ThemeId } from '../../packages/shared/src';
 import { LAST_THEME_KEY } from './firstPaint';
 import { getThemePack, type Outfit, type ThemePack } from './packs';
 import { preloadScenes } from './sceneArt';
@@ -18,6 +19,9 @@ import { sceneLightOf } from '../../packages/shared/src';
  *
  * 지금 테마는 프로필 하나가 정본이다. 마지막 테마 id를 기기에 적어 두고, 앱을 열 때 스플래시 동안 읽어
  * 서버 프로필이 오기 전의 프로필 테마로 쓴다 (readLastThemeId) — 첫 화면에 노말 윤슬이 비쳤다가 바뀌지 않게.
+ *
+ * 내 캐릭터(셀카·고르기, src/state/Avatar.tsx)가 있으면 그 테마의 윤슬 그림(look.hero)만 내 캐릭터로 바꿔 끼운다.
+ * 발 자리·크기는 윤슬과 같게 그려 두어서 heroFootX·무대는 그대로다. 다른 테마로 갈아입으면 그 테마 윤슬이다.
  */
 
 /** 기기 저장소가 응답하지 않아도 스플래시가 이보다 오래 붙잡지 않는다 */
@@ -37,41 +41,67 @@ const DEFAULT_PACK = getThemePack(null);
 const AppThemeContext = createContext<ThemePack>(DEFAULT_PACK);
 const ScopeThemeContext = createContext<ThemePack>(DEFAULT_PACK);
 
+/** 내 캐릭터 그림 — 여섯 모습을 다 받아 둔 뒤에만 (하나라도 못 받으면 null, 윤슬 그대로) */
+export interface AvatarHero {
+  /** 그림 묶음 키 (바뀌면 새 그림) */
+  key: string;
+  /** 이 테마일 때만 끼운다 */
+  themeId: ThemeId;
+  images: Record<HeroMood, ImageSourcePropType>;
+}
+
+const AvatarHeroContext = createContext<AvatarHero | null>(null);
+
+/**
+ * 테마 묶음에 내 캐릭터를 끼운다 (테마가 다르면 그대로). 입은 옷(첫 레벨업 코트)보다 내 캐릭터가 먼저다 —
+ * 코트 차림 내 캐릭터 그림은 아직 없어서, 내 캐릭터가 있으면 코트를 입어도 내 캐릭터 그대로 그린다
+ */
+function withAvatar(pack: ThemePack, hero: AvatarHero | null): ThemePack {
+  if (!hero || hero.themeId !== pack.id) return pack;
+  return { ...pack, look: { ...pack.look, hero: hero.images } };
+}
+
 /**
  * 지금 테마(프로필 themeId) → 화면 전체 (그림·글·바탕). 바뀔 때마다 기기에 적고, 그 테마 장면을 풀어 둔다.
- * outfit은 윤슬이 입은 옷 (첫 레벨업 코트) — 윤슬 그림만 바뀌고, 바뀌면 Hero가 갈아입는 깜박임을 한다
+ * outfit은 윤슬이 입은 옷 (첫 레벨업 코트) — 윤슬 그림만 바뀌고, 바뀌면 Hero가 갈아입는 깜박임을 한다.
+ * hero는 내 캐릭터 (없으면 테마 윤슬)
  */
 export function ThemeProvider({
   themeId,
   outfit = null,
+  hero = null,
   children,
 }: {
   themeId: string | null | undefined;
   outfit?: Outfit | null;
+  hero?: AvatarHero | null;
   children: React.ReactNode;
 }) {
-  const pack = getThemePack(themeId, outfit);
-  // 옷만 바뀌면 다시 하지 않는다 — 장면은 테마의 것
+  const base = getThemePack(themeId, outfit);
+  const pack = useMemo(() => withAvatar(base, hero), [base, hero]);
+  // 옷·내 캐릭터만 바뀌면 다시 하지 않는다 — 장면은 테마의 것
   const themeOnly = pack.id;
   useEffect(() => {
     AsyncStorage.setItem(LAST_THEME_KEY, themeOnly).catch(() => {});
     void preloadScenes(getThemePack(themeOnly).look, sceneLightOf(sceneTimeNow()));
   }, [themeOnly]);
   return (
-    <AppThemeContext.Provider value={pack}>
-      <ScopeThemeContext.Provider value={pack}>
-        <SurfaceProvider look={pack.look} root>
-          {children}
-        </SurfaceProvider>
-      </ScopeThemeContext.Provider>
-    </AppThemeContext.Provider>
+    <AvatarHeroContext.Provider value={hero}>
+      <AppThemeContext.Provider value={pack}>
+        <ScopeThemeContext.Provider value={pack}>
+          <SurfaceProvider look={pack.look} root>
+            {children}
+          </SurfaceProvider>
+        </ScopeThemeContext.Provider>
+      </AppThemeContext.Provider>
+    </AvatarHeroContext.Provider>
   );
 }
 
-/** 옷장 미리보기 — 이 안에서는 윤슬·바탕까지 그 테마로 그린다 (지금 테마는 바뀌지 않는다). 입은 옷은 그대로 */
+/** 옷장 미리보기 — 이 안에서는 윤슬·바탕까지 그 테마로 그린다 (지금 테마는 바뀌지 않는다). 입은 옷·그 테마의 내 캐릭터는 그대로 */
 export function ThemePreview({ themeId, children }: { themeId: ThemeId; children: React.ReactNode }) {
   const outfit = useContext(AppThemeContext).outfit;
-  const pack = useMemo(() => getThemePack(themeId, outfit), [themeId, outfit]);
+  const pack = useAvatarPack(useMemo(() => getThemePack(themeId, outfit), [themeId, outfit]));
   return (
     <AppThemeContext.Provider value={pack}>
       <ScopeThemeContext.Provider value={pack}>
@@ -87,7 +117,7 @@ export function ThemePreview({ themeId, children }: { themeId: ThemeId; children
  */
 export function OutfitScope({ outfit, children }: { outfit: Outfit | null; children: React.ReactNode }) {
   const app = useContext(AppThemeContext);
-  const pack = useMemo(() => getThemePack(app.id, outfit), [app.id, outfit]);
+  const pack = useAvatarPack(useMemo(() => getThemePack(app.id, outfit), [app.id, outfit]));
   return (
     <AppThemeContext.Provider value={pack}>
       <ScopeThemeContext.Provider value={pack}>{children}</ScopeThemeContext.Provider>
@@ -109,6 +139,17 @@ export function useTheme(): ThemePack {
 /** 지금 테마 — 윤슬 그림·말 */
 export function useAppTheme(): ThemePack {
   return useContext(AppThemeContext);
+}
+
+/** 그 테마 묶음의 윤슬 그림 — 그 테마의 내 캐릭터가 있으면 그것 (옷장 카드) */
+export function useAvatarPack(pack: ThemePack): ThemePack {
+  const hero = useContext(AvatarHeroContext);
+  return useMemo(() => withAvatar(pack, hero), [pack, hero]);
+}
+
+/** 내 캐릭터 그림 (없으면 null) */
+export function useAvatarHero(): AvatarHero | null {
+  return useContext(AvatarHeroContext);
 }
 
 /** 기록 하나의 테마 묶음 */

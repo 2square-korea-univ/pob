@@ -48,3 +48,4 @@ example
 server/.env
 server/data/
 server/dist/
+__pycache__/

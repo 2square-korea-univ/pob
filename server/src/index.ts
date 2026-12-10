@@ -14,6 +14,7 @@ import { getAdventureProvider, getBudgetCappedProvider } from './llm/index.js';
 import { getOpenAiClient, setOpenAiCostListener } from './llm/openai/index.js';
 import { getStatDecider } from './llm/stats.js';
 import { startPlazaSweep } from './plaza/sweep.js';
+import { OpenAiImageGenerator } from './avatar/imageClient.js';
 import { createSite, loadWebBuild } from './web.js';
 
 const { db, dbPath } = createDb(env.DATABASE_URL);
@@ -44,6 +45,19 @@ const openAiBudget = getOpenAiClient()
   : undefined;
 if (openAiBudget) setOpenAiCostListener((micro) => openAiBudget.spend(micro));
 
+// 내 캐릭터 셀카 → 이미지 생성 (AVATAR_SELFIE, 비우면 키가 있을 때 openai). 비용은 같은 하루 상한에 더한다
+const avatarSelfie = env.AVATAR_SELFIE ?? (env.OPENAI_API_KEY ? 'openai' : 'off');
+const avatarGenerator =
+  avatarSelfie === 'openai' && env.OPENAI_API_KEY
+    ? new OpenAiImageGenerator({
+        apiKey: env.OPENAI_API_KEY,
+        baseUrl: env.OPENAI_BASE_URL,
+        model: env.OPENAI_IMAGE_MODEL,
+        quality: env.OPENAI_IMAGE_QUALITY,
+        onCost: (micro) => openAiBudget?.spend(micro),
+      })
+    : null;
+
 // 글에 붙지 않은 광장 사진·지난 사용량 청소 — 지금 한 번, 그 뒤 한 시간마다
 startPlazaSweep(db, env.PLAZA_PHOTO_DIR);
 
@@ -70,6 +84,10 @@ const app = createApp({
     devLogin: isDevLoginEnabled(),
   }),
   publicWebUrl: env.PUBLIC_WEB_URL,
+  avatarDir: env.AVATAR_DIR,
+  avatarKitDir: env.AVATAR_KIT_DIR,
+  avatarGenerator,
+  avatarDailyMicroUsd: Math.round(env.AVATAR_DAILY_BUDGET_USD * 1e6),
 });
 
 const web = env.WEB_DIR ? loadWebBuild(env.WEB_DIR) : null;
@@ -81,6 +99,9 @@ serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST }, (info) => {
   console.log(`   DB: ${dbPath}`);
   console.log(`   판타지 번역: ${getAdventureProvider().name}`);
   console.log(`   능력치 결정: ${getStatDecider().summary}`);
+  console.log(
+    `   셀카 캐릭터: ${avatarGenerator ? `${env.OPENAI_IMAGE_MODEL} ${env.OPENAI_IMAGE_QUALITY}, 하루 $${env.AVATAR_DAILY_BUDGET_USD}까지` : '꺼짐 (머리·옷 색 고르기만)'}`,
+  );
   if (openAiBudget) {
     console.log(
       `   OpenAI 하루 상한: 사람당 ${env.OPENAI_DAILY_RECORDS_PER_USER}건, 전체 $${env.OPENAI_DAILY_BUDGET_USD} (한국 시간 자정에 새로)`,

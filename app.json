@@ -43,7 +43,7 @@
         "expo-image-picker",
         {
           "photosPermission": "광장 글에 붙일 사진을 고르려고 사진 보관함을 열어요.",
-          "cameraPermission": false,
+          "cameraPermission": "셀카로 내 캐릭터를 그리려고 앞 카메라를 써요.",
           "microphonePermission": false
         }
       ],

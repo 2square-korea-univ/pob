@@ -150,6 +150,7 @@ OpenAI 하루 상한(2026-12-10 오너 결정, `server/src/llm/budget.ts`). 하�
 | 사람당 하루 OpenAI 기록 | 30건 | `OPENAI_DAILY_RECORDS_PER_USER` | 그 사람의 31건째부터 그날 끝까지 번역 묶음·키워드 엔진 |
 | 서비스 전체 하루 OpenAI 비용 | $5 | `OPENAI_DAILY_BUDGET_USD` | 닿은 뒤 그날 끝까지 모든 사람이 번역 묶음·키워드 엔진 |
 | 광장 사진 사람당 하루 올리기 | 30MB | `PLAZA_PHOTO_DAILY_MB` | 그날은 429 `photo_daily_limit` |
+| 셀카 캐릭터 하루 비용 (위 $5 안의 몫) | $2 | `AVATAR_DAILY_BUDGET_USD` | 그날은 셀카가 닫히고 앱은 색 고르기로 |
 
 - 비용은 OpenAI 응답마다 토큰 수 × 모델 단가(`server/src/llm/openai/pricing.ts`)로 더한다. 가격표에 없는 모델은 표에서 가장 비싼 값, 시간 초과는 요청 크기로 넘치게 센다. 상한에 닿는 순간 이미 나가 있던 몇 건(한 건 약 $0.01)만큼 넘을 수 있다. 실제 청구는 OpenAI 대시보드가 기준이다.
 - 건수·돈은 DB 표 `daily_usage`에 있어 다시 켜도 그날 값이 이어진다. 30일 지난 줄은 지운다.
@@ -161,6 +162,21 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 ```
 
 그 밖의 상한: 기록 만들기 사람당 1분 8번(`server/src/app.ts` `DEFAULT_RATE_LIMITS.generate`), 익명 계정 만들기 IP당 5분 10번, 광장 글 하루 3~10개, 사진 10분 20장.
+
+## 셀카 캐릭터 (2026-12-11)
+
+`GAME_SYSTEM.md` 25절. `OPENAI_API_KEY`가 있으면 켜진다(`AVATAR_SELFIE=off`로 끈다). 한 사람 한 번 $0.064·약 30초(`gpt-image-2` medium), 사람당 셀카로 세 번까지. 비용은 위 하루 상한에 더하고 그 안에서 셀카 몫 $2.
+
+| `app.env` | 기본 | 뜻 |
+| --- | --- | --- |
+| `AVATAR_SELFIE` | 키가 있으면 `openai` | `off`면 셀카 닫힘(색 고르기만) |
+| `OPENAI_IMAGE_MODEL` / `OPENAI_IMAGE_QUALITY` | `gpt-image-2` / `medium` | 바꾸면 그림 품질을 다시 볼 것(low는 테두리가 물러 쓰지 않았다) |
+| `AVATAR_DAILY_BUDGET_USD` | 2 | 셀카 하루 몫 |
+| `AVATAR_DIR` | 컨테이너 `/data/avatars` | 그린 그림(사람마다 열두 장, 약 0.5MB) |
+
+- **크레딧**: OpenAI 크레딧이 2026-12-14에 끝나면 429 `insufficient_quota`가 와서 10분씩 쉬며 셀카가 닫힌다 — 앱은 색 고르기로 간다(돈이 들지 않는다). 다시 열려면 크레딧을 채우거나 다른 이미지 API를 붙인다.
+- **백업하지 않는다**: 그림은 다시 그리거나 색을 다시 고르면 되는 것이라 `backup.sh`에 넣지 않았다. 그림이 사라지면 앱은 받지 못한 그림 대신 윤슬을 그린다.
+- 셀카 사진은 어디에도 쓰지 않는다(메모리에서만). 앱 로그에는 실패할 때 `[avatar] 셀카 캐릭터 실패: <종류>` 한 줄만.
 
 ## 광장 사진 청소
 

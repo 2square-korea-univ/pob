@@ -502,3 +502,6 @@ export const friendships = sqliteTable(
 
 // 광장 사용자 글 (모임·대회·중고·과외) — 따로 둔 파일
 export * from './plazaSchema.js';
+
+// 내 캐릭터 (셀카·고르기) — 따로 둔 파일
+export * from './avatarSchema.js';
