@@ -48,6 +48,7 @@ describe('모든 화면이 한 줄 안에', () => {
     const layout = FILES.find((f) => f.rel === path.join('app', '_layout.tsx'))!.text;
     expect(layout).toMatch(/<AppColumn>\s*<Screens \/>\s*<Toast \/>\s*<FreshStartNotice \/>\s*<\/AppColumn>/);
     expect(layout).toMatch(/<AppColumn>\s*<AgeGate/);
+    expect(layout).toMatch(/<AppColumn>\s*<AccountDeleted/);
   });
 
   it('모달은 body에 붙으므로 시트마다 MODAL_COLUMN을 단다', () => {

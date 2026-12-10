@@ -85,7 +85,9 @@ export default function RootLayout() {
       ) : null}
       {ready && accountGone ? (
         <ThemeProvider themeId={null}>
-          <AccountDeleted onRestart={restart} />
+          <AppColumn>
+            <AccountDeleted onRestart={restart} />
+          </AppColumn>
         </ThemeProvider>
       ) : null}
       {ready && ageConfirmed && !accountGone ? (
