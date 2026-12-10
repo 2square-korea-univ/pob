@@ -6,7 +6,9 @@
  * 서버 업체는 업체 사이트(https://littlecreekhosting.com/terms-and-policies)로 확인한 값이다(청구서로는 확인 전).
  * 사이트에 법인 표기(LLC·Inc.)가 없어 붙이지 않고, 서버 도시는 업체가 밝히지 않아 주까지만 쓴다.
  * 내용을 바꾸면 LEGAL_UPDATED를 고친다. 모으는 것·보내는 곳이 바뀌는 기능(새 표, 새 외부 호출)을 넣으면
- * 이 문서도 같이 고친다 — 서버가 OpenAI에 보내는 것은 server/src/llm/openai/의 프롬프트가 정한다.
+ * 이 문서도 같이 고친다 — 서버가 OpenAI에 보내는 것은 server/src/llm/openai/의 프롬프트가, 능력치 결정기(Jev)에
+ * 보내는 것은 server/src/llm/jev/questions.ts의 buildJevRequest가 정한다. Treg·OpenRouter·TypeSafe 세 줄은 운영의
+ * JEV_PROVIDER=treg 경로다 — openrouter 직접 호출로 바꾸면 Treg 줄을 빼고, Jev를 끄면 세 줄을 뺀다.
  */
 
 export type LegalDocId = 'privacy' | 'terms';
@@ -74,6 +76,18 @@ export const LEGAL_DOCS: Record<LegalDocId, LegalDoc> = {
           [
             'OpenAI (미국)',
             '기록을 만들 때 기록 원문, 테마, 최근 판타지 제목·서사 몇 개를 암호화된 연결(HTTPS)로 보내 판타지 번역과 능력치를 받습니다. OpenAI는 API로 받은 내용을 모델 학습에 쓰지 않고 남용 감시를 위해 최대 30일 보관한다고 밝힙니다.',
+          ],
+          [
+            'Superdesign Dev Pty Ltd (호주)',
+            '중계 서비스(서비스 이름 Treg). 기록을 만들 때 기록 원문과 기록에 붙은 태그를 암호화된 연결(HTTPS)로 보내 능력치와 기록 종류(한 일인지, 할 일인지 등) 판단을 받습니다. 계정 번호는 보내지 않습니다. 서버는 미국에 있고, 호출 기록(시각·결과)은 운영자 계정이 있는 동안, 같은 질문에 다시 답하려고 받은 답은 필요한 동안, 실패한 요청은 짧게 보관한다고 밝힙니다.',
+          ],
+          [
+            'OpenRouter, Inc. (미국)',
+            'Treg가 받은 같은 내용을 판단 모델로 넘깁니다. 원문은 기본으로 저장하지 않고 요청 정보(분량·걸린 시간)만 남기며, 모델 학습에 쓰지 않는다고 밝힙니다.',
+          ],
+          [
+            'TypeSafe AI, Inc. (미국)',
+            '판단 모델을 운영하는 곳. 받은 내용을 모델 학습에 쓰지 않고, 서비스에 필요한 동안 보관한다고 밝힙니다.',
           ],
           [
             'Little Creek Solutions (미국)',
