@@ -26,6 +26,8 @@ export function planRowToPlan(row: PlanRow): Plan {
     status: row.status as PlanStatus,
     entryId: row.entryId ?? null,
     questId: row.questId ?? null,
+    sourceEntryId: row.sourceEntryId ?? null,
+    bonusXp: row.bonusXp ?? 0,
     checkedAt: row.checkedAt ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

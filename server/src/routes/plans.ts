@@ -19,6 +19,7 @@ import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, plans, quests } from '../db/schema.js';
 import { errorResponse, parseBody } from '../errors.js';
+import { grantPlanBonusToEntry, planBonusFor } from '../game/planLink.js';
 import { listPlans, ownedPlan, planRowToPlan, sameActivityEntry, type PlanRow } from '../game/plans.js';
 import { progressPlannedQuest } from '../game/quests.js';
 import { recordTutorialMark } from '../game/tutorial.js';
@@ -142,6 +143,8 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       status: 'planned',
       entryId: null,
       questId: body.questId ?? null,
+      sourceEntryId: null,
+      bonusXp: 0,
       checkedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -238,7 +241,12 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
     if (result === 'kept') {
       const same = sameActivityEntry(db, userId, row.date, planRowToPlan(row).act);
       if (same) {
-        db.update(plans).set({ entryId: same.id }).where(eq(plans.id, row.id)).run();
+        // 계획을 세운 뒤 남긴 기록이면 완수 보너스를 그 기록에 더한다 (docs/GAME_SYSTEM.md 20절 — 30분 전에 세운 계획, 하루 두 번)
+        const bonus = planBonusFor(db, userId, row, same);
+        db.update(plans).set({ entryId: same.id, bonusXp: bonus.xp }).where(eq(plans.id, row.id)).run();
+        if (bonus.xp > 0 && !grantPlanBonusToEntry(db, userId, row, same.id, bonus.xp)) {
+          db.update(plans).set({ bonusXp: 0 }).where(eq(plans.id, row.id)).run();
+        }
         // 퀘스트를 넣은 계획이면 그 퀘스트를 이은 기록으로 센다 (새 기록 없이 — 보상은 한 번)
         const questTouches = row.questId
           ? progressPlannedQuest(db, userId, { questId: row.questId, entryId: same.id, date: row.date }, today())

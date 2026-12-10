@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-import { ENTRY_KINDS, type EntryKind, isEntryKind, type StatKey } from '../../../../packages/shared/src/index.js';
+import { ENTRY_KINDS, type EntryKind, type StatKey } from '../../../../packages/shared/src/index.js';
 import type { AdventureGenerationInput, AdventureGenerationOutput } from '../provider.js';
 import type { JevClient, JevRoute } from './client.js';
-import { buildJevRequest, JEV_KIND_KEY, JEV_QUESTIONS_VERSION, JEV_STAT_KEYS } from './questions.js';
+import { buildJevRequest, JEV_KIND_KEY, JEV_PLAN_KEY, JEV_QUESTIONS_VERSION, JEV_STAT_KEYS, PLAN_NONE } from './questions.js';
 
 /**
  * 능력치 결정기 — 기록 한 건의 능력치 증감을 정한다.
@@ -47,14 +47,18 @@ export type StatFallbackReason =
    */
   | 'undone';
 
-/** 결정기가 답한 기록 종류 (같은 요청의 선택 질문). 확신이 낮으면 원문 규칙으로 간다 — game/entryKind.ts */
-export interface EntryKindAnswer {
-  value: EntryKind;
-  /** 고른 보기의 확신 (Jev 답의 confidence, OpenAI는 고른 보기의 확률) */
+/** 선택 질문의 답 — 고른 보기, 그 확신(Jev 답의 confidence, OpenAI는 고른 보기의 확률), 보기마다의 확률(없으면 고른 보기만 1) */
+export interface ChoiceAnswer<K extends string = string> {
+  value: K;
   confidence: number;
-  /** 보기마다의 확률 (없으면 고른 보기만 1) */
-  probabilities: Record<EntryKind, number>;
+  probabilities: Record<K, number>;
 }
+
+/** 결정기가 답한 기록 종류 (같은 요청의 선택 질문). 확신이 낮으면 원문 규칙으로 간다 — game/entryKind.ts */
+export type EntryKindAnswer = ChoiceAnswer<EntryKind>;
+
+/** 결정기가 답한 "끝낸 계획" — 보기 키("1"…) 또는 none. 확신이 낮으면 잇지 않는다 — game/planLink.ts */
+export type PlanAnswer = ChoiceAnswer;
 
 export interface JevStatScore {
   /** 단계 0~5의 기대값 (단계별 확률을 곱해 더한 값) */
@@ -92,6 +96,10 @@ export interface StatDecisionRecord {
   previous?: StatDecisionRecord[];
   /** 이 결정기가 답한 기록 종류 (못 받았으면 없다) */
   kind?: EntryKindAnswer;
+  /** 이 결정기가 답한 끝낸 계획 (묻지 않았거나 못 받았으면 없다) */
+  plan?: PlanAnswer;
+  /** 기록이 끝낸 계획(결정기·원문 규칙·계획 묻기)과 보너스, 또는 할 일 기록이 넣은 계획(made) — 맨 바깥 기록에만 (game/planLink.ts) */
+  planLink?: { planId: string | null; by: 'decider' | 'rules' | 'plan_check' | 'made'; bonusXp: number; noBonus?: string };
   /** 기록에 쓴 종류와 그 출처 — 결정기 답(decider)·원문 규칙(rules)·계획 묻기로 남긴 기록(plan_check). 맨 바깥 기록에만 */
   entryKind?: { value: EntryKind; by: 'decider' | 'rules' | 'plan_check' };
 }
@@ -102,6 +110,8 @@ export interface StatDecision {
   record: StatDecisionRecord;
   /** 기록 종류 답. 능력치를 넘겨도(낮은 확신) 종류 답은 따로 쓸 수 있다. 못 받았으면 null */
   kind: EntryKindAnswer | null;
+  /** 끝낸 계획 답 (열린 계획을 보기로 물었을 때만). 못 받았으면 null·없음 */
+  plan?: PlanAnswer | null;
 }
 
 export interface StatDecider {
@@ -140,6 +150,7 @@ const jevResponseSchema = z.object({
     >),
     // 거절({type: 'refusal'})·빠짐·모르는 보기는 "답 없음" — 능력치는 그대로 쓴다
     [JEV_KIND_KEY]: z.unknown().optional(),
+    [JEV_PLAN_KEY]: z.unknown().optional(),
   }),
   usage: z.object({ cost: z.number().optional() }).optional(),
 });
@@ -148,28 +159,38 @@ export interface ParsedJevResponse {
   model: string;
   scores: Record<StatKey, JevStatScore>;
   kind: EntryKindAnswer | null;
+  plan: PlanAnswer | null;
   costUsd: number | null;
+}
+
+/** 선택 답 → 보기 중 하나. 모르는 보기·거절·확신 없음은 null */
+export function parseChoiceAnswer<K extends string>(raw: unknown, options: readonly K[]): ChoiceAnswer<K> | null {
+  const parsed = choiceAnswerSchema.safeParse(raw);
+  if (!parsed.success || !(options as readonly string[]).includes(parsed.data.choice)) return null;
+  const { confidence, probabilities } = parsed.data;
+  const choice = parsed.data.choice as K;
+  const p = Object.fromEntries(
+    options.map((k) => [k, probabilities ? round3(probabilities[k] ?? 0) : k === choice ? 1 : 0]),
+  ) as Record<K, number>;
+  const value = confidence ?? probabilities?.[choice];
+  if (value === undefined) return null;
+  return { value: choice, confidence: round3(value), probabilities: p };
 }
 
 /** 선택 답 → 종류 답. 모르는 보기·확신 없음은 null (원문 규칙으로 간다) */
 export function parseKindAnswer(raw: unknown): EntryKindAnswer | null {
-  const parsed = choiceAnswerSchema.safeParse(raw);
-  if (!parsed.success || !isEntryKind(parsed.data.choice)) return null;
-  const { choice, confidence, probabilities } = parsed.data;
-  const p = Object.fromEntries(
-    ENTRY_KINDS.map((k) => [k, probabilities ? round3(probabilities[k] ?? 0) : k === choice ? 1 : 0]),
-  ) as Record<EntryKind, number>;
-  const value = confidence ?? probabilities?.[choice];
-  if (value === undefined) return null;
-  return { value: choice, confidence: round3(value), probabilities: p };
+  return parseChoiceAnswer(raw, ENTRY_KINDS);
 }
 
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-/** 응답 검증: model이 typesafe/jev-로 시작, 능력치 8문항 모두 score 답, 점수 0~5. 실패하면 ZodError를 던진다 */
-export function parseJevResponse(raw: unknown): ParsedJevResponse {
+/**
+ * 응답 검증: model이 typesafe/jev-로 시작, 능력치 8문항 모두 score 답, 점수 0~5. 실패하면 ZodError를 던진다.
+ * planOptions는 계획 질문의 보기 키 (none 포함) — 묻지 않았으면 비운다
+ */
+export function parseJevResponse(raw: unknown, planOptions: readonly string[] = []): ParsedJevResponse {
   const parsed = jevResponseSchema.parse(raw);
   const scores = Object.fromEntries(
     JEV_STAT_KEYS.map((k) => {
@@ -182,8 +203,14 @@ export function parseJevResponse(raw: unknown): ParsedJevResponse {
     model: parsed.model,
     scores,
     kind: parseKindAnswer(parsed.answers[JEV_KIND_KEY]),
+    plan: planOptions.length ? parseChoiceAnswer(parsed.answers[JEV_PLAN_KEY], planOptions) : null,
     costUsd: parsed.usage?.cost ?? null,
   };
+}
+
+/** 계획 질문의 보기 키 (none + 열린 계획) — 열린 계획이 없으면 묻지 않으므로 빈 배열 */
+export function planOptionsOf(input: Pick<AdventureGenerationInput, 'openPlans'>): string[] {
+  return input.openPlans?.length ? [PLAN_NONE, ...input.openPlans.map((p) => p.key)] : [];
 }
 
 // ── 점수 → statDeltas ────────────────────────────────────────
@@ -307,7 +334,7 @@ export class JevStatDecider implements StatDecider {
 
     let parsed: ParsedJevResponse;
     try {
-      parsed = parseJevResponse(JSON.parse(http.text));
+      parsed = parseJevResponse(JSON.parse(http.text), planOptionsOf(input));
     } catch (err) {
       return this.fallback('invalid_response', {
         ...base,
@@ -317,7 +344,7 @@ export class JevStatDecider implements StatDecider {
       });
     }
 
-    const kind = parsed.kind;
+    const { kind, plan } = parsed;
     const record: StatDecisionRecord = {
       ...base,
       model: parsed.model,
@@ -325,27 +352,29 @@ export class JevStatDecider implements StatDecider {
       costMicro: http.costMicro ?? (parsed.costUsd !== null ? Math.round(parsed.costUsd * 1e6) : null),
       scores: parsed.scores,
       ...(kind ? { kind } : {}),
+      ...(plan ? { plan } : {}),
     };
     const low = lowConfidenceStats(parsed.scores);
     if (low.length > 0) {
-      return this.fallback('low_confidence', { ...record, lowConfidence: low }, kind);
+      return this.fallback('low_confidence', { ...record, lowConfidence: low }, kind, plan);
     }
     const statDeltas = scoresToStatDeltas(parsed.scores);
     if (statDeltas.length === 0) {
       // 모든 능력치가 0.5 미만. "기록한 것 자체를 보상한다" 원칙상 빈 결과는 두지 않는다
-      return this.fallback('no_stats', record, kind);
+      return this.fallback('no_stats', record, kind, plan);
     }
-    return { statDeltas, record: { ...record, decidedBy: 'jev' }, kind };
+    return { statDeltas, record: { ...record, decidedBy: 'jev' }, kind, plan };
   }
 
   private fallback(
     reason: StatFallbackReason,
     record: StatDecisionRecord,
     kind: EntryKindAnswer | null = null,
+    plan: PlanAnswer | null = null,
   ): StatDecision {
     this.log(
       `[jev] 능력치 결정 넘김 → 프로바이더 statDeltas: ${reason}${record.error ? ` (${record.error})` : ''}`,
     );
-    return { statDeltas: null, record: { ...record, decidedBy: 'fallback', fallbackReason: reason }, kind };
+    return { statDeltas: null, record: { ...record, decidedBy: 'fallback', fallbackReason: reason }, kind, plan };
   }
 }

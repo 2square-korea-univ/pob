@@ -99,6 +99,20 @@
       "when": 1796889579075,
       "tag": "0013_entry_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796913521014,
+      "tag": "0014_plan_bonus",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796916877907,
+      "tag": "0015_first_reward",
+      "breakpoints": true
     }
   ]
 }

@@ -2,8 +2,11 @@ import { z } from 'zod';
 
 import { ENTRY_KINDS, type EntryKind, type StatKey } from '../../../../packages/shared/src/index.js';
 import {
+  type ChoiceAnswer,
   type EntryKindAnswer,
   JEV_RULE,
+  type PlanAnswer,
+  planOptionsOf,
   type JevStatScore,
   lowConfidenceStats,
   scoresToStatDeltas,
@@ -12,7 +15,7 @@ import {
   type StatDecisionRecord,
   type StatFallbackReason,
 } from '../jev/decider.js';
-import { buildJevRequest, JEV_KIND_KEY, JEV_QUESTIONS_VERSION, JEV_STAT_KEYS, KIND_QUESTION } from '../jev/questions.js';
+import { buildJevRequest, JEV_KIND_KEY, JEV_PLAN_KEY, JEV_QUESTIONS_VERSION, JEV_STAT_KEYS } from '../jev/questions.js';
 import type { AdventureGenerationInput } from '../provider.js';
 import { OpenAiCallError, type OutputTokenLogprob, type OpenAiResponsesClient } from './client.js';
 import { supportsNoReasoning } from './pricing.js';
@@ -65,14 +68,28 @@ const kindWithConfidence = {
  * logprobs를 받으면 {"health": 4, ..., "kind": "plan"}, 못 받으면 {"health": {"stage": 4, "confidence": 0.9}, ...,
  * "kind": {"choice": "plan", "confidence": 0.8}}.
  */
-export function statJsonSchema(withLogprobs: boolean) {
+export function statJsonSchema(withLogprobs: boolean, planOptions: readonly string[] = []) {
+  const planChoice = { type: 'string', enum: planOptions } as const;
+  const plan = planOptions.length
+    ? {
+        [JEV_PLAN_KEY]: withLogprobs
+          ? planChoice
+          : {
+              type: 'object',
+              additionalProperties: false,
+              required: ['choice', 'confidence'],
+              properties: { choice: planChoice, confidence: { type: 'number' } },
+            },
+      }
+    : {};
   return {
     type: 'object',
     additionalProperties: false,
-    required: [...JEV_STAT_KEYS, JEV_KIND_KEY],
+    required: [...JEV_STAT_KEYS, JEV_KIND_KEY, ...(planOptions.length ? [JEV_PLAN_KEY] : [])],
     properties: {
       ...Object.fromEntries(JEV_STAT_KEYS.map((k) => [k, withLogprobs ? stage : stageWithConfidence])),
       [JEV_KIND_KEY]: withLogprobs ? kindChoice : kindWithConfidence,
+      ...plan,
     },
   };
 }
@@ -85,14 +102,10 @@ const answerSchema = z.union([
 ]);
 const statResponseSchema = z.object({
   ...(Object.fromEntries(JEV_STAT_KEYS.map((k) => [k, answerSchema])) as Record<StatKey, typeof answerSchema>),
-  // 종류 답은 따로 본다 — 이상해도 능력치는 쓴다
+  // 종류·계획 답은 따로 본다 — 이상해도 능력치는 쓴다
   [JEV_KIND_KEY]: z.unknown().optional(),
+  [JEV_PLAN_KEY]: z.unknown().optional(),
 });
-
-const kindSelfReport = z.union([
-  z.enum(ENTRY_KINDS).transform((choice) => ({ choice, confidence: undefined as number | undefined })),
-  z.object({ choice: z.enum(ENTRY_KINDS), confidence: z.number().min(0).max(1) }),
-]);
 
 function buildInstructions(questions: ReturnType<typeof buildJevRequest>['questions']): string {
   const blocks = JEV_STAT_KEYS.map((k) => {
@@ -102,6 +115,12 @@ function buildInstructions(questions: ReturnType<typeof buildJevRequest>['questi
   }).join('\n\n');
   const kind = questions[JEV_KIND_KEY];
   const options = ENTRY_KINDS.map((k) => `  ${k}: ${kind.criteria[k]}`).join('\n');
+  const plan = questions[JEV_PLAN_KEY];
+  const planBlock = plan
+    ? `\n\n### ${JEV_PLAN_KEY}\n${plan.instructions}\nPick the single option that fits best:\n${Object.entries(plan.criteria)
+        .map(([k, v]) => `  ${k}: ${v}`)
+        .join('\n')}`
+    : '';
   return `You are a careful, consistent judge for a cozy journaling game.
 The user message is the state: the app's reward philosophy, the stat definitions and one day's log.
 For every stat question below, pick the single stage (0-5) whose description best fits the day. If the answer format asks for confidence, give your confidence (0-1) that this exact stage is right.
@@ -113,15 +132,20 @@ ${blocks}
 ### ${JEV_KIND_KEY}
 ${kind.instructions}
 Pick the single option that fits best:
-${options}`;
+${options}${planBlock}`;
 }
 
 /**
- * 응답 텍스트와 토큰 logprobs → 기록 종류 보기마다의 확률. 보기 첫 글자(d·p·r·t·m)가 모두 달라서
+ * 응답 텍스트와 토큰 logprobs → 선택 질문(key) 보기마다의 확률. 보기 첫 글자가 모두 달라서(종류 d·p·r·t·m, 계획 none·1·2…)
  * 값의 첫 토큰 후보가 어느 보기의 앞부분인지로 가른다. 후보 확률 합이 0.5 미만이면 모른다(null).
  */
-export function kindProbabilities(text: string, logprobs: OutputTokenLogprob[]): Record<EntryKind, number> | null {
-  const m = new RegExp(`"${JEV_KIND_KEY}"\\s*:\\s*(?:\\{\\s*"choice"\\s*:\\s*)?"`).exec(text);
+export function choiceProbabilities<K extends string>(
+  text: string,
+  logprobs: OutputTokenLogprob[],
+  key: string,
+  options: readonly K[],
+): Record<K, number> | null {
+  const m = new RegExp(`"${key}"\\s*:\\s*(?:\\{\\s*"choice"\\s*:\\s*)?"`).exec(text);
   if (!m) return null;
   const at = m.index + m[0].length; // 값의 첫 글자
   let offset = 0;
@@ -131,35 +155,49 @@ export function kindProbabilities(text: string, logprobs: OutputTokenLogprob[]):
     if (at < start || at >= offset) continue;
     const cut = at - start; // 이 토큰 안에서 값이 시작하는 자리 — 후보도 같은 자리에서 자른다
     const candidates = lp.top_logprobs?.length ? lp.top_logprobs : [lp];
-    const mass = Object.fromEntries(ENTRY_KINDS.map((k) => [k, 0])) as Record<EntryKind, number>;
+    const mass = Object.fromEntries(options.map((k) => [k, 0])) as Record<K, number>;
     for (const c of candidates) {
       const head = c.token.slice(cut).replace(/["\s]/g, '');
-      const kind = head ? ENTRY_KINDS.find((k) => k.startsWith(head) || head.startsWith(k)) : undefined;
-      if (kind && c.token.slice(0, cut) === lp.token.slice(0, cut)) mass[kind] += Math.exp(c.logprob);
+      const option = head ? options.find((k) => k.startsWith(head) || head.startsWith(k)) : undefined;
+      if (option && c.token.slice(0, cut) === lp.token.slice(0, cut)) mass[option] += Math.exp(c.logprob);
     }
-    const total = ENTRY_KINDS.reduce((s, k) => s + mass[k], 0);
+    const total = options.reduce((s, k) => s + mass[k], 0);
     if (total < 0.5) return null;
-    return Object.fromEntries(ENTRY_KINDS.map((k) => [k, mass[k] / total])) as Record<EntryKind, number>;
+    return Object.fromEntries(options.map((k) => [k, mass[k] / total])) as Record<K, number>;
   }
   return null;
 }
 
-/** 종류 답 → EntryKindAnswer. logprobs 분포가 있으면 그것으로, 없으면 스스로 말한 확신도(없으면 0 → 원문 규칙) */
-function kindAnswerOf(raw: unknown, distribution: Record<EntryKind, number> | null): EntryKindAnswer | null {
-  const parsed = kindSelfReport.safeParse(raw);
-  if (!parsed.success) return null;
-  const { choice, confidence } = parsed.data;
+/** 기록 종류 보기마다의 확률 (choiceProbabilities의 종류판) */
+export function kindProbabilities(text: string, logprobs: OutputTokenLogprob[]): Record<EntryKind, number> | null {
+  return choiceProbabilities(text, logprobs, JEV_KIND_KEY, ENTRY_KINDS);
+}
+
+const choiceSelfReport = z.union([
+  z.string().transform((choice) => ({ choice, confidence: undefined as number | undefined })),
+  z.object({ choice: z.string(), confidence: z.number().min(0).max(1) }),
+]);
+
+/** 선택 답 → ChoiceAnswer. logprobs 분포가 있으면 그것으로, 없으면 스스로 말한 확신도(없으면 0 → 쓰지 않는다) */
+function choiceAnswerOf<K extends string>(
+  raw: unknown,
+  options: readonly K[],
+  distribution: Record<K, number> | null,
+): ChoiceAnswer<K> | null {
+  const parsed = choiceSelfReport.safeParse(raw);
+  if (!parsed.success || !(options as readonly string[]).includes(parsed.data.choice)) return null;
+  const choice = parsed.data.choice as K;
   if (distribution) {
     return {
       value: choice,
       confidence: round2(distribution[choice]),
-      probabilities: Object.fromEntries(ENTRY_KINDS.map((k) => [k, round2(distribution[k])])) as Record<EntryKind, number>,
+      probabilities: Object.fromEntries(options.map((k) => [k, round2(distribution[k])])) as Record<K, number>,
     };
   }
   return {
     value: choice,
-    confidence: confidence ?? 0,
-    probabilities: Object.fromEntries(ENTRY_KINDS.map((k) => [k, k === choice ? 1 : 0])) as Record<EntryKind, number>,
+    confidence: parsed.data.confidence ?? 0,
+    probabilities: Object.fromEntries(options.map((k) => [k, k === choice ? 1 : 0])) as Record<K, number>,
   };
 }
 
@@ -240,7 +278,7 @@ export class OpenAiStatDecider implements StatDecider {
       instructions: buildInstructions(questions),
       input: state,
       text: {
-        format: { type: 'json_schema', name: 'haru_stats', strict: true, schema: statJsonSchema(noReasoning) },
+        format: { type: 'json_schema', name: 'haru_stats', strict: true, schema: statJsonSchema(noReasoning, planOptionsOf(input)) },
       },
       reasoning: { effort: noReasoning ? 'none' : 'low' },
       ...(noReasoning
@@ -295,11 +333,21 @@ export class OpenAiStatDecider implements StatDecider {
         error: err instanceof SyntaxError ? '응답이 JSON이 아님' : 'stage/confidence 검증 실패',
       }, null);
     }
-    const kind = kindAnswerOf(
+    const kind = choiceAnswerOf(
       answers[JEV_KIND_KEY],
+      ENTRY_KINDS,
       response.logprobs ? kindProbabilities(response.text, response.logprobs) : null,
     );
     if (kind) record.kind = kind;
+    const planOptions = planOptionsOf(input);
+    const plan = planOptions.length
+      ? choiceAnswerOf(
+          answers[JEV_PLAN_KEY],
+          planOptions,
+          response.logprobs ? choiceProbabilities(response.text, response.logprobs, JEV_PLAN_KEY, planOptions) : null,
+        )
+      : null;
+    if (plan) record.plan = plan;
 
     const distributions = response.logprobs ? stageProbabilities(response.text, response.logprobs) : {};
     const scores = Object.fromEntries(
@@ -321,14 +369,19 @@ export class OpenAiStatDecider implements StatDecider {
       fromLogprobs === JEV_STAT_KEYS.length ? 'logprobs' : fromLogprobs === 0 ? 'self_report' : 'mixed';
 
     const low = lowConfidenceStats(scores);
-    if (low.length > 0) return this.fallback('low_confidence', { ...record, lowConfidence: low }, kind);
+    if (low.length > 0) return this.fallback('low_confidence', { ...record, lowConfidence: low }, kind, plan);
     const statDeltas = scoresToStatDeltas(scores);
-    if (statDeltas.length === 0) return this.fallback('no_stats', record, kind);
-    return { statDeltas, record: { ...record, decidedBy: 'openai' }, kind };
+    if (statDeltas.length === 0) return this.fallback('no_stats', record, kind, plan);
+    return { statDeltas, record: { ...record, decidedBy: 'openai' }, kind, plan };
   }
 
-  private fallback(reason: StatFallbackReason, record: StatDecisionRecord, kind: EntryKindAnswer | null): StatDecision {
+  private fallback(
+    reason: StatFallbackReason,
+    record: StatDecisionRecord,
+    kind: EntryKindAnswer | null,
+    plan: PlanAnswer | null = null,
+  ): StatDecision {
     this.log(`[openai] 능력치 결정 넘김: ${reason}${record.error ? ` (${record.error})` : ''}`);
-    return { statDeltas: null, record: { ...record, decidedBy: 'fallback', fallbackReason: reason }, kind };
+    return { statDeltas: null, record: { ...record, decidedBy: 'fallback', fallbackReason: reason }, kind, plan };
   }
 }

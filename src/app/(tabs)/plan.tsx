@@ -170,7 +170,7 @@ export default function PlanScreen() {
         router.push(`/adventure/${outcome.adventure.id}`);
         return;
       case 'linked':
-        setLast({ kind: 'linked', plan, quests: outcome.quests });
+        setLast({ kind: 'linked', plan, quests: outcome.quests, bonusXp: outcome.bonusXp });
         speak(ASK_COPY.linkedSay);
         if (outcome.quests.length) void refreshQuests();
         return;

@@ -6,6 +6,7 @@ import type {
   FeedPost,
   LootItem,
   LootSlot,
+  RecordPlanLink,
   UserProfile,
   WorldArea,
 } from '../../../packages/shared/src/index.js';
@@ -97,6 +98,7 @@ export function adventureRowToResult(row: AdventureRow): AdventureResult {
     ...(questTouches.length > 0 ? { quests: questTouches } : {}),
     skillGains: skillGainsFromJson(row.skillGainsJson),
     ...entryKindOf(row.statDecisionJson),
+    ...(row.planJson ? { plan: JSON.parse(row.planJson) as RecordPlanLink } : {}),
   };
 }
 

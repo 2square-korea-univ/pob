@@ -145,6 +145,11 @@ export const adventures = sqliteTable(
      * null이면 숙련도가 생기기 전 기록이다 — 서버가 시작할 때 game/skills.ts backfillSkills가 채운다
      */
     skillGainsJson: text('skill_gains_json'),
+    /**
+     * 이 기록과 계획 (RecordPlanLink, GAME_SYSTEM 20절): 할 일 기록이 넣은 계획(made)·이 기록이 끝낸 계획(done)과 받은
+     * 계획 완수 보너스. 보너스 경험치는 xp_gained 안에 든다 (지우면 같이 빠진다). 계획과 상관없는 기록은 null
+     */
+    planJson: text('plan_json'),
     statsPending: integer('stats_pending', { mode: 'boolean' }).notNull().default(false),
     storyPending: integer('story_pending', { mode: 'boolean' }).notNull().default(false),
     isSaved: integer('is_saved', { mode: 'boolean' }).notNull().default(false),
@@ -335,8 +340,12 @@ export const plans = sqliteTable(
     /** planned | kept | changed | skipped */
     status: text('status').notNull().default('planned'),
     entryId: text('entry_id').references(() => entries.id),
-    /** 퀘스트를 붙일 자리 — 아직 쓰지 않는다 */
+    /** 퀘스트 시트 "계획에 넣기"로 만든 계획이면 그 퀘스트 */
     questId: text('quest_id'),
+    /** 할 일 기록이 넣은 계획이면 그 기록 (그 기록을 지우면 아직 안 끝난 계획도 지운다). 기록이 지워져도 끝난 계획은 남아 null */
+    sourceEntryId: text('source_entry_id'),
+    /** 이 계획을 끝낸 기록이 받은 계획 완수 보너스 경험치 — 그 기록을 지우면 0으로 */
+    bonusXp: integer('bonus_xp').notNull().default(0),
     checkedAt: text('checked_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
