@@ -119,6 +119,8 @@ docker compose -p pob -f /opt/pob/state/compose.yaml up -d --force-recreate app
 | OpenAI 번역 (기록당 약 $0.0095) | `LLM_PROVIDER=openai`, `OPENAI_API_KEY=…` (`STAT_DECIDER` 비우면 OpenAI 능력치) |
 | 과금 없음 | `LLM_PROVIDER=library`, `STAT_DECIDER=keyword`, `OPENAI_API_KEY` 줄 지우기 |
 
+능력치·기록 종류는 2026-12-10부터 Jev가 먼저 정한다(오너 결정): `app.env`의 `STAT_DECIDER=jev`, `JEV_PROVIDER=treg`, `TREG_TOKEN=`(pob 전용 Treg 키, 값은 `app.env`에만). Jev가 넘기면 OpenAI 결정기 → 키워드 엔진 순이다. 끄려면 `STAT_DECIDER` 줄을 지우고(그러면 OpenAI가 먼저), 키를 바꾸려면 `TREG_TOKEN`만 고친 뒤 위 명령으로 다시 만든다. 시작 로그 "능력치 결정:" 줄이 지금 순서를 보여 준다. Treg 잔액은 다른 프로젝트와 같이 쓰고, 충전은 오너가 한다.
+
 OpenAI 크레딧이 끝나면(429) 손대지 않아도 번역 묶음·키워드 엔진으로 넘어간다(`docs/GAME_SYSTEM.md` 13절). 앱 로그에 경고가 한 번 남는다.
 
 ## 보안 점검 (공개 주소, 2026-12-10)

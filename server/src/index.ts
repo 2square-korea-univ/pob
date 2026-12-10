@@ -50,6 +50,7 @@ const app = createApp({
   corsOrigin: env.CORS_ORIGIN,
   provider: getAdventureProvider(),
   statDecider: getStatDecider().decider,
+  cappedStatDecider: getStatDecider().withoutOpenAi,
   trustProxy: env.TRUST_PROXY,
   adminToken: env.ADMIN_TOKEN,
   plazaPhotoDir: env.PLAZA_PHOTO_DIR,

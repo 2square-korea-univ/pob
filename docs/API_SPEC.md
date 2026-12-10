@@ -81,9 +81,10 @@
 ### 능력치 결정 (`STAT_DECIDER`)
 
 - 기록 한 건의 능력치 증감(`statDeltas`)은 능력치 결정기가 정한다(`server/src/llm/stats.ts`). 제목·서사·칭호·전리품은 위 프로바이더가 그대로 쓴다. 두 호출은 동시에 나간다.
-- `STAT_DECIDER`(`openai` | `jev` | `keyword`)로 고른다. 비우면 `OPENAI_API_KEY`가 있을 때 `openai`, 없으면 `keyword`(프로바이더 값). `openai`가 넘기면 Jev(켜 두었다면) → 프로바이더 값 순으로 넘어가고, 앞에서 넘긴 결정 기록은 `previous`에 남는다.
+- `STAT_DECIDER`(`openai` | `jev` | `keyword`)로 고른다. 비우면 `OPENAI_API_KEY`가 있을 때 `openai`, 없으면 `keyword`(프로바이더 값). `openai`가 넘기면 Jev(켜 두었다면) → 프로바이더 값, `jev`가 넘기면 OpenAI(키가 있을 때) → 프로바이더 값 순으로 넘어가고, 앞에서 넘긴 결정 기록은 `previous`에 남는다. OpenAI 하루 상한에 걸린 기록은 OpenAI만 빼고 묻는다(Jev가 넘기면 이유 `budget`).
+- **운영은 2026-12-10부터 `STAT_DECIDER=jev` + `JEV_PROVIDER=treg`**(오너 결정: Jev로 전환): Jev → OpenAI → 키워드 엔진.
 - **OpenAI 결정기**(`server/src/llm/openai/statDecider.ts`, 2026-12-04부터 기본): 아래 Jev와 같은 상태 설명·질문·단계 정의를 OpenAI 구조화 출력으로 묻고 능력치마다 단계(0~5)와 확신도를 받는다. 모델은 `OPENAI_STAT_MODEL`(기본 `gpt-6.1-terra`), temperature 0, 시간 제한 10초. 추론 없이 부를 수 있는 모델이면 단계 숫자 토큰의 logprobs로 단계별 확률을 얻어 점수(기대값)와 확신도를 계산하고, 아니면 모델이 고른 단계와 스스로 말한 확신도를 쓴다. 반영 규칙·넘김 조건·저장은 Jev와 같다. 기록당 약 $0.0005, 2~4초(번역과 동시에 나가므로 기다림은 늘지 않는다).
-- **Jev**는 2026-12-04부터 꺼 두었다(코드는 그대로). 아래는 Jev를 켰을 때의 동작이다.
+- **Jev**: 2026-12-04~12-10에는 꺼 두었고, 12-10부터 운영의 첫 결정기다. 기본값(`JEV_PROVIDER=off`)은 그대로라 로컬·시험은 켜지 않는다.
 - 경로는 `JEV_PROVIDER`(`treg` | `openrouter` | `off`, 기본 `off`)로 고른다. `treg`는 Treg 경유(`TREG_TOKEN`), `openrouter`는 OpenRouter Decisions API 직접 호출(`OPENROUTER_API_KEY`, Treg 수수료가 없어 더 쌈). 고른 경로의 키가 없으면 자동으로 꺼진다. 모델은 `JEV_MODEL`(기본 `typesafe/jev-1.14`). 기록당 비용은 약 $0.0001, 지연은 Treg 경유 p50 약 3초다.
 - 질문은 영어, 기록 원문은 한국어 그대로 `& < >`만 이스케이프해 `<user_log>`에 넣는다. 능력치 8개를 각각 0~5단계 `score` 질문으로 묻는다(문구는 `docs/experiments/jev-vs-claude-2026-12-03.md`의 영어판과 같다). 끝에 기록 종류를 `choice` 질문 하나로 같이 묻는다(2026-12-10, 보기 `done`·`plan`·`reluctant`·`thought`·`mixed`, `server/src/llm/jev/questions.ts`). OpenAI 결정기도 같은 요청의 구조화 출력 끝에 `kind` 칸을 두고, 값 첫 토큰의 logprobs로 보기별 확률을 센다. 종류 답은 능력치를 넘겨도(확신 낮음·올릴 것 없음) 쓴다.
 - 규칙: 점수 1.5 이상인 능력치만 반올림한 단계(1~5)만큼 올린다. 최대 5개, 2개 미만이면 0.5 이상에서 점수 큰 순서로 채운다. 피로도는 tone `fatigue`(`effort`)다.

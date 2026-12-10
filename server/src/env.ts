@@ -35,8 +35,8 @@ export const envSchema = z.object({
   TRANSLATION_LIBRARY_DIR: z.preprocess(blankAsUnset, z.string().default('./translations')),
   // 능력치 결정 경로. 비워 두면 OPENAI_API_KEY가 있을 때 openai, 없으면 keyword(프로바이더 statDeltas).
   STAT_DECIDER: z.preprocess(blankAsUnset, z.enum(['openai', 'jev', 'keyword']).optional()),
-  // Jev 호출 경로. 기본 off(2026-12-04부터 꺼 둠). treg|openrouter로 켜면 STAT_DECIDER=jev의 결정기,
-  // 또는 STAT_DECIDER=openai가 넘길 때의 다음 결정기가 된다.
+  // Jev 호출 경로. 기본 off(로컬·시험). treg|openrouter로 켜면 STAT_DECIDER=jev의 첫 결정기(넘기면 OpenAI → 키워드),
+  // 또는 STAT_DECIDER=openai가 넘길 때의 다음 결정기가 된다. 운영은 2026-12-10부터 jev + treg.
   JEV_PROVIDER: z.preprocess(blankAsUnset, z.enum(['treg', 'openrouter', 'off']).default('off')),
   JEV_MODEL: z.string().default(''),
   TREG_TOKEN: z.string().optional(),
