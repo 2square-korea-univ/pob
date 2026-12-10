@@ -3,6 +3,7 @@ import type { ThemeId } from './themes/types';
 import type { QuestTouch } from './quests';
 import type { Skill, SkillGain } from './skills';
 import type { TutorialState } from './tutorial';
+import type { EntryKind } from './undone';
 
 /**
  * 스탯/태그/아이템에 쓰는 색 역할.
@@ -136,6 +137,8 @@ export interface DailyEntry {
   attachments: Attachment[];
   visibility: Visibility;
   createdAt: string; // ISO datetime
+  /** 결정기가 정한 기록 종류 (docs/GAME_SYSTEM.md 23절). 없으면 원문 규칙(entryKindByRules)으로 정한다 */
+  kind?: EntryKind;
 }
 
 export interface PrivacyWarning {
@@ -169,9 +172,10 @@ export interface AdventureResult {
   visibility: Visibility;
   /**
    * 아직 서버가 채우는 중인 부분. 없거나 비었으면 다 채워진 결과다.
-   * - stats: 능력치 증감(statDeltas)이 아직 키워드 엔진 값이다
+   * - stats: 능력치 증감(statDeltas)과 기록 종류(entryKind)가 아직이다. 결정기가 원문 규칙과 다른 종류로 답하면
+   *   경험치·별가루·숙련도도 이때 바뀐다 (GAME_SYSTEM 23절)
    * - story: 판타지 번역(제목·부제·서사·칭호·공유 문장·전리품·장면 테마)이 아직 키워드 엔진 값이다
-   * 경험치·별가루·프라이버시 경고는 처음부터 확정이다.
+   * 프라이버시 경고는 처음부터 확정이다.
    */
   pending?: AdventurePart[];
   /**
@@ -180,10 +184,16 @@ export interface AdventureResult {
    */
   quests?: QuestTouch[];
   /**
-   * 이 기록이 기른 숙련도 (취미 id·숙련 경험치·그때까지의 합, GAME_SYSTEM 21절). 기록을 만들 때 정하고 바뀌지 않는다.
+   * 이 기록이 기른 숙련도 (취미 id·숙련 경험치·그때까지의 합, GAME_SYSTEM 21절). 기록을 만들 때 정하고, 결정기가 한 일이
+   * 아닌 종류로 정하면 능력치와 함께 빈 배열이 된다 (23절).
    * 취미가 없는 기록은 빈 배열, 숙련도가 생기기 전 앱이 만든 기록은 없다
    */
   skillGains?: SkillGain[];
+  /**
+   * 결정기가 정한 기록 종류 (docs/GAME_SYSTEM.md 23절) — 능력치(stats)와 함께 채운다. 없으면 원문 규칙으로 정한 기록이다.
+   * 앱은 모습·피로도 계산의 기록에 이 값을 붙인다
+   */
+  entryKind?: EntryKind;
 }
 
 /** 기록 결과 중 서버가 뒤이어 채우는 부분 (POST /adventures/generate의 early) */

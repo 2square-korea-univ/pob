@@ -13,6 +13,7 @@ import {
   BAG_ORDER,
   classNameFor,
   getThemeText,
+  isEntryKind,
   isLootSlot,
   isThemeId,
   LOOT_SLOT_DEFS,
@@ -92,7 +93,15 @@ export function adventureRowToResult(row: AdventureRow): AdventureResult {
     ...(pending.length > 0 ? { pending } : {}),
     ...(questTouches.length > 0 ? { quests: questTouches } : {}),
     skillGains: skillGainsFromJson(row.skillGainsJson),
+    ...entryKindOf(row.statDecisionJson),
   };
+}
+
+/** 결정기가 정한 기록 종류 (stat_decision_json.entryKind, 출처가 결정기일 때만) — 원문 규칙이면 앱도 같은 규칙으로 안다 */
+function entryKindOf(json: string | null): Pick<AdventureResult, 'entryKind'> {
+  if (!json) return {};
+  const kind = (JSON.parse(json) as { entryKind?: { value?: unknown; by?: unknown } }).entryKind;
+  return kind?.by === 'decider' && isEntryKind(kind.value) ? { entryKind: kind.value } : {};
 }
 
 export interface ReactionCounts {

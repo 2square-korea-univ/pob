@@ -3,6 +3,7 @@ import { HOBBIES, hobbiesInText, hobbyOf, isHobbyId, type HobbyId } from './hobb
 import { PLAN_ACT_TAG_PREFIX, isPlanActKey, type PlanActKey } from './plan';
 import { STARTER_RECORD_TAG } from './starterRecord';
 import type { StatKey } from './types';
+import type { EntryKind } from './undone';
 
 /**
  * 숙련도 — 기록에서 자라는 취미별 레벨 (docs/GAME_SYSTEM.md 21절). 능력치와 함께 성장의 두 기둥이다.
@@ -67,10 +68,13 @@ export interface SkillRecord {
   skillGains?: readonly SkillGain[];
 }
 
-/** 기록 한 건이 기르는 취미 (원문에 나온 차례, 최대 perRecord개). 예시 기록은 기르지 않는다 */
-export function hobbiesOfRecord(rawText: string, tags: readonly string[] = []): HobbyId[] {
+/**
+ * 기록 한 건이 기르는 취미 (원문에 나온 차례, 최대 perRecord개). 예시 기록은 기르지 않는다.
+ * kind는 결정기가 정한 기록 종류 — 한 일이 없는 종류("스쿼시 치러 갑니다")는 기르지 않는다 (docs/GAME_SYSTEM.md 23절)
+ */
+export function hobbiesOfRecord(rawText: string, tags: readonly string[] = [], kind?: EntryKind): HobbyId[] {
   if (tags.includes(STARTER_RECORD_TAG)) return [];
-  const found = hobbiesInText(rawText);
+  const found = hobbiesInText(rawText, kind);
   for (const tag of tags) {
     if (!tag.startsWith(PLAN_ACT_TAG_PREFIX)) continue;
     const act = tag.slice(PLAN_ACT_TAG_PREFIX.length);
@@ -99,10 +103,10 @@ export function skillXpOf(rawText: string): number {
  * 이 기록까지의 합을 센다. 취미가 없는 기록(출근·야근·잠·식사·청소)은 빈 배열이다 — 그런 날은 능력치만 오른다.
  */
 export function skillGainsFor(
-  record: { rawText: string; tags?: readonly string[]; date: string },
+  record: { rawText: string; tags?: readonly string[]; date: string; kind?: EntryKind },
   saved: readonly SkillRecord[],
 ): SkillGain[] {
-  const hobbies = hobbiesOfRecord(record.rawText, record.tags);
+  const hobbies = hobbiesOfRecord(record.rawText, record.tags, record.kind);
   if (hobbies.length === 0) return [];
   const base = skillXpOf(record.rawText);
   const factors = SKILL_RULES.dayFactors;

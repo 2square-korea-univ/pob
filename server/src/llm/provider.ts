@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
-import type { AdventureResult, HeroTheme, LootItem, StatDelta, ThemeId, ThemeText } from '../../../packages/shared/src/index.js';
+import type {
+  AdventureResult,
+  EntryKind,
+  HeroTheme,
+  LootItem,
+  StatDelta,
+  ThemeId,
+  ThemeText,
+} from '../../../packages/shared/src/index.js';
 import {
   isLootSlot,
   LOOT_SLOTS,
@@ -49,6 +57,12 @@ export interface AdventureGenerationInput {
    * 번역 묶음이 최근에 준 변주를 다시 주지 않으려고 읽는다. 없으면 recentStories의 제목을 쓴다
    */
   recentTitles?: string[];
+  /**
+   * 기록 종류 (docs/GAME_SYSTEM.md 23절) — 정해졌으면 그 값, 능력치 결정기의 답을 기다리는 중이면 그 약속.
+   * 키워드 엔진(보상·mock 이야기)과 번역 묶음(씨앗 고르기)이 읽는다. OpenAI 번역은 이 값을 기다리지 않고 부르고
+   * 보상 쪽(키워드 엔진)만 함께 기다린다. 없으면 원문 규칙
+   */
+  entryKind?: EntryKind | Promise<EntryKind>;
 }
 
 export const statKeySchema = z.enum([

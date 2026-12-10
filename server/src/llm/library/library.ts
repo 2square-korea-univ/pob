@@ -2,7 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
-import { doneTextOf, extractActivities, isUndoneRecord } from '../../../../packages/shared/src/index.js';
+import {
+  doneTextOf,
+  type EntryKind,
+  entryKindByRules,
+  extractActivities,
+  isUndoneKind,
+} from '../../../../packages/shared/src/index.js';
 import { conceptsOf, expandSlang, plainWordsOf, relatedConcepts } from './concepts.js';
 import type { LibraryEntry } from './types.js';
 
@@ -37,6 +43,8 @@ export interface LibraryQuery {
   tags?: string[];
   /** 이 사용자가 최근에 받은 이야기 제목. 최신 것이 앞 */
   recentTitles?: string[];
+  /** 기록 종류 (결정기가 정했거나 원문 규칙). 없으면 원문 규칙 */
+  kind?: EntryKind;
 }
 
 export interface LibraryPick {
@@ -76,8 +84,8 @@ interface SeedGroup {
   concepts: string[];
   numbers: Set<number>;
   grams: Set<string>;
-  /** 한 일이 없는 씨앗 ("짐 싸기 귀찮다", isUndoneRecord) — 같은 쪽 기록에만 준다 */
-  undone: boolean;
+  /** 씨앗의 기록 종류 (원문 규칙) — 한 일이 없는 씨앗("짐 싸기 귀찮다")은 같은 종류 기록에만 준다 (kindFits) */
+  kind: EntryKind;
   entries: LibraryEntry[];
 }
 
@@ -85,6 +93,14 @@ const NATIVE_NUMBERS: Record<string, number> = {
   한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 스무: 20,
 };
 const COUNTERS = '번|잔|개|시간|그릇|공기|바퀴|권|장|판|명|곡|쪽|층|군데|병|알|살|달|주|분|정거장';
+
+/**
+ * 씨앗 종류가 기록 종류에 맞는가 — 한 일이 없는 기록은 같은 종류 씨앗만(가는 중에 머뭇거린 이야기가 붙지 않게),
+ * 한 일이 있는 기록(섞임 포함)은 한 일이 있는 씨앗만
+ */
+function kindFits(seedKind: EntryKind, kind: EntryKind): boolean {
+  return isUndoneKind(kind) ? seedKind === kind : !isUndoneKind(seedKind);
+}
 
 /** 기록 속 숫자 (아라비아 숫자와 "세 잔"처럼 단위가 붙은 고유어 수) */
 export function numbersIn(text: string): Set<number> {
@@ -233,7 +249,7 @@ export class TranslationLibrary {
           concepts: conceptsOf(entry.seed),
           numbers: numbersIn(entry.seed),
           grams: bigrams(entry.seed),
-          undone: isUndoneRecord(entry.seed),
+          kind: entryKindByRules(entry.seed),
           entries: [],
         };
         bySeed.set(entry.seedId, group);
@@ -256,7 +272,8 @@ export class TranslationLibrary {
     // 한 일이 없는 기록("일 해야 되는데 너무 귀찮다")은 한 일이 없는 씨앗에서만, 한 일이 있는 기록은 그 밖에서만 고른다 —
     // 하기 싫다는 기록에 일을 끝낸 이야기가 붙지 않게 (docs/GAME_SYSTEM.md 23절). 한 일이 있는 기록은
     // 안 한 일 마디를 지운 글로 맞춘다 ("마감 끝냈는데 운동은 귀찮아서 안 감"이 운동 이야기를 받지 않게)
-    const undone = isUndoneRecord(query.rawText, query.tags ?? []);
+    const kind = query.kind ?? entryKindByRules(query.rawText, query.tags ?? []);
+    const undone = isUndoneKind(kind);
     const source = undone ? query.rawText : doneTextOf(query.rawText);
     const userConcepts = conceptsOf(source);
     const central = userConcepts[0];
@@ -271,7 +288,7 @@ export class TranslationLibrary {
 
     const candidates: { group: SeedGroup; score: number; full: boolean }[] = [];
     for (const group of this.groups) {
-      if (group.undone !== undone) continue;
+      if (!kindFits(group.kind, kind)) continue;
       const contained = containment(text, group.words);
       const inSeed = userWords.length ? containment(group.seed, userWords) : 0;
       const numbersOk = [...group.numbers].every((n) => userNumbers.has(n));

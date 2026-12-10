@@ -4,6 +4,7 @@ import type { HeroRecord } from '../../../packages/shared/src/index.js';
 import { computeFatigue, FATIGUE_RULES, shiftIsoDate, todayIso } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { entries } from '../db/schema.js';
+import { storedEntryKind } from './entryKind.js';
 
 /**
  * 피로도는 저장하지 않는다 — 기록과 지금 시각으로 그때그때 계산한다 (packages/shared fatigue.ts).
@@ -11,12 +12,14 @@ import { entries } from '../db/schema.js';
  */
 
 export function entryToHeroRecord(row: typeof entries.$inferSelect): HeroRecord {
+  const kind = storedEntryKind(row.kind);
   return {
     id: row.id,
     date: row.date,
     createdAt: row.createdAt,
     rawText: row.rawText,
     tags: [...(JSON.parse(row.moodTagsJson) as string[]), ...(JSON.parse(row.activityTagsJson) as string[])],
+    ...(kind ? { kind } : {}),
   };
 }
 

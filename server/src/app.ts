@@ -13,7 +13,7 @@ import {
   hasRecoveryDrop,
   isLootSlot,
   isThemeReady,
-  isUndoneRecord,
+  isUndoneKind,
   questIdsOfTags,
   RECORD_XP_RULES,
   settleUndone,
@@ -52,6 +52,7 @@ import { lootTagsFor, lootToJson, statDeltasToJson, statTagsFor } from './game/s
 import { applyAdventureRewards } from './game/rewards.js';
 import { ensureBoard, hideQuest, progressQuests, type QuestActionError, swapQuest, unhideQuest } from './game/quests.js';
 import { entryToHeroRecord, loadFatigue } from './game/fatigue.js';
+import { type Decided, type SettledKind, settleEntryKind, statsFor, storedEntryKind } from './game/entryKind.js';
 import { skillGainsForEntry } from './game/skills.js';
 import { loadStreakDays } from './game/streak.js';
 import { deleteEntry, deletedEntryOwner, unshareAdventure } from './game/recordDelete.js';
@@ -452,6 +453,7 @@ export function createApp({
       visibility: row.visibility,
       privacyStatus: row.privacyStatus,
       createdAt: row.createdAt,
+      ...(storedEntryKind(row.kind) ? { kind: row.kind } : {}),
     };
   }
 
@@ -635,27 +637,27 @@ export function createApp({
     const firstRecord = isFirstTutorialRecord(profile?.tutorialJson, JSON.parse(entryRow.activityTagsJson));
     // 피로도가 높으면 회복 드랍(회복 칸 전리품 하나, 쉰 기록이면 회복 칭호)이 조금 더 잘 나온다.
     // 이 기록까지 센 피로도로, 기록 id 주사위로 한 번 정해 늦게 오는 이야기에도 같게 쓴다. 보상 숫자는 그대로다
-    // 취미 기록이면 숙련도가 자란다 — 원문 사전으로 지금 정하고(번역·결정기와 상관없이) 기록에 남긴다
-    const skillGains = skillGainsForEntry(db, userId, entryRow);
     const entryRecord = entryToHeroRecord(entryRow);
     const recoveryDrop = hasRecoveryDrop(loadFatigue(db, userId, { today: entryRow.date }), rollRecovery(entryRow.id));
     // 연속 기록 경험치 보너스 — 이 기록 날까지 저장한 기록으로 센 연속 기록 (이 기록 자신은 아직 세지 않는다).
     // 키워드 엔진이 경험치에 넣고(mock·openai·library 모두 같은 값), LLM이 경험치를 정하는 claude·local에는 서버가 더한다
     const streak = loadStreakDays(db, userId, entryRow.date);
     const streakBonus = streakBonusXp(streak);
-    // 한 일이 없는 기록("일 해야 되는데 너무 귀찮다") — 번역이 고른 칭호·전리품을 걷고(settleUndone), 능력치는 키워드 엔진 값.
-    // 키워드 엔진·번역·번역 묶음이 같은 판단을 내게 원문으로 한 번 정한다 (docs/GAME_SYSTEM.md 23절)
+    // 기록 종류 (docs/GAME_SYSTEM.md 23절) — 한 일인지, 가는 중·하기 싫음처럼 아직 안 한 일인지.
+    // 능력치 결정기가 같은 요청의 선택 질문으로 정하고, 확신이 낮거나 못 정하면 원문 규칙(settleEntryKind).
+    // 키워드 엔진·번역 묶음·번역 결과 정리(settleUndone)·숙련도·모습이 모두 이 한 값을 쓴다.
+    // 한 일이 없는 종류는 칭호·숙련도·해낸 일 전리품이 없고, 능력치는 결정기 대신 키워드 엔진 값이다.
     const tags: string[] = [...JSON.parse(entryRow.moodTagsJson), ...JSON.parse(entryRow.activityTagsJson)];
-    const undone = isUndoneRecord(entryRow.rawText, tags);
-    const withLoot = (result: AdventureResult): AdventureResult => {
-      const settled = settleUndone(result, entryRow.rawText, tags);
-      const guaranteed = firstRecord ? { ...settled, loot: withFirstRecordLoot(settled.loot, theme, undone) } : settled;
-      return recoveryDrop ? withRecoveryDrop(guaranteed, theme, entryRecord) : guaranteed;
+    const ruleKind = settleEntryKind(null, entryRow.rawText, tags);
+    const withLoot = (result: AdventureResult, kind: SettledKind): AdventureResult => {
+      const settled = settleUndone(result, entryRow.rawText, tags, kind.value);
+      const guaranteed = firstRecord
+        ? { ...settled, loot: withFirstRecordLoot(settled.loot, theme, isUndoneKind(kind.value)) }
+        : settled;
+      // 회복 드랍의 회복 칭호도 같은 종류로 본다 (결정기가 정한 종류만 기록에 붙인다)
+      const record = kind.by === 'decider' ? { ...entryRecord, kind: kind.value } : entryRecord;
+      return recoveryDrop ? withRecoveryDrop(guaranteed, theme, record) : guaranteed;
     };
-    const decideStats = (): Promise<StatDecision> =>
-      undone
-        ? Promise.resolve({ statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: 'undone' } })
-        : statDecider.decide(generationInput);
     const generationInput: AdventureGenerationInput = {
       rawText: entryRow.rawText,
       moodTags: JSON.parse(entryRow.moodTagsJson),
@@ -672,14 +674,35 @@ export function createApp({
       recentStories,
       recentTitles: recentRows.map((r) => r.title),
     };
+    // 결정기는 기록마다 한 번 — 능력치와 기록 종류를 같은 요청에서 묻는다 (decide()는 던지지 않지만 혹시 몰라 막는다)
+    const decided: Promise<Decided> = statDecider
+      .decide(generationInput)
+      .catch((error: unknown): StatDecision => ({
+        statDeltas: null,
+        record: { decidedBy: 'fallback', fallbackReason: 'call_failed', error: String(error) },
+        kind: null,
+      }))
+      .then((decision) => ({ decision, kind: settleEntryKind(decision.kind, entryRow.rawText, tags) }));
+    // 키워드 엔진·번역 묶음은 종류가 정해질 때까지 기다린다 (OpenAI 번역은 기다리지 않고 함께 부른다)
+    const storyInput: AdventureGenerationInput = { ...generationInput, entryKind: decided.then((d) => d.kind.value) };
+    const rememberKind = (kind: SettledKind) =>
+      db
+        .update(entries)
+        .set({ kind: kind.by === 'decider' ? kind.value : null })
+        .where(eq(entries.id, entryRow.id))
+        .run();
     // early: 키워드 엔진 값으로 먼저 저장·응답하고, 능력치와 이야기는 끝나는 대로 그 칸을 고친다.
     // 보상(경험치·별가루)이 키워드 엔진 값인 프로바이더(openai·mock)만 이렇게 나눌 수 있다.
     if (early && provider.storyOnly) {
-      const base = await keywordEngine.generate(generationInput);
+      // 먼저 보내는 값은 원문 규칙의 종류로 — 결정기가 다른 종류로 정하면 능력치 칸(경험치·별가루·숙련도 포함)이 고친다
+      const base = await keywordEngine.generate({ ...generationInput, entryKind: ruleKind.value });
       const adventureId = crypto.randomUUID();
-      const toResult = (output: typeof base) =>
-        withLoot(outputToAdventureResult({ output, theme, id: adventureId, entryId: entryRow.id, date: entryRow.date }));
-      const draft = toResult(base);
+      const toResult = (output: typeof base, kind: SettledKind) =>
+        withLoot(
+          outputToAdventureResult({ output, theme, id: adventureId, entryId: entryRow.id, date: entryRow.date }),
+          kind,
+        );
+      const draft = toResult(base, ruleKind);
       const now = new Date().toISOString();
       await db.insert(adventures).values({
         id: adventureId,
@@ -701,7 +724,7 @@ export function createApp({
         shareCardText: draft.shareCardText,
         heroTheme: draft.heroTheme,
         generatedBy: keywordEngine.name,
-        skillGainsJson: JSON.stringify(skillGains),
+        skillGainsJson: JSON.stringify(skillGainsForEntry(db, userId, entryRow, ruleKind.value)),
         statsPending: true,
         storyPending: true,
         isSaved: false,
@@ -714,15 +737,28 @@ export function createApp({
 
       const work: LateWork = {
         stats: finishPart(adventureId, 'stats', async () => {
-          const decision = await decideStats();
-          const { statDeltas } = toResult({ ...base, statDeltas: decision.statDeltas ?? base.statDeltas });
+          const d = await decided;
+          // 종류가 규칙과 다르면 보상(경험치·별가루·키워드 능력치)도 그 종류로 다시 센다
+          const keyword =
+            d.kind.value === ruleKind.value
+              ? base
+              : await keywordEngine.generate({ ...generationInput, entryKind: d.kind.value });
+          const stats = statsFor(d, keyword.statDeltas);
+          const result = toResult({ ...keyword, statDeltas: stats.statDeltas }, d.kind);
           // 결정기가 키워드 밖의 쉼·걷기·만남을 알아봤으면 퀘스트가 더 움직일 수 있다 (달성은 더해지기만 한다)
-          countQuests(userId, entryRow, adventureId, statDeltas);
-          return { statDeltasJson: statDeltasToJson(statDeltas), statDecisionJson: JSON.stringify(decision.record) };
+          countQuests(userId, entryRow, adventureId, result.statDeltas);
+          rememberKind(d.kind);
+          return {
+            statDeltasJson: statDeltasToJson(result.statDeltas),
+            statDecisionJson: JSON.stringify(stats.record),
+            xpGained: result.xpGained,
+            currencyGained: result.currencyGained,
+            skillGainsJson: JSON.stringify(skillGainsForEntry(db, userId, entryRow, d.kind.value)),
+          };
         }),
         story: finishPart(adventureId, 'story', async () => {
-          const { output, generatedBy } = await generateAdventure(provider, generationInput);
-          const story = toResult(output);
+          const { output, generatedBy } = await generateAdventure(provider, storyInput);
+          const story = toResult(output, (await decided).kind);
           return {
             title: story.title,
             subtitle: story.subtitle,
@@ -744,28 +780,31 @@ export function createApp({
       return generateResponse(row!);
     }
 
-    const [{ output, generatedBy }, statDecision] = await Promise.all([
-      generateAdventure(provider, generationInput),
-      decideStats(),
-    ]);
+    const [{ output, generatedBy }, d] = await Promise.all([generateAdventure(provider, storyInput), decided]);
 
     // 4) 검증된 출력 → 도메인 타입 → 저장 (아직 미저장 상태: isSaved=false)
     //    결정기가 정하지 못했으면 프로바이더의 statDeltas를 쓴다 (mock·openai면 키워드 엔진 값)
     const adventureId = crypto.randomUUID();
+    const stats = statsFor(d, output.statDeltas);
+    const statDecision = { ...d.decision, record: stats.record };
     const adventure = withLoot(
       outputToAdventureResult({
-        output: { ...output, statDeltas: statDecision.statDeltas ?? output.statDeltas },
+        output: { ...output, statDeltas: stats.statDeltas },
         theme,
         id: adventureId,
         entryId: entryRow.id,
         date: entryRow.date,
       }),
+      d.kind,
     );
+    const skillGains = skillGainsForEntry(db, userId, entryRow, d.kind.value);
     adventure.privacyWarnings = privacyWarnings;
     adventure.skillGains = skillGains;
+    if (d.kind.by === 'decider') adventure.entryKind = d.kind.value;
+    rememberKind(d.kind);
     // claude·local은 LLM이 경험치를 정한다 — 한 일이 없는 기록은 키워드 엔진과 같은 값으로 맞춘다
     if (generatedBy === 'claude' || generatedBy === 'local') {
-      adventure.xpGained = (undone ? RECORD_XP_RULES.undone : adventure.xpGained) + streakBonus;
+      adventure.xpGained = (isUndoneKind(d.kind.value) ? RECORD_XP_RULES.undone : adventure.xpGained) + streakBonus;
     }
     if (streakBonus > 0) adventure.streakBonusXp = streakBonus;
 

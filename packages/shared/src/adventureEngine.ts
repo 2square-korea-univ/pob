@@ -4,7 +4,7 @@ import { streakBonusXp } from './streak';
 import { getThemeText, themedLoot } from './themes';
 import type { ActivityId, LootSlot, TitleSlot } from './themes/slots';
 import type { ThemeText } from './themes/types';
-import { doneTextOf, recordIntent } from './undone';
+import { doneTextOf, type EntryKind, isUndoneKind, recordIntent } from './undone';
 import {
   AdventureResult,
   DailyEntry,
@@ -267,29 +267,48 @@ export function lootSlotsForActivities(hints: ActivityHint[]): LootSlot[] {
 const NOT_A_DEED: readonly string[] = ['rain', 'hardday'];
 
 /**
- * 한 일이 없는 기록 — 하기 싫은 마음·해야 할 일·안 한 일만 적었다 ("일 해야 되는데 너무 귀찮다", docs/GAME_SYSTEM.md 23절).
- * 한 일(활동·취미·"면접 봤다"처럼 지난 일)이 하나라도 남으면 아니다 — "귀찮았지만 운동했다"는 운동한 기록이다.
- * 이런 기록은 칭호를 주지 않고(titleSlot null), 그 글로 잡히지 않은 전리품을 떨구지 않고(settleUndone), 윤슬은 지친 모습이 된다.
+ * 원문 규칙으로 정한 기록 종류 (docs/GAME_SYSTEM.md 23절). 결정기가 정하지 못했을 때 쓴다 — 생각·마음만(thought)은 내지 않는다.
+ * 한 일(활동·취미·"면접 봤다"처럼 지난 일)이 하나라도 남으면 한 일 — 지운 마디(안 한 일·앞으로 할 일)가 있으면 섞임.
+ * 남은 한 일이 없으면 하기 싫은 마음·해야 할 일·안 한 일은 reluctant, 가는 중·할 거야·하고 싶다는 plan.
  */
-export function isUndoneRecord(rawText: string, tags: readonly string[] = []): boolean {
+export function entryKindByRules(rawText: string, tags: readonly string[] = []): EntryKind {
   const intent = recordIntent(rawText);
-  if (!intent.reluctant || intent.saidDone) return false;
-  if (extractActivities(rawText, [...tags]).some((h) => !NOT_A_DEED.includes(h.id))) return false;
-  return hobbiesInText(intent.doneText).length === 0;
+  const deeds =
+    intent.saidDone ||
+    extractActivities(rawText, [...tags]).some((h) => !NOT_A_DEED.includes(h.id)) ||
+    hobbiesInText(intent.doneText).length > 0;
+  if (deeds) return intent.skipped ? 'mixed' : 'done';
+  if (intent.reluctant) return 'reluctant';
+  return intent.planned ? 'plan' : 'done';
 }
 
 /**
- * 한 일이 없는 기록이면 칭호를 지우고 전리품은 키워드 엔진이 그 글에서 잡은 칸만 남긴다.
- * 번역(OpenAI)이 이야기에 맞춰 고른 칭호·전리품("마감의 용을 상대한 자", 해낸 일 깃발)도 여기서 걷어서
- * 키워드 엔진과 번역 경로가 같은 판단을 낸다. 한 일이 있는 기록은 그대로 돌려준다.
+ * 한 일이 없는 기록 — 하기 싫은 마음·해야 할 일·안 한 일·앞으로 할 일만 적었다 ("일 해야 되는데 너무 귀찮다", "스쿼시 치러 갑니다").
+ * kind는 결정기가 정한 종류, 없으면 원문 규칙(entryKindByRules). "귀찮았지만 운동했다"는 운동한 기록이다.
+ * 이런 기록은 칭호를 주지 않고(titleSlot null), 날씨·마음 밖의 전리품을 떨구지 않는다(settleUndone).
+ */
+export function isUndoneRecord(rawText: string, tags: readonly string[] = [], kind?: EntryKind): boolean {
+  return isUndoneKind(kind ?? entryKindByRules(rawText, tags));
+}
+
+/** 한 일이 없는 기록에서 잡힌 활동 — 날씨·힘든 하루만 남긴다 (결정기가 안 한 일로 본 "스쿼시 치러 감"의 운동은 빼고) */
+function undoneHints(hints: ActivityHint[]): ActivityHint[] {
+  return hints.filter((h) => NOT_A_DEED.includes(h.id));
+}
+
+/**
+ * 한 일이 없는 기록이면 칭호를 지우고 전리품은 날씨·힘든 하루 칸만 남긴다.
+ * 번역(OpenAI)·번역 묶음이 이야기에 맞춰 고른 칭호·전리품("마감의 용을 상대한 자", 해낸 일 깃발)도 여기서 걷어서
+ * 키워드 엔진과 같은 판단을 낸다. kind는 결정기가 정한 종류(없으면 원문 규칙). 한 일이 있는 기록은 그대로 돌려준다.
  */
 export function settleUndone<T extends Pick<AdventureResult, 'loot' | 'titleSlot' | 'titleBadge'>>(
   result: T,
   rawText: string,
   tags: readonly string[] = [],
+  kind?: EntryKind,
 ): T {
-  if (!isUndoneRecord(rawText, tags)) return result;
-  const slots: readonly string[] = lootSlotsForActivities(extractActivities(rawText, [...tags]));
+  if (!isUndoneRecord(rawText, tags, kind)) return result;
+  const slots: readonly string[] = lootSlotsForActivities(undoneHints(extractActivities(rawText, [...tags])));
   return { ...result, titleSlot: null, titleBadge: '', loot: result.loot.filter((l) => slots.includes(l.id)) };
 }
 
@@ -303,12 +322,19 @@ export interface MoodHint {
   reading: string;
 }
 
-/** 감정을 진단하지 않는다 — "기운이 느껴져요" 수준의 부드러운 해석만. undone이면 한 일이 없는 기록이다 (isUndoneRecord) */
-export function inferMood(rawText: string, moodTags: string[], undone = false): MoodHint {
-  if (undone) {
-    // "끝까지 걸어냈네요"처럼 해낸 일로 읽지 않는다
-    return { tone: 'tired', reading: '오늘 기록에서는 조금 무거운 마음이 느껴져요. 적어 둔 것만으로 충분해요.' };
-  }
+/** 한 일이 없는 기록의 해석 한 줄 — "끝까지 걸어냈네요"처럼 해낸 일로 읽지 않는다 */
+const UNDONE_MOOD: Record<'plan' | 'reluctant' | 'thought', MoodHint> = {
+  plan: { tone: 'calm', reading: '길을 나서기 전의 한 줄이에요. 다녀오면 또 적어 줘요.' },
+  reluctant: { tone: 'tired', reading: '오늘 기록에서는 조금 무거운 마음이 느껴져요. 적어 둔 것만으로 충분해요.' },
+  thought: { tone: 'calm', reading: '마음속 생각을 적어 둔 하루예요.' },
+};
+
+/**
+ * 감정을 진단하지 않는다 — "기운이 느껴져요" 수준의 부드러운 해석만.
+ * kind가 한 일이 없는 종류(isUndoneKind)면 그 종류의 한 줄이다
+ */
+export function inferMood(rawText: string, moodTags: string[], kind: EntryKind = 'done'): MoodHint {
+  if (kind === 'plan' || kind === 'reluctant' || kind === 'thought') return UNDONE_MOOD[kind];
   const tired =
     moodTags.includes('tired') || /피곤|지쳤|힘들|졸려|야근|눈물|울었/.test(rawText);
   const bright = /좋았|행복|신나|재밌|즐거|웃었|설렜/.test(rawText);
@@ -349,7 +375,7 @@ export const RECORD_XP_RULES = {
   /** 잡힌 활동 하나마다 */
   perActivity: 15,
   /**
-   * 한 일이 없는 기록(isUndoneRecord — 하기 싫은 마음·해야 할 일·안 한 일만)의 경험치. 활동 몫(날씨·힘든 하루)은 더하지 않는다.
+   * 한 일이 없는 기록(isUndoneRecord — 하기 싫은 마음·해야 할 일·안 한 일·앞으로 할 일·생각만)의 경험치. 활동 몫(날씨·힘든 하루)은 더하지 않는다.
    * 이런 기록에도 경험치를 줄지 오너에게 묻는 중이다 (2026-12-10). 답이 오면 이 숫자만 바꾼다 — 모든 생성 경로가 이 값을 쓴다.
    */
   undone: 50,
@@ -478,10 +504,13 @@ function composeNarrative(
   theme: ThemeText,
   rawText: string,
   tags: readonly string[],
-  undone: boolean,
+  kind: EntryKind,
 ): string[] {
-  // 한 일이 없는 기록 — 머뭇거린 하루로 쓴다 (날씨·힘든 하루 줄도 "통과했다"로 읽히지 않게 쓰지 않는다)
-  if (undone) return [theme.engine.undoneDay, theme.engine.closings.calm, theme.engine.signOff];
+  // 한 일이 없는 기록 — 머뭇거린 하루·나서기 전·생각만 적은 하루로 쓴다
+  // (날씨·힘든 하루 줄도 "통과했다"로 읽히지 않게 쓰지 않는다)
+  const undoneLine =
+    kind === 'plan' ? theme.engine.planDay : kind === 'thought' ? theme.engine.thoughtDay : kind === 'reluctant' ? theme.engine.undoneDay : null;
+  if (undoneLine) return [undoneLine, theme.engine.closings.calm, theme.engine.signOff];
   const has = (id: string) => hints.some((h) => h.id === id);
   // 잠·쉼 기록은 잠·쉼 첫 문장으로 연다 — 활동 표 차례로는 "퇴근하고 푹 잤다"가 출퇴근 줄로 시작했다 (2026-12-10 점검)
   const restKind = has('rest') ? restOpeningKind(rawText, tags) : null;
@@ -521,16 +550,19 @@ export function generateAdventureFromEntry(
 ): AdventureResult {
   const seed = hashString(entry.rawText + entry.date);
   const tags = [...entry.moodTags, ...entry.activityTags];
-  const hints = extractActivities(entry.rawText, tags);
-  const undone = isUndoneRecord(entry.rawText, tags);
-  const mood = inferMood(entry.rawText, entry.moodTags, undone);
+  // 결정기가 정한 종류가 있으면 그 값, 없으면 원문 규칙 (docs/GAME_SYSTEM.md 23절)
+  const kind = entry.kind ?? entryKindByRules(entry.rawText, tags);
+  const undone = isUndoneKind(kind);
+  const found = extractActivities(entry.rawText, tags);
+  const hints = undone ? undoneHints(found) : found;
+  const mood = inferMood(entry.rawText, entry.moodTags, kind);
   const defs = hints
     .map((h) => ACTIVITIES.find((a) => a.id === h.id))
     .filter((d): d is ActivityDef => !!d);
 
   // 한 일이 없는 기록은 무대·주인공도 잡힌 활동("비의 성채를 통과한")으로 고르지 않는다
   const { title, heroTheme } = composeTitle(undone ? [] : defs, seed, theme);
-  const narrative = composeNarrative(defs, hints, mood, theme, entry.rawText, tags, undone);
+  const narrative = composeNarrative(defs, hints, mood, theme, entry.rawText, tags, kind);
   const rewards = calculateRewards(hints, mood, userProfile, theme, undone);
   // 한 일이 없는 기록은 칭호가 없다 (전리품은 이미 그 글에서 잡힌 칸뿐이다)
   const titleSlot = undone ? null : titleSlotForActivities(hints);

@@ -43,6 +43,7 @@ import {
 import { forgetUnsaved, rememberUnsaved, settleUnsaved, type SettleOutcome } from './unsavedResults';
 import {
   getThemeText,
+  isEntryKind,
   isLootSlot,
   isStarterRecord,
   isUndoneRecord,
@@ -90,6 +91,8 @@ function entryToRecord(entry: EntryResponse): HeroRecord {
     createdAt: entry.createdAt,
     rawText: entry.rawText,
     tags: [...entry.moodTags, ...entry.activityTags],
+    // 결정기가 정한 기록 종류 — 없으면 원문 규칙 (docs/GAME_SYSTEM.md 23절)
+    ...(isEntryKind(entry.kind) ? { kind: entry.kind } : {}),
   };
 }
 
@@ -356,6 +359,11 @@ export function AppStateProvider({
     [adventures, queuedJobs, pendingAdventure?.id],
   );
   const visibleHeroRecords = useMemo(() => withQueuedRecords(heroRecords, queuedJobs), [heroRecords, queuedJobs]);
+  /** 늦게 오는 기록 종류(applyLate)가 모습 바뀜을 다시 셀 때 읽는다 */
+  const heroRecordsRef = useRef(visibleHeroRecords);
+  useEffect(() => {
+    heroRecordsRef.current = visibleHeroRecords;
+  }, [visibleHeroRecords]);
   const heroMood = useMemo(
     () => computeHeroMood({ records: visibleHeroRecords, today: todayIso(), now: moodNow }),
     [visibleHeroRecords, moodNow],
@@ -647,6 +655,29 @@ export function AppStateProvider({
   /** 지금 받고 있는 모험 id — 같은 모험을 두 번 따라가지 않게 */
   const following = useRef(new Set<string>());
 
+  /**
+   * 결정기가 정한 기록 종류(능력치와 함께 온다)를 모습 계산의 기록에 붙인다. 원문 규칙과 달라 모습이 달라지면
+   * 이 기록의 모습 바뀜(lastMoodChange)도 다시 센다 — "스쿼시 치러 갑니다"가 활기로 뛰지 않게 (docs/GAME_SYSTEM.md 23절)
+   */
+  const noteEntryKind = useCallback((next: AdventureResult) => {
+    const kind = next.entryKind;
+    if (!kind) return;
+    const records = heroRecordsRef.current;
+    const record = records.find((r) => r.id === next.entryId);
+    if (!record || record.kind === kind) return;
+    const updated = { ...record, kind };
+    setHeroRecords((prev) => prev.map((r) => (r.id === updated.id ? { ...r, kind } : r)));
+    setLastMoodChange((prev) => {
+      if (prev?.adventureId !== next.id) return prev;
+      const now = Date.now();
+      const change = computeHeroMoodChange(
+        { records: records.filter((r) => r.id !== updated.id), today: todayIso(), now },
+        updated,
+      );
+      return { ...prev, to: change.to.mood };
+    });
+  }, []);
+
   /** 채워진 모험을 결과 화면(pending)과 일지(adventures)에 붙인다. 공개 범위는 이 기기에서 고른 것을 지킨다 */
   const applyLate = useCallback(
     (next: AdventureResult) => {
@@ -656,9 +687,10 @@ export function AppStateProvider({
           ? prev.map((a) => (a.id === next.id ? { ...next, visibility: a.visibility } : a))
           : prev,
       );
+      if (!next.pending?.includes('stats')) noteEntryKind(next);
       if (!next.pending?.includes('story') && freshOnStory.current.delete(next.id)) markFresh(next);
     },
-    [markFresh],
+    [markFresh, noteEntryKind],
   );
 
   /**
@@ -761,6 +793,7 @@ export function AppStateProvider({
         createdAt: new Date().toISOString(),
         rawText,
         tags: moodTagIds,
+        ...(result.entryKind ? { kind: result.entryKind } : {}),
       };
       // 바뀜 연출과 지금 모습이 같은 시각으로 잰 값이 되게 시각도 함께 넘긴다
       const now = Date.now();

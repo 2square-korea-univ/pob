@@ -229,7 +229,7 @@ function fakeOpenAi() {
     const name = body.text.format.name;
     calls.push(name);
     if (name === 'haru_stats') {
-      // 한 일이 있는 기록만 여기 온다 — 실패로 답해 키워드 엔진 값으로 넘긴다
+      // 실패로 답해 키워드 엔진 값·원문 규칙의 기록 종류로 넘긴다
       return new Response(JSON.stringify({ error: { message: 'nope', type: 'error', code: null } }), { status: 500 });
     }
     const out = { status: 'completed', model: 'gpt-6.2-sol', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(story) }] }] };
@@ -280,7 +280,7 @@ const judged = (a: any) => ({
 });
 
 describe('POST /adventures/generate — 한 일이 없는 기록', () => {
-  it('키워드 엔진과 OpenAI 번역 경로가 같은 칭호·전리품·능력치·경험치를 낸다 (능력치 결정기는 부르지 않는다)', async () => {
+  it('키워드 엔진과 OpenAI 번역 경로가 같은 칭호·전리품·능력치·경험치를 낸다 (결정기는 기록 종류 때문에 한 번 부른다)', async () => {
     for (const text of UNDONE) {
       const keyword = await generateOnce(new MockAdventureProvider(), undefined, text);
       const fake = fakeOpenAi();
@@ -290,8 +290,9 @@ describe('POST /adventures/generate — 한 일이 없는 기록', () => {
       expect(judged(openai.adventure), text).toEqual(judged(keyword.adventure));
       // 새 계정 첫 기록이라 전리품이 꼭 하나 — 해낸 일 깃발이 아니라 쉼
       expect(judged(keyword.adventure), text).toMatchObject({ titleSlot: null, titleBadge: '', loot: ['rest'], xpGained: RECORD_XP_RULES.undone });
-      expect(fake.calls, text).not.toContain('haru_stats');
-      expect(openai.stored, text).toEqual({ decidedBy: 'fallback', fallbackReason: 'undone' });
+      expect(fake.calls.filter((c) => c === 'haru_stats'), text).toHaveLength(1);
+      // 결정기가 못 답해서 원문 규칙이 종류를 정했다
+      expect(openai.stored, text).toMatchObject({ decidedBy: 'fallback', entryKind: { value: 'reluctant', by: 'rules' } });
       // 저장해도 새 칭호가 생기지 않는다
       expect(openai.save.newTitle ?? null, text).toBeNull();
     }
@@ -305,7 +306,7 @@ describe('POST /adventures/generate — 한 일이 없는 기록', () => {
     expect(openai.adventure.title).toBe('별 수리는 구름 뒤에');
     expect(judged(openai.adventure)).toEqual(judged(keyword.adventure));
     expect(judged(openai.adventure)).toMatchObject({ titleSlot: null, loot: ['rest'] });
-    expect(fake.calls).not.toContain('haru_stats');
+    expect(fake.calls.filter((c) => c === 'haru_stats')).toHaveLength(1);
   });
 
   it('한 일이 있는 기록은 번역이 고른 칭호를 그대로 쓰고 능력치 결정기도 부른다', async () => {

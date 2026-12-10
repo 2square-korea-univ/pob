@@ -68,6 +68,11 @@ export const entries = sqliteTable(
     attachmentMetadataJson: text('attachment_metadata_json').notNull().default('[]'),
     visibility: text('visibility').notNull().default('private'), // private | friends | public
     privacyStatus: text('privacy_status').notNull().default('clean'), // clean | warned
+    /**
+     * 결정기가 정한 기록 종류 (done | plan | reluctant | thought | mixed, docs/GAME_SYSTEM.md 23절).
+     * 결정기 답을 쓴 기록만 남기고, 없으면(null) 원문 규칙으로 그때그때 정한다
+     */
+    kind: text('kind'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
