@@ -51,10 +51,12 @@ export function ThemeProvider({
   children: React.ReactNode;
 }) {
   const pack = getThemePack(themeId, outfit);
+  // 옷만 바뀌면 다시 하지 않는다 — 장면은 테마의 것
+  const themeOnly = pack.id;
   useEffect(() => {
-    AsyncStorage.setItem(LAST_THEME_KEY, pack.id).catch(() => {});
-    void preloadScenes(pack.look, sceneLightOf(sceneTimeNow()));
-  }, [pack.id, pack.look.scenes]);
+    AsyncStorage.setItem(LAST_THEME_KEY, themeOnly).catch(() => {});
+    void preloadScenes(getThemePack(themeOnly).look, sceneLightOf(sceneTimeNow()));
+  }, [themeOnly]);
   return (
     <AppThemeContext.Provider value={pack}>
       <ScopeThemeContext.Provider value={pack}>

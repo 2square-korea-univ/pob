@@ -41,8 +41,8 @@ export function GiftProp({ hidden, style }: { hidden?: boolean; style?: StylePro
         </Pressable>
       ) : null}
       <Modal visible={open} animationType={reduced ? 'none' : 'slide'} onRequestClose={() => setOpen(false)}>
-        <View style={[styles.modal, MODAL_COLUMN]}>
-          <FirstLevelReward level={Math.max(2, profile.level)} onDone={() => setOpen(false)} />
+        <View style={[styles.sheet, MODAL_COLUMN, styles.full]}>
+          <FirstLevelReward level={profile.level} onDone={() => setOpen(false)} />
         </View>
       </Modal>
     </>
@@ -67,7 +67,11 @@ const styles = StyleSheet.create({
   pressed: {
     transform: [{ translateY: 2 }],
   },
-  modal: {
+  // 선물 화면은 화면을 꽉 채운다 (시트가 아니라 이름만 시트 — 넓은 웹에서 폰 폭 한 줄)
+  sheet: {
     flex: 1,
+  },
+  full: {
+    width: '100%',
   },
 });

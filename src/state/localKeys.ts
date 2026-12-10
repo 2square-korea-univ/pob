@@ -4,7 +4,7 @@
  * React Native에 기대지 않는다 (서버 시험이 읽는다).
  */
 
-/** 그 계정의 것 — 계정을 지우면 함께 지운다 (기록·계획 대기열, 캐시, 튜토리얼, 광장 안내를 본 표시, 마지막 테마·장소) */
+/** 그 계정의 것 — 계정을 지우면 함께 지운다 (기록·계획 대기열, 캐시, 튜토리얼, 광장 안내를 본 표시, 마지막 테마·장소, 개발용 로그인) */
 export const ACCOUNT_LOCAL_KEYS = [
   'haru.record.outbox',
   'haru.result.unsaved',
@@ -17,6 +17,8 @@ export const ACCOUNT_LOCAL_KEYS = [
   'haru.plaza.regionAsked',
   'haru.theme.id',
   'haru.scene.place',
+  // 개발용 로그인 열쇠 (개발 서버만, src/api/identity.ts) — 지운 계정에 이었던 로그인이라 함께 지운다
+  'haru.devLogin',
 ] as const;
 
 /** 지금 세션(토큰과 계정 id) — 세션이 지운다 (session.signOut → tokenStore clear) */

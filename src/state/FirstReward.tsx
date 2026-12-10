@@ -70,12 +70,14 @@ export function FirstRewardProvider({ children }: { children: React.ReactNode })
     },
     [profile.id, refreshCharacter],
   );
-  useEffect(() => {
-    if (!mine) return;
-    const sameReward = !mine.reward || rewardKey(mine.reward) === rewardKey(server);
-    const sameLinked = !mine.linked || mine.linked.join() === (profile.linkedProviders ?? []).join();
-    if (sameReward && sameLinked) setLocal(null);
-  }, [mine, server, profile.linkedProviders]);
+  // 새 프로필이 응답 값과 같아지면 응답 값을 내린다 (그리는 중에 정한다)
+  if (
+    mine &&
+    (!mine.reward || rewardKey(mine.reward) === rewardKey(server)) &&
+    (!mine.linked || mine.linked.join() === (profile.linkedProviders ?? []).join())
+  ) {
+    setLocal(null);
+  }
 
   const [enabled, setEnabled] = useState<AuthProvider[] | null>(null);
   useEffect(() => {

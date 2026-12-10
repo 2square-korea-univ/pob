@@ -19,7 +19,7 @@ import { type PouchItem, POUCH_ITEMS } from '../../../packages/shared/src';
 import { BoostTicket } from './BoostTicket';
 import { InviteCard } from './InviteCard';
 import { KeepsakeIcon } from './KeepsakeIcon';
-import { REWARD_SAY } from './rewardCopy';
+import { KEEP_WORDS, REWARD_SAY } from './rewardCopy';
 
 /**
  * 첫 레벨업 선물 (GAME_SYSTEM 24절) — 첫 하루 흐름의 보상 자리(slots/reward.tsx)와 오늘 탭 선물 상자가 띄운다.
@@ -217,6 +217,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   cellName: {
     ...fType.label,
+    ...KEEP_WORDS,
     textAlign: 'center',
     color: fColors.ink,
   },

@@ -31,14 +31,16 @@ export default function InviteScreen() {
   const { code: raw } = useLocalSearchParams<{ code: string }>();
   const code = String(raw ?? '').toUpperCase();
   const { mode, heroMood } = useAppState();
-  const [view, setView] = useState<View_>({ state: 'loading' });
+  const [loaded, setView] = useState<View_>({ state: 'loading' });
+  // 서버에 닿지 못하는 세션이면 초대를 열 수 없다
+  const view: View_ =
+    mode === 'offline' && loaded.state === 'loading'
+      ? { state: 'error', message: '서버에 닿지 못했어요. 잠시 뒤에 다시 열어 주세요' }
+      : loaded;
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (mode !== 'online') {
-      if (mode === 'offline') setView({ state: 'error', message: '서버에 닿지 못했어요. 잠시 뒤에 다시 열어 주세요' });
-      return;
-    }
+    if (mode !== 'online') return;
     let alive = true;
     api.previewInvite(code).then(
       (res) => alive && setView({ state: 'ready', inviterName: res.inviterName, already: res.already }),

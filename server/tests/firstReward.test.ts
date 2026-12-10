@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { createIdentityVerifier, type IdentityVerifier } from '../src/accounts/identity.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { adventures, authIdentities, friendships, invites, profiles } from '../src/db/schema.js';
+import { adventures, authIdentities, friendships, invites, plans, profiles } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { normalizeInviteCode } from '../src/social/invites.js';
@@ -228,6 +228,35 @@ describe('POST /me/first-reward/*', () => {
     // 저장한 두 기록 모두 버프 몫이 기록에 남는다 (지우면 그 기록 경험치와 함께 빠진다)
     const saved = db.select().from(adventures).where(eq(adventures.userId, boosted.userId)).all().filter((r) => r.isSaved && r.generatedBy !== 'starter');
     expect(saved.filter((r) => r.boostBonusXp > 0)).toHaveLength(2);
+  });
+
+  it('계획을 끝낸 기록 — 버프는 기록 경험치에만, 계획 완수 보너스(+20)에는 곱하지 않는다', async () => {
+    const { db, app } = await makeApp();
+    const plain = await leveledAccount(db, app);
+    const boosted = await leveledAccount(db, app);
+    await boosted.call('/auth/link', { method: 'POST', body: { provider: 'dev', idToken: 'device-secret-3' } });
+    await boosted.call('/me/first-reward/open', { method: 'POST' });
+
+    const keep = async (me: typeof plain) => {
+      const made = await me.call('/me/plans', {
+        method: 'POST',
+        body: { date: '2026-12-10', startMin: 19 * 60, endMin: 20 * 60, act: 'run', title: '러닝' },
+      });
+      const id = made.body.plan.id as string;
+      // 계획을 세운 때를 앞으로 당긴다 (세우자마자 끝낸 계획은 보너스가 없다)
+      db.update(plans).set({ createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }).where(eq(plans.id, id)).run();
+      const res = await me.call(`/me/plans/${id}/check`, { method: 'POST', body: { result: 'kept' } });
+      expect(res.status).toBe(201);
+      return res.body.generated.adventure as Json;
+    };
+    const a = await keep(plain);
+    const b = await keep(boosted);
+    const planBonus = a.plan.done.bonusXp as number;
+    expect(planBonus).toBeGreaterThan(0);
+    expect(b.plan.done.bonusXp).toBe(planBonus);
+    const recordXp = a.xpGained - planBonus - (a.streakBonusXp ?? 0);
+    expect(b.boostBonusXp).toBe(Math.round(recordXp * 0.5));
+    expect(b.xpGained).toBe(a.xpGained + b.boostBonusXp);
   });
 
   it('코트 입기·벗기 — 열기 전에는 409', async () => {

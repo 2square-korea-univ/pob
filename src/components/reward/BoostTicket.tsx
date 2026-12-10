@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
@@ -37,23 +37,30 @@ export function BoostTicket({ onSignedIn }: { onSignedIn?: () => void }) {
   const held = boost?.state === 'held';
   const name = text.keepsakes.boost.name;
 
-  // 받는 순간 표가 한 번 통통
+  // 받는 순간 표가 한 번 통통 — 보관에서 받음으로 바뀐 것은 그리는 중에 알아채고, 움직임은 효과에서
   const pop = useSharedValue(1);
   const [wasHeld, setWasHeld] = useState(held);
-  useEffect(() => {
-    if (wasHeld && !held) {
-      if (!reduced) {
-        pop.set(
-          withSequence(
-            withTiming(1.18, { duration: 160, easing: Easing.out(Easing.quad) }),
-            withTiming(1, { duration: 220, easing: Easing.in(Easing.quad) }),
-          ),
-        );
-      }
-      onSignedIn?.();
-    }
+  const [claimed, setClaimed] = useState(0);
+  if (held !== wasHeld) {
     setWasHeld(held);
-  }, [held, wasHeld, reduced, pop, onSignedIn]);
+    if (wasHeld) setClaimed((n) => n + 1);
+  }
+  const onSignedInRef = useRef(onSignedIn);
+  useEffect(() => {
+    onSignedInRef.current = onSignedIn;
+  }, [onSignedIn]);
+  useEffect(() => {
+    if (claimed === 0) return;
+    if (!reduced) {
+      pop.set(
+        withSequence(
+          withTiming(1.18, { duration: 160, easing: Easing.out(Easing.quad) }),
+          withTiming(1, { duration: 220, easing: Easing.in(Easing.quad) }),
+        ),
+      );
+    }
+    onSignedInRef.current?.();
+  }, [claimed, reduced, pop]);
   const iconStyle = useAnimatedStyle(() => ({ transform: [{ scale: pop.get() }] }));
 
   const signIn = async (provider: Parameters<typeof gift.signIn>[0]) => {
