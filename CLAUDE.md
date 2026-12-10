@@ -98,6 +98,7 @@ npm run db:migrate / db:seed / db:backup / skills:backfill
 - 컴포넌트 분류: `src/components/{common,f,hero,today,result,plan,plaza,sheet,journal,bag,legal}` (`legal`은 처리방침·약관·첫 실행 만 14세 확인·계정 지우기) — `f`는 시안 F 공용 부품(FButton·GainChip·LevelRing·LineIcon), `hero`는 윤슬 픽셀 캐릭터
 - path alias `@/*` → `src/*`
 - 글은 react-native가 아니라 `@/components/common/ScaledText`의 `Text`·`TextInput`으로 쓴다 — 기기 글자 크기를 1.35배까지만 따른다(`src/theme/fontScale.ts`, 린트가 막는다)
+- 넓은 화면의 웹은 앱 전체가 가운데 폰 폭 한 줄(최대 440pt) 안이다 — 폭은 `useWindowDimensions` 대신 `useAppWidth()`, 새 모달 시트는 `MODAL_COLUMN`을 단다(`src/components/common/AppColumn.tsx`, 시험이 센다)
 - 한국어 UI 카피는 반드시 위 카피 톤 원칙 준수 (docs/PRODUCT_SPEC.md 참고)
 - 새 화면/기능 추가 시 디자인 토큰(`src/theme/f.ts`·`src/theme/palette.ts`, 설명은 `docs/DESIGN_SYSTEM.md`)과 게임 시스템 정의(`docs/GAME_SYSTEM.md`)를 우선 확인하고 임의로 색상/스탯 체계를 만들지 않는다
 - 픽셀 그림(윤슬·전리품 아이콘 `assets/themes/<테마>/`)은 원본 격자의 정수배 크기로 그린다 — 전리품 아이콘은 64pt (장면 소품은 32·64pt). 장면 그림은 1pt 격자(@2x 2px·@3x 3px)

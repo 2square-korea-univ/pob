@@ -10,6 +10,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CurrencyIcon, LootIcon } from '@/components/bag/LootIcon';
+import { MODAL_COLUMN } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { Ornament } from '@/components/common/Ornament';
@@ -114,7 +115,7 @@ export function WardrobeSheet({
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="옷장 닫기">
           <View style={styles.backdrop} />
         </Pressable>
-        <Animated.View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
+        <Animated.View style={[styles.sheet, MODAL_COLUMN, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
           <SheetGrab drag={drag}>
             <View style={styles.head}>
               <Text style={fType.screenTitle} accessibilityRole="header">

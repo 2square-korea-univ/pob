@@ -6,6 +6,7 @@ import { Animated, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MODAL_COLUMN } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
 import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';
 import { fRadius, fSpace } from '@/theme/f';
@@ -40,7 +41,7 @@ export function PlazaSheet({
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={closeLabel}>
           <View style={styles.backdrop} />
         </Pressable>
-        <Animated.View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
+        <Animated.View style={[styles.sheet, MODAL_COLUMN, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
           <SheetGrab drag={drag}>
             <Text style={fType.subheading} accessibilityRole="header">
               {title}

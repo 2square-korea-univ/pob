@@ -73,6 +73,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({ ... }); //
 | `LevelRing` | 〃 | 레벨 고리 — 잉크 호(지금까지) + 연두 호(오늘 얻은 몫) |
 | `LineIcon` | 〃 | 선 아이콘 한 벌(시안 SVG 그대로) |
 | `Hero`, `PixelBubble`, `MoodTag`, `MoodBadge` | `src/components/hero` | 윤슬, 픽셀 말풍선, 모습 태그(점 + 이름), 일지·계획의 모습 이름표 |
+| `AppColumn`, `useAppWidth`, `MODAL_COLUMN` | `src/components/common` | 넓은 화면의 웹은 앱 전체를 가운데 폰 폭 한 줄(최대 440pt, 가장 큰 아이폰 폭)에 둔다. 바깥은 `pageDeep`, 한 줄 양옆은 `rule` 1pt. 화면·알림·아래 고정 단추는 루트 `_layout`의 `AppColumn` 안이고, 모달은 `document.body`에 붙으므로 시트마다 `MODAL_COLUMN`을 단다(가림막은 화면 전체). 그림·장면 크기는 창 폭 대신 `useAppWidth()`로 잰다. iOS 앱과 폰 폭 웹(홈 화면 PWA)은 그대로 (`src/theme/appColumn.ts`, 시험 `server/tests/appColumn.test.ts`) |
 | `Toast` | `src/components/common` | 잉크 알약, 이모지 없이. 탭바·입력줄 위에 뜬다 |
 | `SheetGrab`, `useSheetDrag` | `src/components/sheet` | 아래에서 올라오는 시트의 손잡이 + 제목 줄. 잡고 아래로 밀면 따라 내려오고, 96pt 넘게 내리거나 휙 놓으면 닫는다(규칙 `sheetDrag.ts`). 움직임 줄이기면 튕기지 않고 바로 제자리로. 퀘스트·광장·가방·옷장·모습 규칙 시트가 쓴다 |
 | `BottomNav` | 〃 | 다섯 탭: 오늘·계획·광장·캐릭터·일지 |

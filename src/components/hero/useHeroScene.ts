@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
-import { useWindowDimensions } from 'react-native';
 
 import { recentLoot } from '@/components/bag/bagData';
+import { useAppWidth } from '@/components/common/AppColumn';
 import { useAppState } from '@/state/AppState';
 import { lastScenePlace, rememberScenePlace } from '@/theme/sceneArt';
 import { useSceneTime } from '@/theme/sceneClock';
@@ -48,7 +48,7 @@ export function useHeroScene({
 }): HeroSceneSetup {
   const { look } = useAppTheme();
   const time = useSceneTime();
-  const { width } = useWindowDimensions();
+  const width = useAppWidth();
   const { adventures, profile } = useAppState();
 
   const loot = useMemo(() => {
