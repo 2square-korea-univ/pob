@@ -179,14 +179,17 @@ export default function AdventureResultScreen() {
     };
   }, [storyPending, openedAt]);
 
-  // 튜토리얼: 떨어진 것 하나를 주우면 "결과" 단계 끝. 떨어진 게 하나도 없는 기록이면 결과를 본 것으로
+  // 첫 하루(튜토리얼 줍기 차례): 떨어진 것을 하나 주우면 아래 손짓이 "다음" 하나로 바뀐다 — 나만 보기로 저장하고
+  // 첫 하루 화면(계획)으로. 떨어진 게 하나도 없는 기록이면 결과가 다 나온 뒤 바로 "다음". 차례는 연 순간으로 정해 둔다
+  // (주워서 단계가 끝나도 이 화면의 손짓은 그대로).
   const tutorial = useTutorial();
   const completeTutorial = tutorial.complete;
+  // 첫 하루 화면이 record를 적자마자 이 화면을 연다 — 그 표시가 아직 안 비쳤어도 첫 기록의 결과다
+  const [guided] = useState(() => isPending && (tutorial.hint('result') || tutorial.hint('record')));
+  const [picked, setPicked] = useState(false);
   const resultLanded = scene.fresh && !storyPending && !(scene.changed && statsPending);
   const nothingDropped = !!adventure && adventure.loot.length === 0 && adventure.currencyGained <= 0;
-  useEffect(() => {
-    if (resultLanded && nothingDropped) completeTutorial('result');
-  }, [resultLanded, nothingDropped, completeTutorial]);
+  const showNext = guided && (picked || (resultLanded && nothingDropped));
 
   // 번역이 늦게 도착하면 화면 읽기 프로그램에 알린다
   const storyTitle = adventure?.title;
@@ -206,12 +209,19 @@ export default function AdventureResultScreen() {
   /** 지운 뒤 화면을 닫는 동안 "찾지 못했어요"가 비치지 않게 */
   const [leaving, setLeaving] = useState(false);
 
-  // 저장·공유를 고르지 않고 이 화면을 떠나면(닫기, 뒤로, 밀어 닫기) 나만 보기로 저장
+  // 저장·공유를 고르지 않고 이 화면을 떠나면(닫기, 뒤로, 밀어 닫기) 나만 보기로 저장.
+  // 첫 하루 줍기 차례였으면 줍지 않고 떠나도 줍기는 끝낸 것으로 — 보상은 그래도 가방에 들어간다
   const decided = useRef(false);
   const leaveSave = useRef<(() => void) | null>(null);
   useEffect(() => {
-    leaveSave.current = isPending && adventure ? () => savePrivate(adventure.id) : null;
-  }, [isPending, adventure, savePrivate]);
+    leaveSave.current =
+      isPending && adventure
+        ? () => {
+            savePrivate(adventure.id);
+            if (guided) completeTutorial('result');
+          }
+        : null;
+  }, [isPending, adventure, savePrivate, guided, completeTutorial]);
   useEffect(
     () =>
       navigation.addListener('beforeRemove', () => {
@@ -247,6 +257,16 @@ export default function AdventureResultScreen() {
     decided.current = true;
     savePrivate(adventure.id);
     router.dismissTo('/(tabs)/journal');
+  };
+
+  // 첫 하루: 나만 보기로 저장하고 첫 하루 화면(계획)으로. 첫 하루가 아래에 없으면(오늘 탭에서 보냈으면) 이 자리에 연다
+  const onNext = () => {
+    if (busy || !isPending) return;
+    setBusy(true);
+    decided.current = true;
+    savePrivate(adventure.id);
+    completeTutorial('result');
+    router.dismissTo('/first-day');
   };
 
   const onShare = () => {
@@ -397,12 +417,15 @@ export default function AdventureResultScreen() {
                         onPick={(line) => {
                           showToast(line);
                           completeTutorial('result');
+                          setPicked(true);
                         }}
                       />
-                      {/* 튜토리얼: 다 떨어져 바닥에 닿은 뒤 윤슬이 알려 준다 */}
-                      {tutorial.hint('result') && drops.length > 0 ? (
+                      {/* 첫 하루: 다 떨어져 바닥에 닿은 뒤 윤슬이 알려 주고, 하나 주우면 다음으로 */}
+                      {guided && drops.length > 0 ? (
                         <Rise delay={delay + dropsLandMs(drops.length)} run={scene.run} style={styles.waitRow}>
-                          <PixelBubble>{TUTORIAL_SAY.result}</PixelBubble>
+                          <PixelBubble popKey={picked ? 2 : 1}>
+                            {picked ? TUTORIAL_SAY.picked : TUTORIAL_SAY.result}
+                          </PixelBubble>
                         </Rise>
                       ) : null}
                     </>
@@ -534,7 +557,27 @@ export default function AdventureResultScreen() {
           ) : null}
         </ScrollView>
 
-        {scene.fresh ? (
+        {scene.fresh && guided ? (
+          // 첫 하루: 손짓은 하나 — 주울 때까지는 떨어진 것이 손짓이고, 주우면 "다음"
+          showNext ? (
+            <View style={[styles.actions, { paddingBottom: actionsBottom }]}>
+              <LinearGradient
+                colors={[`${fColors.pageDeep}00`, fColors.pageDeep]}
+                locations={[0, 0.28]}
+                style={[StyleSheet.absoluteFill, styles.passThrough]}
+              />
+              <Rise delay={0} run={scene.run} style={styles.action}>
+                <FButton
+                  label="다음"
+                  textSize={15}
+                  onPress={onNext}
+                  disabled={busy}
+                  accessibilityHint="나만 보기로 저장하고 이따가 할 일을 정하러 가요"
+                />
+              </Rise>
+            </View>
+          ) : null
+        ) : scene.fresh ? (
           <View style={[styles.actions, { paddingBottom: actionsBottom }]}>
             <LinearGradient
               colors={[`${fColors.pageDeep}00`, fColors.pageDeep]}

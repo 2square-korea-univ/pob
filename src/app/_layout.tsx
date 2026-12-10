@@ -128,6 +128,7 @@ function Screens() {
       }}
     >
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="first-day" options={{ gestureEnabled: false }} />
       <Stack.Screen name="adventure/[id]" />
       <Stack.Screen name="plaza/[id]" />
       <Stack.Screen name="plaza/write" />

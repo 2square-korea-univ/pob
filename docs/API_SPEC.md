@@ -156,7 +156,7 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 - `levelXp`/`nextLevelXp`는 지금 레벨 안에서 모은 숙련 경험치와 다음 레벨까지 그 레벨에 드는 값이다. `weekXp`는 최근 7일(오늘 포함, 서버 날짜), 0이면 앱이 "쉬는 중"으로 보인다. 레벨은 깎이지 않는다.
 - 원문은 담지 않는다 — 취미 id와 숫자만. 앱은 같은 함수로 일지 기록(`GET /adventures`)에서 센다.
 
-`profile.tutorial`은 튜토리얼 진행 `{ steps: { [단계]: ISO 시각 }, completedAt: string | null, unlockSeenAt: string | null }`이다. 단계는 `record`·`result`·`plan`·`plaza`·`journal`·`shelf`(`docs/GAME_SYSTEM.md` 16절). `completedAt`이 있으면 무료 테마가 `theme_entitlements`에 들어가 있다.
+`profile.tutorial`은 튜토리얼 진행 `{ steps: { [단계]: ISO 시각 }, completedAt: string | null, unlockSeenAt: string | null }`이다. 단계는 `record`·`result`·`plan`(`docs/GAME_SYSTEM.md` 16절). `completedAt`이 있으면 무료 테마가 `theme_entitlements`에 들어가 있고 첫 하루 경험치(300)가 들어갔다. 다 끝낸 진행에는 여섯 단계를 세던 옛 앱을 위해 옛 단계(`plaza`·`journal`·`shelf`)도 `completedAt` 시각으로 실린다 — 지금 앱은 읽을 때 버린다.
 
 `profile.firstReward`는 첫 레벨업 선물 `{ openedAt: string | null, coatWorn: boolean, boost: { state: "held", heldAt } | { state: "active", startsAt, endsAt } | null }`, `profile.linkedProviders`는 이은 로그인(`["apple"]` 등, 없으면 빈 배열)이다 — 아래 "계정 지키기·첫 레벨업 선물·친구 초대".
 
@@ -175,9 +175,9 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 { "step": "plaza" }
 { "unlockSeen": true }
 ```
-zod: `z.union([z.object({ step: z.enum(TUTORIAL_STEPS) }), z.object({ unlockSeen: z.literal(true) })])`. 모르는 단계는 400 `validation_error`. `unlockSeen`은 여섯 단계를 다 끝내기 전에는 아무것도 바꾸지 않는다.
+zod: `z.union([z.object({ step: z.enum(TUTORIAL_STEPS) }), z.object({ unlockSeen: z.literal(true) })])`. 모르는 단계(옛 `plaza`·`journal`·`shelf` 포함)는 400 `validation_error`. `unlockSeen`은 세 단계를 다 끝내기 전에는 아무것도 바꾸지 않는다.
 
-응답 200: `{ "tutorial": { "steps": {...}, "completedAt": "...", "unlockSeenAt": null } }`. 이 요청으로 여섯째가 채워지면 `completedAt`이 생기고, 같은 트랜잭션에서 무료 테마(`hunter`·`murim`)가 `theme_entitlements`(source `tutorial`)에 들어간다.
+응답 200: `{ "tutorial": { "steps": {...}, "completedAt": "...", "unlockSeenAt": null } }`. 이 요청으로 셋째가 채워지면 `completedAt`이 생기고, 같은 트랜잭션에서 무료 테마(`hunter`·`murim`)가 `theme_entitlements`(source `tutorial`)에 들어가고 첫 하루 경험치 300이 더해진다(넘친 만큼 이월 — Lv 1이면 Lv 2). `plan`은 `POST /me/plans`도 적는다.
 
 ### `PUT /me/profile`
 인증: 필요.

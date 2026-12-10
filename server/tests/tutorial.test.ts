@@ -21,10 +21,14 @@ import {
   queueTutorialMark,
   STARTER_RECORD_TAG,
   themedLoot,
+  TUTORIAL_LEVEL_XP,
   TUTORIAL_STEPS,
+  tutorialForClients,
+  tutorialNextStep,
   withFirstRecordLoot,
   type TutorialState,
 } from '../../packages/shared/src/index.js';
+import { levelXpOf } from '../src/game/rewards.js';
 
 /**
  * 튜토리얼 "윤슬과 첫 하루" — 공용 규칙(packages/shared/src/tutorial.ts), POST /me/tutorial, 기존 계정 채우기.
@@ -38,13 +42,18 @@ function allSteps(): TutorialState {
 }
 
 describe('튜토리얼 규칙 (공용)', () => {
-  it('여섯 단계를 다 적은 순간에만 completedAt이 생긴다', () => {
+  it('세 단계(한 줄 → 줍기 → 계획)를 다 적은 순간에만 completedAt이 생긴다', () => {
+    expect(TUTORIAL_STEPS).toEqual(['record', 'result', 'plan']);
     let state = EMPTY_TUTORIAL;
     for (const [i, step] of TUTORIAL_STEPS.entries()) {
       expect(isTutorialComplete(state)).toBe(false);
       state = applyTutorialMark(state, { step }, T(i));
     }
-    expect(state.completedAt).toBe(T(5));
+    expect(state.completedAt).toBe(T(2));
+  });
+
+  it('첫 하루 경험치는 Lv 1 칸 크기 — Lv 1이면 꼭 한 레벨 오른다', () => {
+    expect(TUTORIAL_LEVEL_XP).toBe(levelXpOf(1));
   });
 
   it('같은 단계를 다시 적어도 처음 시각 그대로다', () => {
@@ -60,13 +69,13 @@ describe('튜토리얼 규칙 (공용)', () => {
   });
 
   it('서버 값과 기기 값을 합치면 단계마다 먼저 적힌 시각이고, 순서를 바꿔도 같다', () => {
-    const server = TUTORIAL_STEPS.slice(0, 5).reduce((s, step, i) => applyTutorialMark(s, { step }, T(i)), EMPTY_TUTORIAL);
-    const device = applyTutorialMark(applyTutorialMark(EMPTY_TUTORIAL, { step: 'shelf' }, T(7)), { step: 'record' }, T(8));
+    const server = TUTORIAL_STEPS.slice(0, 2).reduce((s, step, i) => applyTutorialMark(s, { step }, T(i)), EMPTY_TUTORIAL);
+    const device = applyTutorialMark(applyTutorialMark(EMPTY_TUTORIAL, { step: 'plan' }, T(7)), { step: 'record' }, T(8));
     const merged = mergeTutorial(server, device);
     expect(merged).toEqual(mergeTutorial(device, server));
     expect(merged.steps.record).toBe(T(0));
-    expect(merged.steps.shelf).toBe(T(7));
-    expect(merged.completedAt).toBe(T(7)); // 여섯째가 채워진 때
+    expect(merged.steps.plan).toBe(T(7));
+    expect(merged.completedAt).toBe(T(7)); // 마지막이 채워진 때
   });
 
   it('저장된 값을 읽을 때 모르는 단계·이상한 시각은 버리고, 다 안 찬 completedAt은 지운다', () => {
@@ -77,16 +86,35 @@ describe('튜토리얼 규칙 (공용)', () => {
     ).toEqual({ steps: { record: T(1) }, completedAt: null, unlockSeenAt: null });
   });
 
-  it('안내는 한 줄 → 줍기 → 나머지 넷 차례로 열린다', () => {
+  it('여섯 단계였던 때 하던 진행은 옛 세 단계를 버리고 읽는다 — 앞 셋을 다 했으면 그때 끝낸 것', () => {
+    const old = { steps: { record: T(1), result: T(2), plaza: T(3), plan: T(4) }, completedAt: null, unlockSeenAt: null };
+    expect(parseTutorial(old)).toEqual({ steps: { record: T(1), result: T(2), plan: T(4) }, completedAt: T(4), unlockSeenAt: null });
+    const half = { steps: { record: T(1), journal: T(2), shelf: T(3) }, completedAt: null, unlockSeenAt: null };
+    expect(parseTutorial(half)).toEqual({ steps: { record: T(1) }, completedAt: null, unlockSeenAt: null });
+  });
+
+  it('안내는 한 줄 → 줍기 → 계획, 차례인 하나만 열린다. 차례 전에 해 둔 단계는 건너뛴다', () => {
     const open = (s: TutorialState) => TUTORIAL_STEPS.filter((step) => isTutorialStepOpen(s, step));
     expect(open(EMPTY_TUTORIAL)).toEqual(['record']);
     const recorded = applyTutorialMark(EMPTY_TUTORIAL, { step: 'record' }, T(1));
     expect(open(recorded)).toEqual(['result']);
     const picked = applyTutorialMark(recorded, { step: 'result' }, T(2));
-    expect(open(picked)).toEqual(['plan', 'plaza', 'journal', 'shelf']);
-    // 차례가 오기 전에 해 둔 단계는 안내하지 않는다
-    const early = applyTutorialMark(picked, { step: 'plaza' }, T(3));
-    expect(open(early)).toEqual(['plan', 'journal', 'shelf']);
+    expect(open(picked)).toEqual(['plan']);
+    expect(open(applyTutorialMark(picked, { step: 'plan' }, T(3)))).toEqual([]);
+    // 계획 탭에서 계획을 먼저 넣어 두었으면 한 줄 → 줍기만 남는다
+    const planned = applyTutorialMark(EMPTY_TUTORIAL, { step: 'plan' }, T(1));
+    expect(tutorialNextStep(planned)).toBe('record');
+    expect(tutorialNextStep(applyTutorialMark(applyTutorialMark(planned, { step: 'record' }, T(2)), { step: 'result' }, T(3)))).toBeNull();
+  });
+
+  it('API로 내보낼 때 다 끝냈으면 옛 세 단계도 싣는다 — 여섯 단계를 세는 옛 앱이 다시 띄우지 않게', () => {
+    expect(tutorialForClients(EMPTY_TUTORIAL)).toBe(EMPTY_TUTORIAL);
+    const done = allSteps();
+    const sent = tutorialForClients(done) as { steps: Record<string, string> };
+    expect(Object.keys(sent.steps).sort()).toEqual(['journal', 'plan', 'plaza', 'record', 'result', 'shelf']);
+    expect(sent.steps.plaza).toBe(done.completedAt);
+    // 지금 앱은 읽을 때 옛 단계를 버린다
+    expect(parseTutorial(sent)).toEqual(done);
   });
 });
 
@@ -148,20 +176,26 @@ describe('POST /me/tutorial', () => {
     expect(me.profile.tutorial.steps).toEqual({});
   });
 
-  it('여섯째 단계에서 완료되고, 그때 무료 테마가 권리 표에 들어간다. 여러 번 보내도 같다', async () => {
+  it('셋째 단계에서 완료되고, 그때 무료 테마가 권리 표에 들어가고 첫 하루 경험치로 Lv 2가 된다. 여러 번 보내도 같다', async () => {
     const { db, app } = makeApp();
     await ensureCatalog(db);
     const { headers, userId } = await newAccount(app);
     const post = (body: unknown) => app.request('/me/tutorial', { method: 'POST', headers, body: JSON.stringify(body) });
+    const levelOf = async () => {
+      const { profile } = (await (await app.request('/me', { headers })).json()) as any;
+      return { level: profile.level, xp: profile.xp };
+    };
 
-    for (const step of TUTORIAL_STEPS.slice(0, 5)) {
+    for (const step of TUTORIAL_STEPS.slice(0, 2)) {
       const res = await post({ step });
       expect(res.status).toBe(200);
     }
     expect(db.select().from(themeEntitlements).all()).toEqual([]);
+    expect(await levelOf()).toEqual({ level: 1, xp: 0 });
 
-    const last = (await (await post({ step: 'shelf' })).json()) as any;
-    expect(last.tutorial.completedAt).toBe(last.tutorial.steps.shelf);
+    const last = (await (await post({ step: 'plan' })).json()) as any;
+    expect(last.tutorial.completedAt).toBe(last.tutorial.steps.plan);
+    expect(await levelOf()).toEqual({ level: 2, xp: 0 });
     const grants = () =>
       db
         .select({ themeId: themeEntitlements.themeId, source: themeEntitlements.source })
@@ -173,9 +207,10 @@ describe('POST /me/tutorial', () => {
       { themeId: 'murim', source: 'tutorial' },
     ]);
 
-    const again = (await (await post({ step: 'shelf' })).json()) as any;
+    const again = (await (await post({ step: 'plan' })).json()) as any;
     expect(again.tutorial).toEqual(last.tutorial);
     expect(grants()).toHaveLength(2);
+    expect(await levelOf()).toEqual({ level: 2, xp: 0 }); // 경험치는 다 찬 순간 한 번뿐
 
     const seen = (await (await post({ unlockSeen: true })).json()) as any;
     expect(seen.tutorial.unlockSeenAt).toEqual(expect.any(String));
@@ -215,11 +250,11 @@ describe('튜토리얼이 생기기 전 계정 채우기 (backfillTutorial)', ()
       db.update(profiles).set({ tutorialJson: '{}' }).where(eq(profiles.userId, userId)).run();
     }
 
-    expect(backfillTutorial(db, T(0))).toEqual({ completed: 1, fresh: 1 });
+    expect(backfillTutorial(db, T(0))).toEqual({ completed: 1, fresh: 1, caughtUp: 0 });
     const tutorialOf = async ({ headers }: { headers: Record<string, string> }) =>
       ((await (await app.request('/me', { headers })).json()) as any).profile.tutorial as TutorialState;
 
-    const done = await tutorialOf(veteran);
+    const done = parseTutorial(await tutorialOf(veteran));
     expect(Object.keys(done.steps)).toEqual([...TUTORIAL_STEPS]);
     expect(done.completedAt).toBe(T(0));
     expect(done.unlockSeenAt).toBeNull(); // 다음 실행 때 옷장 연출을 한 번 본다
@@ -229,7 +264,35 @@ describe('튜토리얼이 생기기 전 계정 채우기 (backfillTutorial)', ()
     expect(await tutorialOf(onlyExamples)).toEqual(EMPTY_TUTORIAL);
     expect(await tutorialOf(fresh)).toEqual(EMPTY_TUTORIAL);
 
-    expect(backfillTutorial(db, T(1))).toEqual({ completed: 0, fresh: 0 });
+    expect(backfillTutorial(db, T(1))).toEqual({ completed: 0, fresh: 0, caughtUp: 0 });
+  });
+
+  it('여섯 단계였던 때 앞 셋을 다 한 계정은 그때 끝낸 것으로 적고 무료 테마를 연다 — 경험치는 넣지 않는다', async () => {
+    const { db, app } = makeApp();
+    await ensureCatalog(db);
+    const midway = await newAccount(app);
+    const notYet = await newAccount(app);
+    const oldState = (steps: Record<string, string>) => JSON.stringify({ steps, completedAt: null, unlockSeenAt: null });
+    db.update(profiles)
+      .set({ tutorialJson: oldState({ record: T(1), result: T(2), plan: T(3), plaza: T(4) }) })
+      .where(eq(profiles.userId, midway.userId))
+      .run();
+    db.update(profiles)
+      .set({ tutorialJson: oldState({ record: T(1), shelf: T(2) }) })
+      .where(eq(profiles.userId, notYet.userId))
+      .run();
+
+    expect(backfillTutorial(db, T(9))).toEqual({ completed: 0, fresh: 0, caughtUp: 1 });
+    const me = async ({ headers }: { headers: Record<string, string> }) =>
+      ((await (await app.request('/me', { headers })).json()) as any).profile;
+    const done = await me(midway);
+    expect(done.tutorial.completedAt).toBe(T(3));
+    expect(done.tutorial.unlockSeenAt).toBeNull(); // 다음 실행 때 옷장 연출
+    expect(done.level).toBe(1);
+    expect(db.select().from(themeEntitlements).where(eq(themeEntitlements.userId, midway.userId)).all()).toHaveLength(2);
+    expect((await me(notYet)).tutorial.completedAt).toBeNull();
+
+    expect(backfillTutorial(db, T(10))).toEqual({ completed: 0, fresh: 0, caughtUp: 0 });
   });
 });
 
@@ -241,13 +304,14 @@ describe('앱이 못 보낸 표시는 계정별로 (공용)', () => {
     ]);
     expect(
       parsePendingTutorialMarks([
-        { account: 'a', mark: { step: 'plaza' } },
-        { account: '', mark: { step: 'journal' } },
+        { account: 'a', mark: { step: 'result' } },
+        { account: '', mark: { step: 'record' } },
         { account: 'a', mark: { step: 'dance' } },
+        { account: 'a', mark: { step: 'shelf' } }, // 여섯 단계였던 때 쌓인 표시 — 이제는 단계가 아니라 버린다
       ]),
     ).toEqual([
-      { account: 'a', mark: { step: 'plaza' } },
-      { account: null, mark: { step: 'journal' } },
+      { account: 'a', mark: { step: 'result' } },
+      { account: null, mark: { step: 'record' } },
     ]);
     expect(parsePendingTutorialMarks({ step: 'plan' })).toEqual([]);
   });
@@ -263,19 +327,19 @@ describe('앱이 못 보낸 표시는 계정별로 (공용)', () => {
   });
 
   it('로그아웃하고 다른 계정으로 들어와도 앞 계정이 한 일은 보내지 않고, 앞 계정이 돌아오면 보낸다', () => {
-    // a로 계획·광장을 하고(서버에 닿지 못함), 로그아웃한 채 일지를 보고(계정 없음), b로 들어와 가방을 열었다
-    let queue = queueTutorialMark([], 'a', { step: 'plan' });
-    queue = queueTutorialMark(queue, 'a', { step: 'plaza' });
-    queue = queueTutorialMark(queue, null, { step: 'journal' });
-    queue = queueTutorialMark(queue, 'b', { step: 'shelf' });
-    expect(pendingTutorialMarksFor(queue, 'b').map((p) => p.mark)).toEqual([{ step: 'journal' }, { step: 'shelf' }]);
+    // a로 한 줄·줍기를 하고(서버에 닿지 못함), 로그아웃한 채 계획을 넣고(계정 없음), b로 들어와 옷장 연출을 봤다
+    let queue = queueTutorialMark([], 'a', { step: 'record' });
+    queue = queueTutorialMark(queue, 'a', { step: 'result' });
+    queue = queueTutorialMark(queue, null, { step: 'plan' });
+    queue = queueTutorialMark(queue, 'b', { unlockSeen: true });
+    expect(pendingTutorialMarksFor(queue, 'b').map((p) => p.mark)).toEqual([{ step: 'plan' }, { unlockSeen: true }]);
     expect(pendingTutorialMarksFor(queue, 'a').map((p) => p.mark)).toEqual([
+      { step: 'record' },
+      { step: 'result' },
       { step: 'plan' },
-      { step: 'plaza' },
-      { step: 'journal' },
     ]);
     // 계정이 아직 없을 때는 계정이 생기기 전에 한 것만 화면에 보인다
-    expect(pendingTutorialMarksFor(queue, null).map((p) => p.mark)).toEqual([{ step: 'journal' }]);
+    expect(pendingTutorialMarksFor(queue, null).map((p) => p.mark)).toEqual([{ step: 'plan' }]);
   });
 });
 
@@ -317,6 +381,8 @@ describe('튜토리얼 첫 기록 전리품', () => {
 
     const first = (await (await generate(app, headers, { rawText: UNMATCHED })).json()) as any;
     expect(lootIds(first.adventure)).toEqual(['done']);
+    // 별가루도 늘 함께 — 발밑에 둘이 떨어져 줍는다
+    expect(first.adventure.currencyGained).toBeGreaterThan(0);
     expect(first.inventoryDelta).toEqual([{ itemId: 'done', name: '작은 승리의 깃발', quantityAdded: 1 }]);
     const saved = await app.request(`/adventures/${first.adventure.id}/save`, { method: 'POST', headers });
     expect(saved.status).toBe(200);

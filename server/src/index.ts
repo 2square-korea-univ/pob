@@ -22,9 +22,11 @@ const backfilled = backfillThemeKeys(db); // 칸이 생기기 전 데이터를 �
 if (backfilled.profiles + backfilled.adventures + backfilled.feedPosts > 0) {
   console.log(`[db] 테마 키로 옮김 — 프로필 ${backfilled.profiles}, 기록 ${backfilled.adventures}, 광장 카드 ${backfilled.feedPosts}`);
 }
-const tutorial = backfillTutorial(db); // 튜토리얼이 생기기 전 계정: 내 기록이 있으면 다 끝낸 것으로 (멱등)
-if (tutorial.completed + tutorial.fresh > 0) {
-  console.log(`[db] 튜토리얼 채움 — 끝낸 것으로 ${tutorial.completed}, 처음부터 ${tutorial.fresh}`);
+const tutorial = backfillTutorial(db); // 튜토리얼이 생기기 전 계정·여섯 단계였던 때 하던 계정 (멱등)
+if (tutorial.completed + tutorial.fresh + tutorial.caughtUp > 0) {
+  console.log(
+    `[db] 튜토리얼 채움 — 끝낸 것으로 ${tutorial.completed}, 처음부터 ${tutorial.fresh}, 세 단계로 마침 ${tutorial.caughtUp}`,
+  );
 }
 const skills = backfillSkills(db); // 숙련도가 생기기 전 기록: 저장한 기록 차례로 숙련 경험치를 센다 (멱등)
 if (skills.adventures > 0) {

@@ -4,29 +4,31 @@ import type { ThemeText } from './themes/types';
 import type { LootItem } from './types';
 
 /**
- * 튜토리얼 "윤슬과 첫 하루" — 새 계정이 여섯 단계를 한 번씩 해 보면 옷장(테마 고르기)이 열린다.
+ * 튜토리얼 "윤슬과 첫 하루" — 새 계정이 차례대로 세 단계를 해 보면 레벨이 오르고 옷장(테마 고르기)이 열린다.
  * 서버(profiles.tutorial_json, POST /me/tutorial)와 앱(오프라인에서 한 단계)이 같은 모양·같은 규칙을 쓴다.
- * 규칙과 화면은 docs/GAME_SYSTEM.md 16절.
+ * 흐름(앱 src/app/first-day.tsx)과 규칙은 docs/GAME_SYSTEM.md 16절.
  */
 
 /**
- * 여섯 단계, 오늘 탭 목록의 차례.
- * record → result는 기록 한 번에 차례대로 일어나고, 나머지 넷은 차례가 없다.
- * - record: 내 한 줄로 기록 결과가 만들어짐 (서버가 생성 때 적고, 오프라인이면 앱이 보낸다)
- * - result: 기록 결과에서 떨어진 것 하나 줍기 (떨어진 게 없으면 결과를 본 것으로)
- * - plan: 계획 칸 하나 — 이번 주 저녁 칸 고르기, 또는 오늘 계획 칸 눌러 미리 보기 (남은 저녁이 없는 일요일에도 되게)
- * - plaza: 광장 카드 하나 누르기 (광고는 세지 않는다)
- * - journal: 일지에서 기록 줄 누르기
- * - shelf: 캐릭터 화면 전리품 선반 눌러 가방 열기
+ * 세 단계, 흐름의 차례 (2026-12-10 — 여섯 단계 목록에서 한 화면에 하나씩 이어지는 흐름으로).
+ * - record: "조금 전까지 뭐 하다 왔어?" 내 한 줄로 기록 결과가 만들어짐 (서버가 생성 때 적고, 오프라인이면 앱이 보낸다)
+ * - result: 기록 결과에서 떨어진 것 줍기 (줍고 다음으로 가거나, 줍지 않고 떠나도 — 보상은 그래도 가방에 들어간다)
+ * - plan: "이따가 뭐 할 거야?" 계획 한 칸을 저장함 (첫 하루에서, 또는 계획 탭에서 계획을 넣어도)
  */
-export const TUTORIAL_STEPS = ['record', 'result', 'plan', 'plaza', 'journal', 'shelf'] as const;
+export const TUTORIAL_STEPS = ['record', 'result', 'plan'] as const;
 export type TutorialStep = (typeof TUTORIAL_STEPS)[number];
+
+/**
+ * 첫 하루를 마치는 순간(셋째 단계) 서버가 넣는 경험치 — Lv 1 칸 크기(300)라 Lv 1이면 꼭 한 레벨 오른다(레벨업 연출).
+ * 첫 기록의 경험치는 넘친 만큼 Lv 2로 이어진다. 기록에서 나오는 보상이 아니라 첫 하루를 마친 보상이다.
+ */
+export const TUTORIAL_LEVEL_XP = 300;
 
 /** profiles.tutorial_json, 그리고 API 프로필의 tutorial */
 export interface TutorialState {
   /** 끝낸 단계 → 처음 끝낸 시각 (ISO) */
   steps: Partial<Record<TutorialStep, string>>;
-  /** 여섯 단계를 다 끝낸 시각. 여섯이 다 있을 때만 값이 있다 — 이때 무료 테마가 열린다 */
+  /** 세 단계를 다 끝낸 시각. 셋이 다 있을 때만 값이 있다 — 이때 무료 테마가 열리고 첫 하루 경험치가 들어간다 */
   completedAt: string | null;
   /** 옷장이 열리는 연출을 본 시각 (연출은 한 번만). completedAt이 있을 때만 값이 있다 */
   unlockSeenAt: string | null;
@@ -49,22 +51,23 @@ export function tutorialDoneCount(state: TutorialState): number {
   return TUTORIAL_STEPS.filter((step) => state.steps[step]).length;
 }
 
+/** 다음에 할 단계 (차례대로 처음 끝내지 않은 것). 다 끝냈으면 null */
+export function tutorialNextStep(state: TutorialState): TutorialStep | null {
+  return TUTORIAL_STEPS.find((step) => !state.steps[step]) ?? null;
+}
+
 /**
- * 지금 이 단계를 안내할 차례인지 (말풍선·탭 점). 끝낸 단계는 아니다.
- * 기록 한 번으로 이어지는 record → result를 먼저 안내하고, 둘이 끝나면 나머지 넷을 한꺼번에 연다.
- * 차례가 아니어도 그 행동을 하면 단계는 끝난다(applyTutorialMark) — 안내만 미룬다.
+ * 지금 이 단계를 안내할 차례인지 (말풍선). 앞 단계를 다 끝냈고 이 단계는 아직일 때.
+ * 차례가 아니어도 그 행동을 하면 단계는 끝난다(applyTutorialMark) — 안내만 차례대로다.
  */
 export function isTutorialStepOpen(state: TutorialState, step: TutorialStep): boolean {
-  if (state.steps[step]) return false;
-  if (step === 'record') return true;
-  if (step === 'result') return !!state.steps.record;
-  return !!state.steps.record && !!state.steps.result;
+  return tutorialNextStep(state) === step;
 }
 
 const earliest = (a: string | null | undefined, b: string | null | undefined) =>
   a && b ? (a < b ? a : b) : (a ?? b ?? null);
 
-/** 단계가 여섯 다 있으면 completedAt을, 없으면 두 시각 칸을 비운다 (completedAt은 여섯이 다 있을 때만) */
+/** 단계가 다 있으면 completedAt을, 없으면 두 시각 칸을 비운다 (completedAt은 다 있을 때만) */
 function settle(steps: TutorialState['steps'], completedAt: string | null, unlockSeenAt: string | null): TutorialState {
   const times = TUTORIAL_STEPS.map((step) => steps[step]);
   if (times.some((t) => !t)) return { steps, completedAt: null, unlockSeenAt: null };
@@ -74,7 +77,7 @@ function settle(steps: TutorialState['steps'], completedAt: string | null, unloc
 
 /**
  * 표시 하나를 적는다. 이미 적힌 것은 그대로 두므로 같은 표시를 여러 번 보내도 결과가 같다.
- * 옷장 연출을 봤다는 표시는 여섯 단계를 다 끝낸 뒤에만 남는다 (그 전엔 볼 연출이 없다).
+ * 옷장 연출을 봤다는 표시는 세 단계를 다 끝낸 뒤에만 남는다 (그 전엔 볼 연출이 없다).
  */
 export function applyTutorialMark(state: TutorialState, mark: TutorialMark, at: string): TutorialState {
   if ('step' in mark) {
@@ -109,10 +112,25 @@ export function parseTutorial(value: unknown): TutorialState {
   return settle(steps, time(raw.completedAt), time(raw.unlockSeenAt));
 }
 
+/** 여섯 단계였던 때(2026-12-07~12-10)의 뒤 세 단계. 이제는 단계가 아니다 — 옛 앱에 실어 보내기만 한다 */
+const OLD_APP_STEPS = ['plaza', 'journal', 'shelf'] as const;
+
+/**
+ * API로 내보내는 진행 (프로필·POST /me/tutorial). 다 끝냈으면 옛 세 단계도 끝낸 시각으로 싣는다 —
+ * 여섯 단계를 세는 옛 앱이 다 끝낸 계정에 튜토리얼을 다시 띄우지 않게. 지금 앱은 모르는 단계라 읽을 때 버린다.
+ */
+export function tutorialForClients(state: TutorialState): TutorialState {
+  const at = state.completedAt;
+  if (!at) return state;
+  const old = Object.fromEntries(OLD_APP_STEPS.map((step) => [step, at]));
+  return { ...state, steps: { ...old, ...state.steps } };
+}
+
 // ── 첫 기록 전리품 ─────────────────────────────────────────────
 
 /**
  * 튜토리얼 첫 기록(아직 record를 끝내지 않은 사람의 한 줄)에는 전리품이 꼭 하나 떨어진다 — 다음 단계가 "줍기"라서.
+ * 별가루도 늘 함께 떨어지므로 발밑에는 둘 이상이 놓인다 (오너 "아이템도 한두 개 떨어뜨려 주고 줍게").
  * 활동이 맞지 않아 빈손이면 이 칸을 준다. 어느 테마에서도 "아무도 모르게 해낸 하루"의 물건이라 어떤 한 줄에도 맞고,
  * 쉼(rest)처럼 그 사람이 하지 않았을 수도 있는 일을 말하지 않는다.
  */

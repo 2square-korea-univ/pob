@@ -35,9 +35,7 @@ import {
   usePlazaFeed,
   viewOf,
 } from '@/components/plaza/usePlazaFeed';
-import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { useAppState } from '@/state/AppState';
-import { useTutorial } from '@/state/Tutorial';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { todayIso } from '@/utils/date';
@@ -83,7 +81,6 @@ export default function PlazaScreen() {
   const { fColors } = useF();
   const { heroMood, feedPosts, skills, showToast, unshareRecord } = useAppState();
   // 튜토리얼: 윤슬이 카드 하나 눌러 보라고 청하고, 광고가 아닌 카드를 누르면 "광장" 단계 끝
-  const tutorial = useTutorial();
   const router = useRouter();
   const params = useLocalSearchParams<{ view?: string }>();
   const forced = __DEV__ && isView(params.view) ? params.view : null;
@@ -137,7 +134,7 @@ export default function PlazaScreen() {
 
   // ── 윤슬의 말 ──
   const mood = heroMood.mood;
-  const baseLine = view === 'full' && tutorial.hint('plaza') ? TUTORIAL_SAY.plaza : plazaViewLine(view, heroMood);
+  const baseLine = plazaViewLine(view, heroMood);
   const [said, setSaid] = useState<string | null>(null);
   const [hopKey, setHopKey] = useState(0);
   const [seenView, setSeenView] = useState(view);
@@ -181,7 +178,6 @@ export default function PlazaScreen() {
   };
 
   const openPost = (post: PlazaPost) => {
-    tutorial.complete('plaza');
     router.push({ pathname: '/plaza/[id]', params: { id: post.id } });
   };
 
@@ -229,15 +225,8 @@ export default function PlazaScreen() {
     router.setParams({ view: next });
   };
 
-  // 튜토리얼 "광장 둘러보기": 글 하나 열기. 글 올리기도 둘러본 것으로 친다 — 광장에 글이 하나도 없을 때도 마칠 수 있게
-  const write = () => {
-    tutorial.complete('plaza');
-    router.push('/plaza/write');
-  };
-  const addHobby = () => {
-    tutorial.complete('plaza');
-    setHobbyOpen(true);
-  };
+  const write = () => router.push('/plaza/write');
+  const addHobby = () => setHobbyOpen(true);
 
   return (
     <Page>

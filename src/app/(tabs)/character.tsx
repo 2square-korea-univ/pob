@@ -1,4 +1,4 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,10 +28,9 @@ import { useAppState } from '@/state/AppState';
 import { usePlans } from '@/state/Plans';
 import { useQuests } from '@/state/Quests';
 import { useTutorial } from '@/state/Tutorial';
-import { FirstDayLine } from '@/components/tutorial/FirstDayCard';
+import { FirstDayLine } from '@/components/tutorial/FirstDayLine';
 import { AccountDeleteLink } from '@/components/legal/AccountDelete';
 import { LegalLinks } from '@/components/legal/LegalLinks';
-import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
@@ -72,7 +71,6 @@ export default function CharacterScreen() {
     showToast,
   } = useAppState();
   const { text } = useTheme();
-  const router = useRouter();
   const tutorial = useTutorial();
   const waiting = heroRecordsStatus === 'loading';
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -149,7 +147,6 @@ export default function CharacterScreen() {
             <Hero
               mood={mood}
               stageHeight={stageHeight}
-              say={tutorial.hint('shelf') ? { text: TUTORIAL_SAY.shelf, key: 1 } : null}
               scene={scene}
               style={styles.bleed}
             />
@@ -174,10 +171,7 @@ export default function CharacterScreen() {
           freshIds={freshLootIds}
           stardust={profile.stardust}
           memoryStones={profile.memoryStones}
-          onOpen={() => {
-            setBagOpen(true);
-            tutorial.complete('shelf');
-          }}
+          onOpen={() => setBagOpen(true)}
         />
 
         {quests.ready && quests.quests.length > 0 ? (
@@ -204,15 +198,8 @@ export default function CharacterScreen() {
 
         <SkillsCard skills={skills} />
 
-        {/* "나중에"로 접은 튜토리얼을 여기서도 다시 편다 */}
-        {tutorial.ready && tutorial.folded && !tutorial.completed ? (
-          <FirstDayLine
-            onPress={() => {
-              tutorial.unfold();
-              router.navigate('/');
-            }}
-          />
-        ) : null}
+        {/* "나중에"로 접은 첫 하루를 여기서도 다시 연다 */}
+        {tutorial.folded ? <FirstDayLine /> : null}
 
         <LegalLinks>
           <AccountDeleteLink />

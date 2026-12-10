@@ -9,7 +9,7 @@ import { THEME_IDS, type ThemeId } from './types';
 /**
  * 테마를 여는 길. 열린 것은 서버 권리 표(theme_entitlements)가 정본이고, 이 표는 잠긴 테마에 무슨 말을 붙일지만 정한다.
  * - default: 처음부터 (노말). 권리 표에 적지 않는다
- * - tutorial: 튜토리얼 여섯 단계를 마치면 무료로 (마칠 때 서버가 권리 표에 넣는다)
+ * - tutorial: 튜토리얼 "윤슬과 첫 하루"를 마치면 무료로 (마칠 때 서버가 권리 표에 넣는다)
  * - paid: 사서 연다 (5단계, 아직 없음 — 옷장에는 "준비 중" 자리만 있다)
  */
 export type ThemeAccess = 'default' | 'tutorial' | 'paid';
