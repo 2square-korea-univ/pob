@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 /**
  * 하루던전 SQLite 스키마 (Drizzle).
@@ -396,6 +396,25 @@ export const deletedEntries = sqliteTable(
     deletedAt: text('deleted_at').notNull(),
   },
   (t) => [index('deleted_entries_user_idx').on(t.userId)],
+);
+
+/**
+ * 하루 사용량 (한국 시간 날짜별) — OpenAI로 보낸 기록 수·쓴 돈, 광장 사진 바이트 (server/src/usage.ts).
+ * subject는 사용자 id, 또는 서비스 전체면 '*'. 사용자 행은 계정을 지우면 같이 지우고, 서비스 행은 남는다
+ * (지운 계정의 사용분도 그날 상한에 그대로 센다). 원문은 담지 않는다. 오래된 행은 서버가 치운다.
+ */
+export const dailyUsage = sqliteTable(
+  'daily_usage',
+  {
+    /** 한국 시간 yyyy-mm-dd */
+    day: text('day').notNull(),
+    subject: text('subject').notNull(),
+    /** openai_records | openai_micro_usd | plaza_photo_bytes */
+    kind: text('kind').notNull(),
+    amount: integer('amount').notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.subject, t.kind] }), index('daily_usage_subject_idx').on(t.subject)],
 );
 
 // 광장 사용자 글 (모임·대회·중고·과외) — 따로 둔 파일

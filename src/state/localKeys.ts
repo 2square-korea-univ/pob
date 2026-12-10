@@ -1,0 +1,29 @@
+/**
+ * 이 기기에 적는 것(AsyncStorage·키체인의 'haru.' 키)과 계정을 지울 때(DELETE /me) 무엇을 함께 지우는지.
+ * 새 키를 더하면 셋 중 하나에 넣는다 — server/tests/accountDelete.test.ts가 앱 코드의 'haru.' 키를 모두 찾아 본다.
+ * React Native에 기대지 않는다 (서버 시험이 읽는다).
+ */
+
+/** 그 계정의 것 — 계정을 지우면 함께 지운다 (기록·계획 대기열, 캐시, 튜토리얼, 광장 안내를 본 표시, 마지막 테마·장소) */
+export const ACCOUNT_LOCAL_KEYS = [
+  'haru.record.outbox',
+  'haru.result.unsaved',
+  'haru.quests.last',
+  'haru.plan.outbox',
+  'haru.plan.cache',
+  'haru.tutorial.outbox',
+  'haru.tutorial.folded',
+  'haru.plaza.safetySeen',
+  'haru.plaza.regionAsked',
+  'haru.theme.id',
+  'haru.scene.place',
+] as const;
+
+/** 지금 세션(토큰과 계정 id) — 세션이 지운다 (session.signOut → tokenStore clear) */
+export const SESSION_LOCAL_KEYS = ['haru.auth.token', 'haru.auth.account', 'haru.auth.session'] as const;
+
+/**
+ * 기기에 남기는 것 — 지운 계정과 상관없다. 나이 확인(기기에서 한 번), 예전에 잃은 다른 계정의 토큰
+ * (계정 연결이 생기면 그 계정을 되찾는 데 쓴다 — tokenStore.ts archive)
+ */
+export const DEVICE_LOCAL_KEYS = ['haru.consent', 'haru.auth.previous'] as const;

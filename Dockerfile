@@ -31,7 +31,10 @@ RUN npm run bundle && npm prune --omit=dev --no-audit --no-fund
 
 # ── 운영 ──
 FROM node:24-bookworm-slim
-ENV NODE_ENV=production \
+# 서버의 하루(퀘스트 판·기록 날짜 기본값 todayIso)는 한국 시간이다 — 사용자가 모두 한국에 있다. 하루 상한(daily_usage)은
+# 시간대와 상관없이 한국 시간으로 센다. Node의 ICU에 시간대 자료가 있어 tzdata 없이 된다
+ENV TZ=Asia/Seoul \
+    NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080 \
     WEB_DIR=../dist \

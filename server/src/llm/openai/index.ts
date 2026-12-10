@@ -7,14 +7,24 @@ import { OpenAiResponsesClient } from './client.js';
  * OPENAI_API_KEY가 없으면 null — 그때는 아무것도 OpenAI로 가지 않는다 (과금 없음).
  */
 let cached: OpenAiResponsesClient | null | undefined;
+let costListener: ((microUsd: number) => void) | null = null;
 
 export function getOpenAiClient(): OpenAiResponsesClient | null {
   if (cached === undefined) {
     cached = env.OPENAI_API_KEY
-      ? new OpenAiResponsesClient({ apiKey: env.OPENAI_API_KEY, baseUrl: env.OPENAI_BASE_URL })
+      ? new OpenAiResponsesClient({
+          apiKey: env.OPENAI_API_KEY,
+          baseUrl: env.OPENAI_BASE_URL,
+          onCost: (micro) => costListener?.(micro),
+        })
       : null;
   }
   return cached;
+}
+
+/** 응답마다 비용(µ$)을 받을 곳 — 서버 시작 때 하루 비용 상한(OpenAiBudget.spend)을 건다 */
+export function setOpenAiCostListener(listener: ((microUsd: number) => void) | null): void {
+  costListener = listener;
 }
 
 export { BLOCK_MS, OpenAiCallError, OpenAiResponsesClient } from './client.js';

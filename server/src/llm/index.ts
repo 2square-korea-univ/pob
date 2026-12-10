@@ -93,6 +93,14 @@ export function getAdventureProvider(): AdventureGenerationProvider {
   return cached;
 }
 
+/**
+ * OpenAI 하루 상한(llm/budget.ts)에 걸린 기록의 프로바이더 — OpenAI를 부르지 않는 길.
+ * OpenAI 번역이 켜져 있으면 그것이 넘길 때와 같은 번역 묶음 → mock, 아니면 지금 프로바이더 그대로다.
+ */
+export function getBudgetCappedProvider(): AdventureGenerationProvider {
+  return isOpenAiTranslationEnabled() ? libraryThenMock(env.TRANSLATION_LIBRARY_DIR) : getAdventureProvider();
+}
+
 /** 테스트에서 프로바이더를 주입/초기화할 때 사용 */
 export function resetProviderCache() {
   cached = null;

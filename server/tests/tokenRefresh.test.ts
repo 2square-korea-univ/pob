@@ -473,3 +473,23 @@ describe('백업으로 옮긴 기기 — 자리를 넘긴 토큰이면 알리고
     expect(FRESH_START_COPY.lines.join(' ')).toMatch(/계정 연결/);
   });
 });
+
+describe('계정 지우기 뒤 (DELETE /me → session.signOut)', () => {
+  it('세션을 지우면 옛 토큰을 남기지 않고, 다음에 열면 바로 새 익명 계정이다', async () => {
+    const { app } = await makeApp();
+    const device = memoryStore();
+    const session = createSession({ store: device.store, send: sendTo(app) });
+    const before = await session.ensure('iPhone');
+    expect(await session.call('/me', { method: 'DELETE' })).toEqual({ deleted: true });
+    await session.signOut();
+    expect(device.peek()).toBeNull();
+    // 지운 뒤 남은 요청은 새 계정을 만들지 않고 실패한다 — 새 계정은 앱을 새로 올릴 때(ensure)만
+    await expect(session.call('/me')).rejects.toMatchObject({ status: 401 });
+
+    const log: string[] = [];
+    const after = await createSession({ store: device.store, send: sendTo(app, log) }).ensure('iPhone');
+    expect(after.id).not.toBe(before.id);
+    expect(log).toEqual(['/auth/anonymous']);
+    expect(device.archived).toEqual([]);
+  });
+});

@@ -7,12 +7,14 @@ import { Platform } from 'react-native';
 import { BootSplash } from '@/components/common/BootSplash';
 import { FreshStartNotice } from '@/components/common/FreshStartNotice';
 import { Toast } from '@/components/common/Toast';
+import { AccountDeleted } from '@/components/legal/AccountDelete';
 import { AgeGate } from '@/components/legal/AgeGate';
-import { AppStateProvider, useAppState } from '@/state/AppState';
+import { listenAccountDeleted } from '@/state/accountDelete';
+import { AppStateProvider, forgetAppSnapshot, useAppState } from '@/state/AppState';
 import { readAgeConfirmed } from '@/state/consent';
 import { PlansProvider } from '@/state/Plans';
-import { QuestsProvider } from '@/state/Quests';
-import { TutorialProvider } from '@/state/Tutorial';
+import { forgetQuestMemory, QuestsProvider } from '@/state/Quests';
+import { forgetTutorialMemory, TutorialProvider } from '@/state/Tutorial';
 import { useF } from '@/theme/surface';
 import { useFFonts } from '@/theme/fFonts';
 import { getThemePack } from '@/theme/packs';
@@ -44,6 +46,25 @@ export default function RootLayout() {
       setScenesReady(true);
     })();
   }, []);
+  // 계정을 지우면(캐릭터 화면) 앱을 내리고 "계정을 지웠어요"를 띄운다. "새로 시작"이면 앱을 새로 올린다 — 새 익명 계정
+  const [accountGone, setAccountGone] = useState(false);
+  const [appKey, setAppKey] = useState(0);
+  useEffect(
+    () =>
+      listenAccountDeleted(() => {
+        setLastTheme(null);
+        setAccountGone(true);
+      }),
+    [],
+  );
+  const restart = () => {
+    // 이번 실행에서 붙잡아 둔 지운 계정의 상태(스냅숏)를 버리고 새로 올린다 — 새 익명 계정으로 처음부터
+    forgetAppSnapshot();
+    forgetQuestMemory();
+    forgetTutorialMemory();
+    setAccountGone(false);
+    setAppKey((k) => k + 1);
+  };
   useDevSceneHour();
   const ready = (fontsLoaded || !!fontError) && lastTheme !== undefined && ageConfirmed !== undefined && scenesReady; // 글꼴을 못 불러와도 시스템 글꼴로 뜬다
 
@@ -59,8 +80,13 @@ export default function RootLayout() {
           <AgeGate onConfirm={() => setAgeConfirmed(true)} />
         </ThemeProvider>
       ) : null}
-      {ready && ageConfirmed ? (
-        <AppStateProvider initialThemeId={lastTheme}>
+      {ready && accountGone ? (
+        <ThemeProvider themeId={null}>
+          <AccountDeleted onRestart={restart} />
+        </ThemeProvider>
+      ) : null}
+      {ready && ageConfirmed && !accountGone ? (
+        <AppStateProvider key={appKey} initialThemeId={lastTheme}>
           <TutorialProvider>
             <QuestsProvider>
               <PlansProvider>

@@ -75,6 +75,7 @@
 - `ANTHROPIC_MODEL`(기본 `claude-opus-4-8`)로 실제 호출에 사용할 모델명을 지정한다. `LLM_PROVIDER=claude`일 때만 사용되며, 값만 바꾸면 재빌드 없이(서버 재시작만으로) 적용된다.
 - `local` 프로바이더(`server/src/llm/localProvider.ts`)는 `LOCAL_LLM_BASE_URL`(기본 `http://localhost:8766/v1`)의 OpenAI 호환 서버(mlx-lm / llama.cpp / LM Studio 등)를 호출한다. 과금·API 키 없음. `LOCAL_LLM_MODEL`을 비우면 `GET /v1/models`의 첫 모델을 자동 사용한다. 로컬 소형 모델의 enum 이탈(예: rarity를 "희귀"로 응답)은 zod 검증 전에 `normalizeLocalOutput()`이 관대하게 복구한다.
 - LLM 호출이 실패해도(`openai`/`claude`/`local` 공통) `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 자동 폴백해 API 응답 자체는 항상 정상적으로 내려간다. `openai`는 그 사이에 번역 묶음(`server/translations/<테마>/library.jsonl[.gz]`, 미리 만든 판타지 번역)을 거친다: 사용자 기록에 가장 가까운 씨앗의 변주 중 그 사용자가 최근에 받지 않은 것을 쓰고, 맞는 씨앗이 없으면 mock이다(`docs/GAME_SYSTEM.md` 14절). `LLM_PROVIDER=library`면 처음부터 묶음 → mock이고, `LLM_PROVIDER=openai`에 키가 없을 때도 그렇다. OpenAI가 `401`이나 `429 insufficient_quota`(크레딧 만료)를 돌려주면 서버 로그에 경고를 한 번 남기고 10분 동안은 부르지 않고 바로 넘긴다(`docs/GAME_SYSTEM.md` 13절).
+- OpenAI 하루 상한(`OPENAI_DAILY_RECORDS_PER_USER` 기본 30건, `OPENAI_DAILY_BUDGET_USD` 기본 $5, 한국 시간 하루, `server/src/llm/budget.ts`): 넘은 기록은 OpenAI를 부르지 않고 번역 묶음 → mock(`generatedBy: library|mock`)과 키워드 엔진 능력치(`stat_decision_json`의 `fallbackReason: "budget"`)로 만든다. 응답 모양은 같고 상한을 알리는 필드는 없다.
 - 응답의 `generatedBy`(와 `adventures.generated_by`)는 그 이야기를 실제로 만든 프로바이더(`mock` | `openai` | `claude` | `local` | `library`)다. 번역 묶음에서 골랐으면 `library`(2026-12-07부터), 폴백했으면 `mock`이다 (2026-12-04부터. 그 전에는 폴백해도 설정한 프로바이더 이름이 남았다).
 
 ### 능력치 결정 (`STAT_DECIDER`)
@@ -153,6 +154,11 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 - 원문은 담지 않는다 — 취미 id와 숫자만. 앱은 같은 함수로 일지 기록(`GET /adventures`)에서 센다.
 
 `profile.tutorial`은 튜토리얼 진행 `{ steps: { [단계]: ISO 시각 }, completedAt: string | null, unlockSeenAt: string | null }`이다. 단계는 `record`·`result`·`plan`·`plaza`·`journal`·`shelf`(`docs/GAME_SYSTEM.md` 16절). `completedAt`이 있으면 무료 테마가 `theme_entitlements`에 들어가 있다.
+
+### `DELETE /me`
+인증: 필요. 계정 전체 지우기 (2026-12-10, `server/src/game/accountDelete.ts`).
+
+응답 200: `{ "deleted": true }`. 그 계정의 모든 줄을 한 트랜잭션으로 지운다 — 기록 원문·결과·지운 기록 표시, 계획, 가방, 퀘스트, 테마, 세계 진행, 공유 카드와 거기 달린 남의 응원·댓글, 내가 남긴 응원·댓글, 광장 글·사진(파일까지)·광장 이름·신고(내가 한 것, 내 글에 온 것)·차단(양쪽), 하루 사용량, 세션(토큰). 남는 것은 서비스 전체 사용량 줄(`*`, 사람 정보 없음)뿐이다. 지운 뒤 그 토큰은 401이라 다시 불러도 401이다. 앱은 세션과 그 계정의 기기 데이터를 지우고, "새로 시작"하면 `POST /auth/anonymous`로 새 계정을 만든다.
 
 ### `POST /me/tutorial`
 인증: 필요.
@@ -560,7 +566,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 | `POST /plaza/posts/:id/report` | `{ reason: spam\|scam\|banned\|abuse\|minor\|privacy\|other }` — 내 글 400 `own_post`. 서로 다른 3명이면 숨김 |
 | `POST /plaza/posts/:id/block` | 쓴 사람 차단(서로 안 보임). 나 자신 400 |
 | `GET /plaza/blocks` · `DELETE /plaza/blocks/:id` | 차단 목록(`{ blocks: [{ id, createdAt }] }`, 이름 없음) · 풀기 |
-| `POST /plaza/photos` | `{ data: base64 }` (JPEG·PNG, 3MB까지) → 201 `{ photo }`. 서버가 EXIF·GPS·주석을 지우고 저장. 413 `photo_too_large`, 400 `invalid_photo` |
+| `POST /plaza/photos` | `{ data: base64 }` (JPEG·PNG, 3MB까지) → 201 `{ photo }`. 서버가 EXIF·GPS·주석을 지우고 저장. 413 `photo_too_large`, 400 `invalid_photo`, 429 `photo_daily_limit`(사람당 하루 30MB — `PLAZA_PHOTO_DAILY_MB`, 한국 시간 하루, 올린 양을 센다). 글에 붙지 않은 사진은 하루 뒤 청소가 지운다 |
 | `GET /plaza/photos/:id` | 사진 바이트 — 보이는 글에 붙은 것만(인증 없이, 추측할 수 없는 id로) |
 
 글쓰기 오류 코드(400): `region_required`(만나서 하는 글에 동네 없음), `adult_required`(과외 성인 확인), `invalid_time`·`past_time`, `contact_in_text`(본문에 전화번호·계좌·오픈채팅 — 연락 칸으로), `banned_item`, `banned_word`, `invalid_photos`. 403 `suspended`(정지된 사람), 429 `daily_limit`.

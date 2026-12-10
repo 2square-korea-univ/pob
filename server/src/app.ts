@@ -52,9 +52,11 @@ import { entryToHeroRecord, loadFatigue } from './game/fatigue.js';
 import { skillGainsForEntry } from './game/skills.js';
 import { loadStreakDays } from './game/streak.js';
 import { deleteEntry, deletedEntryOwner, unshareAdventure } from './game/recordDelete.js';
+import { deleteAccount } from './game/accountDelete.js';
 import { recordTimeOf } from './game/recordTime.js';
 import { createStarterData } from './game/starter.js';
 import { isFirstTutorialRecord, recordTutorialMark } from './game/tutorial.js';
+import { BudgetCappedStatDecider, type OpenAiBudget } from './llm/budget.js';
 import { DisabledStatDecider, type StatDecider } from './llm/jev/index.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
 import { MockAdventureProvider } from './llm/mockProvider.js';
@@ -62,7 +64,8 @@ import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
 import { registerPlanRoutes } from './routes/plans.js';
-import { PLAZA_PHOTO_BODY_BYTES, createPlazaRoutes } from './plaza/routes.js';
+import { PLAZA_PHOTO_BODY_BYTES, PLAZA_PHOTO_DAILY_BYTES, createPlazaRoutes } from './plaza/routes.js';
+import { removePhotoFiles as removePlazaPhotoFiles } from './plaza/sweep.js';
 
 const SERVICE_VERSION = '0.1.0';
 
@@ -132,14 +135,25 @@ export interface AppDeps {
   adminToken?: string;
   /** 광장 사진(메타데이터를 지운 것)을 두는 폴더 */
   plazaPhotoDir?: string;
+  /** 광장 사진 사람당 하루 올리기 용량 (바이트, 한국 시간 하루). 생략하면 PLAZA_PHOTO_DAILY_BYTES */
+  plazaPhotoDailyBytes?: number;
+  /**
+   * OpenAI 하루 상한 (llm/budget.ts). 주면 기록마다 먼저 묻고, 걸리면 그날 끝까지 cappedProvider와
+   * 키워드 엔진 능력치로 만든다. 생략하면 상한이 없다 (OpenAI 키가 없는 환경·테스트)
+   */
+  openAiBudget?: OpenAiBudget;
+  /** 상한에 걸린 기록의 프로바이더 — OpenAI를 부르지 않는다 (llm/index.ts getBudgetCappedProvider) */
+  cappedProvider?: AdventureGenerationProvider;
+  /** 하루 사용량(사진 용량)을 세는 시계 (ms). 테스트가 자정을 넘길 때만 넘긴다 */
+  clock?: () => number;
 }
 
 export function createApp({
   db,
   jwtSecret,
   corsOrigin,
-  provider,
-  statDecider = new DisabledStatDecider(),
+  provider: baseProvider,
+  statDecider: baseStatDecider = new DisabledStatDecider(),
   recoveryRoll: rollRecovery = recoveryRoll,
   quiet,
   rateLimits,
@@ -147,8 +161,13 @@ export function createApp({
   today = todayIso,
   adminToken,
   plazaPhotoDir = './data/plaza-photos',
+  plazaPhotoDailyBytes = PLAZA_PHOTO_DAILY_BYTES,
+  openAiBudget,
+  cappedProvider = baseProvider,
+  clock = Date.now,
 }: AppDeps) {
   const app = new Hono<AppEnv>();
+  const budgetCappedDecider = new BudgetCappedStatDecider();
   const anonymousAuth = new AnonymousAuthProvider();
   /** early 생성의 보상 값(경험치·별가루)과 넘김 능력치·이야기 자리값 */
   const keywordEngine = new MockAdventureProvider();
@@ -255,6 +274,8 @@ export function createApp({
     byUserOrIp,
     adminToken,
     photoDir: plazaPhotoDir,
+    photoDailyBytes: plazaPhotoDailyBytes,
+    clock,
   });
   app.route('/plaza', plaza.user);
   app.route('/admin/plaza', plaza.admin);
@@ -264,6 +285,16 @@ export function createApp({
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
     const profile = await loadUserProfile(db, userId, today());
     return c.json({ user, profile });
+  });
+
+  /**
+   * 계정 전체 지우기 — 기록·사진·광장 글·공유 카드·토큰까지 (game/accountDelete.ts). 앱은 지운 뒤 이 기기의 계정 정보를
+   * 비우고 처음 화면으로 돌아간다. 다시 불러도 같다: 이미 지운 계정의 토큰은 401이다.
+   */
+  app.delete('/me', (c) => {
+    const { photos } = deleteAccount(db, currentUserId(c));
+    removePlazaPhotoFiles(plazaPhotoDir, photos);
+    return c.json({ deleted: true });
   });
 
   app.put('/me/profile', async (c) => {
@@ -565,6 +596,10 @@ export function createApp({
   async function generateForEntry(userId: string, entryRow: EntryRow, early: boolean): Promise<GenerateBody> {
     // 2) 생성 전 프라이버시 감지 (서버가 단일 진실 공급원)
     const privacyWarnings = detectPrivacyWarnings(entryRow.rawText);
+    // OpenAI 하루 상한 — 걸리면 이 기록은 OpenAI를 부르지 않는다 (번역 묶음·키워드 엔진, 화면은 평소 모양)
+    const capped = openAiBudget ? !openAiBudget.admit(userId).allowed : false;
+    const provider = capped ? cappedProvider : baseProvider;
+    const statDecider = capped ? budgetCappedDecider : baseStatDecider;
 
     // 3) 프로바이더(제목·서사·칭호·전리품)와 능력치 결정기를 함께 부른다.
     //    서로 기다리지 않게 동시에 돌리고, decide()는 던지지 않는다.

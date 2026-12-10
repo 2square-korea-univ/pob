@@ -352,7 +352,7 @@ describe('끝난 계획 묻기 (POST /me/plans/:id/check)', () => {
 
   it('예시 기록·다른 날 기록에는 잇지 않는다', async () => {
     const { db, app } = await makeApp();
-    const { headers, userId } = await newAccount(app);
+    const { headers } = await newAccount(app);
     // 다른 날 기록. 예시 기록은 실제 오늘에서 2~4일 전이라(starter.ts) 그 날과 겹치지 않게 지난 날로 둔다 —
     // 겹치면 아래 "예시 기록이 있는 날의 계획"이 이 기록에 이어진다 (12월 10일 새벽에 실패했다)
     await call(app, headers, 'POST', '/adventures/generate', { rawText: '한강 러닝 했다', date: '2026-12-01' });
@@ -361,16 +361,18 @@ describe('끝난 계획 묻기 (POST /me/plans/:id/check)', () => {
     expect(body.linked).toBeUndefined();
     expect(body.generated.adventure.date).toBe(DAY);
 
-    // 예시 기록 "…저녁엔 헬스장 갔어요"가 있는 날의 러닝 계획
+    // 예시 기록 "…저녁엔 헬스장 갔어요"가 있는 날의 러닝 계획 — 예시 기록만 있는 새 계정으로 본다.
+    // 예시 기록 날이 DAY와 같은 날(실제 오늘이 12월 10일)이면 위에서 만든 러닝 기록에 이어져 버린다
+    const fresh = await newAccount(app);
     const gym = db
       .select()
       .from(entries)
-      .where(eq(entries.userId, userId))
+      .where(eq(entries.userId, fresh.userId))
       .all()
       .find((e) => e.rawText.includes('헬스장'))!;
     expect(JSON.parse(gym.activityTagsJson)).toContain('starter');
-    const onStarterDay = await addPlan(app, headers, { date: gym.date, act: 'run', title: '러닝' });
-    const checked = (await (await call(app, headers, 'POST', `/me/plans/${onStarterDay.plan.id}/check`, { result: 'kept' })).json()) as any;
+    const onStarterDay = await addPlan(app, fresh.headers, { date: gym.date, act: 'run', title: '러닝' });
+    const checked = (await (await call(app, fresh.headers, 'POST', `/me/plans/${onStarterDay.plan.id}/check`, { result: 'kept' })).json()) as any;
     expect(checked.linked).toBeUndefined();
     expect(checked.plan.entryId).not.toBe(gym.id);
   });

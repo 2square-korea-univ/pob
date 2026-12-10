@@ -26,6 +26,10 @@ export const envSchema = z.object({
   // 기본 모델은 2026-12-04 평가(scripts/experiments/openai-eval)로 골랐다. 바꾸면 평가를 다시 돌릴 것.
   OPENAI_TRANSLATION_MODEL: z.preprocess(blankAsUnset, z.string().default('gpt-6.2-sol')),
   OPENAI_STAT_MODEL: z.preprocess(blankAsUnset, z.string().default('gpt-6.1-terra')),
+  // OpenAI 하루 상한 (llm/budget.ts, 하루는 한국 시간 자정에 새로 시작). 넘으면 그날 끝까지 번역 묶음·키워드 엔진.
+  // 사람당 기록 수, 서비스 전체 비용(달러, 토큰 수 × 모델 단가로 셈)
+  OPENAI_DAILY_RECORDS_PER_USER: z.preprocess(blankAsUnset, z.coerce.number().int().min(0).default(30)),
+  OPENAI_DAILY_BUDGET_USD: z.preprocess(blankAsUnset, z.coerce.number().min(0).default(5)),
   // 미리 만들어 둔 판타지 번역 묶음 폴더 (서버 작업 폴더 기준, 그 아래 <테마>/library.jsonl[.gz]).
   // LLM_PROVIDER=openai에서 OpenAI가 안 될 때, LLM_PROVIDER=library면 처음부터 여기서 고르고, 없으면 mock.
   TRANSLATION_LIBRARY_DIR: z.preprocess(blankAsUnset, z.string().default('./translations')),
@@ -62,6 +66,8 @@ export const envSchema = z.object({
   ADMIN_TOKEN: z.preprocess(blankAsUnset, z.string().min(24).optional()),
   // 광장 사진 폴더 (EXIF를 지운 사진). 백업 대상
   PLAZA_PHOTO_DIR: z.preprocess(blankAsUnset, z.string().default('./data/plaza-photos')),
+  // 광장 사진 사람당 하루 올리기 용량 (MB, 한국 시간 하루) — plaza/routes.ts PLAZA_PHOTO_DAILY_BYTES
+  PLAZA_PHOTO_DAILY_MB: z.preprocess(blankAsUnset, z.coerce.number().min(0).default(30)),
 });
 
 export const env = envSchema.parse(process.env);

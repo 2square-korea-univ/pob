@@ -213,6 +213,15 @@ export const api = {
     });
   },
 
+  /**
+   * 계정 전체 지우기 — 서버의 기록·사진·광장 글·공유 카드·토큰을 지우고(DELETE /me) 이 기기의 세션도 지운다.
+   * 서버에 계정이 생긴 적이 없으면(토큰 없음) 세션만 지운다. 기기의 그 계정 데이터는 src/state/accountDelete.ts가 지운다
+   */
+  async deleteAccount() {
+    if (await session.token()) await request<{ deleted: true }>('/me', { method: 'DELETE' });
+    await session.signOut();
+  },
+
   /** 기록 지우기 — 원문·결과·광장 카드와 그 기록이 준 보상이 빠진다. 같은 id를 다시 지워도 200 */
   deleteEntry(id: string) {
     return request<{ deleted: true; already: boolean }>(`/entries/${id}`, { method: 'DELETE' });

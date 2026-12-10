@@ -29,6 +29,7 @@ import { usePlans } from '@/state/Plans';
 import { useQuests } from '@/state/Quests';
 import { useTutorial } from '@/state/Tutorial';
 import { FirstDayLine } from '@/components/tutorial/FirstDayCard';
+import { AccountDeleteLink } from '@/components/legal/AccountDelete';
 import { LegalLinks } from '@/components/legal/LegalLinks';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fSpace } from '@/theme/f';
@@ -213,7 +214,9 @@ export default function CharacterScreen() {
           />
         ) : null}
 
-        <LegalLinks />
+        <LegalLinks>
+          <AccountDeleteLink />
+        </LegalLinks>
       </ScrollView>
 
       <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />

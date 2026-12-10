@@ -73,6 +73,11 @@ const applyPending = (state: TutorialState, pending: readonly PendingTutorialMar
  */
 let remembered: { account: string | null; state: TutorialState } = { account: null, state: EMPTY_TUTORIAL };
 
+/** 계정을 지운 뒤 — 지운 계정의 진행을 새 계정이 이어받지 않게 */
+export function forgetTutorialMemory() {
+  remembered = { account: null, state: EMPTY_TUTORIAL };
+}
+
 export function TutorialProvider({ children }: { children: React.ReactNode }) {
   const { profile, mode } = useAppState();
   /** 이 기기에서 한 것과 서버가 POST에 돌려준 값 — owner 계정의 것 */

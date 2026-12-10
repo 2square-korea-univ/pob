@@ -4,7 +4,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useEffect, useState } from 'react';
-import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, View, type TextStyle } from 'react-native';
 
 import { plazaApi } from '@/api/plaza';
 import { Text } from '@/components/common/ScaledText';
@@ -362,10 +362,15 @@ export function ConfirmSheet({
         </>
       }
     >
-      <Text style={styles.note}>{message}</Text>
+      <Text style={[styles.note, KEEP_WORDS]} lineBreakStrategyIOS="hangul-word">
+        {message}
+      </Text>
     </PlazaSheet>
   );
 }
+
+/** 한글을 낱말 가운데서 끊지 않는다 — 웹은 keep-all, iOS는 Text의 hangul-word */
+const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextStyle) : null;
 
 /** 보이는 높이 36 → 누르는 높이 44 */
 const CHOICE_HIT = { top: 4, bottom: 4, left: 0, right: 0 } as const;
