@@ -122,6 +122,8 @@ export interface AppDeps {
   provider: AdventureGenerationProvider;
   /** 능력치 결정기 (llm/stats.ts). 생략하면 꺼진 결정기 — 프로바이더가 쓴 statDeltas를 그대로 쓴다 */
   statDecider?: StatDecider;
+  /** OpenAI 하루 상한에 걸린 기록의 능력치 결정기 (llm/stats.ts withoutOpenAi). 생략하면 결정기 없이 키워드 엔진(이유 budget) */
+  cappedStatDecider?: StatDecider;
   /** 회복 드랍 주사위 (기록 id → 0~1). 생략하면 기록 id 해시(recoveryRoll) — 테스트가 바꿔 끼운다 */
   recoveryRoll?: (entryId: string) => number;
   quiet?: boolean;
@@ -158,6 +160,7 @@ export function createApp({
   corsOrigin,
   provider: baseProvider,
   statDecider: baseStatDecider = new DisabledStatDecider(),
+  cappedStatDecider = new BudgetCappedStatDecider(),
   recoveryRoll: rollRecovery = recoveryRoll,
   quiet,
   rateLimits,
@@ -171,7 +174,6 @@ export function createApp({
   clock = Date.now,
 }: AppDeps) {
   const app = new Hono<AppEnv>();
-  const budgetCappedDecider = new BudgetCappedStatDecider();
   const anonymousAuth = new AnonymousAuthProvider();
   /** early 생성의 보상 값(경험치·별가루)과 넘김 능력치·이야기 자리값 */
   const keywordEngine = new MockAdventureProvider();
@@ -604,7 +606,7 @@ export function createApp({
     // OpenAI 하루 상한 — 걸리면 이 기록은 OpenAI를 부르지 않는다 (번역 묶음·키워드 엔진, 화면은 평소 모양)
     const capped = openAiBudget ? !openAiBudget.admit(userId).allowed : false;
     const provider = capped ? cappedProvider : baseProvider;
-    const statDecider = capped ? budgetCappedDecider : baseStatDecider;
+    const statDecider = capped ? cappedStatDecider : baseStatDecider;
 
     // 3) 프로바이더(제목·서사·칭호·전리품)와 능력치 결정기를 함께 부른다.
     //    서로 기다리지 않게 동시에 돌리고, decide()는 던지지 않는다.

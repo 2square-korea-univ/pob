@@ -467,7 +467,9 @@ describe('능력치 결정 경로 (STAT_DECIDER)', () => {
     expect(pick('openai', true, jevOn).summary).toContain('Jev');
     expect(pick('openai', false, jevOn).decider).toBeInstanceOf(JevStatDecider);
     expect(pick('jev', true, jevOff).summary).toContain('꺼짐');
-    expect(pick('jev', true, jevOn).decider).toBeInstanceOf(JevStatDecider);
+    expect(pick('jev', true, jevOn).decider).toBeInstanceOf(StatDeciderChain);
+    expect(pick('jev', true, jevOn).summary).toMatch(/^Jev .* → 넘기면 OpenAI gpt-6-luna → /);
+    expect(pick('jev', false, jevOn).decider).toBeInstanceOf(JevStatDecider);
     expect(pick('keyword', true, jevOn).summary).toContain('keyword');
 
     expect(envSchema.parse({}).JEV_PROVIDER).toBe('off');
@@ -475,6 +477,70 @@ describe('능력치 결정 경로 (STAT_DECIDER)', () => {
     expect(envSchema.parse({ STAT_DECIDER: '' }).STAT_DECIDER).toBeUndefined();
     expect(envSchema.parse({ STAT_DECIDER: 'jev', LLM_PROVIDER: 'openai' })).toMatchObject({ STAT_DECIDER: 'jev', LLM_PROVIDER: 'openai' });
     expect(() => envSchema.parse({ STAT_DECIDER: 'claude' })).toThrow();
+  });
+});
+
+describe('STAT_DECIDER=jev — 운영 순서 Jev → OpenAI → 키워드 엔진 (2026-12-10)', () => {
+  /** Treg가 이 상태로 답한다 (200이면 실험 응답 r01) */
+  const treg = (status: number) => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(String(url));
+      return new Response(status === 200 ? JSON.stringify(jevR01.response) : 'nope', { status });
+    }) as unknown as typeof fetch;
+    return { fetchImpl, calls };
+  };
+  const select = (tregStatus: number, openAiReply: FakeReply) => {
+    const t = treg(tregStatus);
+    const o = fakeFetch(openAiReply);
+    const selected = selectStatDecider({
+      setting: 'jev',
+      openAiClient: client(o.impl).c,
+      openAiModel: 'gpt-6.1-terra',
+      jev: { provider: 'treg', tregToken: 't', fetchImpl: t.fetchImpl, log: () => {} },
+      log: () => {},
+    });
+    return { ...selected, tregCalls: t.calls, openAiCalls: o.calls };
+  };
+  const ok = statReply({ health: ONE(4), will: ONE(3), fatigue: ONE(4) });
+
+  it('Jev가 정하면 OpenAI를 부르지 않는다', async () => {
+    const s = select(200, ok);
+    const { statDeltas, record } = await s.decider.decide(input('퇴근하고 5km 뛰었다'));
+    expect(record.decidedBy).toBe('jev');
+    expect(statDeltas).not.toBeNull();
+    expect(s.tregCalls).toHaveLength(1);
+    expect(s.openAiCalls).toHaveLength(0);
+  });
+
+  it('Jev가 실패하면 OpenAI가 정하고, Jev 기록은 previous에 남는다', async () => {
+    const s = select(503, ok);
+    const { statDeltas, record } = await s.decider.decide(input('퇴근하고 5km 뛰었다'));
+    expect(record).toMatchObject({ decidedBy: 'openai' });
+    expect(statDeltas).not.toBeNull();
+    expect(record.previous).toHaveLength(1);
+    expect(record.previous![0]).toMatchObject({ decidedBy: 'fallback', route: 'treg', fallbackReason: 'call_failed' });
+    expect(s.openAiCalls).toHaveLength(1);
+  });
+
+  it('둘 다 실패하면 키워드 엔진(프로바이더 statDeltas) — 넘긴 순서가 기록에 남는다', async () => {
+    const s = select(503, errorReply(500, null));
+    const { statDeltas, record } = await s.decider.decide(input('출근함'));
+    expect(statDeltas).toBeNull();
+    expect(record).toMatchObject({ decidedBy: 'fallback', route: 'openai', fallbackReason: 'call_failed' });
+    expect(record.previous!.map((r) => r.route)).toEqual(['treg']);
+  });
+
+  it('OpenAI 하루 상한에 걸린 기록은 Jev만 묻고, Jev가 실패해도 OpenAI를 부르지 않는다', async () => {
+    const good = select(200, ok);
+    expect((await good.withoutOpenAi.decide(input('퇴근하고 5km 뛰었다'))).record.decidedBy).toBe('jev');
+    const bad = select(503, ok);
+    const { statDeltas, record } = await bad.withoutOpenAi.decide(input('출근함'));
+    expect(statDeltas).toBeNull();
+    expect(record).toMatchObject({ decidedBy: 'fallback', fallbackReason: 'budget' });
+    expect(record.previous![0]).toMatchObject({ route: 'treg', fallbackReason: 'call_failed' });
+    expect(bad.openAiCalls).toHaveLength(0);
+    expect(good.openAiCalls).toHaveLength(0);
   });
 });
 
