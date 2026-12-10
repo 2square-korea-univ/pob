@@ -20,6 +20,9 @@ export const ACCOUNT_LOCAL_KEYS = [
   // 개발용 로그인 열쇠 (개발 서버만, src/api/identity.ts) — 지운 계정에 이었던 로그인이라 함께 지운다
   'haru.devLogin',
   'haru.avatar.current',
+  // 웹 로그인 중 제공자 화면에 다녀오는 동안의 state·nonce, 돌아온 주소(웹 sessionStorage) — 돌아오면 바로 지운다 (src/state/login.ts)
+  'haru.auth.pending',
+  'haru.auth.return',
 ] as const;
 
 /** 지금 세션(토큰과 계정 id) — 세션이 지운다 (session.signOut → tokenStore clear) */

@@ -1,6 +1,7 @@
 import { ScrollViewStyleReset } from 'expo-router/html';
 import React, { type PropsWithChildren } from 'react';
 
+import { loginReturnScript } from '@/api/webLogin';
 import { firstPaintScript, type FirstPaintColors } from '@/theme/firstPaint';
 import { getThemePack, THEME_LOOKS } from '@/theme/packs';
 import { lookOf } from '@/theme/surface';
@@ -11,6 +12,7 @@ import { webUpdateScript } from '@/utils/webUpdate';
  * - 첫 칠 스크립트 — 앱이 뜨기 전의 빈 바탕을 흰색 대신 앱 첫 그림과 같은 바탕(고른 테마 × 지금 때)으로 (src/theme/firstPaint.ts).
  * - 홈 화면에 추가하는 웹 앱(PWA) — manifest·아이콘(public/, scripts/pwa/make_icons.py), 꽉 찬 화면, iOS 상태 막대·이름.
  * - 새 버전 확인 — 오래 가려졌다가 다시 보일 때 새 버전이면 새로 연다 (src/utils/webUpdate.ts, 운영 빌드만).
+ * - 로그인에서 돌아온 주소 — 앱보다 먼저 주소창의 토큰·코드를 옮겨 두고 지운다 (src/api/webLogin.ts).
  */
 
 /** 테마마다 낮·밤 화면 바탕 — 앱이 그리는 것과 같은 값(lookOf) */
@@ -46,6 +48,7 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
         <ScrollViewStyleReset />
+        <script dangerouslySetInnerHTML={{ __html: loginReturnScript() }} />
         <script dangerouslySetInnerHTML={{ __html: FIRST_PAINT }} />
         {__DEV__ ? null : <script dangerouslySetInnerHTML={{ __html: webUpdateScript() }} />}
       </head>

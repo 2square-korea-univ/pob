@@ -1,3 +1,4 @@
+import { usePathname } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
@@ -63,10 +64,15 @@ export function BoostTicket({ onSignedIn }: { onSignedIn?: () => void }) {
   }, [claimed, reduced, pop]);
   const iconStyle = useAnimatedStyle(() => ({ transform: [{ scale: pop.get() }] }));
 
+  // 웹 제공자 화면에서 돌아오면 여기로 — 첫 하루 흐름은 다 끝난 뒤라 오늘 탭으로
+  const pathname = usePathname();
+  const returnTo = pathname === '/first-day' ? '/' : pathname;
   const signIn = async (provider: Parameters<typeof gift.signIn>[0]) => {
     if (busy) return;
     setBusy(true);
-    const result: SignInResult = await gift.signIn(provider);
+    const result: SignInResult = await gift.signIn(provider, returnTo);
+    // 제공자 화면으로 넘어가는 중이면 단추를 그대로 막아 둔다
+    if (result === 'redirect') return;
     setBusy(false);
     if (result === 'taken') showToast('이미 다른 기록에 이어진 계정이에요');
     else if (result === 'error') showToast('로그인하지 못했어요. 다시 해 주세요');

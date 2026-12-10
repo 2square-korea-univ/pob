@@ -5,7 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
+import { ContinueView } from '@/components/login/ContinueView';
 import { MIN_AGE, saveAgeConfirmed } from '@/state/consent';
+import { useLoginAdapters } from '@/state/login';
 import { SPLASH_HERO_PT } from '@/theme/firstPaint';
 import { fSpace } from '@/theme/f';
 import { useAppTheme } from '@/theme/ThemeContext';
@@ -20,18 +22,21 @@ const MEASURE = 420;
 /** 한글을 낱말 가운데서 끊지 않는다 — 웹은 keep-all, iOS는 Text의 hangul-word */
 const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextStyle) : null;
 
-type View_ = 'ask' | 'under' | LegalDocId;
+type View_ = 'ask' | 'under' | 'continue' | LegalDocId;
 
 /**
  * 첫 실행 나이 확인 (src/state/consent.ts). 계정을 만들기 전에 한 번 뜬다.
  * 윤슬은 스플래시와 같은 크기로 서서 스플래시에서 이어진다. "아직 아니에요"는 아무것도 적지 않는다.
+ * "다른 기기 기록 불러오기"는 새 계정을 만들지 않고 이어 둔 로그인으로 그 계정에 들어간다 — 그 계정을 만들 때 나이를
+ * 확인했으므로 들어가면 이 기기에도 확인으로 적는다. notice는 웹 로그인에서 돌아왔지만 들어가지 못한 까닭이다.
  */
-export function AgeGate({ onConfirm }: { onConfirm: () => void }) {
+export function AgeGate({ onConfirm, notice }: { onConfirm: () => void; notice?: string | null }) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   const { look } = useAppTheme();
   const insets = useSafeAreaInsets();
-  const [view, setView] = useState<View_>('ask');
+  const [view, setView] = useState<View_>(notice ? 'continue' : 'ask');
+  const adapters = useLoginAdapters(true);
 
   if (view === 'privacy' || view === 'terms') {
     return <LegalDocView doc={view} onClose={() => setView('ask')} closeLabel="나이 확인으로 돌아가기" />;
@@ -52,7 +57,7 @@ export function AgeGate({ onConfirm }: { onConfirm: () => void }) {
       >
         <View style={styles.column}>
           <Image
-            source={view === 'ask' ? look.hero.lively : look.hero.rest}
+            source={view === 'under' ? look.hero.rest : look.hero.lively}
             style={styles.hero}
             fadeDuration={0}
             accessibilityIgnoresInvertColors
@@ -76,7 +81,19 @@ export function AgeGate({ onConfirm }: { onConfirm: () => void }) {
                 <DocLink label="개인정보 처리방침" onPress={() => setView('privacy')} />
                 <DocLink label="이용약관" onPress={() => setView('terms')} />
               </View>
+              {adapters && adapters.length > 0 ? (
+                <DocLink label="다른 기기 기록 불러오기" role="button" onPress={() => setView('continue')} />
+              ) : null}
             </>
+          ) : view === 'continue' ? (
+            <ContinueView
+              adapters={adapters}
+              replacing={false}
+              notice={notice}
+              closeLabel="처음으로"
+              onClose={() => setView('ask')}
+              onSignedIn={confirm}
+            />
           ) : (
             <>
               <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">

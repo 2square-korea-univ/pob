@@ -2,6 +2,8 @@ import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 
 import { type AuthProviderId, AUTH_PROVIDERS, type IdentityVerifier } from '../accounts/identity.js';
+import type { KakaoExchange } from '../accounts/kakao.js';
+import type { NonceIssuer } from '../accounts/nonce.js';
 import { identityOwner, linkIdentity, linkedProviders } from '../accounts/link.js';
 import { currentUserId, issueToken } from '../auth.js';
 import type { DB } from '../db/index.js';
@@ -24,6 +26,10 @@ export interface AccountRouteDeps {
   db: DB;
   jwtSecret: string;
   identity: IdentityVerifier;
+  /** 로그인 nonce (되풀이 막기, accounts/nonce.ts) */
+  nonces: NonceIssuer;
+  /** 카카오 웹 로그인의 코드 → id_token. 없으면 POST /auth/kakao/token이 꺼진다 */
+  kakaoExchange: KakaoExchange | null;
   /** 인증 미들웨어 (/auth/link·/invites·/friends에 건다) */
   auth: MiddlewareHandler;
   /** 레이트리밋 — 꺼져 있으면 null */
@@ -35,35 +41,70 @@ export interface AccountRouteDeps {
   onCoat?: (userId: string) => void;
 }
 
-const tokenBody = z.object({ provider: z.enum(AUTH_PROVIDERS), idToken: z.string().min(1).max(8192) });
+/** nonce는 개발용(dev) 말고는 꼭 있어야 한다 — 없으면 401 (verified) */
+const tokenBody = z.object({
+  provider: z.enum(AUTH_PROVIDERS),
+  idToken: z.string().min(1).max(8192),
+  nonce: z.string().max(200).optional(),
+});
+
+/** 웹 로그인이 돌아오는 주소 — https(개발은 localhost의 http)이고 길이 /auth/callback. 카카오가 등록된 주소와도 맞춰 본다 */
+const callbackUri = z
+  .string()
+  .max(300)
+  .url()
+  .refine((value) => {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
+    const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+    return (url.protocol === 'https:' || (local && url.protocol === 'http:')) && url.pathname === '/auth/callback' && !url.search && !url.hash;
+  }, '돌아오는 주소가 올바르지 않아요.');
 
 export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } }>, deps: AccountRouteDeps) {
   const { db, identity, auth, limit } = deps;
 
   // ── 로그인 (계정 지키기) ──────────────────────────────────
 
-  /** 켜진 로그인 단추 — 키가 없는 제공자는 나오지 않는다 */
-  app.get('/auth/providers', (c) => c.json({ providers: identity.providers() }));
+  /** 켜진 로그인 단추 — 키가 없는 제공자는 나오지 않는다. 웹 로그인은 webClientIds로 제공자 화면을 연다 */
+  app.get('/auth/providers', (c) => c.json({ providers: identity.providers(), webClientIds: identity.webClientIds() }));
 
   if (limit) {
-    app.use('/auth/link', limit.link);
-    app.use('/auth/signin', limit.link);
+    for (const path of ['/auth/link', '/auth/signin', '/auth/nonce', '/auth/kakao/token']) app.use(path, limit.link);
   }
   app.use('/auth/link', auth);
 
-  const verified = async (c: Context, provider: AuthProviderId, idToken: string) => {
-    const result = await identity.verify(provider, idToken);
-    if (result.ok) return result.subject;
-    return result.reason === 'provider_off'
-      ? errorResponse(c, 404, 'provider_off', '지금은 쓸 수 없는 로그인이에요.')
-      : errorResponse(c, 401, 'invalid_identity', '로그인을 확인하지 못했어요. 다시 해 주세요.');
+  /** 로그인 nonce — 제공자 로그인 요청에 싣고, 받은 id_token과 함께 /auth/link·/auth/signin에 낸다 (10분, 한 번) */
+  app.post('/auth/nonce', (c) => c.json(deps.nonces.issue()));
+
+  const offResponse = (c: Context) => errorResponse(c, 404, 'provider_off', '지금은 쓸 수 없는 로그인이에요.');
+  const invalidResponse = (c: Context) => errorResponse(c, 401, 'invalid_identity', '로그인을 확인하지 못했어요. 다시 해 주세요.');
+
+  /** 카카오 웹 로그인 — 돌아온 인가 코드를 id_token으로 바꾼다 (accounts/kakao.ts) */
+  app.post('/auth/kakao/token', async (c) => {
+    const parsed = await parseBody(c, z.object({ code: z.string().min(1).max(2048), redirectUri: callbackUri }));
+    if (!parsed.ok) return parsed.response;
+    if (!deps.kakaoExchange || !identity.providers().includes('kakao')) return offResponse(c);
+    const idToken = await deps.kakaoExchange(parsed.data.code, parsed.data.redirectUri);
+    return idToken ? c.json({ idToken }) : invalidResponse(c);
+  });
+
+  /** 토큰을 확인하고 제공자 안의 사용자 id를 준다. 개발용이 아니면 nonce가 서버가 준 것이고 처음 쓰는 것이어야 한다 */
+  const verified = async (c: Context, body: z.infer<typeof tokenBody>) => {
+    const result = await identity.verify(body.provider, body.idToken);
+    if (!result.ok) return result.reason === 'provider_off' ? offResponse(c) : invalidResponse(c);
+    if (body.provider !== 'dev' && !(body.nonce && deps.nonces.consume(body.nonce, result.nonce))) return invalidResponse(c);
+    return result.subject;
   };
 
   /** 지금 계정에 제공자 계정을 잇는다. 이은 계정은 기기를 잃어도 그 로그인으로 되찾는다 */
   app.post('/auth/link', async (c) => {
     const parsed = await parseBody(c, tokenBody);
     if (!parsed.ok) return parsed.response;
-    const subject = await verified(c, parsed.data.provider, parsed.data.idToken);
+    const subject = await verified(c, parsed.data);
     if (typeof subject !== 'string') return subject;
     const userId = currentUserId(c);
     const result = linkIdentity(db, userId, parsed.data.provider, subject);
@@ -79,7 +120,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
   app.post('/auth/signin', async (c) => {
     const parsed = await parseBody(c, tokenBody.extend({ deviceName: z.string().max(100).optional() }));
     if (!parsed.ok) return parsed.response;
-    const subject = await verified(c, parsed.data.provider, parsed.data.idToken);
+    const subject = await verified(c, parsed.data);
     if (typeof subject !== 'string') return subject;
     const userId = identityOwner(db, parsed.data.provider, subject);
     if (!userId) return errorResponse(c, 404, 'not_linked', '이 계정으로 이어 둔 기록이 없어요.');

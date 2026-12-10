@@ -1,7 +1,7 @@
 import { Stack, useGlobalSearchParams } from 'expo-router';
 import Head from 'expo-router/head';
 import * as SplashScreen from 'expo-splash-screen';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { AppColumn } from '@/components/common/AppColumn';
@@ -13,8 +13,9 @@ import { AgeGate } from '@/components/legal/AgeGate';
 import { listenAccountDeleted } from '@/state/accountDelete';
 import { AppStateProvider, forgetAppSnapshot, useAppState } from '@/state/AppState';
 import { AvatarProvider, forgetAvatarMemory, useAvatar } from '@/state/Avatar';
-import { readAgeConfirmed } from '@/state/consent';
+import { readAgeConfirmed, saveAgeConfirmed } from '@/state/consent';
 import { FirstRewardProvider, useFirstReward } from '@/state/FirstReward';
+import { finishLoginReturn, isLoginReturn, listenAccountSwitched, loginMessage, takeLoginReturn } from '@/state/login';
 import { PlansProvider } from '@/state/Plans';
 import { forgetQuestMemory, QuestsProvider } from '@/state/Quests';
 import { forgetTutorialMemory, TutorialProvider } from '@/state/Tutorial';
@@ -40,11 +41,23 @@ export default function RootLayout() {
   const [scenesReady, setScenesReady] = useState(false);
   // 첫 실행 나이 확인 (undefined = 아직 읽는 중). 확인 전에는 계정을 만들지 않는다 — AppStateProvider가 확인 뒤에 뜬다
   const [ageConfirmed, setAgeConfirmed] = useState<boolean | undefined>(undefined);
+  // 웹 로그인에서 돌아왔는데 들어가지 못했다 (나이 확인 화면의 "다른 기기 기록 불러오기"에서 시작) — 그 화면에 알린다
+  const [loginNotice, setLoginNotice] = useState<string | null>(null);
   useEffect(() => {
     void (async () => {
-      const [theme, confirmed] = await Promise.all([readLastThemeId(), readAgeConfirmed(), readLastScenePlace()]);
+      // 웹 로그인에서 돌아왔으면 계정을 올리기 전에 마저 한다 — 기록 불러오기면 여기서 그 계정의 세션으로 바뀐다 (src/state/login.ts)
+      const back = isLoginReturn() ? await finishLoginReturn() : null;
+      const signedIn = back?.kind === 'signedIn' ? back : null;
+      const [stored, confirmed] = await Promise.all([readLastThemeId(), readAgeConfirmed(), readLastScenePlace()]);
+      const theme = signedIn?.profile?.themeId ?? stored;
+      // 이어 둔 계정은 만들 때 나이를 확인했다 — 이 기기에도 확인으로 적는다
+      if (signedIn && !confirmed) saveAgeConfirmed();
+      if (back && !signedIn && !confirmed) {
+        setLoginNotice(loginMessage(back));
+        takeLoginReturn();
+      }
       setLastTheme(theme);
-      setAgeConfirmed(confirmed);
+      setAgeConfirmed(confirmed || !!signedIn);
       await preloadScenes(getThemePack(theme).look, sceneLightOf(sceneTimeNow()), SCENE_PRELOAD_LIMIT_MS);
       setScenesReady(true);
     })();
@@ -60,7 +73,7 @@ export default function RootLayout() {
       }),
     [],
   );
-  const restart = () => {
+  const restart = useCallback(() => {
     // 이번 실행에서 붙잡아 둔 지운 계정의 상태(스냅숏)를 버리고 새로 올린다 — 새 익명 계정으로 처음부터
     forgetAppSnapshot();
     forgetQuestMemory();
@@ -68,7 +81,9 @@ export default function RootLayout() {
     forgetAvatarMemory();
     setAccountGone(false);
     setAppKey((k) => k + 1);
-  };
+  }, []);
+  // 다른 계정으로 들어가면(개발용 로그인처럼 넘어가지 않은 기록 불러오기) 그 계정으로 앱을 새로 올린다
+  useEffect(() => listenAccountSwitched(restart), [restart]);
   useDevSceneHour();
   const ready = (fontsLoaded || !!fontError) && lastTheme !== undefined && ageConfirmed !== undefined && scenesReady; // 글꼴을 못 불러와도 시스템 글꼴로 뜬다
 
@@ -82,7 +97,7 @@ export default function RootLayout() {
       {ready && !ageConfirmed ? (
         <ThemeProvider themeId={lastTheme}>
           <AppColumn>
-            <AgeGate onConfirm={() => setAgeConfirmed(true)} />
+            <AgeGate onConfirm={() => setAgeConfirmed(true)} notice={loginNotice} />
           </AppColumn>
         </ThemeProvider>
       ) : null}
@@ -139,6 +154,8 @@ function Screens() {
       <Stack.Screen name="plaza/mine" />
       <Stack.Screen name="legal/[doc]" />
       <Stack.Screen name="i/[code]" />
+      <Stack.Screen name="continue" />
+      <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
       <Stack.Screen name="dev/hero" />
     </Stack>
   );

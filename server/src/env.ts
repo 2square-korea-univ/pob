@@ -73,6 +73,8 @@ export const envSchema = z.object({
   APPLE_CLIENT_IDS: z.preprocess(blankAsUnset, z.string().optional()),
   GOOGLE_CLIENT_IDS: z.preprocess(blankAsUnset, z.string().optional()),
   KAKAO_CLIENT_IDS: z.preprocess(blankAsUnset, z.string().optional()),
+  // 카카오 웹 로그인이 코드를 id_token으로 바꿀 때 내는 client secret (카카오 콘솔에서 켰을 때만). 비밀값 — 서버 환경변수에만
+  KAKAO_CLIENT_SECRET: z.preprocess(blankAsUnset, z.string().optional()),
   // 개발용 로그인 (아무 열쇠나 계정이 된다) — 개발 서버에서만. 프로덕션(NODE_ENV=production)에서는 켜지지 않는다
   AUTH_DEV_LOGIN: z
     .string()
