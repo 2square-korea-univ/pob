@@ -145,7 +145,6 @@ export default function PlanScreen() {
     setPressed(turningOn ? slot.id : null);
     if (!turningOn) return;
     speak(ACTS[slot.plan.act].say);
-    tutorial.complete('plan'); // 이번 주 저녁 칸이 없는 일요일에도 할 수 있게, 오늘 칸을 눌러 봐도 된다
     if (slot.ask) showAsk();
   };
 
@@ -240,9 +239,8 @@ export default function PlanScreen() {
   const tip = (t: WeekTip) => pick(t.day, t.act);
 
   const isWeek = scope === 'week';
-  // 튜토리얼: 할 말이 없을 때 윤슬이 계획 한 칸을 청한다
-  const sayNow =
-    say ?? (tutorial.hint('plan') ? { text: isWeek ? TUTORIAL_SAY.planWeek : TUTORIAL_SAY.planToday, key: 0 } : null);
+  // 첫 하루 계획 차례: 할 말이 없을 때 윤슬이 첫 하루와 같은 말을 건다 (여기서 계획을 넣어도 첫 하루 계획이다)
+  const sayNow = say ?? (tutorial.hint('plan') ? { text: TUTORIAL_SAY.plan, key: 0 } : null);
   const preview = pressed ? day.preview(pressed) : day.now;
   const firstLoad = plans.status === 'loading' && plans.plans.length === 0;
   const retry = () => void load(range.from, range.to);

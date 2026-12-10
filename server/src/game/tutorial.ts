@@ -1,4 +1,4 @@
-import { and, eq, notLike, sql } from 'drizzle-orm';
+import { and, eq, like, ne, notLike, sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
 import type { TutorialMark, TutorialState } from '../../../packages/shared/src/index.js';
@@ -10,14 +10,17 @@ import {
   parseTutorial,
   STARTER_RECORD_TAG,
   THEME_IDS,
+  TUTORIAL_LEVEL_XP,
   TUTORIAL_STEPS,
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, profiles, themeEntitlements } from '../db/schema.js';
+import { applyQuestBonusInTx } from './rewards.js';
 
 /**
  * 튜토리얼 "윤슬과 첫 하루"의 서버 쪽 (packages/shared/src/tutorial.ts, docs/GAME_SYSTEM.md 16절).
- * 진행은 profiles.tutorial_json에 둔다. 여섯째 단계가 적히는 순간 무료 테마를 theme_entitlements에 넣는다.
+ * 진행은 profiles.tutorial_json에 둔다. 마지막 단계가 적히는 순간 무료 테마를 theme_entitlements에 넣고
+ * 첫 하루 경험치(TUTORIAL_LEVEL_XP)를 더한다 — Lv 1이면 한 레벨 오른다.
  */
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
@@ -51,8 +54,8 @@ function grantTutorialThemes(tx: Tx, userId: string, at: string) {
 }
 
 /**
- * 표시 하나를 적는다 (POST /me/tutorial, 기록 생성의 record 단계). 같은 표시를 여러 번 보내도 결과가 같다.
- * 이번 표시로 여섯 단계가 다 차면 무료 테마를 연다. 프로필이 없으면 null.
+ * 표시 하나를 적는다 (POST /me/tutorial, 기록 생성의 record 단계, 계획 저장의 plan 단계). 같은 표시를 여러 번 보내도 결과가 같다.
+ * 이번 표시로 단계가 다 차면 무료 테마를 열고 첫 하루 경험치를 더한다 (다 찬 순간 한 번뿐). 프로필이 없으면 null.
  */
 export function recordTutorialMark(db: DB, userId: string, mark: TutorialMark, at = new Date().toISOString()) {
   return db.transaction((tx): TutorialState | null => {
@@ -65,20 +68,41 @@ export function recordTutorialMark(db: DB, userId: string, mark: TutorialMark, a
       .set({ tutorialJson: JSON.stringify(after), updatedAt: at })
       .where(eq(profiles.userId, userId))
       .run();
-    if (!isTutorialComplete(before) && isTutorialComplete(after)) grantTutorialThemes(tx, userId, at);
+    if (!isTutorialComplete(before) && isTutorialComplete(after)) {
+      grantTutorialThemes(tx, userId, at);
+      // 경험치 보너스와 같은 길이다 (넘친 만큼 이월, 별가루는 없다)
+      applyQuestBonusInTx(tx, userId, { xp: TUTORIAL_LEVEL_XP, stardust: 0 }, at);
+    }
     return after;
   });
 }
 
 /**
- * 튜토리얼이 생기기 전 계정을 채운다 — 서버 시작 때. 여러 번 돌아도 같다 (tutorial_json이 '{}'인 행만 본다).
- * - 내 기록(예시 기록 제외)이 하나라도 있는 계정: 이미 앱을 안다 — 여섯 단계를 지금 시각으로 다 채우고 무료 테마를 연다.
- *   unlockSeenAt은 비워 두어 다음 실행 때 옷장이 열리는 연출을 한 번 본다.
- * - 예시 기록만 있는 계정: 새 계정과 같이 처음부터.
+ * 튜토리얼이 생기기 전 계정을 채운다 — 서버 시작 때. 여러 번 돌아도 같다.
+ * - tutorial_json이 '{}'(열 기본값)이고 내 기록(예시 기록 제외)이 하나라도 있는 계정: 이미 앱을 안다 — 단계를 지금 시각으로
+ *   다 채우고 무료 테마를 연다. unlockSeenAt은 비워 두어 다음 실행 때 옷장이 열리는 연출을 한 번 본다.
+ * - '{}'이고 예시 기록만 있는 계정: 새 계정과 같이 처음부터.
+ * - 여섯 단계였던 때 하던 계정(caughtUp): 지금 세 단계를 이미 다 했으면 그때 끝낸 것으로 적고 무료 테마를 연다.
+ *   첫 하루 경험치는 넣지 않는다 — 레벨업 연출을 보지 못한 채 레벨만 뛰지 않게.
  */
-export function backfillTutorial(db: DB, at = new Date().toISOString()): { completed: number; fresh: number } {
+export function backfillTutorial(
+  db: DB,
+  at = new Date().toISOString(),
+): { completed: number; fresh: number; caughtUp: number } {
   return db.transaction((tx) => {
-    const result = { completed: 0, fresh: 0 };
+    const result = { completed: 0, fresh: 0, caughtUp: 0 };
+    const unfinished = tx
+      .select({ userId: profiles.userId, json: profiles.tutorialJson })
+      .from(profiles)
+      .where(and(ne(profiles.tutorialJson, LEGACY_TUTORIAL_JSON), like(profiles.tutorialJson, '%"completedAt":null%')))
+      .all();
+    for (const { userId, json } of unfinished) {
+      const state = parseTutorial(JSON.parse(json));
+      if (!isTutorialComplete(state)) continue;
+      tx.update(profiles).set({ tutorialJson: JSON.stringify(state) }).where(eq(profiles.userId, userId)).run();
+      grantTutorialThemes(tx, userId, at);
+      result.caughtUp += 1;
+    }
     const legacy = tx
       .select({ userId: profiles.userId })
       .from(profiles)

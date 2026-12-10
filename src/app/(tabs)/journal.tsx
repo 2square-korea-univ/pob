@@ -8,12 +8,10 @@ import { Text } from '@/components/common/ScaledText';
 import { FButton, FCard } from '@/components/f';
 import { Ornament } from '@/components/common/Ornament';
 import { Page } from '@/components/common/Page';
-import { BandPill, Hero, PixelBubble, SceneBand, sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
+import { BandPill, Hero, SceneBand, sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
 import { JournalDayRow } from '@/components/journal/JournalDayRow';
 import { buildJournal, JournalWeek } from '@/components/journal/journalWeeks';
 import { useAppState } from '@/state/AppState';
-import { useTutorial } from '@/state/Tutorial';
-import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { todayIso } from '@/utils/date';
@@ -27,9 +25,7 @@ export default function JournalScreen() {
   const { fColors, fType } = useF();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, heroMood, heroRecords, heroRecordsStatus, adventures, pendingAdventure } = useAppState();
-  const tutorial = useTutorial();
-  const completeTutorial = tutorial.complete;
+  const { profile, heroRecords, heroRecordsStatus, adventures, pendingAdventure } = useAppState();
   const banded = useBanded();
 
   const today = todayIso();
@@ -38,14 +34,7 @@ export default function JournalScreen() {
     [heroRecords, adventures, pendingAdventure, today],
   );
 
-  // 튜토리얼: 기록 줄을 눌러 다시 열어 보면 "일지" 단계 끝
-  const open = useCallback(
-    (id: string) => {
-      completeTutorial('journal');
-      router.push(`/adventure/${id}`);
-    },
-    [router, completeTutorial],
-  );
+  const open = useCallback((id: string) => router.push(`/adventure/${id}`), [router]);
 
   const renderWeek: ListRenderItem<JournalWeek> = useCallback(
     ({ item }) => (
@@ -96,14 +85,6 @@ export default function JournalScreen() {
         <Ionicons name="lock-closed-outline" size={16} color={fColors.muted} />
         <Text style={styles.mineText}>쓴 문장은 나만 봐요. 광장에는 판타지 요약만 올라가요.</Text>
       </BandPill>
-      {tutorial.hint('journal') && weeks.length > 0 ? (
-        <View style={styles.buddy}>
-          <PixelBubble tail popKey={TUTORIAL_SAY.journal}>
-            {TUTORIAL_SAY.journal}
-          </PixelBubble>
-          <Hero mood={heroMood.mood} variant="mini" size={64} />
-        </View>
-      ) : null}
       <Ornament style={styles.ornament} />
     </View>
   );
@@ -192,13 +173,6 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   ornament: {
     marginTop: fSpace.xs,
-  },
-  buddy: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'flex-end',
-    gap: fSpace['3xs'],
-    marginBottom: -fSpace.xs,
   },
   week: {
     gap: fSpace.xs,

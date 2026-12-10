@@ -1,10 +1,9 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ApiError } from '@/api/client';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { Hero, MoodTag, SCENE_PAPER_BAND, SCENE_WALKER_BOTTOM, SceneStatusBar, useHeroScene } from '@/components/hero';
@@ -15,7 +14,8 @@ import { moodLift } from '@/components/today/moodFit';
 import { SayLine, SAY_LINE_HEIGHT } from '@/components/today/SayLine';
 import { StatsFold } from '@/components/today/StatsFold';
 import { TodayTop } from '@/components/today/TodayTop';
-import { FirstDayCard } from '@/components/tutorial/FirstDayCard';
+import { useSendRecord } from '@/components/today/useSendRecord';
+import { FirstDayLine } from '@/components/tutorial/FirstDayLine';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { useWardrobeGate } from '@/components/wardrobe/useWardrobeGate';
 import { WardrobeProp } from '@/components/wardrobe/WardrobeProp';
@@ -49,11 +49,10 @@ export default function TodayScreen() {
     heroRecords,
     heroRecordsStatus,
     pendingAdventure,
-    generateAdventure,
     showToast,
   } = useAppState();
   const waiting = heroRecordsStatus === 'loading';
-  const [busy, setBusy] = useState(false);
+  const { busy, send } = useSendRecord();
 
   const today = todayIso();
   // 기록 결과가 열려 있는 동안에는 방금 보낸 기록을 빼고 지난 모습을 보여 준다 — 결과 화면이 덮기 전에
@@ -69,12 +68,14 @@ export default function TodayScreen() {
   const { text } = useAppTheme();
   const copy = text.mood[mood.mood];
   const tutorial = useTutorial();
-  // 튜토리얼: 윤슬이 첫 한 줄을 청한다. 보냈는데 결과에서 줍지 않고 나왔으면 한 줄 더 청한다
-  const say = tutorial.hint('record')
-    ? { text: TUTORIAL_SAY.record, key: 1 }
-    : tutorial.hint('result') && !sentEntryId
-      ? { text: TUTORIAL_SAY.again, key: 2 }
-      : null;
+  // 첫 하루: 새 계정이면 이번 실행에 한 번 첫 하루 화면을 연다 (접었으면 열지 않고, 맨 위 한 줄로 다시 연다).
+  // 첫 하루를 닫고 왔는데 아직 첫 기록 전이면 윤슬이 여기서도 같은 말을 건다 — 이 입력 줄로 보내도 첫 기록이다
+  useEffect(() => {
+    if (!tutorial.ready || tutorial.completed || tutorial.folded || firstDayOpened) return;
+    firstDayOpened = true;
+    router.push('/first-day');
+  }, [tutorial.ready, tutorial.completed, tutorial.folded, router]);
+  const say = tutorial.hint('record') ? { text: TUTORIAL_SAY.record, key: 1 } : null;
   // 튜토리얼을 마치면 한 번(4.3절): 윤슬 옆에 옷장이 툭 놓이고 말을 건다. 누르면 옷장이 열린다
   const wardrobe = useWardrobeGate();
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
@@ -127,27 +128,6 @@ export default function TodayScreen() {
         })
       : 0;
 
-  const send = async (line: string): Promise<boolean> => {
-    if (busy) return false;
-    setBusy(true);
-    try {
-      // 튜토리얼 첫 기록이면 전리품이 꼭 하나 떨어진다 (서버에 닿지 못해 이 기기에서 만들 때도)
-      const result = await generateAdventure(line, [], 0, { firstRecord: !tutorial.state.steps.record });
-      tutorial.complete('record');
-      router.push(`/adventure/${result.id}`);
-      return true;
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'rate_limited') {
-        showToast(error.message); // 서버가 다정한 안내 문구를 내려준다
-      } else {
-        showToast('한 줄을 보내지 못했어요. 잠시 뒤에 다시 보내 주세요');
-      }
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <Page>
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -170,7 +150,7 @@ export default function TodayScreen() {
               />
             </View>
 
-            <FirstDayCard style={[styles.firstDay, styles.overScene]} />
+            <FirstDayLine style={[styles.firstDay, styles.overScene]} />
 
             {/* 서버 기록을 받기 전에는 윤슬 없는 무대 — 푹 쉬는 중이 잠깐 비쳤다 바뀌지 않게.
                 장면이 있으면 장면은 첫 그림부터 있고(마지막 장소), 윤슬만 기록을 받은 뒤 나타난다 */}
@@ -250,6 +230,9 @@ export default function TodayScreen() {
 }
 
 const UNLOCK_SAY = { text: '새 옷이 왔어! 입어 볼래?', key: 1 };
+
+/** 이번 실행에 첫 하루 화면을 저절로 연 적이 있는지 — 웹에서 뒤로 가 오늘로 와도 다시 끌고 가지 않게 */
+let firstDayOpened = false;
 
 /** 장면이 없는 테마의 무대 높이 (시안 F 오늘) */
 const STAGE_HEIGHT = 412;

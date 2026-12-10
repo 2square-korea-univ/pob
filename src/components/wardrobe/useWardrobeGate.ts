@@ -8,7 +8,7 @@ const TUTORIAL_THEMES = THEME_IDS.filter((id) => THEME_ACCESS[id] === 'tutorial'
 
 /**
  * 옷장이 열렸는지, 가진 테마, 해금 연출을 띄울지.
- * 가진 테마의 정본은 서버 권리 표(profile.ownedThemeIds)다. 다만 여섯째 단계를 끝낸 바로 그때는
+ * 가진 테마의 정본은 서버 권리 표(profile.ownedThemeIds)다. 다만 마지막 단계를 끝낸 바로 그때는
  * 서버가 권리 표에 넣은 것이 아직 프로필에 오지 않았으니, 튜토리얼을 마쳤으면 튜토리얼 테마도 가진 것으로 본다.
  * 갈아입기는 서버가 다시 확인한다(PUT /me/theme).
  */

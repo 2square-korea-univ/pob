@@ -15,13 +15,22 @@ interface SayLineProps {
   /** 음성 입력은 아직 없다 — 눌러도 안내만 */
   onMic: () => void;
   busy: boolean;
+  /** 빈 칸 글·화면 읽기 이름 (첫 하루는 "방금까지 한 일"·"이따가 할 일") */
+  placeholder?: string;
+  label?: string;
 }
 
 /**
  * 아래 한 줄 입력 (시안 .say-line): 알약 입력칸(52) + 둥근 버튼(52).
  * 비어 있으면 마이크, 한 글자라도 쓰면 같은 자리가 보내기 화살표로 바뀐다. 키보드의 '보내기'로도 보낸다.
  */
-export function SayLine({ onSend, onMic, busy }: SayLineProps) {
+export function SayLine({
+  onSend,
+  onMic,
+  busy,
+  placeholder = '오늘 한 일, 한 줄이면 충분해요',
+  label = '오늘 한 일 한 줄',
+}: SayLineProps) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
   const [text, setText] = useState('');
@@ -41,9 +50,9 @@ export function SayLine({ onSend, onMic, busy }: SayLineProps) {
         <TextInput
           value={text}
           onChangeText={setText}
-          placeholder="오늘 한 일, 한 줄이면 충분해요"
+          placeholder={placeholder}
           placeholderTextColor={fColors.muted}
-          accessibilityLabel="오늘 한 일 한 줄"
+          accessibilityLabel={label}
           maxLength={MAX_LENGTH}
           editable={!busy}
           returnKeyType="send"

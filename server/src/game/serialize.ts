@@ -24,6 +24,7 @@ import {
   timeAgoLabel,
   titleText,
   todayIso,
+  tutorialForClients,
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { linkedProviders } from '../accounts/link.js';
@@ -222,7 +223,7 @@ export async function loadUserProfile(db: DB, userId: string, today = todayIso()
     titles: titleKeys.map((key) => titleText(key, theme)),
     inventory,
     worldAreas: areas,
-    tutorial: parseTutorial(JSON.parse(profile.tutorialJson)),
+    tutorial: tutorialForClients(parseTutorial(JSON.parse(profile.tutorialJson))),
     ownedThemeIds: ownedThemes(entitled.map((e) => e.themeId)),
     skills: loadSkills(db, userId, today),
     firstReward: firstRewardOf(profile),

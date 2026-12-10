@@ -39,11 +39,11 @@ interface Tutorial {
   state: TutorialState;
   /** 프로필과 기기 기록을 다 읽었는지 — 그 전에는 카드·안내를 띄우지 않는다 (끝낸 사람에게 카드가 비치지 않게) */
   ready: boolean;
-  /** 여섯 단계를 다 끝냈다 — 옷장이 열린다 */
+  /** 세 단계를 다 끝냈다 — 레벨이 오르고 옷장이 열린다 */
   completed: boolean;
-  /** "나중에"로 접었다 — 안내(말풍선·탭 점)를 멈추고 한 줄로만 보인다 */
+  /** "나중에"로 접었다 — 첫 하루 화면을 저절로 띄우지 않고 안내(말풍선)를 멈춘다. 오늘 탭 한 줄로 다시 연다 */
   folded: boolean;
-  /** 이 단계를 지금 안내하는지 (말풍선·탭 점). 접었거나 다 끝냈으면 늘 false */
+  /** 이 단계를 지금 안내하는지 (말풍선). 차례인 단계 하나뿐이고, 접었거나 다 끝냈으면 늘 false */
   hint: (step: TutorialStep) => boolean;
   /** 이 단계를 끝냈다. 이미 끝낸 단계면 아무것도 안 한다 */
   complete: (step: TutorialStep) => void;
@@ -79,7 +79,7 @@ export function forgetTutorialMemory() {
 }
 
 export function TutorialProvider({ children }: { children: React.ReactNode }) {
-  const { profile, mode } = useAppState();
+  const { profile, mode, refresh } = useAppState();
   /** 이 기기에서 한 것과 서버가 POST에 돌려준 값 — owner 계정의 것 */
   const [local, setLocal] = useState<TutorialState>(remembered.state);
   /** local이 어느 계정 것인지. 서버에 닿은 프로필로 정하고, 아직 모르면 null (처음 닿는 계정이 이어받는다) */
@@ -88,6 +88,13 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const outbox = useRef<PendingTutorialMark[]>([]);
   const sending = useRef(false);
+  // 서버가 첫 하루를 마친 것으로 적는 순간 경험치를 넣는다(레벨업) — 그때 프로필을 새로 받는다
+  const serverDone = useRef(false);
+  const refreshRef = useRef(refresh);
+  useEffect(() => {
+    serverDone.current = !!profile.tutorial?.completedAt;
+    refreshRef.current = refresh;
+  }, [profile.tutorial, refresh]);
 
   // 옛 서버는 profile.tutorial을 보내지 않는다 — 경계에서 한 번 읽는다
   const server = useMemo(() => parseTutorial(profile.tutorial), [profile.tutorial]);
@@ -123,7 +130,11 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
         try {
           const res = await api.tutorial(next.mark);
           if (owner.current === null || owner.current === signedIn) {
-            setLocal((prev) => mergeTutorial(prev, res.tutorial));
+            setLocal((prev) => mergeTutorial(prev, parseTutorial(res.tutorial)));
+            if (res.tutorial.completedAt && !serverDone.current) {
+              serverDone.current = true;
+              void refreshRef.current();
+            }
           }
         } catch (error) {
           // 서버가 받지 않는 표시(옛 서버 등)는 버리고, 닿지 못했으면 다음 기회에
@@ -200,7 +211,7 @@ export function TutorialProvider({ children }: { children: React.ReactNode }) {
     mark({ unlockSeen: true });
   }, [completed, state.unlockSeenAt, mark]);
 
-  // 다 끝낸 뒤의 축하는 옷장이 열리는 연출(3단계)의 몫이다 — 여기서는 카드만 거둔다
+  // 다 끝낸 순간의 레벨업은 첫 하루 화면, 옷장이 열리는 연출은 오늘 탭의 몫이다
   const ready = loaded && mode !== 'connecting';
 
   const setFold = useCallback((value: boolean) => {

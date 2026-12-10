@@ -26,6 +26,7 @@ import {
   todayIso,
   recoveryRoll,
   TUTORIAL_STEPS,
+  tutorialForClients,
   withFirstRecordLoot,
   withRecoveryDrop,
 } from '../../packages/shared/src/index.js';
@@ -358,7 +359,7 @@ export function createApp({
   });
 
   // 튜토리얼 "윤슬과 첫 하루" — 앱이 판정한 단계(또는 옷장 연출을 봄)를 적는다. 여러 번 보내도 같다.
-  // 앱 판정을 그대로 믿는다: 속여서 얻는 건 무료 테마 고르기뿐이다 (docs/GAME_SYSTEM.md 16절)
+  // 앱 판정을 그대로 믿는다: 속여서 얻는 건 무료 테마 고르기와 한 번뿐인 첫 하루 경험치다 (docs/GAME_SYSTEM.md 16절)
   app.post('/me/tutorial', async (c) => {
     const parsed = await parseBody(
       c,
@@ -367,7 +368,7 @@ export function createApp({
     if (!parsed.ok) return parsed.response;
     const tutorial = recordTutorialMark(db, currentUserId(c), parsed.data);
     if (!tutorial) return errorResponse(c, 404, 'not_found', '모험가를 찾을 수 없어요.');
-    return c.json({ tutorial });
+    return c.json({ tutorial: tutorialForClients(tutorial) });
   });
 
   /**
