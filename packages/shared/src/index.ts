@@ -21,3 +21,4 @@ export * from './plan';
 export * from './plaza';
 export * from './skills';
 export * from './streak';
+export * from './undone';

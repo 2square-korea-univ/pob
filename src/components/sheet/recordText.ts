@@ -108,6 +108,8 @@ function summarize(result: HeroMoodResult): string {
       return allLateWork(result.evidence)
         ? `야근을 ${countWord(n)} 번 기록했어요`
         : `일한 기록이 ${countWord(n)} 번 이어졌어요`;
+    case 'reluctant':
+      return '오늘 하기 싫은 마음을 기록했어요';
     case 'high-fatigue':
       return n > 0 ? `애쓴 기록이 ${countWord(n)} 번 이어졌어요` : '애쓴 날이 이어졌어요';
     case 'hearty':

@@ -216,6 +216,7 @@ export const HUNTER_THEME: ThemeText = {
     },
     meetingAndWorkout: '세 번의 회의 던전에서 정신력이 흔들렸지만, 저녁 단련 게이트에서 게이지를 다시 채웠어요.',
     emptyDay: '눈에 띄는 퀘스트는 없었지만, 오늘이라는 맵을 끝까지 걸었어요.',
+    undoneDay: '오늘은 던전 입구에서 한참 망설였어요. [알림] 의욕 게이지 충전 중.',
     // 순서는 장면 분위기와 짝이다: 새벽 · 밤 · 노을
     defaultPlaces: [
       { name: '조용한 골목 구역', verb: '거닌' },

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
-import { extractActivities } from '../../../../packages/shared/src/index.js';
+import { doneTextOf, extractActivities, isUndoneRecord } from '../../../../packages/shared/src/index.js';
 import { conceptsOf, expandSlang, plainWordsOf, relatedConcepts } from './concepts.js';
 import type { LibraryEntry } from './types.js';
 
@@ -76,6 +76,8 @@ interface SeedGroup {
   concepts: string[];
   numbers: Set<number>;
   grams: Set<string>;
+  /** 한 일이 없는 씨앗 ("짐 싸기 귀찮다", isUndoneRecord) — 같은 쪽 기록에만 준다 */
+  undone: boolean;
   entries: LibraryEntry[];
 }
 
@@ -231,6 +233,7 @@ export class TranslationLibrary {
           concepts: conceptsOf(entry.seed),
           numbers: numbersIn(entry.seed),
           grams: bigrams(entry.seed),
+          undone: isUndoneRecord(entry.seed),
           entries: [],
         };
         bySeed.set(entry.seedId, group);
@@ -250,19 +253,25 @@ export class TranslationLibrary {
 
   /** 맞는 씨앗이 없으면 null — 그때는 키워드 엔진(mock)으로 넘긴다 */
   pick(query: LibraryQuery, random: () => number = Math.random): LibraryPick | null {
-    const userConcepts = conceptsOf(query.rawText);
+    // 한 일이 없는 기록("일 해야 되는데 너무 귀찮다")은 한 일이 없는 씨앗에서만, 한 일이 있는 기록은 그 밖에서만 고른다 —
+    // 하기 싫다는 기록에 일을 끝낸 이야기가 붙지 않게 (docs/GAME_SYSTEM.md 23절). 한 일이 있는 기록은
+    // 안 한 일 마디를 지운 글로 맞춘다 ("마감 끝냈는데 운동은 귀찮아서 안 감"이 운동 이야기를 받지 않게)
+    const undone = isUndoneRecord(query.rawText, query.tags ?? []);
+    const source = undone ? query.rawText : doneTextOf(query.rawText);
+    const userConcepts = conceptsOf(source);
     const central = userConcepts[0];
     // 줄임말 풀이와 활동의 흔한 표현을 덧붙인 글로 낱말을 맞춘다
-    const text = `${expandSlang(query.rawText)} ${plainWordsOf(userConcepts)}`.trim();
-    const userGrams = bigrams(query.rawText);
-    const userNumbers = numbersIn(query.rawText);
+    const text = `${expandSlang(source)} ${plainWordsOf(userConcepts)}`.trim();
+    const userGrams = bigrams(source);
+    const userNumbers = numbersIn(source);
     const userActivities = new Set(extractActivities(query.rawText, query.tags ?? []).map((h) => h.id));
-    const userWords = wordsOf(query.rawText);
+    const userWords = wordsOf(source);
     const recent = query.recentTitles ?? [];
     const coveredByUser = (concept: string) => userConcepts.some((u) => relatedConcepts(u, concept));
 
     const candidates: { group: SeedGroup; score: number; full: boolean }[] = [];
     for (const group of this.groups) {
+      if (group.undone !== undone) continue;
       const contained = containment(text, group.words);
       const inSeed = userWords.length ? containment(group.seed, userWords) : 0;
       const numbersOk = [...group.numbers].every((n) => userNumbers.has(n));

@@ -57,7 +57,8 @@ export function StoryScene({ sentText, story, run, openedAt, captionAt, revealAt
       <View style={styles.scene}>
         {sentText ? (
           <Rise delay={captionAt} run={run} style={styles.sentRow}>
-            <Text style={styles.sent} numberOfLines={1} accessibilityLabel={`보낸 한 줄, ${sentText}`}>
+            {/* 보낸 한 줄은 이 화면에서 여기 한 번만 (아래 오른 것 카드는 다시 쓰지 않는다) — 긴 기록도 읽히게 세 줄까지 */}
+            <Text style={styles.sent} numberOfLines={3} accessibilityLabel={`보낸 한 줄, ${sentText}`}>
               “{sentText}”
             </Text>
           </Rise>

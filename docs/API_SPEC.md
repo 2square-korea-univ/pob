@@ -410,13 +410,15 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 `early` 응답에서 아직인 부분이 있으면: `adventure.pending: ["stats", "story"]`, `generatedBy: null`(이야기가 아직), `statsDecidedBy: null`(능력치가 아직), `inventoryDelta: []`(전리품은 번역이 고른다).
 
-**튜토리얼 첫 기록 (2026-12-07)**: 아직 튜토리얼 `record`를 끝내지 않은 사용자의 내 한 줄(예시 기록 제외)이면 `adventure.loot`가 비지 않는다 — 프로바이더·키워드 엔진이 고른 전리품이 없으면 `done` 칸 하나를 더한다. 번역이 뒤에 채워 전리품을 다시 골라도 같다. 보상 수치는 그대로다(`docs/GAME_SYSTEM.md` 16절).
+**튜토리얼 첫 기록 (2026-12-07)**: 아직 튜토리얼 `record`를 끝내지 않은 사용자의 내 한 줄(예시 기록 제외)이면 `adventure.loot`가 비지 않는다 — 프로바이더·키워드 엔진이 고른 전리품이 없으면 `done` 칸 하나를 더한다(한 일이 없는 기록이면 `rest`). 번역이 뒤에 채워 전리품을 다시 골라도 같다. 보상 수치는 그대로다(`docs/GAME_SYSTEM.md` 16절).
 
 **퀘스트 (2026-12-08)**: 서버가 기록을 받을 때 그 사람의 진행 중 퀘스트에 맞춰 보고(하루에 한 번까지 센다), 이 기록이 움직인 퀘스트를 `adventure.quests`에 싣는다 — `[{ "questId", "slot", "themeId", "progress", "target", "completed", "bonus": { "xp", "stardust" } }]`(움직인 것이 없으면 칸이 없다). `early`면 능력치가 뒤이어 온 때 한 번 더 맞춰 보고, 더해진 것은 `GET /adventures/:id/wait`의 `adventure.quests`로 받는다(거두지 않는다). 달성 보너스는 저장·공유 때 기록 보상과 함께 들어간다.
 
 **연속 기록 보너스 (2026-12-10)**: `xpGained`에는 연속 기록 경험치 보너스가 들어 있고, 그 몫이 `adventure.streakBonusXp`다(0이면 칸이 없다). 이 기록 날까지 저장한 기록으로 센 연속 기록(이 기록 자신은 아직 세지 않는다) × 2, 최대 +20 — 기록을 만들 때 한 번 정해 `adventures.streak_bonus_xp`에 남긴다. 키워드 엔진이 경험치에 넣으므로 mock·openai·library가 같고, 경험치를 LLM이 정하는 claude·local에는 서버가 더한다(`docs/GAME_SYSTEM.md` 3절).
 
 **숙련도 (2026-12-08)**: `adventure.skillGains`는 이 기록이 기른 숙련도다 — `[{ "hobbyId": "running", "xp": 40, "totalXp": 80 }]`. 원문에서 취미 사전으로 찾고(번역·능력치 결정기와 상관없이, LLM 없음), 기록을 만들 때 한 번 정해 `adventures.skill_gains_json`에 남긴다 — `early`여도 첫 응답에 실린다. `xp`는 이 기록이 더한 숙련 경험치(같은 날 같은 취미의 둘째는 절반, 셋째부터는 0.2배), `totalXp`는 이 기록까지 그 취미에 모은 값(이미 저장한 기록 + 이 기록)이라 앱이 그때의 레벨·레벨 업·처음 자란 취미를 그린다. 취미가 없는 기록(출근·야근·잠·식사·청소)은 `[]`이고 능력치만 오른다. 한 기록이 기르는 취미는 원문에 나온 차례로 둘까지. 숙련도에는 저장할 때만 들어간다(`profile.skills`는 저장한 기록만 센다). 예시 기록은 `[]`. 숙련도가 생기기 전 기록은 서버가 시작할 때(또는 `npm run skills:backfill`) 저장한 차례로 채운다.
+
+**한 일이 없는 기록 (2026-12-10)**: 하기 싫은 마음·"해야 하는데"·안 한 일만 쓴 기록("일 해야 되는데 너무 귀찮다", `isUndoneRecord`)이면 프로바이더와 상관없이 `adventure.titleSlot`이 `null`, `titleBadge`가 `""`이고, `loot`는 키워드 엔진이 그 글에서 잡은 칸만 남는다(번역이 고른 칸은 걷는다). 능력치 결정기를 부르지 않아 `statsDecidedBy`는 `fallback`(결정 기록 `fallbackReason: "undone"`), 경험치는 `RECORD_XP_RULES.undone`이다. 이야기(제목·서사)는 그대로 프로바이더 것이다(`docs/GAME_SYSTEM.md` 23절).
 
 **회복 드랍 (2026-12-08)**: 이 기록까지 센 피로도(`profile.fatigue`와 같은 계산, 기준일은 요청의 `date`)가 60 이상이면 0.15~0.3 확률로 `adventure.loot`에 회복 칸(`rest`) 하나가 더해지고(없고 네 개 미만일 때), 잠·쉼·몸풀기가 든 기록(일·야근·밤샘·잠 설침이 섞이지 않은)이나 `recorded` 칭호면 `titleSlot`이 `rest`가 된다. 주사위는 entry id 해시라 `early`의 늦게 오는 이야기에도 같다. 첫 기록 전리품 보장 뒤에 얹고, 경험치·별가루·능력치는 그대로다(`docs/GAME_SYSTEM.md` 19절).
 

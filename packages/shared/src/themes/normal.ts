@@ -200,6 +200,7 @@ export const NORMAL_THEME: ThemeText = {
     },
     meetingAndWorkout: '세 번의 원탁 회의에서 정신력은 흔들렸지만, 밤의 단련장에서 다시 불씨를 피워냈습니다.',
     emptyDay: '눈에 띄는 사건은 없었지만, 당신은 오늘이라는 길을 끝까지 걸었습니다.',
+    undoneDay: '오늘은 여관 문턱에서 한참을 머뭇거렸습니다. 발이 무거운 날도 일지에 남길 만합니다.',
     defaultPlaces: [
       { name: '고요한 초원', verb: '거닌' },
       { name: '작은 별의 마을', verb: '지나온' },
