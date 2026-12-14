@@ -182,16 +182,20 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 
 익명 계정에 로그인을 잇고(첫 레벨업 버프권), 다른 기기에서 그 로그인으로 불러온다 (`docs/API_SPEC.md` "계정 지키기"). 웹 로그인은 제공자 화면에 다녀와 `<공개 주소>/auth/callback`으로 돌아온다.
 
+운영: Google(2026-12-11)·카카오(2026-12-14) 켜짐. Apple은 Apple Developer Program 가입(연회비) 전이라 미룸 — 키가 없어 단추가 나오지 않는다.
+
 | `app.env` | 값 | 콘솔 |
 | --- | --- | --- |
 | `GOOGLE_CLIENT_IDS` | 웹 클라이언트 id (맨 앞) | Google Cloud 프로젝트 `harudungeon`(nobaprotocol.com 조직) → Google 인증 플랫폼. 외부·프로덕션, 범위 없음(openid만). 웹 클라이언트 "하루던전 웹": 승인된 출처 공개 주소·`http://localhost:8081`, 리디렉션 `…/auth/callback` |
-| `KAKAO_CLIENT_IDS` | REST API 키 (맨 앞) | Kakao Developers 앱 "하루던전" → 카카오 로그인·OpenID Connect 켜기, 웹 도메인, 리다이렉트 URI `…/auth/callback` |
-| `KAKAO_CLIENT_SECRET` | 콘솔에서 켰을 때만 (비밀값) | 같은 앱의 client secret |
-| `APPLE_CLIENT_IDS` | Services ID (맨 앞) | Apple Developer → App ID에 Sign in with Apple, 웹용 Services ID(도메인·리턴 URL `…/auth/callback`) |
+| `KAKAO_CLIENT_IDS` | REST API 키 (맨 앞) | Kakao Developers 앱 "하루던전"(회사명 노바프로토콜, 분류 Lifestyle, 대표 도메인 공개 주소) → 카카오 로그인 > 일반: 카카오 로그인·OpenID Connect 켜기. 동의 항목은 모두 요청 안 함(범위 openid라 회원번호만 받는다, 닉네임·이메일·전화 없음). 앱 > 플랫폼 키 > REST API 키: 카카오 로그인 리다이렉트 URI `…/auth/callback`·`http://localhost:8081/auth/callback`. JavaScript 키: SDK 도메인 공개 주소·`http://localhost:8081` |
+| `KAKAO_CLIENT_SECRET` | 켜져 있음 (비밀값) | REST API 키 화면의 Client Secret > 카카오 로그인 코드. 새 키는 기본으로 켜진다 — 다시 발급하면 `app.env`도 바꾼다 |
+| `APPLE_CLIENT_IDS` | Services ID (맨 앞) | 아직 없음. Apple Developer → App ID에 Sign in with Apple, 웹용 Services ID(도메인·리턴 URL `…/auth/callback`) |
 
 - 클라이언트 id는 비밀값이 아니다(id_token의 aud를 맞춰 볼 뿐, 웹 로그인이 `GET /api/auth/providers`로 받아 간다). client secret만 비밀값이다 — `app.env`(600)에만 두고 출력하지 않는다.
 - 바꾼 뒤 앱 컨테이너를 다시 만든다: `docker compose -p pob -f /opt/pob/state/compose.yaml up -d --force-recreate app`. 켜졌는지는 `curl -s <공개 주소>/api/auth/providers`.
 - 키가 없는 제공자는 단추가 나오지 않는다. 네이티브(iOS·Android) 로그인은 아직 없다 — 생기면 번들 id·iOS 클라이언트 id·네이티브 앱 키를 각 목록 뒤에 더한다.
+- 카카오 연결 끊기 웹훅(앱 > 웹훅)은 아직 없다. 사용자가 카카오 계정 설정에서 하루던전 연결을 끊어도 `auth_identities`의 회원번호 줄은 남는다 — 받는 곳을 만들면 그 줄을 지운다.
+- 운영 확인은 새 익명 계정으로 첫 하루 → 버프권 "카카오로 로그인"(또는 Google) → 버프권 받기, 저장소를 비우고 "다른 기기 기록 불러오기". 끝나면 `DELETE /api/me`로 지운다(연결 줄도 함께 지워진다).
 
 ## 광장 사진 청소
 
