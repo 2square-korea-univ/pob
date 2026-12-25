@@ -31,7 +31,7 @@ import { loadFirstReward } from '../game/firstReward.js';
 import { addUsage, kstDay, SERVICE, usageOf } from '../usage.js';
 import { errorKind } from '../ops/safeLog.js';
 import { IMAGE_TIMEOUT_COST_MICRO, ImageCallError, type AvatarImageGenerator, type ImageResult } from './imageClient.js';
-import { DEFAULT_KIT_DIR, loadAvatarKit } from './kit.js';
+import { DEFAULT_KIT_DIR, loadAvatarKit, type AvatarKit } from './kit.js';
 import { decodePng, encodePng, scaleNearest, type Raster } from './raster.js';
 import { recolorAll, recolorMood } from './recolor.js';
 import { cutSheet, layoutSheet, SheetError } from './sheet.js';
@@ -88,6 +88,8 @@ export interface AvatarDeps {
   log?: (message: string) => void;
   /** 그림 생성 호출 하나의 결과 — 실패 종류, 성공이면 null (운영 상태가 센다) */
   onImageCall?: (failure: string | null) => void;
+  /** 응답 뒤에 이어서 그리는 일 — 서버가 꺼질 때 잠깐 기다린다 */
+  track?: (work: Promise<unknown>) => void;
 }
 
 type AvatarRow = typeof avatars.$inferSelect;
@@ -116,6 +118,7 @@ export function createAvatarRoutes({
   clock = Date.now,
   log = (m) => console.warn(m),
   onImageCall = () => {},
+  track = () => {},
 }: AvatarDeps) {
   const user = new Hono<AvatarEnv>();
   const files = new Hono();
@@ -191,13 +194,20 @@ export function createAvatarRoutes({
     addUsage(db, kstDay(clock()), SERVICE, 'avatar_micro_usd', micro);
   }
 
-  async function counted(call: Promise<ImageResult>): Promise<ImageResult> {
+  /** 그림 한 번을 받아 비용을 더하고 여섯 모습으로 자른다. 돈을 내고도 자를 수 없는 그림이면 실패로 센다 */
+  async function drawn(userId: string, kit: AvatarKit, call: Promise<ImageResult>) {
     try {
       const result = await call;
+      spent(userId, result.costMicro);
+      await tick();
+      const sheet = decodePng(result.png);
+      await tick();
+      const moods = cutSheet(sheet, kit);
+      await tick();
       onImageCall(null);
-      return result;
+      return { result, moods };
     } catch (error) {
-      onImageCall(error instanceof ImageCallError ? error.kind : 'failed');
+      onImageCall(error instanceof ImageCallError ? error.kind : 'invalid');
       throw error;
     }
   }
@@ -265,6 +275,7 @@ export function createAvatarRoutes({
       },
     );
     coatJobs.set(userId, job);
+    track(job);
   }
 
   /** 코트 차림 여섯 모습을 그려 둔다. 그동안 캐릭터가 바뀌었으면 버리고 true */
@@ -279,13 +290,9 @@ export function createAvatarRoutes({
         const avatarSheet = encodePng(layoutSheet(readSet(forKey)));
         await tick();
         coatReference ??= encodePng(layoutSheet(kit.coat));
-        const result = await counted(generator!.generateCoat(avatarSheet, coatReference));
-        spent(userId, result.costMicro);
-        await tick();
-        const sheet = decodePng(result.png);
-        await tick();
-        moods = cutSheet(sheet, kit);
-        await tick();
+        const drawing = await drawn(userId, kit, generator!.generateCoat(avatarSheet, coatReference));
+        moods = drawing.moods;
+        const { result } = drawing;
         log(`[avatar] 코트 차림 완성 (${result.model}, ${Math.round(result.latencyMs / 100) / 10}초, $${(result.costMicro / 1e6).toFixed(4)})`);
       }
       key = await writeSet(moods);
@@ -318,14 +325,8 @@ export function createAvatarRoutes({
     let reason: AvatarFailure = 'failed';
     try {
       const kit = loadAvatarKit(kitDir);
-      const result = await counted(generator!.generateSheet(selfie, kit.styleSheet));
+      const { result, moods } = await drawn(userId, kit, generator!.generateSheet(selfie, kit.styleSheet));
       // 셀카는 여기서 더 쓰지 않는다 — 이 함수의 selfie가 사라지면 서버 어디에도 없다
-      spent(userId, result.costMicro);
-      await tick();
-      const sheet = decodePng(result.png);
-      await tick();
-      const moods = cutSheet(sheet, kit);
-      await tick();
       const key = await writeSet(moods);
       const old = rowOf(userId);
       patch(userId, {
@@ -388,6 +389,7 @@ export function createAvatarRoutes({
     patch(userId, { jobState: 'making', jobReason: null, jobAt: now() });
     const job = runSelfie(userId, { bytes: clean.bytes, mime: clean.mime }).finally(() => jobs.delete(userId));
     jobs.set(userId, job);
+    track(job);
     return c.json({ avatar: viewOf(userId) }, 202);
   });
 

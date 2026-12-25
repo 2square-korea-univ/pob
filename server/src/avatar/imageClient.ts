@@ -13,7 +13,7 @@ import { errorKind } from '../ops/safeLog.js';
  * 키가 거절되거나(401) 크레딧이 끝나면(429 insufficient_quota) 10분 동안 부르지 않는다 — 그동안 셀카는 닫힌다.
  */
 
-export type ImageFailureKind = 'auth' | 'quota' | 'blocked' | 'rate_limit' | 'timeout' | 'http' | 'network' | 'invalid';
+export type ImageFailureKind = 'auth' | 'quota' | 'blocked' | 'rate_limit' | 'timeout' | 'http' | 'network' | 'refused' | 'invalid';
 
 export class ImageCallError extends Error {
   constructor(
@@ -200,7 +200,9 @@ export class OpenAiImageGenerator implements AvatarImageGenerator {
         throw new ImageCallError('quota', '이미지 생성 크레딧 없음', res.status);
       }
       if (res.status === 429) throw new ImageCallError('rate_limit', '이미지 생성 몰림 (429)', res.status);
-      throw new ImageCallError('http', `이미지 생성 실패 (${res.status} ${code})`, res.status);
+      // 이 사진으로는 그리지 않겠다는 답 (moderation_blocked, invalid_image_…) — 그림 생성이 안 되는 것이 아니다
+      const refused = res.status === 400 && /moderation|image/.test(code);
+      throw new ImageCallError(refused ? 'refused' : 'http', `이미지 생성 실패 (${res.status} ${code})`, res.status);
     }
     const cost = imageCostMicro(json.usage);
     this.onCost(cost);

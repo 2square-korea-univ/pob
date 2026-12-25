@@ -305,7 +305,7 @@ export class OpenAiStatDecider implements StatDecider {
     } catch (err) {
       const kind = err instanceof OpenAiCallError ? err.kind : 'network';
       const reason: StatFallbackReason =
-        kind === 'timeout' ? 'timeout' : kind === 'invalid' ? 'invalid_response' : 'call_failed';
+        kind === 'timeout' ? 'timeout' : kind === 'invalid' || kind === 'refused' ? 'invalid_response' : 'call_failed';
       return this.fallback(reason, {
         ...base,
         latencyMs: Math.round(performance.now() - started),

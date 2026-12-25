@@ -3,31 +3,37 @@ import { AppState } from 'react-native';
 
 import { request } from '@/api/client';
 import type { Feature } from '../../packages/shared/src/features';
-import { FEATURES_LOADING, settleFeatures, type FeatureFlags } from './featureFlags';
+import { FEATURE_POLL_MS, FEATURES_LOADING, settleFeatures, type FeatureFlags } from './featureFlags';
 
-/** 기능 스위치 (docs/FEATURES.md) — 시작할 때, 앱으로 돌아올 때, 쓰는 동안 1분마다 서버 값을 받는다 */
+/** 기능 스위치 (docs/FEATURES.md) — 시작할 때, 앱으로 돌아올 때, 쓰는 동안 1분마다 서버 값을 받는다. 못 받는 동안에는 더 자주 묻는다 */
 const FeatureContext = createContext<FeatureFlags>(FEATURES_LOADING);
 
 export function FeatureProvider({ children }: React.PropsWithChildren) {
   const [flags, setFlags] = useState(FEATURES_LOADING);
   useEffect(() => {
     let revision = 0;
+    let current = FEATURES_LOADING;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
-      const current = ++revision;
+      const mine = ++revision;
+      clearTimeout(timer);
       const answer = await request<unknown>('/features', { auth: false }).catch(() => null);
-      if (revision === current) setFlags((prev) => settleFeatures(prev, answer));
+      if (revision !== mine) return;
+      current = settleFeatures(current, answer, Date.now());
+      setFlags(current);
+      // 앱이 뒤에 있으면 쉬고, 돌아올 때 아래에서 다시 묻는다
+      timer = setTimeout(() => {
+        if (AppState.currentState === 'active') void refresh();
+      }, FEATURE_POLL_MS[current.status]);
     };
     void refresh();
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'active') void refresh();
     });
-    const timer = setInterval(() => {
-      if (AppState.currentState === 'active') void refresh();
-    }, 60_000);
     return () => {
       revision++;
+      clearTimeout(timer);
       listener.remove();
-      clearInterval(timer);
     };
   }, []);
   return <FeatureContext.Provider value={flags}>{children}</FeatureContext.Provider>;

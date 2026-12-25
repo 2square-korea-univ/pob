@@ -111,6 +111,13 @@ snapshot_db() {
   gzip -9 -c "$tmp" > "$out.gz.partial" && mv "$out.gz.partial" "$out.gz" && rm -f "$tmp" && chmod 600 "$out.gz" && echo "$out.gz"
 }
 
+# 도는 앱의 로그를 떠 둔다 — 컨테이너를 바꾸면 사라진다. 최근 10개만
+save_app_log() {
+  local out="$POB_HOME/logs/app-$(stamp).log"
+  ( umask 077; compose "$LIVE_COMPOSE" logs --no-color --no-log-prefix app > "$out" 2>&1 ) && log "앱 로그 → $out"
+  prune "$POB_HOME/logs" 10 'app-*.log'
+}
+
 # 폴더 안 항목을 이름순(=때순)으로 두고 오래된 것부터 지워 keep개만 남긴다
 prune() {
   local dir="$1" keep="$2" pattern="$3" count

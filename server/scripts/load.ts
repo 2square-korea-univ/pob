@@ -223,7 +223,7 @@ seed.sqlite.close();
 
 await run('npm', ['run', 'bundle'], { cwd: SERVER_DIR });
 const env = {
-  PATH: process.env.PATH, TZ: process.env.TZ, NODE_ENV: 'production', JWT_SECRET, TRUST_PROXY: 'true',
+  PATH: process.env.PATH, TZ: process.env.TZ, NODE_ENV: 'production' as const, JWT_SECRET, TRUST_PROXY: 'true',
   DOTENV_CONFIG_PATH: path.join(tmp, 'no.env'), // server/.env(실제 키가 있을 수 있다)를 읽지 않게
   HOST: LOOPBACK, PORT: String(serverPort), DATABASE_URL: `file:${dbPath}`,
   PLAZA_PHOTO_DIR: path.join(tmp, 'photos'), AVATAR_DIR: path.join(tmp, 'avatars'), AVATAR_SELFIE: 'off', JEV_PROVIDER: 'off',

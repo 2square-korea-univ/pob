@@ -189,7 +189,7 @@ describe('OpenAI 판타지 번역', () => {
       { reply: storyReply({ ...STORY, title: '아주아주아주아주아주아주 긴 제목이라서 화면을 넘어요' }), kind: 'invalid' },
       { reply: storyReply({ ...STORY, narrative: ['한 문장뿐이에요.'] }), kind: 'invalid' },
       { reply: { body: { ...completed(''), status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } }, kind: 'invalid' },
-      { reply: { body: { status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: '안 돼요' }] }] } }, kind: 'invalid' },
+      { reply: { body: { status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: '안 돼요' }] }] } }, kind: 'refused' },
     ];
     const record = input('버스를 타기 위해 열심히 뛰었다');
     const mock = await new MockAdventureProvider().generate(record);

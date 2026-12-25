@@ -20,7 +20,8 @@ export type OpenAiFailureKind =
   | 'timeout'
   | 'http' // 그 밖의 HTTP 오류 (400·5xx)
   | 'network'
-  | 'invalid'; // 200인데 완료되지 않았거나 본문이 없음 (max_output_tokens·거절 등)
+  | 'refused' // 모델이 이 글에는 답하지 않겠다고 함 — AI가 안 되는 것이 아니다
+  | 'invalid'; // 200인데 완료되지 않았거나 본문이 없음 (max_output_tokens 등)
 
 export class OpenAiCallError extends Error {
   constructor(
@@ -160,7 +161,7 @@ export class OpenAiResponsesClient {
     }
     const content = (raw.output ?? []).filter((o) => o.type === 'message').flatMap((o) => o.content ?? []);
     if (content.some((c) => c.type === 'refusal')) {
-      throw new OpenAiCallError('invalid', 'OpenAI가 응답을 거절함 (refusal)', status);
+      throw new OpenAiCallError('refused', 'OpenAI가 응답을 거절함 (refusal)', status);
     }
     const parts = content.filter((c) => c.type === 'output_text' && typeof c.text === 'string');
     if (parts.length === 0) throw new OpenAiCallError('invalid', '응답에 output_text가 없음', status);

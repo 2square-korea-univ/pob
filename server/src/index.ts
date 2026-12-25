@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server';
+import type { Server } from 'node:http';
 import path from 'node:path';
 
 import { createApp } from './app.js';
@@ -23,8 +24,10 @@ import { OpenAiImageGenerator } from './avatar/imageClient.js';
 import { createSite, loadWebBuild } from './web.js';
 
 // Node가 죽으며 찍는 오류에는 message가 그대로 나온다 (SQL 값·머리글). 종류와 위치만 남기고 끝낸다 — Docker가 다시 띄운다
+let onCrash = () => {};
 process.on('uncaughtException', (error) => {
   console.error(`[process] ${errorTrace(error)}`);
+  onCrash();
   process.exit(1);
 });
 
@@ -82,6 +85,7 @@ const ops = new Operations({
   incidentFile: path.join(dataDir, 'ops-incidents.jsonl'),
 });
 ops.start();
+onCrash = () => ops.crashed();
 
 const kakaoIds = splitIds(env.KAKAO_CLIENT_IDS);
 
@@ -144,18 +148,25 @@ const server = serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST, se
 
 /**
  * 끄라는 신호 (배포·되돌리기·복원) — 컨테이너의 첫 프로세스라 받지 않으면 Docker가 10초 뒤 강제로 죽인다.
- * 채우던 이야기가 있으면 요청을 계속 받으며 잠깐 기다린다. 그 안에 못 끝난 것은 다음 서버가 키워드 엔진 값으로 끝낸다.
+ * 채우던 이야기가 있으면 요청을 계속 받으며 기다리고, 그 이야기를 기다리던 저장·공유까지 답한 뒤 끝낸다.
+ * STOP_MS 안에 못 끝난 이야기는 다음 서버가 키워드 엔진 값으로 끝낸다.
  */
-const DRAIN_MS = 8_000;
+const STOP_MS = 9_000;
 let stopping = false;
-for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-  process.on(signal, () => {
-    if (stopping) return;
-    stopping = true;
-    void ops.drain(DRAIN_MS).then(() => {
-      server.close();
-      sqlite.close();
-      process.exit(0);
-    });
-  });
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  const deadline = setTimeout(() => process.exit(0), STOP_MS);
+  await ops.drain(STOP_MS - 1_000);
+  const http = server as Server;
+  const answered = new Promise<void>((resolve) => http.close(() => resolve()));
+  // 답을 마친 연결은 keep-alive로 남아 close를 붙잡는다
+  const idle = setInterval(() => http.closeIdleConnections(), 20);
+  await answered;
+  clearInterval(idle);
+  clearTimeout(deadline);
+  sqlite.close();
+  process.exit(0);
 }
+process.on('SIGTERM', () => void stop());
+process.on('SIGINT', () => void stop());

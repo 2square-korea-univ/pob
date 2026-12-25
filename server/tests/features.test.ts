@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { expect, it } from 'vitest';
 import { readFeatures } from '../../packages/shared/src/features.js';
-import { FEATURES_LOADING, settleFeatures } from '../../src/state/featureFlags.js';
+import { FEATURE_POLL_MS, FEATURES_LOADING, settleFeatures } from '../../src/state/featureFlags.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { friendships } from '../src/db/schema.js';
@@ -40,15 +40,23 @@ it('환경변수는 on만 켠다 — 다른 말은 끈 채로 알린다', () => 
   expect(warnings.join()).not.toContain('yes');
 });
 
-it('앱: 첫 답을 못 받거나 두 번 내리 못 받으면 꺼지고, 한 번 놓친 것으로는 열어 둔 화면을 닫지 않는다', () => {
-  expect(settleFeatures(FEATURES_LOADING, null)).toMatchObject({ status: 'unreachable', features: { social: false } });
-  const on = settleFeatures(FEATURES_LOADING, { social: true });
+it('앱: 첫 답을 한 번 놓치면 더 물어보고, 그래도 못 받으면 닫힌 채 못 닿은 것으로 본다', () => {
+  const missed = settleFeatures(FEATURES_LOADING, null, 0);
+  expect(missed).toMatchObject({ status: 'loading', features: { social: false } });
+  expect(settleFeatures(missed, { social: true }, FEATURE_POLL_MS.loading)).toMatchObject({ status: 'known', features: { social: true } });
+  const again = settleFeatures(missed, null, FEATURE_POLL_MS.loading);
+  expect(settleFeatures(again, null, 3 * FEATURE_POLL_MS.loading)).toMatchObject({ status: 'unreachable', features: { social: false } });
+});
+
+it('앱: 열어 둔 화면은 확인을 잠깐 놓쳐도 닫히지 않고, 1분을 못 받거나 서버가 끄면 닫힌다', () => {
+  const on = settleFeatures(FEATURES_LOADING, { social: true }, 0);
   expect(on).toMatchObject({ status: 'known', features: { social: true, party: false } });
-  const missedOnce = settleFeatures(on, null);
-  expect(missedOnce).toMatchObject({ status: 'known', features: { social: true } });
-  expect(settleFeatures(missedOnce, null)).toMatchObject({ status: 'unreachable', features: { social: false } });
-  expect(settleFeatures(settleFeatures(missedOnce, { social: true }), null).features.social, '받으면 다시 센다').toBe(true);
-  expect(settleFeatures(on, { social: false }), '서버가 끄면 바로').toMatchObject({ status: 'known', features: { social: false } });
+  const missed = settleFeatures(settleFeatures(on, null, 1_000), null, 4_000); // 다른 앱에 다녀오며 두 번 내리
+  expect(missed).toMatchObject({ status: 'known', features: { social: true } });
+  expect(settleFeatures(missed, null, 1_000 + FEATURE_POLL_MS.known)).toMatchObject({ status: 'unreachable', features: { social: false } });
+  const back = settleFeatures(missed, { social: true }, 30_000);
+  expect(settleFeatures(back, null, 90_000).features.social, '받으면 다시 센다').toBe(true);
+  expect(settleFeatures(on, { social: false }, 5_000)).toMatchObject({ status: 'known', features: { social: false } });
 });
 
 it('열린 친구·파티 길은 라우트가 없어도 로그인부터 묻는다', async () => {

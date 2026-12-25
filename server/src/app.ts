@@ -369,6 +369,7 @@ export function createApp({
     clock,
     log: quiet ? () => {} : undefined,
     onImageCall: (failure) => ops.aiCall('openai_image', failure),
+    track: (work) => ops.track(work),
   });
   app.route('/me/avatar', avatar.user);
   app.route('/avatars', avatar.files);

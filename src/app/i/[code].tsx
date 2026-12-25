@@ -35,12 +35,11 @@ export default function InviteScreen() {
   const code = String(raw ?? '').toUpperCase();
   const { mode, heroMood } = useAppState();
   const [loaded, setView] = useState<View_>({ state: 'loading' });
-  // 서버에 닿지 못하는 세션이면 초대를 열 수 없다
   const view: View_ =
-    status === 'unreachable' || (mode === 'offline' && loaded.state === 'loading')
-      ? { state: 'error', message: '서버에 닿지 못했어요. 잠시 뒤에 다시 열어 주세요' }
-      : status === 'known' && !social
-        ? { state: 'error', message: '지금은 초대를 열 수 없어요' }
+    status === 'known' && !social
+      ? { state: 'error', message: '지금은 초대를 열 수 없어요' }
+      : status === 'unreachable' || (mode === 'offline' && loaded.state === 'loading')
+        ? { state: 'error', message: '서버에 닿지 못했어요. 잠시 뒤에 다시 열어 주세요' }
         : loaded;
   const [busy, setBusy] = useState(false);
 

@@ -6,24 +6,34 @@
 #   rollback.sh <커밋>      그 커밋의 이미지로 (남은 것: docker image ls pob-app)
 #
 # 되돌린 뒤 자동 배포는 main이 움직일 때까지 지금 main을 다시 올리지 않는다. 고친 커밋(또는 revert)을 머지하면 배포된다.
-# 앞 버전이 안 뜨면 원래 버전을 다시 띄운다.
+# 고친 커밋을 먼저 머지하고 불렀으면 그것도 멈춰 있다 — 끝에 나오는 안내대로 deploy.sh --force.
+# 앞 버전이 안 뜨면 원래 버전을 다시 띄운다. 바꾸기 전에 앱 로그를 logs/app-<때>.log로 떠 둔다(컨테이너와 함께 사라진다).
 
 main() {
   # shellcheck source=lib.sh
   . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
-  local want commit tag bad bad_tag next="$STATE/compose.next.yaml" started
+  local want commit tag bad bad_tag head held next="$STATE/compose.next.yaml" started
 
   exec 9> "$STATE/deploy.lock"
   flock -w 60 9 || { echo "배포가 도는 중이에요 — 끝난 뒤 다시 ($POB_HOME/logs/deploy.log)" >&2; return 1; }
 
   bad=$(live_commit); bad_tag=$(live_tag)
   want="${1:-$(cat "$STATE/prev-commit" 2>/dev/null)}"
-  [ -n "$want" ] || { echo "직전 버전을 몰라요 — 커밋을 주세요:" >&2; docker image ls pob-app >&2; return 2; }
+  [ -n "$want" ] || {
+    echo "직전 버전을 몰라요 — 커밋을 주세요 (지금 ${bad:0:7}). 돌던 차례와 남은 이미지:" >&2
+    grep -h '배포 끝' "$POB_HOME/logs/deploy.log" 2>/dev/null | tail -n 4 >&2; docker image ls pob-app >&2; return 2; }
   commit=$(git -C "$REPO" rev-parse --verify --quiet "$want^{commit}") || { echo "없는 커밋: $want" >&2; return 2; }
   tag="${commit:0:12}"
   [ "$commit" != "$bad" ] || { echo "이미 그 버전이에요: $tag" >&2; return 2; }
   docker image inspect "pob-app:$tag" >/dev/null 2>&1 || { echo "이미지가 없어요: pob-app:$tag" >&2; docker image ls pob-app >&2; return 2; }
   git -C "$REPO" show "$commit:deploy/compose.yaml" > "$next" || return 1
+
+  # 타이머가 다시 올리지 않을 커밋을 바꾸기 전에 적는다 — 도중에 끊겨도 나쁜 버전이 돌아오지 않게
+  timeout 20 git -C "$REPO" fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null
+  head=$(git -C "$REPO" rev-parse "origin/$BRANCH")
+  held=$(cat "$STATE/failed-commit" 2>/dev/null)
+  echo "$head" > "$STATE/failed-commit"
+  save_app_log
 
   started=$(date +%s)
   log "되돌리기 ${bad:0:7} → ${commit:0:7}" | tee -a "$POB_HOME/logs/deploy.log"
@@ -32,18 +42,23 @@ main() {
   if ! healthy "$next" "$commit"; then
     log "앞 버전이 안 떠요 — 원래 버전(${bad:0:7})을 다시 띄움" | tee -a "$POB_HOME/logs/deploy.log"
     rm -f "$next"
+    if [ -n "$held" ]; then echo "$held" > "$STATE/failed-commit"; else rm -f "$STATE/failed-commit"; fi
     POB_TAG="$bad_tag" compose "$LIVE_COMPOSE" up -d --no-deps app
     healthy "$LIVE_COMPOSE" "$bad" || log "원래 버전도 안 떠요 — restore.sh로 배포 전 DB를 되돌려 보세요"
     return 1
   fi
   mv "$next" "$LIVE_COMPOSE"
   set_live "$commit" "$tag"
+  log "되돌림 끝 ${commit:0:7} ($(( $(date +%s) - started ))초)" | tee -a "$POB_HOME/logs/deploy.log"
+  if [ "$commit" = "$head" ]; then # 다시 main으로 — 멈춰 둘 것이 없다
+    rm -f "$STATE/failed-commit"; echo "$bad" > "$STATE/prev-commit"
+    record_attempt "$commit" "$tag" succeeded null "$POB_HOME/logs/deploy.log"
+    return 0
+  fi
   # 직전으로 되돌린 뒤 한 번 더 부르면 나쁜 버전으로 돌아가지 않게
   rm -f "$STATE/prev-commit"
-  git -C "$REPO" fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null
-  git -C "$REPO" rev-parse "origin/$BRANCH" > "$STATE/failed-commit"
   record_attempt "$bad" "$bad_tag" rolled-back '"manual"' "$POB_HOME/logs/deploy.log"
-  log "되돌림 끝 ${commit:0:7} ($(( $(date +%s) - started ))초)" | tee -a "$POB_HOME/logs/deploy.log"
+  [ "$head" = "$bad" ] || log "main은 ${bad:0:7} 뒤로 ${head:0:7}까지 움직였어요. 그것도 멈춰 두었으니, 고친 커밋이면 $POB_HOME/bin/deploy.sh --force"
 }
 
 main "$@"

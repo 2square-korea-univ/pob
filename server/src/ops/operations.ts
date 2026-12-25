@@ -38,9 +38,13 @@ export const OPS_LIMITS = {
 
 /** 한 번만 나도 그 뒤 호출이 계속 실패하는 종류 — 키 거절, 잔액 소진, 그 뒤 쉬는 중 */
 const HARD_FAILURES = new Set(['auth', 'quota', 'blocked']);
+/** 쓴 사람의 글·사진 때문인 실패 (모델의 거절, 번역에 이름이 새서 우리가 버림) — 개수만 세고 AI가 안 되는 것으로 보지 않는다 */
+const INPUT_FAILURES = new Set(['refused', 'rejected']);
 const CALLS_KEPT = 200;
 const INCIDENTS_KEPT = 200;
 const HOUR_MS = 60 * 60_000;
+/** 드물게 부르는 길(셀카)의 지난 실패가 며칠씩 남지 않게 — 이보다 오래된 호출로는 판단하지 않는다 */
+const AI_MEMORY_MS = 24 * HOUR_MS;
 
 /** 배포 스크립트가 쓰는 상태 파일 (scripts/deploy/lib.sh write_status의 public) */
 const hostStatusSchema = z.object({
@@ -85,15 +89,10 @@ const freeBytesOf = (dir: string) => {
   return bavail * bsize;
 };
 
-function aiFailing(calls: AiCall[], now: number): boolean {
-  const last = calls.at(-1);
-  if (!last?.failure) return hourFailing(calls, now);
-  if (HARD_FAILURES.has(last.failure)) return true;
+function aiFailing(all: AiCall[], now: number): boolean {
+  const calls = all.filter((c) => c.at > now - AI_MEMORY_MS && !INPUT_FAILURES.has(c.failure ?? ''));
+  if (HARD_FAILURES.has(calls.at(-1)?.failure ?? '')) return true;
   if (calls.length >= OPS_LIMITS.aiStreak && calls.slice(-OPS_LIMITS.aiStreak).every((c) => c.failure)) return true;
-  return hourFailing(calls, now);
-}
-
-function hourFailing(calls: AiCall[], now: number): boolean {
   const hour = calls.filter((c) => c.at > now - HOUR_MS);
   const failed = hour.filter((c) => c.failure).length;
   return failed >= OPS_LIMITS.aiHourFailures && failed / hour.length >= OPS_LIMITS.aiHourRate;
@@ -122,16 +121,23 @@ export class Operations {
     this.clock = options.clock ?? Date.now;
     this.freeBytes = options.freeBytes ?? freeBytesOf;
     this.log = options.log ?? ((line) => console.warn(line));
+    try {
+      // 다시 켜기 전부터 이어지는 문제를 새 사건으로 적지 않고, 꺼진 사이 풀린 것은 회복으로 적는다
+      this.lastIssues = this.readIncidents().at(-1)?.issues.join(',') ?? '';
+    } catch {
+      // 못 읽으면 처음부터 적는다
+    }
   }
 
   // ── 세기 ──
 
+  /** 503은 일부러 닫아 둔 것(셀카 마감)이라 오류로 세지 않는다. 뜻밖의 오류는 모두 500이다 (app.onError) */
   request(status: number): void {
     const minute = Math.floor(this.clock() / 60_000);
     for (const key of this.minutes.keys()) if (key <= minute - OPS_LIMITS.windowMin) this.minutes.delete(key);
     const bucket = this.minutes.get(minute) ?? { requests: 0, errors: 0 };
     bucket.requests += 1;
-    if (status >= 500) bucket.errors += 1;
+    if (status >= 500 && status !== 503) bucket.errors += 1;
     this.minutes.set(minute, bucket);
   }
 
@@ -140,19 +146,29 @@ export class Operations {
     this.request(500);
   }
 
-  /** 응답 뒤에 이어서 하는 일 — 서버가 꺼질 때 기다릴 것 */
-  track(work: Promise<unknown>): void {
-    this.late.add(work);
-    void work.finally(() => this.late.delete(work));
+  /** 서버가 죽는다 — 다시 켜지면 센 것이 사라져 멀쩡해 보이므로 사건 파일에 남긴다 */
+  crashed(): void {
+    this.remember({ at: new Date(this.clock()).toISOString(), ok: false, issues: ['crash'] });
   }
 
-  /** 이어서 하던 일이 끝나기를 maxMs까지 기다린다 */
+  /** 응답 뒤에 이어서 하는 일 — 서버가 꺼질 때 기다릴 것 */
+  track(work: Promise<unknown>): void {
+    const done = () => void this.late.delete(work);
+    this.late.add(work);
+    work.then(done, done);
+  }
+
+  /** 이어서 하던 일이 모두 끝나기를 maxMs까지 기다린다. 기다리는 동안 새로 들어온 일도 */
   async drain(maxMs: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
     const limit = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, maxMs);
+      timer = setTimeout(() => {
+        timedOut = true;
+        resolve();
+      }, maxMs);
     });
-    await Promise.race([Promise.allSettled(this.late), limit]);
+    while (this.late.size > 0 && !timedOut) await Promise.race([Promise.allSettled(this.late), limit]);
     clearTimeout(timer);
   }
 
@@ -210,7 +226,7 @@ export class Operations {
       const today = this.budget.today();
       const spent = this.budget.spentToday();
       const limit = this.budget.limits.dailyMicroUsd;
-      if (spent >= limit) issues.push('budget');
+      if (limit > 0 && spent >= limit) issues.push('budget'); // 0은 일부러 OpenAI를 쓰지 않는 설정
       return {
         day: today,
         todayUsd: spent / 1e6,
@@ -293,6 +309,7 @@ export class Operations {
 
   /** 운영자만 보는 것까지: 지금 상태, 지난 24시간 기록이 어느 길로 만들어졌는지(개수), 최근 사건 */
   detail() {
+    const state = this.check(); // 먼저 살펴서, 지금 바뀐 것도 아래 사건 목록에 들어가게
     const since = new Date(this.clock() - 24 * HOUR_MS).toISOString();
     const countBy = (column: ReturnType<typeof sql<string | null>>) =>
       Object.fromEntries(
@@ -319,7 +336,7 @@ export class Operations {
     } catch {
       // 사건 파일을 못 읽어도 지금 상태는 보여 준다
     }
-    return { ...this.check(), records24h, incidents };
+    return { ...state, records24h, incidents };
   }
 
   /** 1분마다 살핀다 — 아무도 묻지 않아도 한도를 넘은 때가 남게. 타이머는 프로세스를 붙잡지 않는다 */

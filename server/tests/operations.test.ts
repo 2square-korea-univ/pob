@@ -95,7 +95,7 @@ describe('한도를 넘으면 상태가 실패로 바뀌고 기록이 남는다'
   it('사람이 적을 때: 4건 중 3건이 5xx여도 걸리고, 2건은 걸리지 않는다', async () => {
     const { ops } = await setup();
     ops.request(200);
-    ops.request(503);
+    ops.request(502);
     ops.request(500);
     expect(ops.check().ok).toBe(true);
     ops.request(500);
@@ -128,6 +128,19 @@ describe('한도를 넘으면 상태가 실패로 바뀌고 기록이 남는다'
     expect(ops.check().issues.filter((i) => i.startsWith('ai_'))).toEqual([]);
   });
 
+  it('AI: 쓴 사람의 글·사진 때문인 거절은 몇 번이든 걸리지 않고, 하루 지난 실패는 남지 않는다', async () => {
+    const { ops, clock } = await setup();
+    const ai = () => ops.check().issues.filter((i) => i.startsWith('ai_'));
+    for (let i = 0; i < 20; i++) for (const kind of ['refused', 'rejected']) ops.aiCall('openai_story', kind);
+    expect(ai()).toEqual([]);
+    expect(ops.check().ai.openai_story.hour.failures).toEqual({ refused: 20, rejected: 20 });
+    ops.aiCall('openai_image', 'quota');
+    ops.aiCall('openai_image', 'refused'); // 거절이 잔액 소진을 가리지도 않는다
+    expect(ai()).toEqual(['ai_openai_image']);
+    clock.ms += 25 * HOUR;
+    expect(ai()).toEqual([]);
+  });
+
   it('비용: 오늘 쓴 돈이 하루 한도에 닿으면 실패, 한국 시간 자정에 풀린다. 이번 달 합도 보여 준다', async () => {
     const db = await freshDb();
     const clock = { ms: NOW };
@@ -140,6 +153,13 @@ describe('한도를 넘으면 상태가 실패로 바뀌고 기록이 남는다'
     clock.ms = Date.parse('2026-12-25T15:00:00Z');
     budget.spend(1_000_000);
     expect(ops.check()).toMatchObject({ ok: true, cost: { day: '2026-12-26', todayUsd: 1, monthUsd: 6 } });
+  });
+
+  it('비용: 한도를 0으로 두어 OpenAI를 쓰지 않는 것은 실패가 아니다', async () => {
+    const db = await freshDb();
+    const budget = new OpenAiBudget(db, { recordsPerUser: 30, dailyMicroUsd: 0 }, () => NOW, () => {});
+    const { ops } = await setup({ db, budget });
+    expect(ops.check()).toMatchObject({ ok: true, cost: { limitUsd: 0 } });
   });
 
   it('디스크·DB: 여유가 5GiB 아래이거나 잴 수 없으면, DB가 답하지 않으면', async () => {
@@ -194,6 +214,17 @@ describe('한도를 넘으면 상태가 실패로 바뀌고 기록이 남는다'
       { at: iso(NOW), ok: false, issues: ['backup'] },
     ]);
 
+    // 다시 켜도 이어지는 문제는 새로 적지 않고, 꺼진 사이 풀린 것은 회복으로 적는다. 죽은 것도 남는다
+    first.writeHost({ ...healthyHost(), lastBackup: null });
+    const reopen = () => new Operations({ db: first.db, deployStatusFile: first.statusFile, incidentFile: first.incidentFile, clock: () => NOW, log: () => {} });
+    const history = () => reopen().detail().incidents.map((i) => i.issues.join() || 'ok').reverse();
+    reopen().check();
+    expect(history()).toEqual(['backup', 'ok', 'backup']);
+    first.writeHost(healthyHost());
+    expect(history()).toEqual(['backup', 'ok', 'backup', 'ok']);
+    reopen().crashed();
+    expect(history()).toEqual(['backup', 'ok', 'backup', 'ok', 'crash', 'ok']);
+
     const full = await setup({ incidentFile: '/no/such/dir/incidents.jsonl', freeBytes: () => 0 });
     expect(full.ops.check().issues).toEqual(['disk']);
     expect(full.lines).toEqual(['[ops] 상태 실패: disk', '[ops] 사건 파일을 쓰지 못함: Error ENOENT']);
@@ -225,6 +256,26 @@ describe('GET /status와 GET /admin/status', () => {
     const bad = await api.request('/status');
     expect([bad.status, await bad.json()]).toEqual([503, { ok: false, checkedAt: iso(NOW) }]);
     expect((await api.request('/health')).status).toBe(200);
+  });
+
+  it('셀카를 닫아 두면(503) 여러 번 눌러도 서버 오류로 세지 않고, 못 쓰는 그림은 이미지 실패로 센다', async () => {
+    const photo = fs.readFileSync(new URL('./fixtures/plaza-48x32.jpg', import.meta.url)).toString('base64');
+    const tap = async (over: Partial<AppDeps>) => {
+      const s = await app({ avatarDir: tempDir(), ...over });
+      const { token } = (await (await s.api.request('/auth/anonymous', { method: 'POST' })).json()) as { token: string };
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const send = () => s.api.request('/me/avatar/selfie', { method: 'POST', headers, body: JSON.stringify({ data: photo }) });
+      return { ...s, send };
+    };
+    const closed = await tap({ avatarGenerator: null });
+    for (let i = 0; i < 5; i++) expect((await closed.send()).status).toBe(503);
+    expect(closed.ops.check()).toMatchObject({ ok: true, http: { requests: 6, errors: 0 } });
+
+    const image = async () => ({ png: Buffer.from('그림이 아니다'), model: 'fake', costMicro: 64_000, latencyMs: 1 });
+    const useless = await tap({ avatarGenerator: { available: () => true, generateSheet: image, generateCoat: image } });
+    expect((await useless.send()).status).toBe(202);
+    await useless.ops.drain(5_000); // 서버를 끌 때처럼 그리던 일을 기다린다
+    expect(useless.ops.check().ai.openai_image.hour).toEqual({ calls: 1, failures: { invalid: 1 } });
   });
 
   it('자세한 상태는 운영자 토큰이 있어야 하고, 토큰이 없는 서버에는 경로가 없다', async () => {
