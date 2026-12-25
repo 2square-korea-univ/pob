@@ -426,6 +426,20 @@ export const deletedEntries = sqliteTable(
 );
 
 /**
+ * 지운 계정과 광장 사진의 표식. 옛 백업을 복원해도 그 뒤에 지운 것이 되살아나지 않게 한다 (scripts/deploy/restore.sh).
+ * 줄이 빠질 때마다 DB가 적는다(db/index.ts GONE_MARKS) — 어느 코드가 지우든, 앞 버전 서버가 지우든.
+ * 번호는 앞 18자(무작위 60비트)만 남긴다: 백업의 줄과 견줄 수는 있고, 그것만으로는 누구인지도 사진 주소도 나오지 않는다.
+ */
+export const goneMarks = sqliteTable('gone_marks', {
+  mark: text('mark').primaryKey(),
+  /**
+   * account: 지운 계정 | photo: 글에 붙은 채 지운 사진 | draft: 글에 붙지 않은 채 치운 사진. 저절로도 치우므로, 다른 백업에서 글에
+   * 붙어 있으면 지운 것으로 보지 않는다 | origin: 이 DB의 계보(줄 하나, mark는 무작위). 계보가 같은 백업이면 표식이 빠짐없다
+   */
+  kind: text('kind').notNull(),
+});
+
+/**
  * 하루 사용량 (한국 시간 날짜별) — OpenAI로 보낸 기록 수·쓴 돈, 광장 사진 바이트 (server/src/usage.ts).
  * subject는 사용자 id, 또는 서비스 전체면 '*'. 사용자 행은 계정을 지우면 같이 지우고, 서비스 행은 남는다
  * (지운 계정의 사용분도 그날 상한에 그대로 센다). 원문은 담지 않는다. 오래된 행은 서버가 치운다.

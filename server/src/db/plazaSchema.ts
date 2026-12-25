@@ -47,7 +47,7 @@ export const plazaPosts = sqliteTable(
     /** 과외: 쓴 사람이 성인임을 확인한 시각 */
     adultConfirmedAt: text('adult_confirmed_at'),
     moderation: text('moderation').notNull().default('visible'), // visible | hidden | removed
-    hiddenReason: text('hidden_reason'), // reports | admin | restore (지운 계정의 글이 복원으로 되살아남, scripts/deploy/restore.sh)
+    hiddenReason: text('hidden_reason'), // reports | admin | restore (복원 직전 DB에 없던 글, scripts/deploy/restore.sh)
     hiddenAt: text('hidden_at'),
     /** 마감·판매 완료 */
     closedAt: text('closed_at'),

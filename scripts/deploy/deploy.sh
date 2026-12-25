@@ -129,8 +129,10 @@ main() {
   fi
   if [ "$migrations_after" != "$migrations_before" ] && [ -s "$STATE/pre-deploy-backup" ]; then
     say "직전 버전도 안 떠요 — 이번 마이그레이션 전 DB로 되돌림"
-    POB_DEPLOY_LOCKED=1 "$POB_HOME/bin/restore.sh" "$(cat "$STATE/pre-deploy-backup")" >> "$dlog" 2>&1
-    if healthy "$LIVE_COMPOSE" "$live"; then
+    # 지운 것을 다 옮길 수 없거나 사진이 모자라면 restore.sh가 DB를 바꾸지 않고 멈춘다 — 되돌린 것으로 적지 않는다
+    if ! POB_DEPLOY_LOCKED=1 "$POB_HOME/bin/restore.sh" "$(cat "$STATE/pre-deploy-backup")" >> "$dlog" 2>&1; then
+      say "DB를 되돌리지 않고 멈춤 — 까닭과 이어 하는 법은 $dlog"
+    elif healthy "$LIVE_COMPOSE" "$live"; then
       attempt rolled-back-with-db; notify "배포 실패 (${target:0:7}) — 직전 버전·DB로 되돌림"; return 1
     fi
   fi

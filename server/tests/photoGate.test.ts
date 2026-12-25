@@ -142,8 +142,12 @@ describe('바뀐 DB의 "확인함"은 믿지 않는다', () => {
     expect(reviewOf(seen)).toBe('pending');
     expect((await t.call(null, 'GET', `/plaza/photos/${seen}`)).status).toBe(404);
     await t.admin('POST', `/photos/${seen}/approve`);
+    const origin = () => t.sqlite.prepare("select mark from gone_marks where kind = 'origin'").pluck().all();
+    const settled = origin();
+    expect(settled).toEqual([expect.stringMatching(/^[0-9a-f]{32}$/)]);
     t.sqlite.exec('VACUUM');
     expect([hold(), hold()]).toEqual([0, 0]);
+    expect(origin()).toEqual(settled);
     expect((await t.call(null, 'GET', `/plaza/photos/${seen}`)).raw.equals(JPEG)).toBe(true);
   });
 
@@ -156,7 +160,12 @@ describe('바뀐 DB의 "확인함"은 믿지 않는다', () => {
     fs.renameSync(`${file}.copy`, file);
 
     const back = await plazaApp({ file, photoDir });
+    const origin = () => back.sqlite.prepare("select mark from gone_marks where kind = 'origin'").pluck().all();
+    const before = origin();
     expect(holdPhotosOfReplacedDb(back.db, file, photoDir)).toBe(1);
+    // 그동안 지운 것을 모르는 DB다 — 계보도 새로 시작한다
+    expect(origin()).toHaveLength(1);
+    expect(origin()).not.toEqual(before);
     expect(back.db.select().from(plazaPhotos).all().map((p) => [p.id, p.review, p.reviewedAt]).sort()).toEqual(
       [[seen, 'pending', null], [waiting, 'pending', null]].sort(),
     );
