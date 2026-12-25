@@ -164,16 +164,20 @@ snapshot_db() {
   fi
 }
 
-# 떠 둔 DB(.sqlite.gz)의 사진 줄마다 폴더에 같은 크기의 보통 파일이 있는지 본다. 하나라도 모자라면 실패
+# 떠 둔 DB(.sqlite.gz)와 사진 폴더가 한 쌍인지 본다: 사진 줄마다 같은 크기의 보통 파일이 있어야 한다. 하나라도 모자라면 아니다
+#   photo_snapshot verify <DB> <폴더>
+#   photo_snapshot latest               지금도 맞는 마지막 매일 백업의 쌍 "<DB의 때> <사진의 때>". 표식(last-photo-pair, last-backup.json)이
+#                                       가리키는 것부터 보고, 표식이 없거나 틀리면 남은 것에서 찾는다. 없으면 아무것도 찍지 않는다
 photo_snapshot() {
   python3 - "$POB_HOME" "$@" <<'PY'
-import gzip, shutil, sqlite3, sys, tempfile, zlib
+import gzip, json, re, shutil, sqlite3, sys, tempfile, zlib
 from contextlib import closing
 from pathlib import Path
 
-backups = Path(sys.argv[1]) / 'backups'
+home = Path(sys.argv[1])
+backups, state = home / 'backups', home / 'state'
 
-def matches(db, folder):
+def matches(db, folder, recorded=False):
     try:
         with gzip.open(db) as source, tempfile.NamedTemporaryFile(dir=backups / 'tmp') as copy:
             shutil.copyfileobj(source, copy)
@@ -184,7 +188,7 @@ def matches(db, folder):
                 if conn.execute('PRAGMA integrity_check').fetchone() != ('ok',):
                     return False
                 if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plaza_photos'").fetchone():
-                    return True
+                    return recorded or any(p.is_file() for p in folder.iterdir())
                 for key, mime, size in conn.execute('SELECT id, mime, bytes FROM plaza_photos'):
                     if not isinstance(key, str) or mime not in ('image/png', 'image/jpeg'):
                         return False
@@ -196,32 +200,83 @@ def matches(db, folder):
         return False
 
 if sys.argv[2] == 'verify':
-    sys.exit(0 if matches(Path(sys.argv[3]), Path(sys.argv[4])) else 1)
-sys.exit(2)
+    sys.exit(0 if matches(Path(sys.argv[3]), Path(sys.argv[4]), recorded=True) else 1)
+
+daily, photos = backups / 'daily', backups / 'photos'
+stamp = r'[0-9]{8}-[0-9]{6}'
+dbs = {p.name[5:20]: p for p in daily.iterdir()
+       if re.fullmatch('haru-' + stamp + r'\.sqlite\.gz', p.name) and p.is_file() and not p.is_symlink()}
+dirs = {p.name: p for p in photos.iterdir()
+        if re.fullmatch(stamp, p.name) and p.is_dir() and not p.is_symlink()}
+
+def emit(db, folder):
+    print(db, folder)
+    sys.exit(0)
+
+def recorded_pair(path):
+    try:
+        record = json.loads(path.read_text())
+        if path.name == 'status.json':
+            record = record['lastBackup']
+        db, folder = Path(record['db']), Path(record['photos'])
+        key = db.name[5:20]
+        if dbs.get(key) == db and dirs.get(folder.name) == folder and key <= folder.name:
+            return key, folder.name
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+
+try:
+    key = (backups / 'last-photo-pair').read_text().strip()
+    marker = (key, key) if key in dbs and key in dirs else None
+except (OSError, ValueError):
+    marker = None
+
+records = {marker, recorded_pair(state / 'last-backup.json'), recorded_pair(state / 'status.json')}
+records.discard(None)
+for db, folder in sorted(records, reverse=True):
+    if matches(dbs[db], dirs[folder], recorded=True):
+        emit(db, folder)
+
+next_db = None
+for db in sorted(dbs, reverse=True):
+    for folder in sorted(f for f in dirs if db <= f and (not next_db or f < next_db)):
+        if (db, folder) not in records and matches(dbs[db], dirs[folder]):
+            emit(db, folder)
+    next_db = db
 PY
 }
 
 # 보관 기간(KEEP_DAILY일)이 찬 백업을 지운다. 배포 타이머(몇 분마다)와 매일 백업이 부른다.
 # 나이는 이름의 때로 잰다 — 사진 폴더와 broken-*의 mtime은 원본 파일의 것이다. 이름에 때가 없는 파일(손으로 뜬 것)만 mtime으로. 기간보다 한 시간 일찍 지워 다음 확인까지 넘기지 않는다.
 # 배포 타이머를 멈춰 두면 하루 한 번(매일 백업)만 치우므로, 그동안은 배포·복원 직전 백업을 하루 더 일찍 지운다.
-# 가장 새 DB 백업과 사진은 나이와 상관없이 남긴다 — 백업이 내리 실패할 때 마지막 하나까지 지우지 않게
-drop_old_backups() {
-  local b="$POB_HOME/backups" minutes=$(( KEEP_DAILY * 1440 - 60 )) cut cut_pre newest_db newest_photos path at limit
+# 나이와 상관없이 남기는 것: 가장 새 DB 백업 하나, 그리고 마지막으로 검증된 매일 백업의 DB와 사진 한 쌍. 백업이 내리 실패하는 동안 더 새 배포 전
+# DB가 있어도 쌍의 한쪽만 지우지 않게. 맞는 쌍이 하나도 없으면 가장 새 사진 폴더를 남긴다.
+# 매일 백업이 사본을 놓는 동안에는 기다린다(backup.lock)
+drop_old_backups() (
+  flock -w 60 8 || return 1
+  local b="$POB_HOME/backups" minutes=$(( KEEP_DAILY * 1440 - 60 )) cut cut_pre newest_db pair db_at photo_at path at limit checked=""
   cut=$(date -u -d "-$minutes minutes" '+%Y%m%d-%H%M%S') || return 1
   cut_pre="$cut"
   systemctl is-active --quiet pob-deploy.timer || cut_pre=$(date -u -d "-$(( minutes - 1440 )) minutes" '+%Y%m%d-%H%M%S') || return 1
   newest_db=$(find "$b/daily" "$b/pre-deploy" -name 'haru-[0-9]*.sqlite.gz' -printf '%f %p\n' | sort | tail -n 1 | cut -d' ' -f2-)
-  newest_photos=$(find "$b/photos" -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
   find "$b/daily" "$b/photos" "$b/pre-deploy" "$b/pre-restore" -mindepth 1 -maxdepth 1 | while read -r path; do
     at="${path##*/}"; at="${at#haru-}"; at="${at#broken-}"; at="${at:0:15}"
     [[ "$at" =~ ^[0-9]{8}-[0-9]{6}$ ]] || { [ -f "$path" ] && at=$(date -u -r "$path" '+%Y%m%d-%H%M%S'); } || continue
     limit="$cut"; case "$path" in "$b"/pre-*) limit="$cut_pre" ;; esac
-    if [[ "$at" < "$limit" && "$path" != "$newest_db" && "$path" != "$newest_photos" ]]; then rm -rf "$path"; fi
-  done
+    [[ "$at" < "$limit" && "$path" != "$newest_db" ]] || continue
+    if [[ -z "$checked" && ( "$path" == "$b"/daily/* || "$path" == "$b"/photos/* ) ]]; then
+      pair=$(photo_snapshot latest) || return 1 # 고르지 못하면 아무것도 지우지 않는다
+      read -r db_at photo_at <<< "$pair"
+      [ -n "$pair" ] || photo_at=$(find "$b/photos" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tail -n 1)
+      checked=1
+    fi
+    [[ "$path" != "$b/daily/haru-$db_at.sqlite.gz" && "$path" != "$b/photos/$photo_at" ]] || continue
+    rm -rf "$path" || return 1
+  done || return 1
   # 도중에 죽어 남은 것 (떠 둔 사본에는 원문이 그대로 있다). 폴더째 본다 — 매일 백업이 모으는 사진의 mtime은 원본 것이라 오래됐다
   find "$b/tmp" -mindepth 1 -maxdepth 1 -mmin +60 -exec rm -rf {} +
   find "$b" -mindepth 2 -maxdepth 2 -name '*.partial' -mmin +60 -delete
-}
+) 8>"$STATE/backup.lock"
 
 # 도는 앱의 로그를 떠 둔다 — 컨테이너를 바꾸면 사라진다. 최근 10개만
 save_app_log() {
