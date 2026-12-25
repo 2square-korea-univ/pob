@@ -82,7 +82,13 @@ const ACTIVITIES: ActivityDef[] = [
   {
     id: 'meeting',
     label: '회의',
-    keywords: ['회의', '미팅', '발표', '보고'],
+    keywords: ['회의', '미팅', '발표'],
+    // "보고"는 일로 하는 보고만 — "영화 보고", "장 보고 옴"은 아니다
+    phrases: [
+      /보고(?:서|회|를|했|하[고는며러느기]|할|드[렸리려]|\s?(?:내용|자료))/,
+      /(?:업무|주간|월간|일일|실적|성과|중간|최종)\s?보고(?!\s?싶)/,
+      /(?:께|한테|에게)\s?보고(?!\s?(?:싶|배우|배웠))/,
+    ],
     deltas: { fatigue: 2 },
     loot: 'meeting',
     badge: { slot: 'meeting', priority: 4 },
