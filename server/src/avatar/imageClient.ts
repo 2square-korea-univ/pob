@@ -1,3 +1,4 @@
+import { aiDeadline } from '../llm/deadline.js';
 import { errorKind } from '../ops/safeLog.js';
 
 /**
@@ -163,7 +164,7 @@ export class OpenAiImageGenerator implements AvatarImageGenerator {
 
     const started = this.now();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), IMAGE_TIMEOUT_MS);
+    const settle = aiDeadline(IMAGE_TIMEOUT_MS, () => controller.abort());
     let res: Response;
     try {
       res = await this.fetchImpl(`${this.baseUrl}/images/edits`, {
@@ -173,7 +174,7 @@ export class OpenAiImageGenerator implements AvatarImageGenerator {
         signal: controller.signal,
       });
     } catch (error) {
-      clearTimeout(timer);
+      settle();
       if (controller.signal.aborted) {
         this.onCost(IMAGE_TIMEOUT_COST_MICRO);
         throw new ImageCallError('timeout', `이미지 생성 시간 초과 (${IMAGE_TIMEOUT_MS}ms)`);
@@ -184,10 +185,10 @@ export class OpenAiImageGenerator implements AvatarImageGenerator {
     try {
       json = (await res.json()) as RawImageResponse;
     } catch {
-      clearTimeout(timer);
+      settle();
       throw new ImageCallError('invalid', `이미지 생성 응답을 읽지 못함 (${res.status})`, res.status);
     } finally {
-      clearTimeout(timer);
+      settle();
     }
     if (!res.ok) {
       const code = json.error?.code ?? '';
@@ -200,8 +201,9 @@ export class OpenAiImageGenerator implements AvatarImageGenerator {
         throw new ImageCallError('quota', '이미지 생성 크레딧 없음', res.status);
       }
       if (res.status === 429) throw new ImageCallError('rate_limit', '이미지 생성 몰림 (429)', res.status);
-      // 이 사진으로는 그리지 않겠다는 답 (moderation_blocked, invalid_image_…) — 그림 생성이 안 되는 것이 아니다
-      const refused = res.status === 400 && /moderation|image/.test(code);
+      // 이 사진으로는 그리지 않겠다는 답(moderation_blocked) — 그림 생성이 안 되는 것이 아니다. 그림을 못 읽는다는 답은
+      // 우리가 함께 보내는 견본 탓일 수 있어 실패로 둔다
+      const refused = res.status === 400 && /moderation|content_policy/.test(code);
       throw new ImageCallError(refused ? 'refused' : 'http', `이미지 생성 실패 (${res.status} ${code})`, res.status);
     }
     const cost = imageCostMicro(json.usage);

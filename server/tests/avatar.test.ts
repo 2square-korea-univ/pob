@@ -595,6 +595,20 @@ describe('OpenAI 이미지 클라이언트 (가짜 fetch)', () => {
     expect(gen.available()).toBe(true);
   });
 
+  it('그 사진은 안 그리겠다는 답만 거절이다 — 그림을 못 읽는다는 답은 견본 탓일 수 있어 고장으로 센다', async () => {
+    const kindOf = (code: string) =>
+      new OpenAiImageGenerator({
+        apiKey: 'test',
+        model: 'gpt-image-2',
+        quality: 'medium',
+        fetchImpl: (async () => new Response(JSON.stringify({ error: { code } }), { status: 400 })) as unknown as typeof fetch,
+      })
+        .generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('s'))
+        .catch((error: { kind: string }) => error.kind);
+    expect(await kindOf('moderation_blocked')).toBe('refused');
+    expect(await kindOf('invalid_image_file')).toBe('http');
+  });
+
   it('비용: 사용량이 없으면(시간 초과) 넉넉한 어림값', () => {
     expect(imageCostMicro(undefined)).toBeGreaterThan(63_625);
     expect(todayIso()).toMatch(/^\d{4}-\d{2}-\d{2}$/);

@@ -28,7 +28,9 @@ export function FeatureProvider({ children }: React.PropsWithChildren) {
     };
     void refresh();
     const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void refresh();
+      if (state !== 'active') return;
+      current = { ...current, missedSince: null }; // 뒤에 있던 시간은 못 받은 시간이 아니다
+      void refresh();
     });
     return () => {
       revision++;

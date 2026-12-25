@@ -28,6 +28,7 @@ main() {
   docker image inspect "pob-app:$tag" >/dev/null 2>&1 || { echo "이미지가 없어요: pob-app:$tag" >&2; docker image ls pob-app >&2; return 2; }
   git -C "$REPO" show "$commit:deploy/compose.yaml" > "$next" || return 1
 
+  trap '' HUP INT PIPE # 여기부터는 SSH가 끊겨도 끝까지 간다 — 중간에 멈추면 상태 파일이 도는 버전과 어긋난다
   # 타이머가 다시 올리지 않을 커밋을 바꾸기 전에 적는다 — 도중에 끊겨도 나쁜 버전이 돌아오지 않게
   timeout 20 git -C "$REPO" fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null
   head=$(git -C "$REPO" rev-parse "origin/$BRANCH")

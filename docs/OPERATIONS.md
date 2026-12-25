@@ -98,7 +98,7 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 /opt/pob/bin/restore.sh /opt/pob/backups/daily/haru-<때>.sqlite.gz [/opt/pob/backups/photos/<같은 날 때>]
 ```
 
-지금 DB를 `backups/pre-restore/`로 한 번 더 떠 두고, 앱을 멈추고, 바꾸고, 다시 켜서 상태 확인까지 한다. 지금 DB가 깨져 뜰 수 없으면 파일째 `backups/pre-restore/broken-<때>.sqlite`로 옮기고 이어서 한다. 백업 파일이 무결성 검사를 통과하지 못하면 아무것도 바꾸지 않는다.
+앱을 멈추고, 지금 DB를 `backups/pre-restore/`로 떠 두고, 바꾸고, 다시 켜서 상태 확인까지 한다. 지금 DB가 깨져 뜰 수 없으면 파일째 `backups/pre-restore/broken-<때>.sqlite`로 옮기고 이어서 한다(14일 뒤 지워진다). 백업 파일이 무결성 검사를 통과하지 못하거나 앱이 멈추지 않으면 아무것도 바꾸지 않는다. 배포와 겹치지 않고, 시작하면 SSH가 끊겨도 끝까지 간다.
 
 **바깥 보관**: 오너 결정으로 VPS 안에만 둔다(2026-12-10). VPS 디스크나 계정을 잃으면 같이 잃는다. 나중에 바깥에 두기로 하면 가장 단순한 방법은 오너의 맥에서 하루 한 번 받아 오는 것이다:
 
@@ -131,7 +131,7 @@ rsync -a --delete root@<VPS>:/opt/pob/backups/daily/ ~/<보관 폴더>/pob-backu
 
 - `ai_*`는 다음 호출이 성공하면 풀린다. 한 시간에 여러 번 실패해서 걸린 것은 한 시간이 지나거나 실패 비율이 내려가야 풀린다. 하루 지난 호출은 보지 않는다. AI가 그 글이나 사진을 거절한 것(`refused`·`rejected`)은 개수만 센다.
 - 바뀐 순간은 앱 로그에 `[ops] 상태 실패: …`·`[ops] 상태 회복`으로, 그리고 `data/ops-incidents.jsonl`에 최근 200건이 남는다. 앱 로그는 배포마다 컨테이너와 함께 사라지지만 이 파일은 남는다.
-- 5xx와 AI 호출은 앱을 다시 켜면 0부터 센다. 그래서 앱이 오류로 죽으면 사건 파일에 `crash`를 남긴다. 비용·디스크·백업·배포는 다시 켜도 이어진다.
+- 5xx와 AI 호출은 앱을 다시 켜면 0부터 센다. 그래서 앱이 돌다가 오류로 죽으면 사건 파일에 `crash`를 남긴다(켜지다 죽거나 메모리가 모자라 죽은 것은 남지 않는다. `docker ps`의 Up 시각을 본다). 비용·디스크·백업·배포는 다시 켜도 이어진다.
 - `ai`는 부른 곳마다 지난 한 시간 호출 수와 실패 종류, `records24h`는 지난 하루 기록이 어느 길로 만들어졌는지(`openai`·`library`·`mock`)의 개수다.
 - 상태와 로그에는 기록 원문·닉네임·토큰·사용자 id가 없다. 오류는 종류와 코드 위치만, 요청은 라우트 모양(`/adventures/:id`)만 찍는다(`server/src/ops/safeLog.ts`, 시험 `operations.test.ts`). 새 로그를 넣을 때 오류의 `message`를 찍지 않는다 — DB 오류에는 기록 원문이 그대로 들어 있다.
 
@@ -140,7 +140,7 @@ rsync -a --delete root@<VPS>:/opt/pob/backups/daily/ ~/<보관 폴더>/pob-backu
 **1. 본다.** `<공개 주소>/api/status`를 연다.
 
 - 답이 200이나 503이면 앱은 떠 있다. 서버에서 `/opt/pob/bin/status.sh`를 돌려 `issues`를 읽고 2번으로.
-- 답이 없거나 502면 앱이나 터널이 죽었다. 서버에서 어느 쪽인지 보고, 로그를 떠 둔 뒤 그쪽만 다시 켠다. 그래도 안 뜨면 3번.
+- 답이 없거나 502·530이면 앱이나 터널이 죽었다(530은 터널). 서버에서 어느 쪽인지 보고, 로그를 떠 둔 뒤 그쪽만 다시 켠다. 그래도 안 뜨면 3번.
 
 ```bash
 docker compose -p pob ps                                   # app·tunnel이 Up인지
@@ -206,7 +206,7 @@ HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /op
 | 마이그레이션 앞뒤 (d569ca0 ↔ f3d9f45, 17 → 18번) | 새 DB를 앞 버전이 열고 가입·캐릭터 조회가 됨. 5.9초(상태 확인까지만) |
 | 안 뜨는 버전으로 되돌리기 | 11.8초 만에 실패로 끝나고 원래 버전이 돈다. 데이터 그대로 |
 
-위 시간에는 앱이 끄라는 신호를 받지 못해 Docker가 강제로 끌 때까지 기다린 약 10초가 들어 있다. 이번에 신호를 받게 고쳤다(`server/src/index.ts`) — 채우던 이야기가 없으면 바로, 있으면 최대 8초.
+위 시간에는 앱이 끄라는 신호를 받지 못해 Docker가 강제로 끌 때까지 기다린 약 10초가 들어 있다. 이번에 신호를 받게 고쳤다(`server/src/index.ts`). 할 일이 없으면 바로 끝난다. 채우던 이야기나 받던 요청이 있으면 AI를 5초까지만 기다리고, 안 오면 번역 묶음으로 저장한 뒤 늦어도 9초에 끝난다.
 
 동시 접속은 맥에서 가짜 AI로 쟀다(`cd server && npm run load -- --users 200`). 운영 주소에는 부하를 걸지 않는다.
 

@@ -1,4 +1,5 @@
 import { errorKind } from '../../ops/safeLog.js';
+import { aiDeadline } from '../deadline.js';
 import { costMicro, estimateCostMicro, type OpenAiUsage } from './pricing.js';
 
 /**
@@ -107,13 +108,13 @@ export class OpenAiResponsesClient {
     }
     const started = performance.now();
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let settle = () => {};
     // fetch가 signal을 무시하더라도 제한 시간에 끊는다
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
+      settle = aiDeadline(timeoutMs, () => {
         controller.abort();
         reject(new TimeoutSignal());
-      }, timeoutMs);
+      });
     });
 
     let status: number;
@@ -137,7 +138,7 @@ export class OpenAiResponsesClient {
       }
       throw new OpenAiCallError('network', errorKind(err));
     } finally {
-      clearTimeout(timer);
+      settle();
     }
     const latencyMs = Math.round(performance.now() - started);
 

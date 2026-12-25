@@ -78,14 +78,29 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-it('채우던 이야기를 기다리던 저장까지 답하고 끝난다. 그 사이에 쓴 기록도', async () => {
+async function signUp() {
   const { token } = (await (await fetch(`${base}/auth/anonymous`, { method: 'POST' })).json()) as { token: string };
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   const post = (url: string, body?: unknown) =>
-    fetch(base + url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    fetch(base + url, { method: 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { headers, post };
+}
+
+/** 서버가 끝난 뒤 DB에 남은 것 */
+function stored<T>(sql: string, ...params: string[]): T[] {
+  const db = new Database(path.join(dir, 'stop.sqlite'), { readonly: true });
+  try {
+    return db.prepare(sql).all(...params) as T[];
+  } finally {
+    db.close();
+  }
+}
+const PENDING = 'select story_pending + stats_pending as pending, is_saved as saved from adventures where id = ?';
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+it('채우던 이야기를 기다리던 저장까지 답하고 끝난다. 그 사이에 쓴 기록도', async () => {
+  const { post } = await signUp();
   const write = async (rawText: string) => {
     const res = await post('/adventures/generate', { rawText, early: true });
     expect(res.status).toBe(201);
@@ -95,7 +110,7 @@ it('채우던 이야기를 기다리던 저장까지 답하고 끝난다. 그 �
   const first = await write('버스 타려고 열심히 뛰었다');
   expect(first.pending).toContain('story');
   const saving = post(`/adventures/${first.id}/save`); // 이야기가 올 때까지 서버가 붙잡는다
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await pause(100);
 
   const exited = once(server, 'exit');
   server.kill('SIGTERM');
@@ -104,33 +119,52 @@ it('채우던 이야기를 기다리던 저장까지 답하고 끝난다. 그 �
 
   expect((await saving).status).toBe(200);
   expect(await exited).toEqual([0, null]);
-  const db = new Database(path.join(dir, 'stop.sqlite'), { readonly: true });
-  const row = db.prepare('select story_pending + stats_pending as pending, is_saved as saved from adventures where id = ?');
-  expect(row.get(first.id)).toEqual({ pending: 0, saved: 1 });
-  expect(row.get(second.id)).toEqual({ pending: 0, saved: 0 });
-  db.close();
+  expect(stored(PENDING, first.id)).toEqual([{ pending: 0, saved: 1 }]);
+  expect(stored(PENDING, second.id)).toEqual([{ pending: 0, saved: 0 }]);
 });
 
-it('받는 중이던 요청에는 답하고 끝난다', async () => {
-  const { token } = (await (await fetch(`${base}/auth/anonymous`, { method: 'POST' })).json()) as { token: string };
+it('받는 중이던 요청에 답하고, 그 요청이 새로 채우던 이야기까지 끝낸다', async () => {
+  const { headers } = await signUp();
   const body = Buffer.from(JSON.stringify({ rawText: '도서관에서 책을 읽었다', early: true }));
   const req = http.request(`${base}/adventures/generate`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Content-Length': body.length },
+    headers: { ...headers, 'Content-Length': body.length },
   });
   const answered = once(req, 'response') as Promise<[http.IncomingMessage]>;
   req.write(body.subarray(0, 10)); // 느린 폰 — 본문이 반만 왔다
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await pause(100);
 
   const exited = once(server, 'exit');
   server.kill('SIGTERM');
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  release();
+  await pause(300);
   req.end(body.subarray(10));
   const [res] = await answered;
-  res.resume();
   expect(res.statusCode).toBe(201);
+  const { adventure } = JSON.parse(Buffer.concat(await res.toArray()).toString()) as { adventure: { id: string } };
+  await pause(500); // 답한 뒤에도 이야기는 아직이다
+  release();
   expect(await exited).toEqual([0, null]);
+  expect(stored(PENDING, adventure.id)).toEqual([{ pending: 0, saved: 0 }]);
+});
+
+it('AI가 끝내 답하지 않으면 끊고, 기다리던 계획 답을 끝까지 저장한다', async () => {
+  const { post } = await signUp();
+  const plan = { date: '2026-12-24', startMin: 1260, endMin: 1290, act: 'guitar', title: '기타 연습' };
+  const { plan: made } = (await (await post('/me/plans', plan)).json()) as { plan: { id: string } };
+  const checking = post(`/me/plans/${made.id}/check`, { result: 'changed', text: '집에서 푹 쉬었다', autoSave: true });
+  await pause(200);
+
+  const exited = once(server, 'exit');
+  server.kill('SIGTERM'); // 가짜 OpenAI를 놓아주지 않는다
+  expect((await checking).status).toBe(201);
+  expect(await exited).toEqual([0, null]);
+  expect(
+    stored(
+      `select p.status, a.is_saved as saved, a.generated_by as story from plans p
+       join adventures a on a.entry_id = p.entry_id where p.id = ?`,
+      made.id,
+    ),
+  ).toEqual([{ status: 'changed', saved: 1, story: 'library' }]);
 });
 
 it('기다릴 것이 없으면 바로 끝난다 — 쉬는 연결이 붙잡지 않는다', async () => {

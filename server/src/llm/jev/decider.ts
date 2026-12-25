@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { ENTRY_KINDS, type EntryKind, type StatKey } from '../../../../packages/shared/src/index.js';
 import { errorKind } from '../../ops/safeLog.js';
+import { aiDeadline } from '../deadline.js';
 import type { OpenAiFailureKind } from '../openai/client.js';
 import type { AdventureGenerationInput, AdventureGenerationOutput } from '../provider.js';
 import type { JevClient, JevRoute } from './client.js';
@@ -261,18 +262,18 @@ class JevTimeoutError extends Error {
 /** fetch가 signal을 무시하더라도 제한 시간에 끊는다 */
 async function withTimeout<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let settle = () => {};
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
+    settle = aiDeadline(ms, () => {
       const err = new JevTimeoutError(ms);
       controller.abort(err);
       reject(err);
-    }, ms);
+    });
   });
   try {
     return await Promise.race([run(controller.signal), timeout]);
   } finally {
-    clearTimeout(timer);
+    settle();
   }
 }
 

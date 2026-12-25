@@ -128,7 +128,7 @@ main() {
   fi
   if [ "$migrations_after" != "$migrations_before" ] && [ -s "$STATE/pre-deploy-backup" ]; then
     say "직전 버전도 안 떠요 — 이번 마이그레이션 전 DB로 되돌림"
-    "$POB_HOME/bin/restore.sh" "$(cat "$STATE/pre-deploy-backup")" >> "$dlog" 2>&1
+    POB_DEPLOY_LOCKED=1 "$POB_HOME/bin/restore.sh" "$(cat "$STATE/pre-deploy-backup")" >> "$dlog" 2>&1
     if healthy "$LIVE_COMPOSE" "$live"; then
       attempt rolled-back-with-db; notify "배포 실패 (${target:0:7}) — 직전 버전·DB로 되돌림"; return 1
     fi

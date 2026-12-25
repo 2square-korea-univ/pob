@@ -1,5 +1,5 @@
 #!/bin/bash
-# 하루던전 백업 복원 (docs/OPERATIONS.md) — 앱을 멈추고, 지금 DB를 pre-restore로 한 번 더 떠 두고, 바꾸고, 다시 켠다.
+# 하루던전 백업 복원 (docs/OPERATIONS.md) — 앱을 멈추고, 지금 DB를 pre-restore로 떠 두고, 바꾸고, 다시 켠다.
 #
 #   restore.sh <backups/…/haru-….sqlite.gz> [사진 스냅샷 폴더 backups/photos/<때>]
 #
@@ -14,39 +14,51 @@ main() {
   [ -z "$photos" ] || [ -d "$photos" ] || { echo "사진 스냅샷 폴더가 없어요: $photos" >&2; return 2; }
   [ -f "$compose_file" ] || { echo "도는 배포가 없어요 ($compose_file)" >&2; return 2; }
 
+  # 배포와 겹치지 않게 — 멈춘 사이 타이머가 앱을 띄우면 바꾸기 전 파일에 계속 쓴다. deploy.sh가 부를 때는 이미 잡고 있다
+  if [ -z "$POB_DEPLOY_LOCKED" ]; then
+    exec 9> "$STATE/deploy.lock"
+    flock -w 60 9 || { echo "배포가 도는 중이에요 — 끝난 뒤 다시 ($POB_HOME/logs/deploy.log)" >&2; return 1; }
+  fi
+
   tmp="$POB_HOME/backups/tmp/restore-$(stamp).sqlite"
   case "$src" in
     *.gz) gunzip -c "$src" > "$tmp" ;;
     *) cp "$src" "$tmp" ;;
-  esac || return 1
+  esac || { rm -f "$tmp"; return 1; }
   chown "$APP_UID:$APP_UID" "$tmp"
   if [ "$(as_app sqlite3 "$tmp" 'PRAGMA integrity_check;')" != "ok" ]; then
     rm -f "$tmp"*; echo "백업 파일 무결성 검사 실패 — 복원하지 않아요" >&2; return 1
   fi
   rm -f "$tmp-wal" "$tmp-shm"
 
+  trap '' HUP INT PIPE # 여기부터는 SSH가 끊겨도 끝까지 간다 — 중간에 멈추면 앱이 내려간 채 남는다
+  log "앱 멈춤"
+  save_app_log
+  app_compose() { POB_TAG="$(live_tag)" compose "$compose_file" "$@"; }
+  # 앱이 도는 채로 파일을 바꾸면 앱은 지워진 옛 파일에 계속 쓴다
+  if ! app_compose stop app || [ -n "$(app_compose ps -q --status running app)" ]; then
+    rm -f "$tmp"; log "앱을 멈추지 못했어요 — 아무것도 바꾸지 않았어요"; app_compose start app; return 1
+  fi
+
+  # 멈춘 뒤에 뜬다 — 끝까지 받은 기록이 모두 들어가게
   if [ -f "$DB_FILE" ]; then
     if safety=$(snapshot_db pre-restore); then
       log "복원 전 지금 DB → $safety"
     else
       broken="$POB_HOME/backups/pre-restore/broken-$(stamp).sqlite"
-      log "지금 DB를 뜰 수 없어요(깨졌거나 자리가 없음) — 앱을 멈춘 뒤 파일째 $broken 으로 옮겨요"
+      log "지금 DB를 뜰 수 없어요(깨졌거나 자리가 없음) — 파일째 $broken 으로 옮겨요"
+      for ext in "" -wal -shm; do
+        [ ! -f "$DB_FILE$ext" ] || mv "$DB_FILE$ext" "$broken$ext" || { log "옮기지 못했어요 — 여기서 멈춰요. 앱은 꺼져 있어요"; return 1; }
+      done
     fi
   fi
-
-  log "앱 멈춤"
-  POB_TAG="$(live_tag)" compose "$compose_file" stop app
-  if [ -n "$broken" ]; then
-    for ext in "" -wal -shm; do [ ! -f "$DB_FILE$ext" ] || mv "$DB_FILE$ext" "$broken$ext" || return 1; done
-  fi
-  mv -f "$tmp" "$DB_FILE"
-  rm -f "$DB_FILE-wal" "$DB_FILE-shm"
+  rm -f "$DB_FILE-wal" "$DB_FILE-shm" # 옛 WAL이 새 DB에 섞이지 않게 먼저 지운다 (내용은 위 사본에 있다)
+  mv -f "$tmp" "$DB_FILE" || { log "DB를 바꾸지 못했어요 — 지금 DB로 다시 켜요"; app_compose start app; return 1; }
   if [ -n "$photos" ]; then
-    rsync -a --delete --chown="$APP_UID:$APP_UID" "$photos/" "$PHOTO_DIR/"
-    log "사진 ← $photos"
+    rsync -a --delete --chown="$APP_UID:$APP_UID" "$photos/" "$PHOTO_DIR/" && log "사진 ← $photos" || log "사진은 되돌리지 못했어요 — DB만 되돌려요"
   fi
   log "DB ← $src"
-  POB_TAG="$(live_tag)" compose "$compose_file" start app
+  app_compose start app
   if healthy "$compose_file" ""; then
     log "복원 끝 — 앱이 떴어요"
   else

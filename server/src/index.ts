@@ -14,6 +14,7 @@ import { backfillSkills } from './game/skills.js';
 import { ensureCatalog } from './game/starter.js';
 import { backfillTutorial } from './game/tutorial.js';
 import { OpenAiBudget } from './llm/budget.js';
+import { cutAiWaits } from './llm/deadline.js';
 import { getAdventureProvider, getBudgetCappedProvider } from './llm/index.js';
 import { getOpenAiClient, setOpenAiCostListener } from './llm/openai/index.js';
 import { getStatDecider } from './llm/stats.js';
@@ -148,23 +149,25 @@ const server = serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST, se
 
 /**
  * 끄라는 신호 (배포·되돌리기·복원) — 컨테이너의 첫 프로세스라 받지 않으면 Docker가 10초 뒤 강제로 죽인다.
- * 채우던 이야기가 있으면 요청을 계속 받으며 기다리고, 그 이야기를 기다리던 저장·공유까지 답한 뒤 끝낸다.
- * STOP_MS 안에 못 끝난 이야기는 다음 서버가 키워드 엔진 값으로 끝낸다.
+ * 채우던 이야기가 있으면 요청을 계속 받으며 기다리고, AI_WAIT_MS가 지나면 AI를 끊어 번역 묶음·키워드 엔진으로 끝낸다.
+ * 그다음 새 연결을 닫고, 받던 요청에 답하고, 그 요청이 새로 채우던 것까지 끝낸 뒤 나간다.
  */
 const STOP_MS = 9_000;
+const AI_WAIT_MS = 5_000;
 let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
-  const deadline = setTimeout(() => process.exit(0), STOP_MS);
-  await ops.drain(STOP_MS - 1_000);
+  setTimeout(() => process.exit(0), STOP_MS);
+  setTimeout(cutAiWaits, AI_WAIT_MS);
+  await ops.drain(AI_WAIT_MS + 1_000);
   const http = server as Server;
   const answered = new Promise<void>((resolve) => http.close(() => resolve()));
   // 답을 마친 연결은 keep-alive로 남아 close를 붙잡는다
   const idle = setInterval(() => http.closeIdleConnections(), 20);
   await answered;
   clearInterval(idle);
-  clearTimeout(deadline);
+  await ops.drain(STOP_MS);
   sqlite.close();
   process.exit(0);
 }
