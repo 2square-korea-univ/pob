@@ -1,6 +1,6 @@
 const { withAndroidManifest } = require('expo/config-plugins');
 
-const CAMERA = 'android.hardware.camera';
+const CAMERA = ['android.hardware.camera', 'android.hardware.camera.autofocus'];
 
 module.exports = function withAndroidCamera(config) {
   return withAndroidManifest(config, (mod) => {
@@ -15,9 +15,11 @@ module.exports = function withAndroidCamera(config) {
       storage.$['tools:replace'] = 'android:maxSdkVersion';
     }
 
-    // 카메라 권한만 있으면 Play는 카메라 없는 기기에 앱을 보여 주지 않는다. 셀카는 건너뛸 수 있으니 필수가 아니라고 적는다.
-    const features = (manifest['uses-feature'] ?? []).filter((f) => f.$['android:name'] !== CAMERA);
-    manifest['uses-feature'] = [...features, { $: { 'android:name': CAMERA, 'android:required': 'false' } }];
+    // 카메라 권한이 있으면 Play는 카메라와 자동 초점을 필수로 보고, 없는 기기에 앱을 보여 주지 않는다. 셀카는 건너뛸 수 있으니 필수가 아니라고 적는다.
+    manifest['uses-feature'] = [
+      ...(manifest['uses-feature'] ?? []).filter((f) => !CAMERA.includes(f.$['android:name'])),
+      ...CAMERA.map((name) => ({ $: { 'android:name': name, 'android:required': 'false' } })),
+    ];
     return mod;
   });
 };
