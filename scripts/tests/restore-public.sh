@@ -160,6 +160,9 @@ manual() {
      SELECT id, user_id, post_id, mime, 339, 48, 32, 5, '2026-12-25', 'approved', 1 FROM plaza_rejected_photos;"
   want "되살린 것으로 한 내린 사진" "$(q "SELECT count(*) FROM plaza_photos WHERE id = '$REJECT_PHOTO'")" 1
   expect 1 restore --check; said "내린 사진 1"; q "DELETE FROM plaza_photos WHERE id = '$REJECT_PHOTO';"
+  q "CREATE TEMP TABLE back AS SELECT * FROM users WHERE id = '$KEEP_ID'; UPDATE back SET id = '$LEAVE_ID'; INSERT INTO users SELECT * FROM back;"
+  expect 1 restore --open; said "지운 계정 1"; closed "지운 계정만 되살아났을 때" done; q "DELETE FROM users WHERE id = '$LEAVE_ID';"
+  cp "$H/state/live-commit" "$H/live-commit"; echo 다른-버전 > "$H/state/live-commit"; expect 1 restore --open; said "앱이 안 떠요"; closed "적어 둔 버전이 아닐 때" done; cat "$H/live-commit" > "$H/state/live-commit"
   mv "$H/bin/backup.sh" "$H/backup.sh"; echo '{}' > "$H/state/last-backup.json"; expect 1 restore --open; said "새 백업이 되지 않아요"; closed "백업이 안 될 때" done; mv "$H/backup.sh" "$H/bin/backup.sh"
   dc stop app > /dev/null; chmod 000 "$H/data"; expect 1 restore --open; closed "앱이 안 뜰 때" done; chmod 700 "$H/data"
   mv "$H/tunnel/config.yml.closed" "$H/config.yml"; expect 1 restore --open; said "터널 설정이 없어"; closed "터널 설정이 없을 때" done; mv "$H/config.yml" "$H/tunnel/config.yml.closed"
@@ -284,7 +287,7 @@ auto() {
 try_to_open_down() { dc up -d > /dev/null; closed "compose up" "$1"; dc restart > /dev/null; closed "compose restart" "$1"; expect 0 "$H/bin/deploy.sh"; closed "배포 타이머" "$1"; }
 
 failed() {
-  install_app "$1" f; repository; person KEEP; commit one; expect 0 "$H/bin/deploy.sh"; opened "배포 뒤"
+  install_app "$1" f; repository; person KEEP; commit one; expect 0 "$H/bin/deploy.sh"; opened "배포 뒤"; want "새 서버의 첫 배포 뒤 정상 사진" "$(photo outside "$KEEP_PHOTO")" 200
   local at; at=$(inode)
   say "마이그레이션 없이 새 버전도 앞 버전도 안 뜸 — 앱이 나중에 저절로 떠도 닫힌 채"
   printf '#!/bin/bash\nchmod 000 "%s/data"\n' "$H" > "$H/on-up"; chmod 755 "$H/on-up"
@@ -326,8 +329,8 @@ backup() {
   mv "$dir" "$dir.away"; refuse "사진 폴더가 없음"; mv "$dir.away" "$dir"; mv "$H/b.png" "$dir/b.png"
   say "복사 실패와 이상한 줄"
   printf '#!/bin/bash\n%s "$@"; exit 23\n' "$(command -v rsync)" > "$H/shim/rsync"; chmod 755 "$H/shim/rsync"; PATH="$H/shim:$PATH" refuse "복사가 실패로 끝남"
-  q "INSERT INTO plaza_photos VALUES ('../a', 'image/jpeg', 5);"; refuse "폴더 밖을 가리키는 번호"; q "DELETE FROM plaza_photos WHERE id = '../a';"
-  q "INSERT INTO plaza_photos VALUES ('c', 'image/gif', 5);"; refuse "모르는 종류"; q "DELETE FROM plaza_photos WHERE id = 'c';"
+  q "INSERT INTO plaza_photos VALUES ('../photos/a', 'image/jpeg', 5);"; refuse "폴더 밖을 거쳐 가리키는 번호"; q "DELETE FROM plaza_photos WHERE id = '../photos/a';"
+  q "INSERT INTO plaza_photos VALUES ('c', 'image/gif', 5);"; cp "$dir/a.jpg" "$dir/c.jpg"; refuse "모르는 종류"; q "DELETE FROM plaza_photos WHERE id = 'c';"; rm "$dir/c.jpg"
   say "모으는 사이 타이머가 치워도(사진의 mtime은 사흘 전) 온전하고, 한 번만 놓인다"
   printf '#!/bin/bash\n%s "$@" || exit; bash -c ". %s/bin/lib.sh; drop_old_backups"\n' "$(command -v rsync)" "$H" > "$H/shim/rsync"
   sleep 1.1; PATH="$H/shim:$PATH" expect 0 "$H/bin/backup.sh"; want "사본 (DB, 사진 폴더)" "$(find "$H/backups/daily" -type f | wc -l), $(find "$H/backups/photos" -mindepth 1 -maxdepth 1 | wc -l)" "2, 2"
