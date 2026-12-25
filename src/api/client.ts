@@ -26,6 +26,7 @@ import type {
 
 import { askFreshStart } from './freshStart';
 import { NetworkError, createSend, userMessage } from './http';
+import { createNicknameGuard } from './nicknameGuard';
 import { ApiError, createSession } from './session';
 import { sessionStore } from './tokenStore';
 
@@ -70,11 +71,16 @@ export function loadStoredAccount(): Promise<string | null> {
   return session.account();
 }
 
-export function request<T>(
+const nicknames = createNicknameGuard();
+/** 서버에서 받은 프로필을 화면 상태에 올리기 직전에 — 닉네임을 정하기 전에 보낸 요청의 것이면 닉네임만 지금 것으로 */
+export const withLatestNickname = nicknames.latest;
+
+export async function request<T>(
   path: string,
   options: { method?: string; body?: unknown; auth?: boolean; timeoutMs?: number } = {},
 ): Promise<T> {
-  return session.call<T>(path, options);
+  const sent = nicknames.send();
+  return nicknames.receive(await session.call<T>(path, options), sent);
 }
 
 // ── 응답 타입 (서버 계약 — docs/API_SPEC.md) ───────────────────
@@ -179,8 +185,9 @@ export const api = {
    * 단일 비행(single-flight): 동시 호출이 겹쳐도 익명 계정은 하나만 만들어진다.
    * ageBand는 이 기기에서 고른 나이 구간 — 새 계정을 만들 때만 싣는다 (state/consent.ts)
    */
-  ensureSession(deviceName?: string, ageBand?: Exclude<AgeBand, 'under14'>): Promise<UserProfile> {
-    return session.ensure(deviceName, ageBand);
+  async ensureSession(deviceName?: string, ageBand?: Exclude<AgeBand, 'under14'>): Promise<UserProfile> {
+    const sent = nicknames.send();
+    return nicknames.receive({ profile: await session.ensure(deviceName, ageBand) }, sent).profile;
   },
 
   /** 기능 스위치와 바뀐 약관의 시행 여부 (docs/FEATURES.md) */
@@ -208,6 +215,26 @@ export const api = {
   /** 옷장에서 갈아입기. 가진 테마가 아니면 403 theme_locked */
   setTheme(themeId: ThemeId) {
     return request<{ profile: UserProfile }>('/me/theme', { method: 'PUT', body: { themeId } });
+  },
+
+  /**
+   * 닉네임 정하기·바꾸기·되돌리기. 임시 닉네임을 그대로 보내면 "그대로 쓰기"다. 거절의 message는 화면에 그대로 쓴다.
+   * from은 고르기 화면이 보여 주던 닉네임 — 이미 고른 뒤에 다시 온 것이면 서버가 바꾸기로 세지 않는다
+   */
+  async setNickname(nickname: string, from?: string): Promise<UserProfile> {
+    const { profile } = await request<{ profile: UserProfile }>('/me/nickname', { method: 'PUT', body: { nickname, from } });
+    return nicknames.learn(profile);
+  },
+
+  /** 서버의 지금 닉네임 — 정하기의 답을 못 받았을 때 됐는지 본다 */
+  async currentNickname(): Promise<UserProfile> {
+    const { profile } = await request<{ profile: UserProfile }>('/me', { timeoutMs: 3000 });
+    return nicknames.learn(profile);
+  },
+
+  /** 지금 쓸 수 있는 닉네임인지 (1분에 10번) */
+  nicknameAvailable(nickname: string) {
+    return request<{ available: boolean }>(`/nicknames/${encodeURIComponent(nickname)}/available`);
   },
 
   generateAdventure(input: {
@@ -413,9 +440,15 @@ export const api = {
     });
   },
 
-  /** 들어간 계정의 세션으로 바꾼다 — 지금 세션은 다른 자리에 남긴다 (session.ts adopt) */
-  adoptSession(token: string, account: string) {
-    return session.adopt({ token, account });
+  /**
+   * 들어간 계정의 세션으로 바꾼다 — 지금 세션은 다른 자리에 남긴다 (session.ts adopt).
+   * nicknames는 닉네임이 켜졌는지(들어간 계정의 프로필에 닉네임 상태가 실려 왔는지) — 바뀐 약관 시행 전에는 보낼 것이 없다
+   */
+  async adoptSession(token: string, account: string, { nicknames: on }: { nicknames: boolean }) {
+    const left = on ? await session.token() : null;
+    await session.adopt({ token, account });
+    // 두고 온 계정이 비었으면 서버가 거기서 고른 닉네임을 푼다. 닿지 못하면 그 계정에 남을 뿐이라 기다리지 않는다
+    if (left) void request('/me/nickname/release', { method: 'POST', body: { token: left } }).catch(() => {});
   },
 
   /** 첫 레벨업 선물 열기 — 주머니·코트, 버프권은 로그인 전이면 보관 */

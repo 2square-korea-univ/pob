@@ -10,7 +10,8 @@ import React, {
 } from 'react';
 import { AppState as RNAppState, Platform } from 'react-native';
 
-import { api, ApiError, EntryResponse, loadStoredAccount, request, userMessage } from '@/api/client';
+import { api, ApiError, EntryResponse, loadStoredAccount, request, userMessage, withLatestNickname } from '@/api/client';
+import { NICKNAME_COPY } from '@/components/nickname/nicknameCopy';
 import { minuteNow } from '@/components/plan/model';
 import { INITIAL_PROFILE, isDemoRecord, seedAdventures, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
@@ -184,6 +185,11 @@ interface AppState {
   changeTheme: (themeId: ThemeId) => Promise<boolean>;
   /** 나이 구간 고르기·올리기 (서버에 닿아야 한다). 안 되면 던진다 */
   chooseAge: (band: AgeBand) => Promise<void>;
+  /**
+   * 닉네임 정하기·바꾸기·되돌리기. 겹치는지는 서버만 알아서 서버에 닿아야 한다.
+   * 됐으면 프로필과 내 광장 카드의 이름을 바꾸고 null, 아니면 화면에 보일 한 줄
+   */
+  changeNickname: (nickname: string, shown?: string) => Promise<string | null>;
   showToast: (message: string) => void;
   dismissToast: () => void;
 }
@@ -278,7 +284,7 @@ export function AppStateProvider({
   const pendingTheme = useRef<ThemeId | null>(restored?.pendingTheme ?? null);
   const setProfile = useCallback((next: UserProfile | ((prev: UserProfile) => UserProfile)) => {
     setProfileState((prev) => {
-      const p = typeof next === 'function' ? next(prev) : next;
+      const p = withLatestNickname(typeof next === 'function' ? next(prev) : next);
       const keep = pendingTheme.current;
       return keep && p.themeId !== keep ? { ...p, themeId: keep } : p;
     });
@@ -1234,6 +1240,27 @@ export function AppStateProvider({
     void refreshCharacter();
   }, [inForce, refreshCharacter]);
 
+  const changeNickname = useCallback(
+    async (nickname: string, shown = profile.nicknameState?.pick ? profile.name : undefined): Promise<string | null> => {
+      if (mode !== 'online') return NICKNAME_COPY.offline;
+      const show = ({ name, nicknameState }: UserProfile) => {
+        setProfile((prev) => ({ ...prev, name, nicknameState }));
+        setFeedPosts((prev) => prev.map((p) => (p.isMine ? { ...p, author: { ...p.author, name } } : p)));
+      };
+      try {
+        show(await api.setNickname(nickname, shown));
+        return null;
+      } catch (error) {
+        // 답만 끊겼거나 다른 기기에서 먼저 골랐을 수 있다 — 서버에 이 닉네임으로 되어 있으면 된 것이다
+        const current = await api.currentNickname().catch(() => null);
+        if (current) show(current);
+        if (current?.name === nickname && !current.nicknameState?.pick) return null;
+        return userMessage(error, NICKNAME_COPY.failed);
+      }
+    },
+    [mode, profile.name, profile.nicknameState, setProfile],
+  );
+
   /** 서버 인벤토리를 새로고침해 profile.inventory에 반영 — 오프라인이면 안전한 no-op */
   const refreshInventory = useCallback(async () => {
     if (mode !== 'online') return;
@@ -1314,6 +1341,7 @@ export function AppStateProvider({
       refreshInventory,
       changeTheme,
       chooseAge,
+      changeNickname,
       showToast,
       dismissToast,
     }),
@@ -1348,6 +1376,7 @@ export function AppStateProvider({
       refreshInventory,
       changeTheme,
       chooseAge,
+      changeNickname,
       showToast,
       dismissToast,
     ],

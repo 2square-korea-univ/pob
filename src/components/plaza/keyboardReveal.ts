@@ -16,3 +16,19 @@ export function revealScroll(offset: number, fieldBottom: number, coverTop: numb
   const hidden = fieldBottom + gap - coverTop;
   return hidden > 0 ? offset + hidden : null;
 }
+
+/**
+ * 입력 묶음(칸·상태 줄·버튼)이 스크롤의 보이는 자리에 다 들게 할 새 스크롤 위치. 숨은 쪽으로 숨은 만큼만 움직이고,
+ * 자리보다 길면 위쪽의 입력 칸을 맞춘다. 이미 다 보이면 null. 네 값은 창 좌표다 (components/common/FormScroll).
+ */
+export function revealBlock(
+  offset: number,
+  block: { top: number; bottom: number },
+  view: { top: number; bottom: number },
+  gap = REVEAL_GAP,
+): number | null {
+  const above = block.top - gap - view.top;
+  const below = block.bottom + gap - view.bottom;
+  if (above < 0) return Math.max(0, offset + above);
+  return below > 0 && above > 0 ? offset + Math.min(above, below) : null;
+}

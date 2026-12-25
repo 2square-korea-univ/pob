@@ -12,6 +12,8 @@ import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { Hero, MoodTag, SceneStatusBar, useHeroScene } from '@/components/hero';
 import { planRange } from '@/components/plan/model';
+import { NicknameLine } from '@/components/nickname/NicknameLine';
+import { NicknameSheet } from '@/components/nickname/NicknameSheet';
 import { QuestNowCard } from '@/components/quest/QuestNowCard';
 import { QuestSheet } from '@/components/quest/QuestSheet';
 import { LevelCard } from '@/components/sheet/LevelCard';
@@ -92,6 +94,7 @@ export default function CharacterScreen() {
   /** 튜토리얼 뒤 처음 여는 옷장이면 테마 칸부터 */
   const [wardrobeIntro, setWardrobeIntro] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
+  const [nicknameOpen, setNicknameOpen] = useState(false);
   const wardrobe = useWardrobeGate();
   const [pose, setPose] = useState<Pose>('base');
   const quests = useQuests();
@@ -229,6 +232,8 @@ export default function CharacterScreen() {
 
         <SkillsCard skills={skills} />
 
+        <NicknameLine onPress={() => setNicknameOpen(true)} />
+
         <AvatarLine onPress={() => setAvatarOpen(true)} />
 
         {/* "나중에"로 접은 첫 하루를 여기서도 다시 연다 */}
@@ -246,6 +251,7 @@ export default function CharacterScreen() {
       <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
       <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} intro={wardrobeIntro} />
       <AvatarSheet visible={avatarOpen} onClose={() => setAvatarOpen(false)} />
+      <NicknameSheet visible={nicknameOpen} onClose={() => setNicknameOpen(false)} />
       <QuestSheet visible={!!questSheet} planFor={questSheet?.planFor ?? null} onClose={() => setQuestSheet(null)} />
       <BagSheet
         visible={bagOpen}

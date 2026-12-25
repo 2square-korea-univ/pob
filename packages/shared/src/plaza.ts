@@ -190,8 +190,8 @@ const BANNED_ITEMS: Record<string, readonly string[]> = {
   개인정보: ['개인정보', '주민등록', '주민번호', '신분증', '계정 판매', '아이디 판매', '계정 양도', '통장 판매', '대포통장', '대포폰', '유심 판매'],
 };
 
-/** 어느 글에도 쓸 수 없는 낱말 */
-const BANNED_WORDS: Record<string, readonly string[]> = {
+/** 어느 글에도 쓸 수 없는 낱말 — 닉네임도 이 목록을 쓴다 (nicknameWords.ts) */
+export const BANNED_WORDS: Record<string, readonly string[]> = {
   마약: ['마약', '대마', '필로폰', '엑스터시'],
   도박: ['도박', '스포츠토토', '사설토토', '토토 사이트', '바카라'],
   성매매: ['조건만남', '성매매', '원조교제'],
@@ -199,7 +199,7 @@ const BANNED_WORDS: Record<string, readonly string[]> = {
 };
 
 /** 금지 낱말을 품었지만 뜻이 다른 말 (낱말 경계가 없는 한국어라 글자 맞춤이 잘못 잡는 것만) */
-const OTHER_WORDS = [
+export const OTHER_WORDS = [
   '와인잔', '와인 잔', '맥주잔', '맥주 잔', '소주잔', '소주 잔', '와인 오프너', '와인오프너',
   '마약김밥', '마약 김밥', '마약떡볶이', '마약 떡볶이', '마약베개', '마약 베개', '마약토스트', '마약 토스트', '마약옥수수',
   '시발점', '시발역',

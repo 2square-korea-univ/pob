@@ -1,5 +1,5 @@
 /**
- * 알릴 수 있는 AI 결과인지 (docs/PRIVACY_AND_SAFETY.md 10절). null이면 "이상한 결과 알리기"를 보이지 않는다.
+ * 알릴 수 있는 AI 결과인지 (docs/PRIVACY_AND_SAFETY.md 11절). null이면 "이상한 결과 알리기"를 보이지 않는다.
  * RN에 기대지 않는 모듈이라 시험(server/tests/aiReportApp.test.ts)이 바로 부른다.
  */
 import type { AdventureResult, AiReportKind, AvatarView } from '../../../packages/shared/src';

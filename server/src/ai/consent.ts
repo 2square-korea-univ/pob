@@ -12,7 +12,7 @@ import type { DB } from '../db/index.js';
 import { aiConsents } from '../db/schema.js';
 
 /**
- * 외부 AI로 보내도 되는지 — 막는 곳은 여기 하나다 (docs/PRIVACY_AND_SAFETY.md 10절).
+ * 외부 AI로 보내도 되는지 — 막는 곳은 여기 하나다 (docs/PRIVACY_AND_SAFETY.md 11절).
  *
  * 기록 하나가 여러 곳을 차례로 부르고(Treg → OpenAI, 셀카 → 코트) 그 사이에 사용자가 거둘 수 있다. 그래서 시작할 때 한 번이
  * 아니라 요청을 보내기 바로 앞에서 allows()를 다시 묻는다. 답은 늘 DB의 마지막 줄에서 읽는다.

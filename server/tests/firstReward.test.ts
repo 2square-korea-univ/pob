@@ -123,7 +123,7 @@ async function makeApp(identity: IdentityVerifier = DEV_IDENTITY) {
 type Made = Awaited<ReturnType<typeof makeApp>>;
 type App = Made['app'];
 
-async function newAccount(app: App) {
+async function newAccount(app: App, name?: string) {
   const res = await app.request('/auth/anonymous', {
     method: 'POST',
     body: JSON.stringify({ ageBand: 'teen' }),
@@ -139,6 +139,8 @@ async function newAccount(app: App) {
     });
     return { status: r.status, body: (await r.json()) as Json };
   };
+  // 바뀐 약관 시행 앞뒤 어느 날에 돌려도 이름이 정해지는 길 — 시행 뒤에는 이것이 닉네임이다
+  if (name) expect((await call('/me/profile', { method: 'PUT', body: { displayName: name } })).status).toBe(200);
   return { userId: body.profile.id as string, headers, call };
 }
 
@@ -358,8 +360,8 @@ describe('친구 초대 링크·코드', () => {
 
   it('초대를 받으면 서로 친구 — 보상(경험치·별가루·가방)은 그대로다', async () => {
     const { db, app } = await makeApp();
-    const host = await newAccount(app);
-    const guest = await newAccount(app);
+    const host = await newAccount(app, '하늘지기');
+    const guest = await newAccount(app, '여행자');
 
     const first = await host.call('/invites', { method: 'POST' });
     expect(first.body.code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
@@ -372,18 +374,18 @@ describe('친구 초대 링크·코드', () => {
 
     const before = (await guest.call('/me')).body.profile;
     const preview = await guest.call(`/invites/${first.body.code.toLowerCase()}`);
-    expect(preview.body).toEqual({ inviterName: '모험가', expiresAt: first.body.expiresAt, already: false });
+    expect(preview.body).toEqual({ inviterName: '하늘지기', expiresAt: first.body.expiresAt, already: false });
     // 미리보기에는 이름만 — 레벨·기록·상태가 없다
     expect(Object.keys(preview.body).sort()).toEqual(['already', 'expiresAt', 'inviterName']);
 
     const accepted = await guest.call(`/invites/${first.body.code}/accept`, { method: 'POST' });
-    expect(accepted.body).toEqual({ inviterName: '모험가', already: false });
+    expect(accepted.body).toEqual({ inviterName: '하늘지기', already: false });
     const twice = await guest.call(`/invites/${first.body.code}/accept`, { method: 'POST' });
     expect(twice.body.already).toBe(true);
     expect(db.select().from(invites).all()[0].uses).toBe(1);
 
     expect((await host.call('/friends')).body.friends).toHaveLength(1);
-    expect((await guest.call('/friends')).body.friends[0].name).toBe('모험가');
+    expect((await guest.call('/friends')).body.friends[0].name).toBe('하늘지기');
 
     const after = (await guest.call('/me')).body.profile;
     for (const key of ['level', 'xp', 'stardust', 'inventory', 'stats'] as const) expect(after[key], key).toEqual(before[key]);
@@ -391,8 +393,8 @@ describe('친구 초대 링크·코드', () => {
 
   it('기한이 지난 초대는 410, 없는 코드는 404', async () => {
     const { db, app } = await makeApp();
-    const host = await newAccount(app);
-    const guest = await newAccount(app);
+    const host = await newAccount(app, '하늘지기');
+    const guest = await newAccount(app, '여행자');
     const { code } = (await host.call('/invites', { method: 'POST' })).body;
     db.update(invites).set({ expiresAt: '2000-01-01T00:00:00.000Z' }).run();
     expect((await guest.call(`/invites/${code}/accept`, { method: 'POST' })).status).toBe(410);
@@ -403,8 +405,8 @@ describe('친구 초대 링크·코드', () => {
 
   it('계정을 지우면 친구·초대·이은 로그인도 지운다', async () => {
     const { db, app } = await makeApp();
-    const host = await newAccount(app);
-    const guest = await newAccount(app);
+    const host = await newAccount(app, '하늘지기');
+    const guest = await newAccount(app, '여행자');
     await host.call('/auth/link', { method: 'POST', body: { provider: 'dev', idToken: 'device-secret-9' } });
     const { code } = (await host.call('/invites', { method: 'POST' })).body;
     await guest.call(`/invites/${code}/accept`, { method: 'POST' });

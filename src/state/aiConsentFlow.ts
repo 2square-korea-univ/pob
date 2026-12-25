@@ -9,7 +9,7 @@ import {
 } from '../../packages/shared/src';
 
 /**
- * 외부 AI로 보내기 전에 묻는 차례 (docs/PRIVACY_AND_SAFETY.md 10절). 막는 곳은 서버고, 여기는 언제 묻고 답마다 무엇을
+ * 외부 AI로 보내기 전에 묻는 차례 (docs/PRIVACY_AND_SAFETY.md 11절). 막는 곳은 서버고, 여기는 언제 묻고 답마다 무엇을
  * 하는지만 정한다. React Native에 기대지 않는다 — 서버 시험(server/tests/aiConsentApp.test.ts)이 그대로 돌려 본다.
  *
  * 누른 단추만 답이다. 바깥 누르기·뒤로·끌어 내려 닫기는 답이 아니라서 아무것도 저장하지 않고 보내기도 그만둔다.

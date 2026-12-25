@@ -28,7 +28,7 @@ function blockedOn(iso: string): string {
 
 /**
  * 내 광장 글 — 올린 글(모집 중·마감·판매 완료·검토 중)과 차단한 사람. 글을 누르면 고치기·마감이 있는 글 화면으로.
- * 차단한 사람은 이름 없이 날짜로만 보여 준다 (광장 이름은 모두 같은 "모험가"일 수 있어서).
+ * 차단한 사람은 이름 없이 날짜로만 보여 준다 (서버가 이름을 주지 않는다).
  */
 export default function PlazaMineScreen() {
   return (

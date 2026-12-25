@@ -21,6 +21,7 @@ import {
   planStatDeltas,
   PLAN_PART_TIMES,
   STARTER_RECORD_TAG,
+  toward,
   type NewPlan,
   type Plan,
   type PlanActKey,
@@ -92,13 +93,6 @@ const TODAY_SAY: Record<HeroMood, string> = {
   tired: '애썼어',
   recover: '개운해졌어',
 };
-
-/** "으로/로" — ㄹ 받침도 "로" */
-export function euro(word: string): string {
-  const code = word.charCodeAt(word.length - 1) - 0xac00;
-  const jong = code >= 0 && code <= 11171 ? code % 28 : 0;
-  return word + (jong !== 0 && jong !== 8 ? '으로' : '로');
-}
 
 // ── 시각 ──────────────────────────────────────────────────
 
@@ -507,7 +501,7 @@ export function makeToday(base: Base): TodayModel {
         return {
           plan: skipped,
           target: movedPlan(skipped, base.tomorrow),
-          label: `${josa(planName(base, skipped), '을', '를')} 내일 ${euro(when)} 옮기기`,
+          label: `${josa(planName(base, skipped), '을', '를')} 내일 ${toward(when)} 옮기기`,
           doneLabel: `내일 ${when}에 넣어 뒀어요`,
           done: base.plans.some((p) => p.date === base.tomorrow && p.title === skipped.title && p.startMin === skipped.startMin),
         };
@@ -681,7 +675,7 @@ function weekRetro(base: Base, days: WeekDay[]): string {
   const today = todayHighlight(base);
   if (!changed && !kept && !today) return '이번 주 이야기는 이제 시작이야. 저녁 칸을 하나 골라 볼까?';
   const head = changed ? `${WEEKDAY_FULL[changed.index]} ${josa(ACTS[changed.plan!.act].name, '은', '는')} 다른 걸로 바뀌었지만, ` : '';
-  const middle = today ? `오늘 ${euro(today.name)} ${TODAY_SAY[base.now.mood]}!` : '오늘도 잘 보내고 있어!';
+  const middle = today ? `오늘 ${toward(today.name)} ${TODAY_SAY[base.now.mood]}!` : '오늘도 잘 보내고 있어!';
   const tail = kept ? ` ${WEEKDAY_FULL[kept.index]} ${ACTS[kept.plan!.act].name}도 계획대로 했고.` : '';
   return `${head}${middle}${tail}`;
 }

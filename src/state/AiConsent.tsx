@@ -11,7 +11,7 @@ import { askThen, type AskAnswer, type ConsentChoice, type ConsentNote, type Sav
 import { createConsentKeeper, type KnownConsent } from './aiConsentKeeper';
 
 /**
- * 외부 AI로 보내기 전에 묻기 (packages/shared/src/aiConsent.ts, docs/PRIVACY_AND_SAFETY.md 10절).
+ * 외부 AI로 보내기 전에 묻기 (packages/shared/src/aiConsent.ts, docs/PRIVACY_AND_SAFETY.md 11절).
  *
  * 여기는 화면에 잇기만 한다 — 언제 묻는지는 aiConsentFlow.ts, 상태와 저장은 aiConsentKeeper.ts. 상태는 계정이 정해질
  * 때와 앱이 다시 앞으로 올 때 새로 받고, 받지 못했으면 묻지 않고 보낸다(동의가 없으면 서버가 외부로 보내지 않는다).

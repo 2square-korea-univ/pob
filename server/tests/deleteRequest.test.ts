@@ -101,11 +101,11 @@ describe('메일로 온 계정 삭제 요청', () => {
       db.insert(avatars).values({ userId: id, imageKey: key[who], createdAt: now, updatedAt: now }).run();
     }
 
-    expect(deleteAccountById(db, mine.id, dirs)).toBe(true);
+    expect(deleteAccountById(db, mine.id, dirs, null)).toBe(true);
     expect(await mine.me()).toBe(401);
     expect(await other.me()).toBe(200);
     expect(fs.readdirSync(dirs.avatars)).toEqual([key.other]);
     expect(db.select().from(users).all().map((u) => u.id)).toEqual([other.id]);
-    expect(deleteAccountById(db, mine.id, dirs)).toBe(false);
+    expect(deleteAccountById(db, mine.id, dirs, null)).toBe(false);
   });
 });

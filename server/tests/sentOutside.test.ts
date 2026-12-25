@@ -14,6 +14,7 @@ import { OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { OpenAiAdventureProvider } from '../src/llm/openai/translator.js';
 import { selectStatDecider } from '../src/llm/stats.js';
 import { agreeToAi } from './aiConsentHelper.js';
+import { afterTerms } from './helpers/terms.js';
 
 /**
  * 외부 회사로 나가는 요청 본문에 처리방침(src/components/legal/legalDocs.ts "국외로 보내는 것")에 없는 자료가 없는지 본다.
@@ -49,7 +50,7 @@ afterEach(() => {
 });
 
 /** 모든 외부 주소가 실패를 돌려준다 — 한 기록이 넘어갈 수 있는 곳을 끝까지 다 지나가게 */
-async function setup(jevProvider: 'treg' | 'openrouter') {
+async function setup(jevProvider: 'treg' | 'openrouter', clock?: () => number) {
   const sent: Sent[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     sent.push({ url: String(url), body: String(init.body) });
@@ -77,6 +78,7 @@ async function setup(jevProvider: 'treg' | 'openrouter') {
     }).decider,
     quiet: true,
     rateLimits: false,
+    clock,
   });
   const auth = await app.request('/auth/anonymous', { method: 'POST' });
   const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
@@ -97,7 +99,7 @@ async function setup(jevProvider: 'treg' | 'openrouter') {
         })
       ).json()) as any
     ).adventure;
-  db.update(users).set({ displayName: NAME }).run();
+  db.update(users).set({ displayName: NAME, ...(clock && { nickname: NAME, nicknamePick: null }) }).run();
   const planIds: string[] = [];
   for (const plan of PLANS) {
     const id = (await post('/me/plans', plan)).body.plan.id as string;
@@ -158,6 +160,13 @@ describe.each([
     expect((await s.post('/adventures/generate', { rawText: '동네를 뛰었다', activityTags: tags, date: DAY })).status).toBe(201);
     expect(activityTags(to(s.sent, jevUrl)[0]!)).toBe('workout');
     expectNone(s.sent, ['2026-12-10.walk']);
+  });
+
+  it('닉네임이 켜진 뒤에도(바뀐 약관 시행) 고른 닉네임은 어디로도 가지 않는다', async () => {
+    const s = await setup(jevProvider, afterTerms);
+    expect((await s.post('/adventures/generate', { rawText: '스쿼시 치고 왔다', date: DAY })).status).toBe(201);
+    expect(s.sent).toHaveLength(3);
+    expectNone(s.sent, [NAME]);
   });
 
   it('계획 묻기로 남긴 기록: 바꿔서 했어는 새로 쓴 한 줄만, 그대로 했어는 그 기록 한 줄만 간다', async () => {

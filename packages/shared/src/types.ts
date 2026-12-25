@@ -1,5 +1,6 @@
 import type { AgeBand } from './age';
 import type { FirstReward } from './firstReward';
+import type { NicknameState } from './nickname';
 import type { LootId, TitleKey, TitleSlot } from './themes/slots';
 import type { ThemeId } from './themes/types';
 import type { QuestTouch } from './quests';
@@ -89,7 +90,10 @@ export interface WorldArea {
 
 export interface UserProfile {
   id: string;
+  /** 바뀐 약관이 시행된 뒤에는 앱 전체에서 겹치지 않는 닉네임 (nickname.ts). 아직 안 골랐으면 "모험가384920" 같은 임시 닉네임 */
   name: string;
+  /** 닉네임을 골라야 하는지, 언제 다시 바꿀 수 있는지. 바뀐 약관이 시행되기 전, 서버에 닿기 전, 오프라인이면 없다 */
+  nicknameState?: NicknameState;
   avatar: string; // 이모지 아바타 (원본 일러스트 대체)
   /** 지금 테마 (기본 normal). 오늘·캐릭터·가방·계획 화면이 이 테마로 그린다 */
   themeId: ThemeId;

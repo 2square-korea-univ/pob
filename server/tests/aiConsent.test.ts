@@ -43,7 +43,7 @@ import { selectStatDecider, StatDeciderChain } from '../src/llm/stats.js';
 import { Operations } from '../src/ops/operations.js';
 
 /**
- * 외부 AI로 나가는 길마다, 동의가 없으면 요청이 0건인지 본다 (docs/PRIVACY_AND_SAFETY.md 10절).
+ * 외부 AI로 나가는 길마다, 동의가 없으면 요청이 0건인지 본다 (docs/PRIVACY_AND_SAFETY.md 11절).
  *
  * 진짜 클라이언트와 결정기를 한 앱에 다 묶고 fetch만 가짜로 바꿔 실제로 나갈 주소와 본문을 받아 적는다 (네트워크·과금 없음).
  * 글은 모두 실패로 답해 한 기록이 넘어갈 수 있는 곳을 끝까지 지나가게 한다: Treg → OpenRouter → OpenAI 결정기, OpenAI 번역.

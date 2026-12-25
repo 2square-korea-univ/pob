@@ -387,7 +387,7 @@ describe('계정을 지우면 알림도 지운다', () => {
     await a.reportAvatar(KEY.a);
     await b.reportAvatar(KEY.b);
     if (how === '앱에서') expect((await a.call('DELETE', '/me')).status).toBe(200);
-    else expect(deleteAccountById(t.db, a.id, { photos: tempDir('reports-photos'), avatars: t.avatarDir })).toBe(true);
+    else expect(deleteAccountById(t.db, a.id, { photos: tempDir('reports-photos'), avatars: t.avatarDir }, null)).toBe(true);
     const [left, ...rest] = t.saved();
     expect([left!.userId, rest]).toEqual([b.id, []]);
     expect(fs.readdirSync(t.avatarDir)).toEqual([KEY.b]);

@@ -1,5 +1,5 @@
 /**
- * 이상한 AI 결과 알리기 (docs/PRIVACY_AND_SAFETY.md 10절, 계약은 docs/API_SPEC.md "이상한 결과 알리기").
+ * 이상한 AI 결과 알리기 (docs/PRIVACY_AND_SAFETY.md 11절, 계약은 docs/API_SPEC.md "이상한 결과 알리기").
  * 이야기(기록 결과·지난 기록)와 셀카로 그린 캐릭터를 앱 안에서 알린다. 이유 하나만 고르고, 기록 원문은 받지 않는다.
  */
 

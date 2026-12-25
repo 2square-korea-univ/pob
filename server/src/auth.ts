@@ -5,9 +5,11 @@ import { JwtTokenExpired } from 'hono/utils/jwt/types';
 import crypto from 'node:crypto';
 
 import type { AgeBand } from '../../packages/shared/src/age.js';
+import { NICKNAME_FALLBACK } from '../../packages/shared/src/nickname.js';
 import type { DB } from './db/index.js';
 import { sessions, users } from './db/schema.js';
 import { errorResponse } from './errors.js';
+import type { Tx } from './game/rewards.js';
 import { AGE_DENIAL_MESSAGE, ageDenial } from './middleware/ageGate.js';
 
 /**
@@ -38,19 +40,31 @@ export interface AuthProvider {
 export class AnonymousAuthProvider implements AuthProvider {
   readonly kind = 'anonymous';
 
+  /** nickname은 새 계정의 임시 닉네임 칸 (social/nicknames.ts). 닉네임이 켜지기 전에는 비운다 */
+  constructor(private readonly nickname: (tx: Tx) => Partial<typeof users.$inferInsert> = () => ({})) {}
+
   async authenticate(db: DB, input: { deviceName?: string; ageBand?: Exclude<AgeBand, 'under14'> }) {
     const now = new Date().toISOString();
     const userId = crypto.randomUUID();
-    await db.insert(users).values({
-      id: userId,
-      displayName: '모험가',
-      avatarKey: '🧑‍🎓',
-      authProvider: this.kind,
-      ageBand: input.ageBand,
-      ageBandSetAt: input.ageBand ? now : null,
-      createdAt: now,
-      updatedAt: now,
-    });
+    // 켜졌는지 보고, 비어 있는 임시 닉네임을 찾아 넣기까지 한 번에
+    db.transaction(
+      (tx) =>
+        tx
+          .insert(users)
+          .values({
+            id: userId,
+            displayName: NICKNAME_FALLBACK,
+            ...this.nickname(tx),
+            avatarKey: '🧑‍🎓',
+            authProvider: this.kind,
+            ageBand: input.ageBand,
+            ageBandSetAt: input.ageBand ? now : null,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run(),
+      { behavior: 'immediate' },
+    );
     void input;
     return { userId, isNew: true };
   }
@@ -113,6 +127,14 @@ type SessionRow = typeof sessions.$inferSelect;
 /** 이 토큰이 그 세션에 준 바로 그 토큰이고 거두지 않았는지 */
 function isIssuedSession(session: SessionRow | undefined, claims: TokenClaims, token: string): session is SessionRow {
   return !!session && session.userId === claims.sub && session.tokenHash === sha256(token) && !session.revokedAt;
+}
+
+/** 본문에 실려 온 토큰의 계정 — 지금 쓰는 토큰만. 끝났거나 자리를 넘겼거나 거둔 토큰이면 null */
+export async function tokenOwner(db: DB, jwtSecret: string, token: string): Promise<string | null> {
+  const claims = await readToken(token, jwtSecret, false);
+  if (!claims || claims === 'expired') return null;
+  const session = db.select().from(sessions).where(eq(sessions.id, claims.sid)).get();
+  return isIssuedSession(session, claims, token) && !session.replacedBy ? claims.sub : null;
 }
 
 export type RefreshResult =
@@ -238,4 +260,15 @@ export function requireUser(
 /** 라우트 핸들러에서 검증된 userId를 꺼낸다. */
 export function currentUserId(c: Context): string {
   return c.get('userId') as string;
+}
+
+/** 친구·초대·파티 앞에 건다(requireUser 다음) — 닉네임이 켜졌는데 고르기 전이면 409 nickname_required. 기록은 막지 않는다 */
+export function requireNickname(db: DB, on: () => boolean): MiddlewareHandler {
+  return async (c, next) => {
+    if (on()) {
+      const user = db.select({ pick: users.nicknamePick, key: users.nicknameKey }).from(users).where(eq(users.id, currentUserId(c))).get();
+      if (!user?.key || user.pick) return errorResponse(c, 409, 'nickname_required', '먼저 닉네임을 골라 주세요');
+    }
+    await next();
+  };
 }

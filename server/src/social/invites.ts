@@ -3,8 +3,10 @@ import crypto from 'node:crypto';
 
 import type { DB } from '../db/index.js';
 import type { AgeBand } from '../../../packages/shared/src/age.js';
+import { NICKNAME_FALLBACK } from '../../../packages/shared/src/nickname.js';
 import type { Tx } from '../game/rewards.js';
 import { friendships, invites, users } from '../db/schema.js';
+import { shownName } from './nicknames.js';
 
 /**
  * 친구 초대 링크·코드 (파티 기획 6.1, 첫 출시는 링크·코드까지). 파티는 아직 없어 초대는 친구 맺기 하나다.
@@ -85,18 +87,19 @@ export interface InvitePreview {
 /** 초대한 사람과 친구를 맺을 수 있는지 — 나이 구간으로 본다 (middleware/ageGate.ts) */
 export type InviterCheck = (inviterId: string, band: AgeBand | null) => boolean;
 
-/** 쓸 수 있는 초대와 초대한 사람 이름. 친구를 맺을 수 없는 나이의 초대는 기한과 상관없이 없는 코드로 답한다 */
+/** 쓸 수 있는 초대와 초대한 사람 이름(nicknames는 닉네임이 켜졌는지). 친구를 맺을 수 없는 나이의 초대는 기한과 상관없이 없는 코드로 답한다 */
 function liveInvite(
   db: DB | Tx,
   code: string,
   at: string,
   joinable: InviterCheck,
+  nicknames: boolean,
 ): (typeof invites.$inferSelect & { inviterName: string }) | InviteError {
   const row = db.select().from(invites).where(eq(invites.code, code)).get();
-  const inviter = row && db.select({ name: users.displayName, band: users.ageBand }).from(users).where(eq(users.id, row.inviterId)).get();
-  if (!inviter || !joinable(row.inviterId, inviter.band)) return 'not_found';
+  const inviter = row && db.select().from(users).where(eq(users.id, row.inviterId)).get();
+  if (!inviter || !joinable(row.inviterId, inviter.ageBand)) return 'not_found';
   if (row.revokedAt || row.expiresAt <= at) return 'expired';
-  return { ...row, inviterName: inviter.name };
+  return { ...row, inviterName: shownName(inviter, nicknames) };
 }
 
 /** 초대 미리보기 (GET /invites/:code) */
@@ -105,9 +108,10 @@ export function previewInvite(
   userId: string,
   code: string,
   joinable: InviterCheck,
+  nicknames: boolean,
   now = new Date(),
 ): InvitePreview | InviteError {
-  const row = liveInvite(db, code, now.toISOString(), joinable);
+  const row = liveInvite(db, code, now.toISOString(), joinable, nicknames);
   if (typeof row === 'string') return row;
   if (row.inviterId === userId) return 'own_invite';
   const already = areFriends(db, userId, row.inviterId);
@@ -121,11 +125,12 @@ export function acceptInvite(
   userId: string,
   code: string,
   joinable: InviterCheck,
+  nicknames: boolean,
   now = new Date(),
 ): { inviterName: string; already: boolean } | InviteError {
   const at = now.toISOString();
   return db.transaction((tx) => {
-    const row = liveInvite(tx, code, at, joinable);
+    const row = liveInvite(tx, code, at, joinable, nicknames);
     if (typeof row === 'string') return row;
     if (row.inviterId === userId) return 'own_invite' as const;
     const pair = pairOf(userId, row.inviterId);
@@ -143,7 +148,7 @@ export function acceptInvite(
 }
 
 /** 내 친구 (맺은 차례, 최근 먼저) — 이름만. 상태·기록은 싣지 않는다 */
-export function listFriends(db: DB, userId: string): { name: string; since: string }[] {
+export function listFriends(db: DB, userId: string, nicknames: boolean): { name: string; since: string }[] {
   const rows = db
     .select()
     .from(friendships)
@@ -152,8 +157,8 @@ export function listFriends(db: DB, userId: string): { name: string; since: stri
   return rows
     .map((row) => {
       const other = row.userA === userId ? row.userB : row.userA;
-      const user = db.select({ name: users.displayName }).from(users).where(eq(users.id, other)).get();
-      return { name: user?.name ?? '모험가', since: row.createdAt };
+      const user = db.select().from(users).where(eq(users.id, other)).get();
+      return { name: user ? shownName(user, nicknames) : NICKNAME_FALLBACK, since: row.createdAt };
     })
     .sort((a, b) => (a.since < b.since ? 1 : -1));
 }

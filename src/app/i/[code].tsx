@@ -1,14 +1,19 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api, userMessage } from '@/api/client';
+import { FormScroll } from '@/components/common/FormScroll';
+import { KeyboardRoom } from '@/components/common/KeyboardRoom';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { Hero } from '@/components/hero';
 import { useRequireAge } from '@/components/legal/AgeSheet';
+import { NICKNAME_COPY } from '@/components/nickname/nicknameCopy';
+import { NicknameEditor } from '@/components/nickname/NicknameEditor';
+import { useNicknameState } from '@/components/nickname/useNicknameState';
 import { useAppState } from '@/state/AppState';
 import { useFeature, useFeaturesStatus } from '@/state/Features';
 import { fSpace } from '@/theme/f';
@@ -26,6 +31,7 @@ type View_ =
 /**
  * 친구 초대 링크 (/i/ABC234) — 초대한 사람 이름을 보이고, "친구 맺기"를 누르면 서로 친구가 된다.
  * 로그인하지 않아도 받는다. 친구가 되어도 보상은 그대로다. 친구 기능이 닫혀 있으면 한 줄로 알린다.
+ * 바뀐 약관이 시행된 뒤에는 나이 구간, 닉네임 차례로 아직 고르지 않은 것을 먼저 고르고 이어서 초대를 연다.
  */
 export default function InviteScreen() {
   const social = useFeature('social');
@@ -36,21 +42,25 @@ export default function InviteScreen() {
   const router = useRouter();
   const { code: raw } = useLocalSearchParams<{ code: string }>();
   const code = String(raw ?? '').toUpperCase();
-  const { mode, heroMood } = useAppState();
+  const { mode, heroMood, profile } = useAppState();
   const requireAge = useRequireAge();
+  const nickname = useNicknameState();
+  const picking = social && mode === 'online' && profile.ageBand !== null && !!nickname?.pick;
   const [loaded, setView] = useState<View_>({ state: 'loading' });
   const view: View_ =
     status === 'known' && !social
       ? { state: 'error', message: '지금은 초대를 열 수 없어요' }
       : status === 'unreachable' || (mode === 'offline' && loaded.state === 'loading')
         ? { state: 'error', message: '서버에 닿지 못했어요.\n잠시 뒤에 다시 열어 주세요' }
-        : loaded;
+        : loaded.state === 'age' && profile.ageBand
+          ? { state: 'loading' } // 나이를 골랐다 — 닉네임이나 초대를 기다린다
+          : loaded;
   const [busy, setBusy] = useState(false);
   /** 닫은 나이 시트를 다시 연다 */
   const [asks, setAsks] = useState(0);
 
   useEffect(() => {
-    if (mode !== 'online' || !social) return;
+    if (mode !== 'online' || !social || picking) return;
     let alive = true;
     void (async () => {
       if (!(await requireAge())) {
@@ -66,7 +76,7 @@ export default function InviteScreen() {
     return () => {
       alive = false;
     };
-  }, [code, mode, social, requireAge, asks]);
+  }, [code, mode, social, picking, requireAge, asks]);
 
   const accept = async () => {
     setBusy(true);
@@ -82,8 +92,9 @@ export default function InviteScreen() {
 
   const home = () => router.replace('/');
 
-  const line =
-    view.state === 'ready'
+  const line = picking
+    ? NICKNAME_COPY.pickForFriends
+    : view.state === 'ready'
       ? view.already
         ? `${josa(view.inviterName, '과', '와')} 이미 친구예요`
         : `${view.inviterName}의 초대`
@@ -94,31 +105,37 @@ export default function InviteScreen() {
           : view.state === 'age'
             ? '나이 구간을 고르면 초대가 열려요'
             : '초대를 여는 중';
-  const inviting = view.state === 'ready' && !view.already;
+  const inviting = !picking && view.state === 'ready' && !view.already;
 
   return (
     <Page>
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: insets.top + fSpace.xl, paddingBottom: Math.max(fSpace.xl, insets.bottom + fSpace.lg) },
-        ]}
-      >
-        <Hero mood={heroMood.mood} stageHeight={300} say={view.state === 'done' ? { text: '반가워!', key: 1 } : null} />
-        <Text style={[fType.moodLine, styles.center]} accessibilityRole="header" accessibilityLiveRegion="polite">
-          {line}
-        </Text>
-        <View style={styles.actions}>
-          {inviting ? <FButton label="친구 맺기" disabled={busy} onPress={() => void accept()} /> : null}
-          {view.state === 'age' ? <FButton label="나이 구간 고르기" onPress={() => setAsks((n) => n + 1)} /> : null}
-          <FButton label="오늘 탭으로" tone={inviting || view.state === 'age' ? 'line' : 'ink'} onPress={home} />
-        </View>
-      </ScrollView>
+      <KeyboardRoom style={styles.root}>
+        <FormScroll
+          contentContainerStyle={[
+            styles.content,
+            { paddingTop: insets.top + fSpace.xl, paddingBottom: Math.max(fSpace.xl, insets.bottom + fSpace.lg) },
+          ]}
+        >
+          <Hero mood={heroMood.mood} stageHeight={300} say={view.state === 'done' ? { text: '반가워!', key: 1 } : null} />
+          <Text style={[fType.moodLine, styles.center]} accessibilityRole="header" accessibilityLiveRegion="polite">
+            {line}
+          </Text>
+          {picking ? <NicknameEditor /> : null}
+          <View style={styles.actions}>
+            {inviting ? <FButton label="친구 맺기" disabled={busy} onPress={() => void accept()} /> : null}
+            {view.state === 'age' ? <FButton label="나이 구간 고르기" onPress={() => setAsks((n) => n + 1)} /> : null}
+            <FButton label="오늘 탭으로" tone={picking || inviting || view.state === 'age' ? 'line' : 'ink'} onPress={home} />
+          </View>
+        </FormScroll>
+      </KeyboardRoom>
     </Page>
   );
 }
 
 const makeStyles = (_: FLook) => StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   content: {
     flexGrow: 1,
     paddingHorizontal: fSpace.md,

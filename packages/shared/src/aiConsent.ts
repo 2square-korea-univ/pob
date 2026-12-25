@@ -1,5 +1,5 @@
 /**
- * 외부 AI로 보내기 전에 받는 동의 (docs/PRIVACY_AND_SAFETY.md 10절, 계약은 docs/API_SPEC.md "AI로 보내기").
+ * 외부 AI로 보내기 전에 받는 동의 (docs/PRIVACY_AND_SAFETY.md 11절, 계약은 docs/API_SPEC.md "AI로 보내기").
  *
  * 기록과 셀카를 따로 묻는다. 판(version) 하나에 글과 받는 회사가 묶인다 — 회사나 글이 바뀌면 판을 올리고, 옛 판의 동의는
  * 동의가 아니어서 다시 묻는다(시험 server/tests/aiConsentCopy.test.ts가 글과 판을 함께 붙잡는다).

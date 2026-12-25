@@ -12,7 +12,7 @@ import {
 } from './aiConsentFlow';
 
 /**
- * 이 기기가 아는 동의 상태 — 서버에서 받고, 누른 답을 저장하고, 거절을 기억한다 (docs/PRIVACY_AND_SAFETY.md 10절).
+ * 이 기기가 아는 동의 상태 — 서버에서 받고, 누른 답을 저장하고, 거절을 기억한다 (docs/PRIVACY_AND_SAFETY.md 11절).
  * 화면과 상관없는 것만 둔다. React Native에 기대지 않아 서버 시험(server/tests/aiConsentApp.test.ts)이 그대로 돌려 본다.
  *
  * 정본은 서버고 막는 것도 서버다. 기기에는 거절만 적는다 — 저장이 닿지 못한 거절은 닿을 때까지 다시 저장하고 그동안 이
