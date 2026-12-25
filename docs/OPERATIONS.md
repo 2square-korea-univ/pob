@@ -390,7 +390,7 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 | 다른 계정과 겹친다 (영문 대소문자만 달라도, 앞서 겹쳐서 임시 닉네임을 받고 아직 안 고른 계정의 옛 이름과도) | 겹친 계정 모두 임시 닉네임("모험가" + 숫자 여섯 자리) | `moved` |
 | "모험가"이거나 규칙에 안 맞는다 | 임시 닉네임 | `moved` |
 
-**확인**: 시행일 0시가 지나고 첫 요청이 오면 앱 로그에 한 줄 `[db] 닉네임 채움 — 사용자 n (겹친 사람 n, 임시 닉네임 n)`. `[db] 닉네임을 못 채움`이 있으면 10초마다 다시 하고 있는 것이다 — 그동안에도 기록은 되고 이름은 "모험가"로 보인다. 이름은 찍지 않는다. DB는 개수만 본다:
+**확인**: 시행일 0시가 지나고 첫 요청이 오면 앱 로그에 한 줄 `[db] 닉네임 채움 — 사용자 n (겹친 사람 n, 임시 닉네임 n)`. `[db] 닉네임을 못 채움`이 있으면 10초마다 다시 하고 있는 것이다 — 그동안에도 기록은 되고 이름은 "모험가"로 보이며, 닉네임 정하기·바꾸기는 503 `nickname_not_ready`다. 서버가 여럿이면 실제로 옮긴 쪽만 한 줄을 찍는다(옮긴 사람이 0명이면 찍지 않는다). 이름은 찍지 않는다. DB는 개수만 본다:
 
 ```bash
 docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=require('better-sqlite3');const d=new D(process.env.DATABASE_URL.replace(/^file:/,''),{readonly:true});const q=(s)=>d.prepare(s).all();console.log(q('select count(*) as users, count(*)-count(nickname) as empty from users'), q('select nickname_pick as pick, count(*) as n from users group by nickname_pick'), q('select count(*) as same from (select nickname_key from users where nickname_key is not null group by nickname_key having count(*)>1)'))"

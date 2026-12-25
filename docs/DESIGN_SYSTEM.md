@@ -75,6 +75,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({ ... }); //
 | `LineIcon` | 〃 | 선 아이콘 한 벌(시안 SVG 그대로) |
 | `Hero`, `PixelBubble`, `MoodTag`, `MoodBadge` | `src/components/hero` | 윤슬, 픽셀 말풍선, 모습 태그(점 + 이름), 일지·계획의 모습 이름표 |
 | `AppColumn`, `useAppWidth`, `MODAL_COLUMN` | `src/components/common` | 넓은 화면의 웹은 앱 전체를 가운데 폰 폭 한 줄(최대 440pt, 가장 큰 아이폰 폭)에 둔다. 바깥은 `pageDeep`, 한 줄 양옆은 `rule` 1pt. 화면·알림·아래 고정 단추는 루트 `_layout`의 `AppColumn` 안이고, 모달은 `document.body`에 붙으므로 시트마다 `MODAL_COLUMN`을 단다(가림막은 화면 전체). 그림·장면 크기는 창 폭 대신 `useAppWidth()`로 잰다. iOS 앱과 폰 폭 웹(홈 화면 PWA)은 그대로 (`src/theme/appColumn.ts`, 시험 `server/tests/appColumn.test.ts`) |
+| `KeyboardRoom`, `FormScroll` | `src/components/common` | 입력 칸이 든 시트와 화면. `KeyboardRoom`이 키보드만큼 아래를 비우고, `FormScroll`이 칸에 들어갈 때와 자리가 줄 때 입력 묶음(칸·상태 줄·버튼, `useKeepVisible`)을 보이는 자리로 옮긴다. 아래에 떠 있는 버튼 줄은 `covered`로 뺀다 |
 | `Toast` | `src/components/common` | 잉크 알약, 이모지 없이. 탭바·입력줄 위에 뜬다 |
 | `SheetGrab`, `useSheetDrag` | `src/components/sheet` | 아래에서 올라오는 시트의 손잡이 + 제목 줄. 잡고 아래로 밀면 따라 내려오고, 96pt 넘게 내리거나 휙 놓으면 닫는다(규칙 `sheetDrag.ts`). 움직임 줄이기면 튕기지 않고 바로 제자리로. 퀘스트·광장·가방·옷장·모습 규칙 시트가 쓴다 |
 | `BottomNav` | 〃 | 다섯 탭: 오늘·계획·광장·캐릭터·일지 |
@@ -82,7 +83,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({ ... }); //
 | `LootDrop` | `src/components/result` | 기록 결과의 떨어진 전리품 줍기 |
 | `QuestCard`, `QuestToken`, `QuestReward`, `QuestStamp` | `src/components/quest` | 퀘스트 의뢰서 종이(바탕 테마마다 양피지·상태창 창·두루마리)와 그 조각 — 표식, 보상 그림 줄, 계획 도장. 글은 `ThemeText.quests`에서만 |
 | `NicknameSheet` | `src/components/nickname` | 닉네임 고르기·바꾸기·되돌리기 시트. `NicknameEditor`를 담는다 |
-| `NicknameEditor` | 〃 | 닉네임 입력 칸 — 쓰는 동안 규칙과 쓸 수 있는지를 알려 주고 저장한다. 시트, 친구 초대 카드, 초대 링크 화면이 같이 쓴다 |
+| `NicknameEditor` | 〃 | 닉네임 입력 칸 — 쓰는 동안 규칙과 쓸 수 있는지를 알려 주고 저장한다. 시트, 친구 초대 카드, 초대 링크 화면이 같이 쓴다. 12자 닉네임은 버튼에 넣지 않고 윗줄에 둔다("이전 닉네임 …" / "되돌리기") |
 | `NicknameCard` | 〃 | 오늘 탭의 고르기 카드 — 닉네임으로 옮기면서 이름이 바뀐 계정에만 |
 | `NicknameLine` | 〃 | 캐릭터 화면의 내 닉네임 한 줄 — 누르면 `NicknameSheet` |
 | `StoryScene` | `src/components/result` | 기록 결과의 번역 장면: 쓴 한 줄(캡션) → 뒤섞인 픽셀 글자에서 풀려 나오는 판타지 제목(갈무리11 22) → 서사(15, 네 줄 넘으면 접음) → 새 칭호 알약. 번역이 아직이면 픽셀 점 셋 |
