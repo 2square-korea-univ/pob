@@ -59,6 +59,15 @@ describe('앱 밖 도움 페이지', () => {
     }
   });
 
+  // 운영은 Cloudflare를 지난다. 표시가 없으면 주소가 "[email protected]"로 바뀌어 스크립트를 안 돌리는 곳에서는 읽을 수 없다
+  it('문의 주소는 Cloudflare가 가리지 않게 표시해 둔다', () => {
+    const pages = [read('public/delete-account.html'), read('public/support.html'), legalPage('privacy'), legalPage('terms')];
+    for (const html of pages) {
+      expect(html).toContain('@');
+      expect(html.replace(/<!--email_off-->[\s\S]*?<!--\/email_off-->/g, '')).not.toContain('@');
+    }
+  });
+
   it('앱 밖 처리방침·약관에 앱과 같은 글이 모두 있다', () => {
     for (const id of ['privacy', 'terms'] as const) {
       const text = legalPage(id).replace(/<[^>]+>/g, '\n').replace(/&quot;/g, '"').replace(/&amp;/g, '&');

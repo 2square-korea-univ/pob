@@ -1,7 +1,7 @@
 /**
  * 처리방침·약관을 앱 밖에서 읽는 정적 페이지 (/privacy, /terms). 앱 화면(/legal/privacy)은 처음 온 사람에게 나이 확인을
  * 먼저 띄우고 HTML에 글이 없어, 스토어 심사와 앱을 지운 사람이 읽지 못한다. 글은 앱과 같은 원본 하나
- * (src/components/legal/legalDocs.ts)에서 뽑으므로 따로 고치지 않는다.
+ * (src/components/legal/legalDocs.ts)에서 뽑으므로 따로 고치지 않는다. email_off는 Cloudflare가 문의 주소를 스크립트로 가리지 않게 한다.
  *
  *     node scripts/pwa/legal-pages.mjs <expo export 폴더>      (Node 24 — .ts를 그대로 읽는다. Dockerfile이 부른다)
  */
@@ -37,7 +37,9 @@ export function legalPage(id) {
     <a class="brand" href="/"><img src="/icons/icon-192.png" width="44" height="44" alt="">하루던전</a>
     <h1>${esc(doc.title)}</h1>
     <p>${esc(doc.lead)}</p>
+<!--email_off-->
 ${sections}
+<!--/email_off-->
     <p>${esc(LEGAL_DRAFT_NOTE)}</p>
     <p>마지막 수정 ${esc(LEGAL_UPDATED)}</p>
     <footer>
