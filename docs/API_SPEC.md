@@ -705,6 +705,19 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 인증: 없음. 이은 로그인으로 그 계정에 들어간다(새 기기). body `{ "provider", "idToken", "nonce", "deviceName"? }` 또는 `{ "ticket", "secret", "deviceName"? }`.
 응답 200 `{ "token", "userId", "profile" }` — 세션은 `POST /auth/anonymous`와 같은 토큰·갱신 규칙. 이은 적 없는 제공자 계정이면 404 `not_linked`. 앱은 "다른 기기 기록 불러오기"(첫 실행 나이 확인 화면, 캐릭터 화면 맨 아래 `/continue`)에서 부르고, 받은 세션으로 바꾼다 — 그 기기의 지금 익명 세션은 지우지 않고 옛 세션 자리에 남긴다(`src/api/session.ts` adopt). 이 세션은 다른 기기의 세션을 밀어내지 않는다(기기마다 세션 줄이 따로).
 
+#### `POST /auth/kakao/events` — 카카오가 부르는 알림
+인증: 본문의 서명. 앱은 부르지 않는다. 카카오 "계정 상태 변경 웹훅"의 `User Unlinked`를 받아 **그 회원번호의 연결 줄(`auth_identities`)만** 지운다(`server/src/accounts/kakaoEvents.ts`, [카카오 문서](https://developers.kakao.com/docs/ko/kakaologin/callback#ssf), 2026-12-25 확인). 계정·기록·쓰던 기기의 세션·받은 버프권은 그대로다.
+
+- 요청: `Content-Type: application/secevent+jwt`, 본문 전체가 카카오가 서명한 토큰(SET). 머리 `alg=RS256`·`typ=secevent+jwt`·`kid`, 내용 `iss=https://kauth.kakao.com`·`aud`(`KAKAO_CLIENT_IDS` 가운데 하나)·`sub`(회원번호)·`toe`(일어난 때, 초)·`events`. 서명은 로그인과 같은 카카오 공개 키로 본다.
+- 응답 202(빈 본문): 지웠음, 이미 지웠음(중복), 없는 회원번호, 다른 종류의 이벤트.
+- 응답 400 `{ "err", "description" }`: `invalid_request`(모양·16KB 넘음), `invalid_key`(서명), `invalid_issuer`, `invalid_audience`. 카카오가 정한 모양이라 다른 API의 오류 모양과 다르다.
+- 응답 429 `keys_unavailable`: 카카오 공개 키를 2초 안에 받지 못했거나, 처음 보는 키인데 1분 안에 이미 받아 와서 아직 다시 받지 않았다(카카오가 방금 키를 바꾼 때). 카카오는 202·400이 아닌 답이면 다시 보낸다(5분 2번, 30분 2번, 60분 1번). 응답 404 `provider_off`: 카카오를 켜지 않은 서버. 1분에 IP마다 300번.
+- 늦은 알림: `toe`(없으면 `iat`)보다 나중에 그 로그인을 확인했으면(`auth_identities.verified_at`, `/auth/link`·`/auth/signin`이 적는다) 지우지 않는다. 다시 이은 연결을 늦게 온 재전송이 끊지 않는다.
+- 지운 것이 그 계정의 하나뿐인 로그인이었으면 `profile.loginLost`가 `"kakao"`가 된다(아니면 `null`). 앱은 다음에 켤 때 한 번 알리고 다시 잇게 한다. 어떤 로그인이든 다시 이으면 `null`로 돌아간다.
+
+#### `POST /me/login-lost/seen`
+인증: 필요. "연결이 끊겼어요" 알림을 닫았다. 방금 로그인을 권한 것이라 계정 지키기 카드(`/me/recovery-card`)도 본 것으로 친다. 응답 200 `{ "loginLost": null }`.
+
 #### `POST /me/first-reward/open`
 인증: 필요. 첫 레벨업 선물 열기 — 아공간 주머니·겨울 코트(입은 채로)가 들어오고, 버프권은 로그인 전이면 `held`(보관), 로그인한 계정이면 바로 `active`(7일). 이미 열었으면 그대로(같은 값).
 응답 200 `{ "firstReward": FirstReward, "profile": UserProfile }`. 첫 레벨업 전(Lv 1이고 튜토리얼 전)이면 409 `not_yet`.

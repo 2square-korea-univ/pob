@@ -419,6 +419,11 @@ export const api = {
     return request<FirstRewardResponse>('/me/first-reward/boost', { method: 'POST' });
   },
 
+  /** "연결이 끊겼어요" 안내를 닫았다 — 다시 띄우지 않는다 */
+  seeLoginLost() {
+    return request<{ loginLost: null }>('/me/login-lost/seen', { method: 'POST' });
+  },
+
   /** 겨울 코트 입기·벗기 */
   wearCoat(worn: boolean) {
     return request<{ firstReward: FirstReward }>('/me/first-reward/coat', { method: 'PUT', body: { worn } });

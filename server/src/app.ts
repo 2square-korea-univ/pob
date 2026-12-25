@@ -110,7 +110,7 @@ const TITLE_EFFECTS: Record<string, string> = {
 
 type AppEnv = { Variables: { userId: string } };
 
-type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'comment' | 'link' | 'native' | 'invite';
+type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'comment' | 'link' | 'native' | 'invite' | 'webhook';
 
 /** 기본 레이트리밋 규칙 — 셀프호스팅 규모에 맞춘 관대한 상한이다. */
 const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
@@ -122,6 +122,7 @@ const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
   link: { windowMs: 5 * 60 * 1000, max: 20 }, // 5분당 IP 20회 — 로그인 잇기·들어가기
   native: { windowMs: 5 * 60 * 1000, max: 60 }, // 5분당 IP 60회 — 앱 로그인 한 번이 세 번(시작·넘기기·마치기)이다
   invite: { windowMs: 10 * 60 * 1000, max: 20 }, // 10분당 유저 20회 — 초대 코드 보기·받기 (코드 맞혀 보기 막기)
+  webhook: { windowMs: 60 * 1000, max: 300 }, // 1분당 IP 300회 — 카카오가 몇 안 되는 주소에서 모아 보낸다. 넘쳐도 카카오가 다시 보낸다
 };
 
 const MAX_BODY_BYTES = 64 * 1024; // 64KB
@@ -405,6 +406,7 @@ export function createApp({
           link: rateLimit('link', limits.link, byIp),
           native: rateLimit('native', limits.native, byIp),
           invite: rateLimit('invite', limits.invite, byUserOrIp),
+          webhook: rateLimit('webhook', limits.webhook, byIp),
         }
       : null,
     loadProfile: (userId) => loadUserProfile(db, userId, today()),

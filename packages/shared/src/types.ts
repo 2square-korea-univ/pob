@@ -128,6 +128,8 @@ export interface UserProfile {
   /** 고른 나이 구간 (age.ts). null이면 아직 고르지 않았다. 옛 서버면 없음 */
   ageBand?: AgeBand | null;
   ageBandSetAt?: string | null;
+  /** 하나뿐이던 로그인을 제공자 쪽에서 끊었으면 그 제공자 — 앱이 한 번 알린다. 옛 서버면 없음 */
+  loginLost?: string | null;
 }
 
 export type Visibility = 'private' | 'shared';
