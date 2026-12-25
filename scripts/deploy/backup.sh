@@ -4,6 +4,7 @@
 #   광장 사진 스냅샷(바뀌지 않은 파일은 전날 것과 하드링크) → backups/photos/<때>/
 #   둘을 backups/tmp에 모아 사진 줄마다 파일이 있고 크기가 맞는지 본 뒤에만 제자리로 옮기고 표식 둘을 적는다: 마지막 정상 쌍의 때
 #   (backups/last-photo-pair, 치우기가 이것을 남긴다)와 성공(state/last-backup.json). 모자라면 실패로 끝나고 앞의 정상 쌍과 두 표식은 그대로다
+#   부르는 쪽이 POB_BACKUP_MADE에 파일을 주면, 다 놓고 나서 맨 끝에 이번 쌍의 때를 거기 적는다 — 표식은 다른 백업이 옮겼을 수도 있다(restore.sh ready)
 #   KEEP_DAILY일을 넘기기 전에 지운다(lib.sh drop_old_backups) — 지운 기록·사진도 그 안에 백업에서 사라진다(개인정보 처리방침과 같게 둘 것)
 
 main() {
@@ -38,7 +39,8 @@ main() {
   mv -T "$stage/status" "$STATE/last-backup.json" || return 1
 
   prune "$POB_HOME/backups/pre-restore" "$KEEP_PRE_DEPLOY" 'haru-*.sqlite.gz'
-  write_status
+  write_status || return 1
+  [ -z "$POB_BACKUP_MADE" ] || echo "$at" > "$POB_BACKUP_MADE"
 }
 
 main "$@"

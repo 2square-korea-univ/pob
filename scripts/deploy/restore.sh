@@ -432,7 +432,7 @@ last_pair() {
 # 공개를 다시 열어도 되는지 하나씩 본다. 걸린 것이 있으면 1. 앱은 안에서만 다시 켠다.
 # 백업은 부를 때마다 새로 뜬다 — 닫은 뒤에 올린 버전과 마이그레이션, 그 사이의 삭제와 사진 확인이 모두 든 것을 두고 연다
 ready() {
-  local accepted="$1" phase at gap out was pair bad=""
+  local accepted="$1" phase at gap out made code pair bad=""
   ok() { printf '  맞음  %s\n' "$1"; }
   no() { printf '  걸림  %s\n' "$1"; bad=1; }
   phase=$(closed_line 1); at=$(closed_line 2); gap=$(closed_line 5)
@@ -454,12 +454,14 @@ ready() {
   if intact "$DB_FILE"; then ok "DB 무결성"; else no "DB가 깨졌어요"; fi
   if out=$(fill_photos fill "$DB_FILE" "$PHOTO_DIR" "$APP_UID" ''); then ok "$out"
   else no "${out:-사진 파일을 보지 못했어요} — restore.sh --photos <폴더>로 채우거나 plaza photo-no <사진>으로 내리세요"; fi
-  # 이번에 부른 백업이 0으로 끝나고 앞의 것과 다른 쌍을 놓아야 한다. 표식의 때로는 견주지 않는다 — 같은 초에 뜬 앞 백업이나 시계가 뒤로 맞춰지기 전의
-  # 표식이 있으면, 백업이 실패해도 새것으로 보인다. 그러면 닫아 둔 동안 확인하거나 내린 것이 사본에 없는 채 열린다
-  was=$(last_pair)
-  "$(dirname "$0")/backup.sh" 9>&- | sed 's/^/        /'
-  if [ "${PIPESTATUS[0]}" = 0 ] && pair=$(last_pair) && [[ -n "$pair" && "$pair" != "$was" ]]; then ok "지금 뜬 백업이 DB와 사진까지 맞음 ($pair)"
-  else no "새 백업이 되지 않아요 — 위의 까닭을 고치세요"; fi
+  # 이번에 부른 백업이 놓은 쌍이어야 한다. 표식만 보면 그사이 다른 백업이 놓은 것과 가리지 못하고, 때를 견주면 같은 초나 시계가 뒤로 맞춰진 서버에서
+  # 틀린다. 그러면 닫아 둔 동안 확인하거나 내린 것이 사본에 없는 채 열린다. 그래서 이번 호출에만 준 영수증에 backup.sh가 적은 때로 두 표식을 본다
+  made=$(mktemp "$POB_HOME/backups/tmp/made.XXXXXXXX")
+  POB_BACKUP_MADE="$made" "$(dirname "$0")/backup.sh" 9>&- | sed 's/^/        /'
+  code=${PIPESTATUS[0]}; pair=$(cat "$made" 2>/dev/null); rm -f "$made"
+  if [ "$code" != 0 ]; then no "새 백업이 되지 않아요 — 위의 까닭을 고치세요"
+  elif [[ -n "$pair" && "$(last_pair)" = "$pair" ]]; then ok "지금 뜬 백업이 DB와 사진까지 맞음 ($pair)"
+  else no "새 백업이 되지 않아요 — 이번에 놓은 쌍과 두 표식이 맞지 않음. 다른 백업과 겹쳤을 수 있으니 다시 부르세요"; fi
   if out=$(look_over "$DB_FILE"); then ok "지운 계정·사진·글과 내린 사진이 남아 있지 않음"; printf '  사람이 볼 것: %s\n' "$out"
   else no "지우거나 내린 것이 남아 있어요: ${out:-DB를 읽지 못함}"; fi
   [ -z "$bad" ]
