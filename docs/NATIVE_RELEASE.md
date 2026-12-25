@@ -75,7 +75,7 @@ unzip -p android/app/build/outputs/apk/release/app-release.apk assets/index.andr
 - 비밀값이 아니다. 값이 없거나 꼴이 틀리면 404다.
 - 넣은 뒤 앱 컨테이너를 다시 만든다(`docs/OPERATIONS.md` "번역 바꾸기"의 명령). 시작 로그의 "초대 링크로 앱 열기" 줄(켜졌는지, 지문 수)과 두 주소로 확인한다.
 - 아이폰은 앱을 깔거나 업데이트할 때 Apple을 거쳐 파일을 받아 간다. 값을 넣기 전에 깐 앱은 다시 깔아야 한다.
-- 앱 안에서는 `src/app/i/[code].tsx`가 받는다. `social` 스위치가 꺼져 있으면 오늘 탭으로, 켜져 있으면 초대 화면으로 간다. 친구 화면(POB-39)은 이 파일의 `OpenInvite`를 이어 쓴다.
+- 앱 안에서는 `src/app/i/[code].tsx`가 받는다. `social` 스위치가 꺼져 있으면 "지금은 초대를 열 수 없어요"만 보인다. 친구 화면(POB-39)은 이 화면을 이어 쓴다.
 - 앱이 보내는 초대 글에 링크가 들어가려면 서버의 `PUBLIC_WEB_URL`이 있어야 한다. 비어 있으면 앱은 코드만 보낸다(`src/components/reward/InviteCard.tsx`).
 
 ## 앱 밖 웹 페이지
@@ -99,7 +99,7 @@ docker compose -p pob exec app node dist/account-admin.js find 2026-12-20 한강
 docker compose -p pob exec app node dist/account-admin.js delete <계정 번호> --yes   # 되돌릴 수 없다
 ```
 
-하나로 좁혀지지 않으면 지우지 말고 낱말을 더 묻는다. 지운 뒤 답장한다.
+하나로 좁혀지지 않으면 지우지 말고 낱말을 더 묻는다. 메일을 받은 날부터 7일 안에 지우고 답장한다(`/delete-account`에 적은 기간).
 
 ## 제출 전에 고칠 글
 
