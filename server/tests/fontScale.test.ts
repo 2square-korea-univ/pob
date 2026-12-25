@@ -30,7 +30,8 @@ describe('글자 배율 상한', () => {
   it('Text·TextInput은 상한을 기본으로 달고, 한 자리에서 넘기면 그 값을 쓴다', () => {
     const source = readFileSync(WRAPPER, 'utf8');
     expect(source).toContain('<RNText maxFontSizeMultiplier={FONT_SCALE_MAX} {...props} />');
-    expect(source).toContain('<RNTextInput maxFontSizeMultiplier={FONT_SCALE_MAX} {...props} />');
+    // 뒤에 붙는 것은 style뿐이다 (안드로이드 기본 여백 없애기)
+    expect(source).toContain('<RNTextInput maxFontSizeMultiplier={FONT_SCALE_MAX} {...props} style={[NO_DEFAULT_PADDING, style]} />');
   });
 
   it('앱 글은 모두 ScaledText로 — react-native의 Text·TextInput을 바로 가져오는 파일이 없다', () => {
