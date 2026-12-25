@@ -87,8 +87,11 @@ export function deleteEntry(
 
     let revoked: RevokedRewards | null = null;
     const lostTitles = new Set<string>();
+    const sourceTitles = new Map<string, string>();
     for (const row of rows) {
       const adventure = adventureRowToResult(row);
+      const made = adventure.plan?.made;
+      if (made) sourceTitles.set(made.id, made.title);
       removePostInTx(tx, row.id);
       if (row.isSaved && !starter) {
         const r = revokeRewardsInTx(tx, userId, adventure, now);
@@ -138,7 +141,7 @@ export function deleteEntry(
       .where(and(eq(plans.userId, userId), eq(plans.entryId, entry.id)))
       .run();
     // 이 할 일 기록이 넣은 계획: 아직 끝내지 않았으면 지우고, 끝냈으면 남긴다
-    forgetRecordPlansInTx(tx, userId, entry.id, now);
+    forgetRecordPlansInTx(tx, userId, entry.id, sourceTitles, now);
 
     tx.delete(entries).where(eq(entries.id, entry.id)).run();
     tx.insert(deletedEntries).values({ id: entry.id, userId, deletedAt: now }).run();

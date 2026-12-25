@@ -180,6 +180,12 @@ export function madeLink(plan: PlanRow): NonNullable<RecordPlanLink['made']> {
   };
 }
 
+export function doneLinkJson(userId: string, entryId: string, planId: string, bonusXp: number) {
+  const title = sql`(SELECT ${plans.title} FROM ${plans}
+    WHERE ${plans.id} = ${planId} AND ${plans.userId} = ${userId} AND ${plans.entryId} = ${entryId})`;
+  return sql<string>`json_object('done', json_object('id', ${planId}, 'title', coalesce(${title}, ${NAMELESS}), 'bonusXp', ${bonusXp}))`;
+}
+
 /**
  * 이미 남긴 기록에 계획을 이었을 때(계획 탭 "그대로 했어"가 같은 날 같은 활동 기록을 찾았을 때) 그 기록에 보너스를 더한다.
  * 저장한 기록이면 프로필 경험치에도 바로 더한다 (지우면 xp_gained와 함께 빠진다). 이미 계획을 끝낸 기록이면 더하지 않는다.
@@ -214,17 +220,29 @@ export function grantPlanBonusToEntry(db: DB, userId: string, plan: PlanRow, ent
  * 기록을 지울 때 (game/recordDelete.ts): 이 기록이 넣은 계획 중 아직 끝내지 않은 것(계획됨·못 했어)은 지우고, 끝낸 것은
  * 출처와 원문에서 나온 이름을 비워 남긴다("계획") — 그 계획을 끝낸 다른 기록이 베껴 둔 이름도. 이 기록으로 끝낸 계획은 recordDelete가 답하기 전으로 돌리며 보너스도 0으로 한다.
  */
-export function forgetRecordPlansInTx(tx: Parameters<Parameters<DB['transaction']>[0]>[0], userId: string, entryId: string, now: string) {
+export function forgetRecordPlansInTx(
+  tx: Parameters<Parameters<DB['transaction']>[0]>[0],
+  userId: string,
+  entryId: string,
+  sourceTitles: ReadonlyMap<string, string>,
+  now: string,
+) {
   const made = tx.select().from(plans).where(and(eq(plans.userId, userId), eq(plans.sourceEntryId, entryId))).all();
   const isOpen = (p: PlanRow) => p.status === 'planned' || p.status === 'skipped';
   const open = made.filter(isOpen).map((p) => p.id);
-  const ended = made.filter((p) => !isOpen(p)).map((p) => p.id);
   if (open.length > 0) tx.delete(plans).where(inArray(plans.id, open)).run();
-  if (ended.length > 0) {
-    tx.update(plans).set({ sourceEntryId: null, title: NAMELESS, updatedAt: now }).where(inArray(plans.id, ended)).run();
+  for (const plan of made) {
+    if (isOpen(plan)) continue;
+    const original = sourceTitles.get(plan.id);
+    const title = original === undefined || original === plan.title ? NAMELESS : plan.title;
+    tx.update(plans).set({ sourceEntryId: null, title, updatedAt: now }).where(eq(plans.id, plan.id)).run();
     tx.update(adventures)
       .set({ planJson: sql`json_set(${adventures.planJson}, '$.done.title', ${NAMELESS})`, updatedAt: now })
-      .where(and(eq(adventures.userId, userId), inArray(sql`json_extract(${adventures.planJson}, '$.done.id')`, ended)))
+      .where(and(
+        eq(adventures.userId, userId),
+        eq(sql`json_extract(${adventures.planJson}, '$.done.id')`, plan.id),
+        original === undefined ? undefined : eq(sql`json_extract(${adventures.planJson}, '$.done.title')`, original),
+      ))
       .run();
   }
 }
