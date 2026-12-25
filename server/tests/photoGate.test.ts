@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -102,6 +104,20 @@ describe('앞 버전이 쓰던 사진 폴더 막기', () => {
     put(old, 'a.jpg');
     fs.chmodSync(dir, 0o555);
     expect(() => closeOldPhotoDir(old)).toThrow(/EACCES/);
+    // 옮길 폴더가 이미 있어도(전에 막았다가 원래 자리가 다시 생김) 같다
+    fs.chmodSync(dir, 0o755);
+    put(`${old}-gated`, 'b.jpg');
+    fs.chmodSync(dir, 0o555);
+    expect(() => closeOldPhotoDir(old)).toThrow(/EACCES/);
+  });
+
+  it('원래 자리가 끝없이 다시 생기면 언젠가 멈추고 던진다', () => {
+    const symlink = fs.symlinkSync;
+    vi.spyOn(fs, 'symlinkSync').mockImplementation((target, file) => {
+      put(old, 'late.jpg');
+      symlink(target, file);
+    });
+    expect(() => closeOldPhotoDir(old)).toThrow(/EEXIST/);
   });
 });
 
@@ -163,24 +179,60 @@ describe('바뀐 DB의 "확인함"은 믿지 않는다', () => {
   });
 });
 
-it('배포의 마이그레이션 단계만 돌아도 앞 버전의 자리가 막히고, 막지 못하면 실패로 끝난다', () => {
-  const migrate = (photos: string) =>
-    spawnSync(process.execPath, ['--import', 'tsx', 'src/db/migrate.ts'], {
-      cwd: SERVER_DIR,
-      encoding: 'utf8',
-      env: {
-        PATH: process.env.PATH,
-        NODE_ENV: 'test',
-        DOTENV_CONFIG_PATH: path.join(dir, 'no.env'),
-        DATABASE_URL: `file:${path.join(dir, 'app.sqlite')}`,
-        PLAZA_PHOTO_DIR: photos,
-        JWT_SECRET: 'photo-gate-test-secret',
-      },
-    }).status;
-  put(old, 'a.jpg');
-  expect(migrate(old)).toBe(0);
-  expect([oldServer.opens('a.jpg'), oldServer.uploads('b.jpg')]).toEqual([false, 'ENOENT']);
-  expect(fs.readdirSync(`${old}-gated`)).toEqual(['a.jpg']);
-  put(dir, 'file');
-  expect(migrate(path.join(dir, 'file', 'photos'))).not.toBe(0);
-}, 30_000);
+describe('진짜 프로세스로', () => {
+  const envFor = (photos: string) => ({
+    PATH: process.env.PATH,
+    NODE_ENV: 'test',
+    DOTENV_CONFIG_PATH: path.join(dir, 'no.env'), // server/.env(실제 키)를 읽지 않게
+    DATABASE_URL: `file:${path.join(dir, 'app.sqlite')}`,
+    PLAZA_PHOTO_DIR: photos,
+    AVATAR_DIR: path.join(dir, 'avatars'),
+    AVATAR_SELFIE: 'off',
+    LLM_PROVIDER: 'mock',
+    JWT_SECRET: 'test-secret-1234',
+  });
+
+  it('배포의 마이그레이션 단계만 돌아도 앞 버전의 자리가 막히고, 막지 못하면 실패로 끝난다', () => {
+    const migrate = (photos: string) =>
+      spawnSync(process.execPath, ['--import', 'tsx', 'src/db/migrate.ts'], { cwd: SERVER_DIR, env: envFor(photos) }).status;
+    put(old, 'a.jpg');
+    expect(migrate(old)).toBe(0);
+    expect([oldServer.opens('a.jpg'), oldServer.uploads('b.jpg')]).toEqual([false, 'ENOENT']);
+    expect(fs.readdirSync(`${old}-gated`)).toEqual(['a.jpg']);
+    put(dir, 'file');
+    expect(migrate(path.join(dir, 'file', 'photos'))).not.toBe(0);
+  }, 30_000);
+
+  it('서버는 요청을 받기 전에 바뀐 DB의 확인을 거둔다. 그 뒤 확인한 사진은 다시 켜도 보인다', async () => {
+    const t = await plazaApp({ file: path.join(dir, 'app.sqlite'), photoDir: old });
+    const author = await t.person();
+    const photo = await author.upload();
+    await author.write({ photoIds: [photo] });
+    const approve = () => t.db.update(plazaPhotos).set({ review: 'approved' }).where(eq(plazaPhotos.id, photo)).run();
+    approve();
+
+    /** 서버를 켜서 첫 답을 받고 끈다 */
+    const firstAnswer = async () => {
+      const spare = createServer().listen(0, '127.0.0.1');
+      await once(spare, 'listening');
+      const { port } = spare.address() as AddressInfo;
+      await new Promise((resolve) => spare.close(resolve));
+      const server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+        cwd: SERVER_DIR,
+        stdio: 'ignore',
+        env: { ...envFor(old), HOST: '127.0.0.1', PORT: String(port) },
+      });
+      try {
+        return await vi.waitFor(async () => (await fetch(`http://127.0.0.1:${port}/plaza/photos/${photo}`)).status, { timeout: 20_000, interval: 20 });
+      } finally {
+        server.kill('SIGTERM'); // 이 시험이 띄운 그 프로세스 하나
+        await once(server, 'exit');
+      }
+    };
+    expect(await firstAnswer()).toBe(404);
+    expect(oldServer.opens(`${photo}.jpg`)).toBe(false);
+    approve();
+    expect(await firstAnswer()).toBe(200);
+    t.sqlite.close();
+  }, 60_000);
+});
