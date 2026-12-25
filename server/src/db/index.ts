@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import fs from 'node:fs';
@@ -56,7 +57,19 @@ export function createDb(databaseUrl: string) {
   return { db, sqlite, dbPath };
 }
 
+/**
+ * 사진 확인을 거치지 않는 서버가 광장 사진을 넣지 못하게 한다. 앞 버전(168e055까지)으로 되돌리면 그 서버는 올라온 사진을
+ * 확인 없이 모두에게 주는데, 그 코드는 바꿀 수 없으므로 함께 쓰는 DB가 막는다. 그 서버에서는 사진 올리기만 실패하고
+ * (500, 줄이 없어 파일도 열리지 않는다) 사진 없는 글과 이미 확인한 사진은 그대로다.
+ *
+ * 마이그레이션 파일에 두지 않는 까닭: 표를 다시 만드는 마이그레이션은 트리거를 말없이 지운다. 켤 때마다 확인한다.
+ */
+const PHOTO_REVIEW_GUARD = sql.raw(`
+  CREATE TRIGGER IF NOT EXISTS plaza_photos_review_guard BEFORE INSERT ON plaza_photos WHEN NEW.review_gate = 0
+  BEGIN SELECT RAISE(ABORT, 'plaza photo upload is closed while a server without photo review is running'); END`);
+
 /** 마이그레이션 적용 (서버 기동 시 + db:migrate 스크립트에서 호출) */
 export function runMigrations(db: DB) {
   migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+  db.run(PHOTO_REVIEW_GUARD);
 }

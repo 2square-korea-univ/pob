@@ -61,7 +61,7 @@ export const plazaPosts = sqliteTable(
 
 /**
  * 올린 사진 — 메타데이터(EXIF·GPS)를 지운 바이트만 디스크에 남긴다. 글에 붙기 전에는 post_id가 null.
- * 운영자가 확인한 것(approved)만 남에게 보인다. rejected는 파일을 지우고 줄만 남긴다(쓴 사람에게 알리려고).
+ * 운영자가 확인한 것(approved)만 남에게 보인다. 내린 사진은 여기 두지 않고 plaza_rejected_photos로 옮긴다.
  */
 export const plazaPhotos = sqliteTable(
   'plaza_photos',
@@ -76,8 +76,10 @@ export const plazaPhotos = sqliteTable(
     bytes: integer('bytes').notNull(),
     width: integer('width').notNull(),
     height: integer('height').notNull(),
-    review: text('review').notNull().default('pending'), // pending | approved | rejected
+    review: text('review').notNull().default('pending'), // pending | approved
     reviewedAt: text('reviewed_at'),
+    /** 사진 확인을 거치는 서버가 넣은 줄. 아니면 DB가 넣기를 거절한다 (db/index.ts PHOTO_REVIEW_GUARD) */
+    reviewGate: integer('review_gate', { mode: 'boolean' }).notNull().default(false),
     createdAt: text('created_at').notNull(),
   },
   (t) => [
@@ -85,6 +87,29 @@ export const plazaPhotos = sqliteTable(
     index('plaza_photos_user_idx').on(t.userId),
     index('plaza_photos_review_idx').on(t.review, t.createdAt),
   ],
+);
+
+/**
+ * 운영자가 내린 사진 — 쓴 사람에게 몇 장인지 알리고, 못 지운 파일을 다시 지우려고 남긴다. 파일은 내릴 때 지운다.
+ * plaza_photos에 표시만 하지 않고 옮기는 까닭: 사진 확인을 모르는 앞 버전은 plaza_photos에 줄이 있고 파일이 있으면 누구에게나 준다.
+ * 줄이 없으면 파일을 못 지웠어도 열지 못한다.
+ */
+export const plazaRejectedPhotos = sqliteTable(
+  'plaza_rejected_photos',
+  {
+    /** plaza_photos에 있던 id 그대로 */
+    id: text('id').primaryKey(),
+    // 이 표를 모르는 앞 버전에서도 계정과 글을 지울 수 있게 따라 지워진다 (아래 신고 표와 같다)
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    postId: text('post_id')
+      .notNull()
+      .references(() => plazaPosts.id, { onDelete: 'cascade' }),
+    mime: text('mime').notNull(),
+    rejectedAt: text('rejected_at').notNull(),
+  },
+  (t) => [index('plaza_rejected_photos_post_idx').on(t.postId), index('plaza_rejected_photos_user_idx').on(t.userId)],
 );
 
 /**

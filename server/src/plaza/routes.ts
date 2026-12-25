@@ -42,6 +42,7 @@ import {
   plazaPersonReports,
   plazaPhotos,
   plazaPosts,
+  plazaRejectedPhotos,
   plazaReports,
   users,
 } from '../db/schema.js';
@@ -69,6 +70,7 @@ import { findPhotoFile, showPhotoFile, stuckPhotoFiles, tryRemovePhotoFiles, wri
 type PlazaEnv = { Variables: { userId: string } };
 type PostRow = typeof plazaPosts.$inferSelect;
 type PhotoRow = typeof plazaPhotos.$inferSelect;
+type RejectedRow = typeof plazaRejectedPhotos.$inferSelect;
 
 /** 사진 올리기 본문 상한 (base64라 지운 뒤 상한의 4/3 + 여유). app.ts 본문 가드가 이 경로만 이만큼 받는다 */
 export const PLAZA_PHOTO_BODY_BYTES = Math.ceil((PLAZA_LIMITS.photoBytes * 4) / 3) + 1024;
@@ -279,6 +281,12 @@ export function createPlazaRoutes({
     return byPost;
   }
 
+  /** 이 글들에서 내린 사진 */
+  function rejectedFor(postIds: string[]): RejectedRow[] {
+    if (postIds.length === 0) return [];
+    return db.select().from(plazaRejectedPhotos).where(inArray(plazaRejectedPhotos.postId, postIds)).orderBy(plazaRejectedPhotos.rejectedAt).all();
+  }
+
   /** 남에게는 확인한 사진만, 쓴 사람에게는 확인 중인 것도 (주소는 같고, 열 때 쓴 사람의 토큰이 있어야 한다) */
   function photoView(rows: PhotoRow[], isMine: boolean): PlazaPhoto[] {
     return rows
@@ -294,6 +302,7 @@ export function createPlazaRoutes({
 
   function serialize(rows: PostRow[], viewerId: string): PlazaPost[] {
     const photos = photosFor(rows.map((r) => r.id));
+    const rejectedMine = rejectedFor(rows.filter((r) => r.userId === viewerId).map((r) => r.id));
     const authorIds = [...new Set(rows.map((r) => r.userId))];
     const names = new Map(
       authorIds.length === 0
@@ -311,7 +320,7 @@ export function createPlazaRoutes({
       // 숨은 글이거나 정지 중이면 쓴 사람에게도 사진을 주지 않는다 (사진 라우트도 같다)
       const photosClosed = row.moderation !== 'visible' || (isMine && viewerSuspended);
       const attached = photos.get(row.id) ?? [];
-      const rejected = attached.filter((r) => r.review === 'rejected').length;
+      const rejected = rejectedMine.filter((r) => r.postId === row.id).length;
       return {
         id: row.id,
         kind: row.kind as PlazaPost['kind'],
@@ -323,7 +332,7 @@ export function createPlazaRoutes({
         detail: JSON.parse(row.detailJson) as PlazaDetail,
         state: postState(row),
         ...(isMine && row.moderation === 'hidden' && row.hiddenReason === 'admin' ? { takenDown: true as const } : {}),
-        ...(isMine && rejected > 0 ? { rejectedPhotos: rejected } : {}),
+        ...(rejected > 0 ? { rejectedPhotos: rejected } : {}),
         author: { name: names.get(row.userId) ?? '모험가', isMine },
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -367,6 +376,8 @@ export function createPlazaRoutes({
     return photo?.postId ? { ...photo, postId: photo.postId } : null;
   }
 
+  const rejectedPhoto = (id: string) => db.select().from(plazaRejectedPhotos).where(eq(plazaRejectedPhotos.id, id)).get();
+
   const notFound = (c: Context) => errorResponse(c, 404, 'not_found', '글을 찾을 수 없어요.');
   const noPhoto = (c: Context) => errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
 
@@ -402,7 +413,7 @@ export function createPlazaRoutes({
    * 파일을 지우고 못 지운 수를 돌려준다. 던지지 않는다 — 줄은 이미 닫혔거나 없어서 아무에게도 열리지 않고,
    * 남은 파일은 청소가 한 시간마다 다시 지운다 (sweep.ts). 그때까지 운영자 목록과 상태 점검에 나온다.
    */
-  function removePhotoFiles(rows: PhotoRow[]): number {
+  function removePhotoFiles(rows: Pick<PhotoRow, 'id' | 'mime'>[]): number {
     const { left, error } = tryRemovePhotoFiles(photoDir, rows);
     if (left > 0) console.error(`[plaza] 사진 파일 ${left}개를 못 지움: ${errorKind(error)}`);
     return left;
@@ -427,8 +438,13 @@ export function createPlazaRoutes({
     return known ? currentUserId(c) : null;
   }
 
-  /** 사진을 이 글에 이 차례로 붙이고, 빠진 사진은 지운다 */
+  /** 사진을 이 글에 이 차례로 붙이고, 빠진 사진은 지운다. 전에 내린 사진의 알림도 여기서 끝난다 */
   function attachPhotos(postId: string, photoIds: string[]) {
+    const rejected = rejectedFor([postId]);
+    if (rejected.length > 0) {
+      db.delete(plazaRejectedPhotos).where(eq(plazaRejectedPhotos.postId, postId)).run();
+      removePhotoFiles(rejected);
+    }
     const dropped = db
       .select()
       .from(plazaPhotos)
@@ -784,6 +800,7 @@ export function createPlazaRoutes({
         bytes: clean.bytes.length,
         width: clean.width,
         height: clean.height,
+        reviewGate: true,
         createdAt: new Date().toISOString(),
       })
       .run();
@@ -794,9 +811,9 @@ export function createPlazaRoutes({
 
   /** 확인한 사진은 누구나, 확인 전 사진은 로그인한 쓴 사람만. 나머지는 까닭을 가리지 않고 없는 사진처럼 404 */
   user.get('/photos/:id', async (c) => {
+    // 내린 사진은 plaza_photos에 없으므로 파일을 아직 못 지웠어도 누구에게도 열리지 않는다
     const photo = attachedPhoto(c.req.param('id'));
-    // 내린 사진은 파일을 아직 못 지웠어도 누구에게도 열지 않는다
-    if (!photo || photo.review === 'rejected') return noPhoto(c);
+    if (!photo) return noPhoto(c);
     const post = db.select().from(plazaPosts).where(eq(plazaPosts.id, photo.postId)).get();
     const author = db.select().from(plazaMembers).where(eq(plazaMembers.userId, photo.userId)).get();
     if (post?.moderation !== 'visible' || isSuspended(author)) return noPhoto(c);
@@ -836,7 +853,10 @@ export function createPlazaRoutes({
     return {
       ...serialize([row], '')[0],
       // 확인 전이거나 숨긴 글의 사진도 운영자는 본다 (운영자 토큰으로 GET /admin/plaza/photos/:id)
-      photos: (photosFor([row.id]).get(row.id) ?? []).map((r) => ({ id: r.id, review: r.review })),
+      photos: [
+        ...(photosFor([row.id]).get(row.id) ?? []).map((r) => ({ id: r.id, review: r.review })),
+        ...rejectedFor([row.id]).map((r) => ({ id: r.id, review: 'rejected' })),
+      ],
       authorId: row.userId,
       authorSuspended: isSuspended(member),
       contact: row.contact,
@@ -968,10 +988,11 @@ export function createPlazaRoutes({
   admin.delete('/posts/:id', (c) => {
     const row = postRow(c.req.param('id'));
     if (!row) return notFound(c);
-    const photos = db.select().from(plazaPhotos).where(eq(plazaPhotos.postId, row.id)).all();
+    const photos = [...db.select().from(plazaPhotos).where(eq(plazaPhotos.postId, row.id)).all(), ...rejectedFor([row.id])];
     const now = new Date().toISOString();
     db.transaction((tx) => {
       tx.delete(plazaPhotos).where(eq(plazaPhotos.postId, row.id)).run();
+      tx.delete(plazaRejectedPhotos).where(eq(plazaRejectedPhotos.postId, row.id)).run();
       tx.update(plazaPosts).set({ ...CLEARED_POST, moderation: 'removed', updatedAt: now }).where(eq(plazaPosts.id, row.id)).run();
       settle(tx, 'post', row.id, 'delete', now);
     });
@@ -981,14 +1002,15 @@ export function createPlazaRoutes({
   /** 사진 보기 — 글을 내렸거나 쓴 사람이 정지 중이어도 운영자는 본다. 내린 사진은 운영자에게도 열리지 않는다 */
   admin.get('/photos/:id', (c) => {
     const photo = attachedPhoto(c.req.param('id'));
-    return photo && photo.review !== 'rejected' ? sendPhoto(c, photo, 'no-store') : noPhoto(c);
+    return photo ? sendPhoto(c, photo, 'no-store') : noPhoto(c);
   });
 
   // 사진 확인 — 글 단위가 아니라 본 사진마다. 보는 사이 쓴 사람이 바꾼 사진이 함께 열리지 않게
   admin.post('/photos/:id/approve', (c) => {
-    const photo = attachedPhoto(c.req.param('id'));
+    const id = c.req.param('id');
+    if (rejectedPhoto(id)) return errorResponse(c, 409, 'rejected', '이미 내린 사진이에요.');
+    const photo = attachedPhoto(id);
     if (!photo) return noPhoto(c);
-    if (photo.review === 'rejected') return errorResponse(c, 409, 'rejected', '이미 내린 사진이에요.');
     // 파일을 먼저 옮긴다 — 옮기지 못하면 확인 전으로 남아 다시 할 수 있다
     if (!showPhotoFile(photoDir, photo)) return errorResponse(c, 409, 'no_file', '사진 파일이 없어요.');
     const now = new Date().toISOString();
@@ -1000,20 +1022,23 @@ export function createPlazaRoutes({
   });
 
   /**
-   * 사진만 내리기 — 먼저 닫고, 파일을 지운다. 쓴 사람에게는 내린 사진 수만 알린다. 글은 그대로.
+   * 사진만 내리기 — 먼저 내린 사진 표로 옮겨 닫고, 파일을 지운다. 쓴 사람에게는 내린 사진 수만 알린다. 글은 그대로.
    * 파일을 못 지웠으면(fileLeft) 다시 불러 파일만 다시 지운다. 기록은 처음 한 번만 남는다.
    */
   admin.post('/photos/:id/reject', (c) => {
-    const photo = attachedPhoto(c.req.param('id'));
+    const id = c.req.param('id');
+    const before = rejectedPhoto(id);
+    const photo = before ?? attachedPhoto(id);
     if (!photo) return noPhoto(c);
-    if (photo.review !== 'rejected') {
+    if (!before) {
       const now = new Date().toISOString();
       db.transaction((tx) => {
-        tx.update(plazaPhotos).set({ review: 'rejected', reviewedAt: now }).where(eq(plazaPhotos.id, photo.id)).run();
-        settle(tx, 'photo', photo.id, 'reject', now);
+        settle(tx, 'photo', id, 'reject', now); // 누구의 사진인지 plaza_photos에서 찾으므로 옮기기 전에
+        tx.insert(plazaRejectedPhotos).values({ id, userId: photo.userId, postId: photo.postId, mime: photo.mime, rejectedAt: now }).run();
+        tx.delete(plazaPhotos).where(eq(plazaPhotos.id, id)).run();
       });
     }
-    return c.json({ photo: { id: photo.id, review: 'rejected', fileLeft: removePhotoFiles([photo]) > 0 } });
+    return c.json({ photo: { id, review: 'rejected', fileLeft: removePhotoFiles([photo]) > 0 } });
   });
 
   const knownUser = (id: string) => !!db.select({ id: users.id }).from(users).where(eq(users.id, id)).get();

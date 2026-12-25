@@ -134,6 +134,13 @@
       "when": 1798185980709,
       "tag": "0018_plaza_moderation",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798190484546,
+      "tag": "0019_plaza_photo_guard",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { DB } from '../db/index.js';
-import { plazaPhotos } from '../db/schema.js';
+import { plazaPhotos, plazaRejectedPhotos } from '../db/schema.js';
 import { errorKind } from '../ops/safeLog.js';
 import { kstDay, pruneUsage } from '../usage.js';
 import { photoExtension } from './photos.js';
@@ -13,11 +13,12 @@ import { photoExtension } from './photos.js';
  *
  * 파일 이름은 운영자가 확인한 사진만 `<id>.jpg`이고, 확인 전에는 `<id>.jpg.pending`이다. 누가 볼 수 있는지는
  * plaza_photos.review가 정한다(plaza/routes.ts). 이름은 되돌리기에 대비한 것이다 — 사진 확인을 모르는 앞 버전은
- * `<id>.jpg`를 찾아 누구에게나 주므로, 그 버전으로 되돌려도 확인 전 사진은 열리지 않는다.
+ * `<id>.jpg`를 찾아 누구에게나 주므로, 그 버전으로 되돌려도 확인 전 사진은 열리지 않는다. 내린 사진은 파일이 남아도
+ * plaza_photos에 줄이 없어서, 그 버전이 새로 받는 사진은 DB가 거절해서(db/index.ts) 열리지 않는다.
  *
  * - 글에 붙지 않은 사진: 글을 쓰다 그만두면 올린 사진이 남는다. 올린 지 ORPHAN_PHOTO_MS가 지나면 줄과 파일을 지운다.
  *   글쓰기 화면을 하루 넘게 열어 두는 일은 드물고, 그래도 지워졌으면 글을 올릴 때 사진을 다시 고르면 된다.
- * - 남은 파일: 내린 사진(rejected)의 파일이 그때 안 지워졌으면 바로 다시 지운다. 줄이 없는 파일은 STRAY_FILE_MS보다
+ * - 남은 파일: 내린 사진(plaza_rejected_photos)의 파일이 그때 안 지워졌으면 바로 다시 지운다. 줄이 없는 파일은 STRAY_FILE_MS보다
  *   오래된 것만 지운다(올리기는 파일을 쓰고 바로 줄을 넣으므로 그 사이에 걸리지 않게). 글을 내리거나 사람을 정지한 것은
  *   사진을 내린 것이 아니다 — 그 사진은 줄이 그대로라 지우지 않는다.
  * - 하루 사용량(daily_usage): 상한은 오늘만 보므로 USAGE_KEEP_DAYS보다 오래된 날은 지운다.
@@ -81,10 +82,11 @@ export function removePhotoFiles(photoDir: string, rows: PhotoRow[]): void {
 
 /** 지웠어야 하는데 남아 있는 파일의 이름 — 내린 사진은 바로, 줄이 없는 파일은 strayMs가 지난 것만 */
 function leftoverFiles(db: DB, photoDir: string, nowMs: number, strayMs: number): string[] {
-  const rows = db.select({ id: plazaPhotos.id, mime: plazaPhotos.mime, review: plazaPhotos.review }).from(plazaPhotos).all();
   const names = (row: PhotoRow) => [shownPath(photoDir, row), heldPath(photoDir, row)].map((file) => path.basename(file));
-  const kept = new Set(rows.filter((r) => r.review !== 'rejected').flatMap(names));
-  const rejected = new Set(rows.filter((r) => r.review === 'rejected').flatMap(names));
+  const namesIn = (table: typeof plazaPhotos | typeof plazaRejectedPhotos) =>
+    new Set(db.select({ id: table.id, mime: table.mime }).from(table).all().flatMap(names));
+  const kept = namesIn(plazaPhotos);
+  const rejected = namesIn(plazaRejectedPhotos);
   if (!fs.existsSync(photoDir)) return [];
   return fs.readdirSync(photoDir).filter((name) => {
     if (kept.has(name) || !/^[0-9a-f-]{36}\.(jpg|png)(\.pending)?$/.test(name)) return false;

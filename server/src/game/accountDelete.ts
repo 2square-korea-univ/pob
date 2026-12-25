@@ -19,6 +19,7 @@ import {
   plazaPersonReports,
   plazaPhotos,
   plazaPosts,
+  plazaRejectedPhotos,
   plazaReports,
   profiles,
   quests,
@@ -65,8 +66,14 @@ export function deleteAccount(db: DB, userId: string): DeletedAccount {
       eq(plazaPhotos.userId, userId),
       myPostIds.length > 0 ? inArray(plazaPhotos.postId, myPostIds) : undefined,
     );
-    const photos = tx.select({ id: plazaPhotos.id, mime: plazaPhotos.mime }).from(plazaPhotos).where(photoWhere).all();
+    const mine = eq(plazaRejectedPhotos.userId, userId);
+    const photos = [
+      ...tx.select({ id: plazaPhotos.id, mime: plazaPhotos.mime }).from(plazaPhotos).where(photoWhere).all(),
+      // 내린 사진의 파일은 대개 이미 없다 — 못 지운 것이 있으면 함께 지운다
+      ...tx.select({ id: plazaRejectedPhotos.id, mime: plazaRejectedPhotos.mime }).from(plazaRejectedPhotos).where(mine).all(),
+    ];
     tx.delete(plazaPhotos).where(photoWhere).run();
+    tx.delete(plazaRejectedPhotos).where(mine).run();
     // 운영자가 이 사람·이 사람 글·사진을 처리한 기록 (사진 줄이 먼저 지워졌어도 남지 않는다)
     tx.delete(plazaModerationLog).where(eq(plazaModerationLog.userId, userId)).run();
     tx.delete(plazaPosts).where(eq(plazaPosts.userId, userId)).run();

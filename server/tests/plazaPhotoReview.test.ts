@@ -1,9 +1,12 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { plazaPhotos, plazaPosts } from '../src/db/schema.js';
+import { createDb, MIGRATIONS_FOLDER, runMigrations } from '../src/db/index.js';
+import { plazaPhotos, plazaPosts, plazaRejectedPhotos, users } from '../src/db/schema.js';
 import { Operations } from '../src/ops/operations.js';
 import { runPlazaAdmin } from '../src/plaza/adminCli.js';
 import { STRAY_FILE_MS, SWEEP_INTERVAL_MS, sweepPlaza } from '../src/plaza/sweep.js';
@@ -28,6 +31,7 @@ const HOUR = 3_600_000;
 const queue = async () => (await t.admin('GET', '/queue')).json;
 const minePhotos = async () => (await author.send('GET', '/plaza/posts/mine')).json.posts[0].photos;
 const reviewOf = (id: string) => t.db.select().from(plazaPhotos).where(eq(plazaPhotos.id, id)).get()?.review;
+const rejectedIds = () => t.db.select().from(plazaRejectedPhotos).all().map((r) => r.id);
 
 /** 사진 하나가 붙은 글과, 쓴 사람이 받은 그 사진의 원래 주소 */
 async function posted() {
@@ -179,6 +183,16 @@ describe('확인하기', () => {
     expect((await queue()).posts).toEqual([]);
   });
 
+  it('내린 사진 알림은 쓴 사람이 글을 고치거나 운영자가 글을 지우면 끝난다', async () => {
+    const [mine, other] = [await posted(), await posted()];
+    for (const { photo } of [mine, other]) await t.admin('POST', `/photos/${photo}/reject`);
+    const edited = await author.send('PUT', `/plaza/posts/${mine.post.id}`, plazaDraft());
+    expect(edited.json.post.rejectedPhotos).toBeUndefined();
+    expect(rejectedIds()).toEqual([other.photo]);
+    await t.admin('DELETE', `/posts/${other.post.id}`);
+    expect(rejectedIds()).toEqual([]);
+  });
+
   it('확인한 글의 사진을 바꾸면 새 사진만 다시 확인을 기다린다', async () => {
     const { photo: first, post } = await posted();
     await t.admin('POST', `/photos/${first}/approve`);
@@ -263,7 +277,19 @@ describe.skipIf(asRoot)('파일을 지우지 못할 때', () => {
     unlockFolder();
     expect(sweepPlaza(t.db, t.photoDir, Date.now())).toMatchObject({ strays: 1, failed: 0 });
     expect(t.files()).toEqual([]);
-    expect(reviewOf(photo)).toBe('rejected');
+    expect(rejectedIds(), '쓴 사람에게 알릴 줄은 남는다').toEqual([photo]);
+  });
+
+  it('내린 뒤 못 지운 파일은 쓴 사람이 계정을 지울 때 함께 지우고, 처리 기록도 남지 않는다', async () => {
+    const { photo } = await posted();
+    lockFolder();
+    await t.admin('POST', `/photos/${photo}/reject`);
+    unlockFolder();
+    expect((await t.admin('GET', '/log')).json.actions).toHaveLength(1);
+    expect((await author.send('DELETE', '/me')).status).toBe(200);
+    expect(t.files()).toEqual([]);
+    expect(rejectedIds()).toEqual([]);
+    expect((await t.admin('GET', '/log')).json.actions).toEqual([]);
   });
 
   it('글을 지울 때 파일이 남으면 몇 개인지 알리고, 줄 없는 파일로 청소한다', async () => {
@@ -340,7 +366,84 @@ describe('사진 확인을 모르는 앞 버전으로 되돌릴 때', () => {
     expect(oldServerOpens(photo)).toBe(false);
   });
 
-  it('앞 버전이 받은 사진과 확인이 생기기 전 사진은 켜질 때 확인 전 자리로 옮긴다', async () => {
+  it.skipIf(asRoot)('보이던 사진을 내렸는데 파일이 남아도 앞 버전이 열지 못하고, 쓴 사람에게 알리는 수와 남은 파일은 잃지 않는다', async () => {
+    const { photo, post } = await posted();
+    await t.admin('POST', `/photos/${photo}/approve`);
+    expect(oldServerOpens(photo)).toBe(true);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    lockFolder();
+    expect((await t.admin('POST', `/photos/${photo}/reject`)).json.photo.fileLeft).toBe(true);
+    expect(t.files(), '앞 버전이 찾는 이름 그대로 남았다').toEqual([`${photo}.jpg`]);
+    expect(oldServerOpens(photo)).toBe(false);
+    expect((await author.send('GET', `/plaza/posts/${post.id}`)).json.post).toMatchObject({ rejectedPhotos: 1, photos: [] });
+    expect((await t.admin('GET', `/posts/${post.id}`)).json.post.photos).toEqual([{ id: photo, review: 'rejected' }]);
+    expect((await queue()).filesLeft).toEqual([`${photo}.jpg`]);
+  });
+
+  /** 앞 버전(168e055)이 사진을 올릴 때 넣는 칸 그대로 — review도 review_gate도 모른다 */
+  const oldServerInsert = (userId: string): unknown => {
+    try {
+      return t.db.run(sql`insert into plaza_photos (id, user_id, post_id, position, mime, bytes, width, height, created_at)
+        values ('old-photo', ${userId}, null, 0, 'image/jpeg', 1, 1, 1, ${new Date().toISOString()})`);
+    } catch (error) {
+      return (error as Error).cause;
+    }
+  };
+  const REFUSED = { code: 'SQLITE_CONSTRAINT_TRIGGER', message: expect.stringContaining('without photo review') };
+
+  it('앞 버전이 새로 받은 사진은 DB가 넣지 않는다. 있던 사진을 붙이고 빼는 것과 새 버전의 올리기는 된다', async () => {
+    const { photo, post } = await posted();
+    expect(oldServerInsert(author.id)).toMatchObject(REFUSED);
+    expect(reviewOf('old-photo')).toBeUndefined();
+    t.db.run(sql`update plaza_photos set post_id = ${post.id}, position = 1 where id = ${photo}`);
+    t.db.run(sql`delete from plaza_photos where id = ${photo}`);
+    await posted();
+  });
+
+  it('표를 다시 만드는 마이그레이션이 막는 장치를 지워도 켜질 때 다시 생긴다', () => {
+    t.db.run(sql`drop trigger plaza_photos_review_guard`);
+    expect(oldServerInsert(author.id)).toMatchObject({ changes: 1 });
+    t.db.run(sql`delete from plaza_photos where id = 'old-photo'`);
+    runMigrations(t.db);
+    expect(oldServerInsert(author.id)).toMatchObject(REFUSED);
+    runMigrations(t.db);
+  });
+
+  it('앞 버전이 모르는 내린 사진 줄은 계정이나 글을 지울 때 따라 지워진다', async () => {
+    const [mine, other] = [await posted(), await posted()];
+    for (const { photo } of [mine, other]) await t.admin('POST', `/photos/${photo}/reject`);
+    expect(rejectedIds()).toHaveLength(2);
+    t.db.run(sql`delete from plaza_posts where id = ${mine.post.id}`);
+    expect(rejectedIds()).toEqual([other.photo]);
+    const foreignKeys = t.db.all<{ table: string; on_delete: string }>(sql`pragma foreign_key_list(plaza_rejected_photos)`);
+    expect(foreignKeys.map((k) => [k.table, k.on_delete]).sort()).toEqual([['plaza_posts', 'CASCADE'], ['users', 'CASCADE']]);
+  });
+
+  it('내린 사진을 plaza_photos에 표시하던 DB(0018)도 옮겨서 올린다', () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-migrations-'));
+    fs.cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
+    const journalFile = path.join(folder, 'meta/_journal.json');
+    const journal = JSON.parse(fs.readFileSync(journalFile, 'utf8'));
+    const guard = journal.entries.findIndex((e: { tag: string }) => e.tag.endsWith('_plaza_photo_guard'));
+    fs.writeFileSync(journalFile, JSON.stringify({ ...journal, entries: journal.entries.slice(0, guard) }));
+
+    const { db } = createDb(':memory:');
+    migrate(db, { migrationsFolder: folder });
+    db.insert(users).values({ id: 'u', displayName: '모험가', createdAt: '2026-12-25', updatedAt: '2026-12-25' }).run();
+    db.run(sql`insert into plaza_posts (id, user_id, kind, hobby_id, title, body, contact, detail_json, created_at, updated_at)
+      values ('p', 'u', 'used', 'running', '제목', '글', '연락', '{}', '2026-12-25', '2026-12-25')`);
+    for (const review of ['pending', 'approved', 'rejected']) {
+      db.run(sql`insert into plaza_photos (id, user_id, post_id, mime, bytes, width, height, review, reviewed_at, created_at)
+        values (${review}, 'u', 'p', 'image/png', 1, 1, 1, ${review}, ${review === 'pending' ? null : '2026-12-26'}, '2026-12-25')`);
+    }
+    runMigrations(db);
+    expect(db.select().from(plazaPhotos).all().map((r) => [r.id, r.review])).toEqual([['pending', 'pending'], ['approved', 'approved']]);
+    expect(db.select().from(plazaRejectedPhotos).all()).toEqual([
+      { id: 'rejected', userId: 'u', postId: 'p', mime: 'image/png', rejectedAt: '2026-12-26' },
+    ]);
+  });
+
+  it('확인이 생기기 전 사진은 켜질 때 확인 전 자리로 옮긴다', async () => {
     const [old, seen] = [await author.upload(), await author.upload()];
     await author.write({ photoIds: [old, seen] });
     await t.admin('POST', `/photos/${seen}/approve`);
