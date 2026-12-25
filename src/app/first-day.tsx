@@ -89,7 +89,7 @@ export default function FirstDayScreen() {
   const reduced = useReducedMotion();
   const tutorial = useTutorial();
   const plans = usePlans();
-  const { profile, heroMood, showToast } = useAppState();
+  const { profile, heroMood } = useAppState();
   const record = useSendRecord();
 
   const [phase, setPhase] = useState<Phase | null>(null);
@@ -285,7 +285,6 @@ export default function FirstDayScreen() {
               <SayLine
                 busy={record.busy}
                 onSend={record.send}
-                onMic={() => showToast('말로 남기기는 아직 준비 중이에요. 지금은 한 줄로 적어 주세요')}
                 placeholder={TUTORIAL_PLACEHOLDER.record}
                 label="조금 전까지 한 일 한 줄"
               />
@@ -293,7 +292,6 @@ export default function FirstDayScreen() {
               <SayLine
                 busy={false}
                 onSend={sendPlan}
-                onMic={() => showToast('말로 남기기는 아직 준비 중이에요. 지금은 한 줄로 적어 주세요')}
                 placeholder={TUTORIAL_PLACEHOLDER.plan}
                 label="이따가 할 일 한 줄"
               />

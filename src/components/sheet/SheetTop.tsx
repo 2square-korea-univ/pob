@@ -1,21 +1,17 @@
-import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/common/ScaledText';
 import { LineIcon } from '@/components/f/LineIcon';
 import { WardrobeProp } from '@/components/wardrobe/WardrobeProp';
-import { fFonts, fLayout, fRadius, fSpace } from '@/theme/f';
+import { fLayout, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
-import { useTheme } from '@/theme/ThemeContext';
 
-/** 캐릭터 시트 맨 위 (시안 .sheet-top): 이름 + Lv·직업, 오른쪽에 옷장 버튼과 대표 칭호 칩. */
+/** 캐릭터 시트 맨 위 (시안 .sheet-top): 이름 + Lv·직업, 오른쪽에 옷장 버튼. */
 export function SheetTop({
   name,
   level,
   className,
-  title,
-  onTitlePress,
   wardrobeLocked,
   onWardrobe,
   onScene = false,
@@ -23,8 +19,6 @@ export function SheetTop({
   name: string;
   level: number;
   className: string;
-  title?: string;
-  onTitlePress: () => void;
   /** 튜토리얼 전 — 옷장은 열리지만(미리보기) 잠금 표시를 단다 */
   wardrobeLocked: boolean;
   onWardrobe: () => void;
@@ -33,7 +27,6 @@ export function SheetTop({
 }) {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
-  const { words } = useTheme().text;
   return (
     <View style={styles.top}>
       <View style={[styles.who, onScene && styles.whoPill]} accessible accessibilityRole="header" accessibilityLabel={`${name}, 레벨 ${level} ${className}`}>
@@ -57,20 +50,6 @@ export function SheetTop({
             </View>
           ) : null}
         </Pressable>
-        {title ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`대표 ${words.title} ${title}, 바꾸기`}
-            hitSlop={(fLayout.hit - 36) / 2}
-            onPress={onTitlePress}
-            style={({ pressed }) => [styles.titleChip, pressed && styles.pressed]}
-          >
-            <Ionicons name="flag-outline" size={16} color={fColors.ink} />
-            <Text style={styles.titleText} numberOfLines={1}>
-              {title}
-            </Text>
-          </Pressable>
-        ) : null}
       </View>
     </View>
   );
@@ -110,20 +89,6 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   right: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: fSpace['2xs'],
-    flexShrink: 1,
-  },
-  titleChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: fSpace['2xs'],
-    minHeight: 36,
-    paddingHorizontal: fSpace.sm,
-    borderRadius: fRadius.pill,
-    backgroundColor: fColors.card,
-    borderWidth: 1,
-    borderColor: fColors.rule,
-    flexShrink: 1,
   },
   pressed: {
     backgroundColor: fColors.track,
@@ -143,11 +108,5 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     padding: 1,
     borderRadius: fRadius.chip,
     backgroundColor: fColors.paper,
-  },
-  titleText: {
-    fontFamily: fFonts.bold,
-    fontSize: 13,
-    color: fColors.ink,
-    flexShrink: 1,
   },
 });

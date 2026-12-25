@@ -37,7 +37,7 @@ import { ContinueLink } from '@/components/login/ContinueLink';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
-import { classNameFor, josa, titleText } from '../../../packages/shared/src';
+import { classNameFor } from '../../../packages/shared/src';
 import { todayIso } from '@/utils/date';
 
 /** 선반에 놓는 최근 전리품 수 */
@@ -71,7 +71,6 @@ export default function CharacterScreen() {
     clearFreshLoot,
     refreshCharacter,
     refreshInventory,
-    showToast,
   } = useAppState();
   const { text } = useTheme();
   const tutorial = useTutorial();
@@ -130,12 +129,6 @@ export default function CharacterScreen() {
             name={HERO_NAME}
             level={profile.level}
             className={classNameFor(text, profile.level)}
-            title={profile.titleKeys[0] === undefined ? undefined : titleText(profile.titleKeys[0], text)}
-            onTitlePress={() =>
-              showToast(
-                `대표 ${text.words.title} 바꾸기는 곧 열려요. 모은 ${josa(text.words.title, '은', '는')} ${text.words.bag}에 있어요.`,
-              )
-            }
             wardrobeLocked={!wardrobe.open}
             onWardrobe={() => {
               setWardrobeOpen(true);

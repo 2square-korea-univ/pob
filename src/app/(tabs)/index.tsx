@@ -50,7 +50,6 @@ export default function TodayScreen() {
     heroRecords,
     heroRecordsStatus,
     pendingAdventure,
-    showToast,
   } = useAppState();
   const waiting = heroRecordsStatus === 'loading';
   const { busy, send } = useSendRecord();
@@ -218,7 +217,6 @@ export default function TodayScreen() {
           <SayLine
             busy={busy}
             onSend={send}
-            onMic={() => showToast('말로 남기기는 아직 준비 중이에요. 지금은 한 줄로 적어 주세요')}
           />
         </View>
       </View>
