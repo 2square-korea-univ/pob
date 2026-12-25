@@ -5,7 +5,7 @@ import { errorResponse } from '../errors.js';
 import type { Operations } from './operations.js';
 
 /** 운영자 토큰 문 — 토큰이 없는 서버면 경로가 없는 것처럼 404, 틀리면 401 */
-function requireAdmin(adminToken: string | undefined): MiddlewareHandler {
+export function requireAdmin(adminToken: string | undefined): MiddlewareHandler {
   return async (c, next) => {
     if (!adminToken) return errorResponse(c, 404, 'not_found', '요청한 경로를 찾을 수 없어요.');
     const given = Buffer.from(c.req.header('Authorization')?.replace(/^Bearer /, '') ?? '');

@@ -1,4 +1,5 @@
 import { env, isClaudeEnabled, isLocalLlmEnabled, isOpenAiTranslationEnabled } from '../env.js';
+import { type Recipients, recipientsOf } from '../ai/consent.js';
 import { ClaudeAdventureProvider } from './claudeProvider.js';
 import { cachedLibraryLoader, LibraryAdventureProvider } from './library/provider.js';
 import { LocalAdventureProvider } from './localProvider.js';
@@ -22,6 +23,7 @@ import {
 export class FallbackProvider implements AdventureGenerationProvider {
   readonly name: ProviderName;
   readonly storyOnly: boolean;
+  readonly recipients: Recipients;
 
   constructor(
     private primary: AdventureGenerationProvider,
@@ -29,6 +31,7 @@ export class FallbackProvider implements AdventureGenerationProvider {
   ) {
     this.name = primary.name;
     this.storyOnly = !!primary.storyOnly && !!fallback.storyOnly;
+    this.recipients = recipientsOf([primary, fallback]);
   }
 
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
@@ -76,7 +79,7 @@ export function getAdventureProvider(): AdventureGenerationProvider {
     console.log(`[llm] 번역 묶음 프로바이더 (${env.TRANSLATION_LIBRARY_DIR} — 과금 없음, 맞는 씨앗이 없으면 mock)`);
     cached = libraryThenMock(env.TRANSLATION_LIBRARY_DIR, mock);
   } else if (isClaudeEnabled()) {
-    console.log('[llm] Claude 프로바이더 활성화 (실 API 호출 — 과금 발생, 실패 시 mock 폴백)');
+    console.log('[llm] Claude 프로바이더 — 동의 글과 처리방침에 넣기 전에는 부르지 않고 서버 안에서 만든다 (docs/PRIVACY_AND_SAFETY.md 11.2)');
     cached = new FallbackProvider(new ClaudeAdventureProvider(env.ANTHROPIC_API_KEY!), mock);
   } else if (isLocalLlmEnabled()) {
     console.log(

@@ -16,6 +16,7 @@ import {
   themedLoot,
   TITLE_SLOTS,
 } from '../../../packages/shared/src/index.js';
+import type { Recipients } from '../ai/consent.js';
 
 /**
  * 모험 생성 프로바이더 계약.
@@ -51,6 +52,11 @@ export interface AdventureGenerationInput {
   };
   /** 기록을 쓰는 테마 (프로필의 지금 테마). 기본 normal. 프롬프트의 세계관 블록과 mock 문장표를 고른다 */
   theme?: ThemeId;
+  /**
+   * 지금도 이 기록을 외부 AI로 보내도 되는지 (ai/consent.ts). 외부로 보내는 쪽은 요청 바로 앞에서 부르고 false면 보내지 않는다 —
+   * 앞 결정기를 기다리는 사이 사용자가 동의를 거둘 수 있다
+   */
+  stillOverseas: () => boolean;
   /** 최신 것이 앞. OpenAI 번역만 읽는다 */
   recentStories?: RecentStory[];
   /**
@@ -58,8 +64,6 @@ export interface AdventureGenerationInput {
    * 번역 묶음이 최근에 준 변주를 다시 주지 않으려고 읽는다. 없으면 recentStories의 제목을 쓴다
    */
   recentTitles?: string[];
-  /** 지금도 원문을 해외 AI로 보내도 되는지 — 기다리는 사이 만 14세 미만을 고를 수 있어 다음 결정기를 부르기 전에 다시 묻는다 */
-  stillOverseas?: () => boolean;
   /**
    * 기록 종류 (docs/GAME_SYSTEM.md 23절) — 정해졌으면 그 값, 능력치 결정기의 답을 기다리는 중이면 그 약속.
    * 키워드 엔진(보상·mock 이야기)과 번역 묶음(씨앗 고르기)이 읽는다. OpenAI 번역은 이 값을 기다리지 않고 부르고
@@ -129,6 +133,8 @@ export interface AdventureGeneration {
 
 export interface AdventureGenerationProvider {
   readonly name: ProviderName;
+  /** 기록을 보내는 외부 회사 (ai/consent.ts) */
+  readonly recipients: Recipients;
   /**
    * true면 이 프로바이더가 정하는 것은 이야기(제목·부제·서사·칭호 칸·공유 문장·전리품 칸·장면 테마)뿐이고,
    * 경험치·별가루·능력치는 키워드 엔진(mock) 값과 같다. 그래서 서버가 보상을 먼저 응답하고

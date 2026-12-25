@@ -88,8 +88,13 @@ export interface AvatarView {
   job: { state: 'making'; startedAt: string } | { state: 'failed'; reason: AvatarFailure; at: string } | null;
   /** 셀카로 더 만들 수 있는 횟수 */
   selfiesLeft: number;
-  /** 지금 셀카로 만들 수 있는지 (그림 생성이 켜져 있고 하루 상한 안) — 아니면 앱은 처음부터 고르기를 연다 */
+  /** 지금 셀카로 만들 수 있는지 (그림 생성이 켜져 있고 하루 상한 안이고 외부 AI에 동의함) — 아니면 앱은 처음부터 고르기를 연다 */
   selfieOpen: boolean;
+  /**
+   * 외부 AI로 보내도 된다고 하면 셀카로 만들 수 있다 — 앱은 카메라를 열기 전에 묻는다 (aiConsent.ts).
+   * 이 값을 모르는 옛 앱은 selfieOpen이 false라 고르기를 연다
+   */
+  selfieAsk: boolean;
   /** 코트 입은 모습을 그리는 중 (셀카 캐릭터는 약 30초) — 앱은 끝날 때까지 다시 묻는다 */
   coatMaking: boolean;
 }
@@ -99,6 +104,7 @@ export const EMPTY_AVATAR_VIEW: AvatarView = {
   job: null,
   selfiesLeft: AVATAR_SELFIE_LIMIT,
   selfieOpen: false,
+  selfieAsk: false,
   coatMaking: false,
 };
 

@@ -24,6 +24,7 @@ import { OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { OpenAiAdventureProvider } from '../src/llm/openai/translator.js';
 import { generateAdventure, type AdventureGenerationInput } from '../src/llm/provider.js';
 import { DisabledStatDecider } from '../src/llm/jev/decider.js';
+import { AGREED, agreeToAi, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * 번역 묶음(미리 만든 판타지 번역) 고르기와 넘김 경로. 네트워크 없음, 과금 없음.
@@ -81,6 +82,7 @@ function input(rawText: string, extra: Partial<AdventureGenerationInput> = {}): 
     locale: 'ko-KR',
     profile: { displayName: '모험가', level: 3, className: '탐험가', streakDays: 2 },
     theme: 'normal',
+    stillOverseas: SEND_OK,
     ...extra,
   };
 }
@@ -315,14 +317,15 @@ async function generateMany(provider: FallbackProvider, ...rawTexts: string[]) {
     rateLimits: false,
   });
   const auth = await app.request('/auth/anonymous', { method: 'POST' });
-  const { token } = (await auth.json()) as { token: string };
+  const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
+  agreeToAi(db, user.id);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   const bodies: { adventure: { id: string; title: string }; generatedBy: string }[] = [];
   for (const rawText of rawTexts) {
     const res = await app.request('/adventures/generate', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ rawText, date: '2026-12-07' }),
+      body: JSON.stringify({ rawText, date: '2026-12-07', consent: AGREED }),
     });
     expect(res.status).toBe(201);
     bodies.push((await res.json()) as (typeof bodies)[number]);

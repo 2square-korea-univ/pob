@@ -124,6 +124,7 @@
 - `LLM_PROVIDER`(`mock` | `openai` | `claude` | `local`, 기본 `mock`)로 전환. `mock`은 `packages/shared`의 결정적 엔진을 사용해 과금이 전혀 없다.
 - `openai` 프로바이더(`server/src/llm/openai/translator.ts`)는 `LLM_PROVIDER=openai`와 `OPENAI_API_KEY`가 **둘 다** 있어야 켜진다. OpenAI Responses API의 구조화 출력(strict JSON 스키마)으로 제목·서사·부제·칭호·공유 문장·전리품 key·장면 테마만 쓰고, 경험치·별가루는 키워드 엔진 값을 그대로 쓴다. 모델은 `OPENAI_TRANSLATION_MODEL`(기본 `gpt-6.2-sol`), 시간 제한 25초, 요청은 `store: false`. 번역 원칙과 길이 한도는 `docs/GAME_SYSTEM.md` 11절. 생성 요청에는 같은 사용자의 최근 이야기 4개(제목·서사, 스타터 예시 제외)와 테마 id(`normal`)가 함께 들어간다.
 - 번역 응답이 길이 상한(제목 24자, 문장 90자, 서사 2~4문장)을 넘거나, 공유될 문구에 원문의 이름·회사·병원·금액 같은 표현이 그대로 들어가면 버리고 mock으로 넘긴다.
+- **`claude`는 지금 켜도 부르지 않는다**(2026-12-25). 동의 글과 처리방침에 없는 회사라 모든 기록을 서버 안에서 만든다. 쓰려면 처리방침과 동의 글(`packages/shared/src/aiConsent.ts`)에 먼저 넣는다. 이 컴퓨터가 아닌 `LOCAL_LLM_BASE_URL`, `api.openai.com`이 아닌 `OPENAI_BASE_URL`도 같다.
 - `claude` 프로바이더는 `LLM_PROVIDER=claude`와 `ANTHROPIC_API_KEY`가 **둘 다** 설정돼야 활성화된다(`server/src/env.ts`의 `isClaudeEnabled()`). 하나라도 없으면 자동으로 mock으로 동작한다.
 - `ANTHROPIC_MODEL`(기본 `claude-opus-4-8`)로 실제 호출에 사용할 모델명을 지정한다. `LLM_PROVIDER=claude`일 때만 사용되며, 값만 바꾸면 재빌드 없이(서버 재시작만으로) 적용된다.
 - `local` 프로바이더(`server/src/llm/localProvider.ts`)는 `LOCAL_LLM_BASE_URL`(기본 `http://localhost:8766/v1`)의 OpenAI 호환 서버(mlx-lm / llama.cpp / LM Studio 등)를 호출한다. 과금·API 키 없음. `LOCAL_LLM_MODEL`을 비우면 `GET /v1/models`의 첫 모델을 자동 사용한다. 로컬 소형 모델의 enum 이탈(예: rarity를 "희귀"로 응답)은 zod 검증 전에 `normalizeLocalOutput()`이 관대하게 복구한다.
@@ -414,6 +415,7 @@ zod: `z.object({ themeId: z.string().max(40) })`
 - `entryId`: 그대로 했어·바꿔서 했어로 남긴 기록, 또는 이어 붙인 같은 날 같은 활동 기록.
 - `questId`: 퀘스트 시트의 "계획에 넣기"로 넣은 계획이면 그 퀘스트 id, 아니면 `null`. 퀘스트가 바뀌거나 숨겨지거나 기간이 지나도 계획에는 남는다(앱은 판에 있는 퀘스트일 때만 표시를 그린다).
 - `sourceEntryId`(2026-12-10): 할 일 기록("스쿼시 치러 갑니다")이 넣은 계획이면 그 기록 id, 계획 탭에서 만들었으면 `null`. 그 기록을 지우면 아직 끝내지 않은 계획은 함께 지워지고, 끝낸 계획은 남아 `null`이 된다.
+- `consent`(2026-12-25): 이름을 쓸 때의 외부 AI 동의(`AiConsentView`의 `answerId`), 동의 없이 썼으면 `null`. `result: "kept"`는 이 이름을 기록 원문으로 쓰므로, 그 동의가 지금도 마지막 답일 때만 외부로 간다. 할 일 기록이 넣은 계획은 그 기록의 것을 잇는다.
 - `bonusXp`(2026-12-10): 이 계획을 끝낸 기록이 받은 완수 보너스(지금 20, 못 받았으면 0). 보너스는 그 기록의 `xpGained`에 들어 있다 — 계획 행이 보상을 따로 주지는 않는다. 규칙(30분 규칙·하루 두 번·바꿔서 했어는 없음)은 `docs/GAME_SYSTEM.md` 20절.
 
 #### `GET /me/plans?from=yyyy-mm-dd&to=yyyy-mm-dd`
@@ -428,12 +430,13 @@ zod: `z.object({ themeId: z.string().max(40) })`
 - `id`를 보내면 같은 id로 다시 보내도 한 칸만 생긴다(오프라인 대기열). 이미 있으면 200으로 그 칸을 돌려준다. 다른 계정의 id면 409 `plan_id_taken`.
 - 시각 없이 `part`만 보내면 그 칸의 기본 시각이 들어간다.
 - `title`은 1–40자, `questId`는 선택(80자). `questId`는 그 사람의 퀘스트여야 한다 — 없거나 남의 것이면 400 `quest_not_found`.
+- `consent`(선택): 이름을 쓸 때의 동의. 다른 날로 옮긴 계획은 앞 계획의 것을 그대로 싣는다. 없으면(옛 앱) 동의 없이 쓴 이름이다.
 - 저장하면 튜토리얼 `plan` 단계도 적는다(앱도 따로 보낸다).
 
 응답 201: `{ "plan": Plan }`. 시각이 틀리면 400 `validation_error`.
 
 #### `PATCH /me/plans/:id`
-`date`·`startMin`·`endMin`·`part`·`act`·`title`·`questId` 중 바꿀 것만(`questId: null`이면 퀘스트와 떨어진다, 남의 퀘스트면 400 `quest_not_found`). `status: "planned"`는 "못 했어"를 되돌릴 때만 쓴다. 기록으로 남긴 계획(`kept`·`changed`)은 409 `plan_recorded`. 응답 200: `{ "plan": Plan }`.
+`date`·`startMin`·`endMin`·`part`·`act`·`title`·`questId` 중 바꿀 것만(`questId: null`이면 퀘스트와 떨어진다, 남의 퀘스트면 400 `quest_not_found`). 이름이 달라지면 함께 온 `consent`로 바꾼다(없으면 `null`). 이름이 그대로면 `consent`가 와도 처음 것을 지킨다. `status: "planned"`는 "못 했어"를 되돌릴 때만 쓴다. 기록으로 남긴 계획(`kept`·`changed`)은 409 `plan_recorded`. 응답 200: `{ "plan": Plan }`.
 
 #### `DELETE /me/plans/:id`
 계획만 지운다. 그 계획으로 남긴 기록은 그대로 둔다. 응답 200: `{ "ok": true }`.
@@ -453,6 +456,7 @@ zod: `z.object({ themeId: z.string().max(40) })`
 - `kept` — 같은 날 같은 활동 기록(예시 기록 빼고, 가장 이른 것)이 있으면 새로 만들지 않고 그 기록에 잇는다: 200 `{ "plan": Plan, "linked": true }`. 계획을 세우고 30분 뒤에 남긴 기록이면 완수 보너스를 그 기록 경험치에 더하고(저장한 기록이면 프로필에도 바로), `plan.bonusXp`에 적는다. 계획에 퀘스트가 붙어 있으면 그 퀘스트만 이은 기록으로 세어 `quests`(`QuestTouch[]`, 움직인 것이 없으면 칸이 없다)에 싣고, 이은 기록이 이미 저장됐으면 달성 보너스를 그때 한 번 넣는다(아직이면 그 기록을 저장할 때). 없으면 계획 제목으로 한 줄(`"기타 연습 30분"`, 칸 계획이나 숫자가 든 제목은 제목 그대로)을 기록으로 남긴다. 기록 태그 `["plan", "plan:<act>"]`(+ 러닝·걷기·스트레칭은 `workout`, 모임은 `friend`, 퀘스트 계획이면 `quest:<퀘스트 id>` — 신호가 없는 한 줄이어도 그 퀘스트를 센다).
 - `changed` — `text`(1–2000자)가 필요하다. 그 한 줄을 기록으로 남긴다(태그 `["plan"]`).
 - 기록을 남기면 보통 기록 흐름(`POST /adventures/generate`와 같은 함수 — 번역·능력치·전리품, 프라이버시 경고)을 지난다. 응답 201 `{ "plan": Plan, "generated": GenerateResponse }`. `early: true`면 결과 화면이 먼저 뜨고 늦은 결정은 `GET /adventures/:id/wait`로 받는다. 보상은 `POST /adventures/:id/save` 때 한 번(떠나면 저장).
+- `consent`(선택) — 답할 때의 동의, `POST /adventures/generate`의 것과 같다. `kept`는 이름을 쓸 때의 동의와 같아야 외부로 간다. `agreedHere: true`(선택)는 그 계획을 남기는 자리에서 물어 방금 동의했다는 뜻이고, 이때만 이름을 그 전에 썼어도 답의 동의로 보낸다. `changed`는 새로 쓴 글이라 답의 동의만 본다.
 - `autoSave: true`(오프라인 대기열이 다시 보낼 때) — 결과 화면 없이 바로 나만 보기로 저장한다. 응답 201 `{ "plan", "generated", "saved": { "adventure", "profileDelta", "inventoryDelta" } }`(`saved`는 `POST /adventures/:id/save` 응답과 같다).
 - 기록을 만들다 실패하면 계획은 `planned`로 돌아가고(다시 답할 수 있다) 모험이 안 생긴 기록은 지운다.
 
@@ -523,6 +527,8 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 `writtenAt`(ISO 8601 시각, 시간대 `Z`나 `+09:00` 붙임, 선택): 앱이 이 기기에서 쓴 때. 서버에 닿지 못할 때 쓴 기록을 나중에 보낼 때 함께 보낸다. **지난 7일 안이고 미래가 아니면** 그 시각을 기록 시각(entry `createdAt`, 일지의 "오전 9:12")으로 쓰고, 아니면 서버가 받은 때다(기기 시계를 그대로 믿지 않는다 — `server/src/game/recordTime.ts`). 새로 만드는 기록에만 쓰고, `entryId`나 이미 만든 `id`로 다시 보내면 처음 시각을 지킨다. 시각 모양이 아니면 400. 결과(adventure)의 `createdAt`은 만든 때 그대로다.
 
 `localMin`(정수 0–1439, 선택, 2026-12-10): 쓴 때의 기기 시각(그날 0시부터 분). 할 일 기록이 넣는 계획의 기본 시각(다음 10분부터 한 시간)에만 쓴다. 없으면 저녁 칸.
+
+`consent`(선택, 2026-12-25): 이 글을 쓸 때의 외부 AI 동의 — 그때 `AiConsentView.record.answerId`. 기록에 저장하고(`entries.consent_id`) **그 동의가 지금도 마지막 답일 때만** 외부로 보낸다. 없거나 `null`이거나(답하기 전, 거절, 옛 앱) 그사이 거두었으면 서버 안에서 만들고, 나중에 다시 동의해도 이 글은 나가지 않는다. 이미 있던 기록을 다른 `consent`로 다시 보내면 비우고, 비운 것은 다시 채우지 않는다 — 앞 요청이 아직 만드는 중이어도 남은 외부 요청은 나가지 않는다(계획 답을 다시 보낼 때도 같다). 이 기록이 넣은 계획도 같다. 모양이 틀린 값은 오류가 아니라 없는 것으로 본다.
 
 `early: true`(앱이 쓰는 방식, 기본 `false`): 프로바이더가 이야기만 쓰는 경우(`openai`·`mock`)에는 기록·경험치·별가루·프라이버시 경고를 **바로** 저장·응답하고, 능력치와 판타지 번역은 서버가 이어서 채운다. 아직인 부분은 `adventure.pending`(`["stats", "story"]` 중)에 적히고, 그 칸은 그동안 키워드 엔진 값이다. 앱은 `GET /adventures/:id/wait`로 채워진 결과를 받는다. 50ms 안에 끝나는 부분(mock 번역, 꺼진 결정기, 401·429로 막힌 키)은 첫 응답에 함께 실린다. 보상까지 LLM이 정하는 `claude`·`local`은 `early`여도 다 끝난 뒤 한 번에 응답한다.
 
@@ -863,10 +869,11 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
   "job": null,
   "selfiesLeft": 2,
   "selfieOpen": true,
+  "selfieAsk": false,
   "coatMaking": false
 }
 ```
-`current`가 없으면 윤슬 그대로. `source`는 `selfie`·`picked`(색 고르기면 `picks: { hair, outfit }`). `job`은 `{ state: "making", startedAt }` 또는 `{ state: "failed", reason: "closed"|"limit"|"failed", at }`. `selfieOpen`은 지금 셀카로 그릴 수 있는지(그림 생성이 켜져 있고, 쉬는 중이 아니고, 오늘 상한 안) — false면 앱은 색 고르기로 간다.
+`current`가 없으면 윤슬 그대로. `source`는 `selfie`·`picked`(색 고르기면 `picks: { hair, outfit }`). `job`은 `{ state: "making", startedAt }` 또는 `{ state: "failed", reason: "closed"|"limit"|"failed", at }`. `selfieOpen`은 지금 셀카로 그릴 수 있는지(그림 생성이 켜져 있고, 쉬는 중이 아니고, 오늘 상한 안이고, 외부 AI에 동의함) — false면 앱은 색 고르기로 간다. `selfieAsk`가 true면 동의만 받으면 그릴 수 있다: 앱은 카메라를 열기 전에 묻는다(아래 "AI로 보내기"). 이 칸을 모르는 옛 앱은 `selfieOpen: false`만 보고 색 고르기를 연다.
 
 `coatKey`는 첫 레벨업 선물 겨울 코트를 입은 같은 캐릭터 그림의 열쇠(같은 `/avatars/:key/…` 주소), 없으면 `null` — 코트를 입어도 지금 모습으로 그린다. `coatMaking`이면 그리는 중(셀카 캐릭터 약 30초)이라 앱은 다시 묻는다. 서버는 셀카 캐릭터가 완성되면 바로, 그리고 `GET /me/avatar`·`POST /me/first-reward/open`·`PUT /me/first-reward/coat {worn: true}` 때 코트 차림이 없고 필요하면(선물을 아직 열지 않았거나 코트를 입고 있음) 그리기 시작한다(`docs/GAME_SYSTEM.md` 25절).
 
@@ -880,6 +887,35 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 | `GET /avatars/preview/:hair-:outfit/:mood@2x.png` · `@3x.png` | 색 고르기 미리보기(누구에게나 같은 그림, 하루 캐시) |
 
 계정을 지우면(`DELETE /me`) 캐릭터 줄과 그림 파일(코트 차림까지)도 지운다.
+
+### AI로 보내기 (`/me/ai-consent`)
+
+기록과 셀카를 외부 AI로 보내도 되는지 (규칙 `docs/PRIVACY_AND_SAFETY.md` 11절, 글과 타입 `packages/shared/src/aiConsent.ts`). 동의가 없어도 기록·저장·보상은 모두 된다 — 서버가 외부로 보내지 않고 만든다. 이 두 길을 부르지 않는 옛 앱도 그대로 쓴다.
+
+`AiConsentView`:
+```json
+{
+  "record": { "granted": false, "ask": true, "canTurnOn": true, "answer": null, "answerId": null, "decidedAt": null },
+  "selfie": { "granted": true, "ask": false, "canTurnOn": true, "answer": "agree", "answerId": "앱이 정한 uuid", "decidedAt": "2026-12-25T09:00:00.000Z" }
+}
+```
+`granted`는 지금 외부로 보내도 되는지, `ask`는 보내기 전에 물어야 하는지(답한 적이 없거나, 동의한 글이 바뀜), `canTurnOn`은 켤 수 있는지다. 서버가 외부로 보내지 않는 설정이거나 나이로 막힌 계정이면 `canTurnOn`과 `ask`가 false다. `answer`는 마지막 답(`"agree"` | `"refuse"`, 답한 적이 없으면 null)이고 켤 수 없는 동안에도 온다 — 남아 있는 동의를 거둘 수 있어야 한다. `answerId`는 그 답의 번호다. 앱은 이것을 두 곳에 싣는다: 다음 동의의 `after`와, 동의하고 쓴 글의 `consent`.
+
+| 메서드 · 경로 | 하는 일 |
+| --- | --- |
+| `GET /me/ai-consent` | `{ consent: AiConsentView }` (`Cache-Control: no-store`) |
+| `PUT /me/ai-consent` | `{ scope: "record"\|"selfie", granted, version?, id?, after? }` → `{ consent }`. `id`는 앱이 누를 때마다 새로 정하는 uuid다 — 같은 `id`가 다시 오면 아무것도 바꾸지 않고 지금 값을 준다. 동의에는 본 글의 판(`AI_CONSENT[scope].version`)과 `after`(누를 때 보이던 `answerId`, 답한 적이 없었으면 `null`)가 필요하다. 판이 지금과 다르면 409 `consent_outdated`, `after`가 지금 마지막 답과 다르거나 없으면 409 `consent_changed`(끊긴 줄 알았던 동의가 뒤의 거절보다 늦게 닿았거나, 다른 기기에서 거절했다), 켤 수 없으면 403 `consent_unavailable`(셋 다 `details.consent`에 지금 값). 이미 같은 판에 동의해 있으면 줄을 더하지 않고 200이다. 끄기(`granted: false`)는 판·`after`와 상관없이 늘 받는다. 셀카에 동의했는데 셀카 캐릭터의 코트 차림이 아직 없으면 바로 그리기 시작한다(`avatar.coatMaking`) |
+
+동의가 없는 기록은 `POST /adventures/generate`의 응답 모양이 그대로고 `statsDecidedBy`가 `fallback`(서버에만 남는 넘긴 이유는 `no_consent`), `generatedBy`가 `library`나 `mock`이다. 동의 없이 셀카를 보내면 503 `selfie_closed`.
+
+### 이상한 결과 알리기 (`/me/ai-reports`)
+
+| 메서드 · 경로 | 하는 일 |
+| --- | --- |
+| `POST /me/ai-reports` | `{ kind: "story", adventureId, reason }` 또는 `{ kind: "avatar", key, reason }` → 201 `{ report: { id, status } }`. 이유는 `packages/shared/src/aiReport.ts`. 같은 대상에 아직 처리하지 않은 알림이 있으면 200으로 그것을 돌려준다. 남의 기록·없는 기록·지금 것이 아닌 그림은 404, 예시 기록과 색을 고른 캐릭터는 400 `not_reportable`, 이야기가 아직 오는 중이면 409 `story_pending`, 한국 시간 하루 20건을 넘으면 429 `report_daily_limit` |
+| `GET /admin/ai-reports?status=open` · `GET /admin/ai-reports/:id` · `POST /admin/ai-reports/:id/close` · `POST /admin/ai-reports/:id/remove` | 운영자 토큰. 목록은 `{ id, kind, reason, status, createdAt, handledAt, title, gone }`, 하나를 보면 `generatedBy`·`themeId`·`content`(제목·부제·서사·공유 문장)·`images`가 더 온다. `gone`이 true면 보기 전에 사용자가 기록을 지웠거나 캐릭터를 바꿔 볼 것이 없다. `docs/OPERATIONS.md` "이상한 AI 결과 알림" |
+
+기록 원문은 받지도 돌려주지도 않는다. 알림에는 글과 그림을 베끼지 않는다 — 볼 때 지금 있는 것을 준다.
 
 ## curl 예시
 

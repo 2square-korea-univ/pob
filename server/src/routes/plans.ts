@@ -15,6 +15,7 @@ import {
   type AdventureResult,
   type Plan,
 } from '../../../packages/shared/src/index.js';
+import { narrowConsent, writtenConsent } from '../ai/consent.js';
 import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, plans, quests } from '../db/schema.js';
@@ -39,6 +40,7 @@ export interface PlanRouteDeps<G extends { adventure: AdventureResult }, S> {
       attachmentMetadata: { kind: 'photo' | 'video'; label: string; id?: string }[];
       date: string;
       visibility: 'private' | 'friends' | 'public';
+      consent: string | null;
     },
   ) => Promise<{ row: EntryRow }>;
   /** 보통 기록 흐름 — 번역·능력치·전리품 (POST /adventures/generate와 같은 함수) */
@@ -111,6 +113,8 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       act: z.enum(PLAN_ACT_KEYS),
       title: z.string().trim().min(1).max(PLAN_TITLE_MAX),
       questId: z.string().max(80).nullable().optional(),
+      /** 이름을 쓸 때의 외부 AI 동의. 다른 날로 옮긴 계획이면 원래 계획의 것. 없으면 이 이름은 외부로 가지 않는다 */
+      consent: writtenConsent,
     })
     .transform(withPartTimes)
     .refine((b) => b.startMin !== undefined && b.endMin !== undefined && isValidPlanTime(b.startMin, b.endMin), {
@@ -144,6 +148,7 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       entryId: null,
       questId: body.questId ?? null,
       sourceEntryId: null,
+      consentId: body.consent,
       bonusXp: 0,
       checkedAt: null,
       createdAt: now,
@@ -165,6 +170,8 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
     questId: z.string().max(80).nullable().optional(),
     /** "못 했어"를 되돌릴 때만 — 기록으로 남긴 계획은 되돌리지 않는다 */
     status: z.literal('planned').optional(),
+    /** 이름을 바꿀 때 — 새 이름을 쓸 때의 외부 AI 동의 */
+    consent: writtenConsent,
   });
 
   app.patch('/me/plans/:id', async (c) => {
@@ -186,6 +193,8 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       ...(body.part !== undefined && { part: body.part }),
       ...(body.act !== undefined && { act: body.act }),
       ...(body.title !== undefined && { title: body.title }),
+      // 이름이 그대로면 처음 쓸 때의 동의 그대로다
+      ...(body.title !== undefined && body.title !== row.title && { consentId: body.consent }),
       ...(body.questId !== undefined && { questId: body.questId }),
       ...(body.status === 'planned' && { status: 'planned', checkedAt: null }),
       startMin,
@@ -213,6 +222,10 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       early: z.boolean().default(false),
       /** 대기열에서 다시 보낼 때 — 결과 화면 없이 바로 나만 보기로 저장한다 (떠나면 저장과 같다) */
       autoSave: z.boolean().default(false),
+      /** 답할 때의 외부 AI 동의 (POST /adventures/generate의 consent와 같다) */
+      consent: writtenConsent,
+      /** 이 계획 앞에서 물어 방금 동의했다 — 그 전에 쓴 이름이어도 이 답의 원문으로는 보낸다 */
+      agreedHere: z.boolean().default(false),
     })
     .refine((b) => b.result !== 'changed' || !!b.text, { message: '대신 한 일을 한 줄 써 주세요.' });
 
@@ -221,7 +234,7 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
   app.post('/me/plans/:id/check', async (c) => {
     const parsed = await parseBody(c, checkSchema);
     if (!parsed.ok) return parsed.response;
-    const { result, text, early, autoSave } = parsed.data;
+    const { result, text, early, autoSave, consent, agreedHere } = parsed.data;
     const userId = currentUserId(c);
     const row = ownedPlan(db, userId, c.req.param('id'));
     if (!row) return errorResponse(c, 404, 'not_found', '계획을 찾을 수 없어요.');
@@ -233,7 +246,11 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       .set({ status: result, checkedAt: now, updatedAt: now })
       .where(and(eq(plans.id, row.id), eq(plans.status, 'planned')))
       .run();
-    if (claimed.changes === 0) return c.json({ plan: loadPlan(row.id), alreadyChecked: true });
+    if (claimed.changes === 0) {
+      const made = row.entryId ? db.select().from(entries).where(eq(entries.id, row.entryId)).get() : undefined;
+      if (made) narrowConsent(db, made, consent);
+      return c.json({ plan: loadPlan(row.id), alreadyChecked: true });
+    }
 
     // 못 했어 — 기록도 보상도 깎기도 없다. 시간표에 쉰 시간으로 남는다
     if (result === 'skipped') return c.json({ plan: loadPlan(row.id) });
@@ -258,14 +275,19 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
     const rawText = result === 'kept' ? planRecordLine(planRowToPlan(row)) : text!;
     let entryId: string | null = null;
     try {
-      const { row: entryRow } = await insertEntry(userId, {
-        rawText,
-        moodTags: [],
-        activityTags: planRecordTags(planRowToPlan(row).act, result, row.questId),
-        attachmentMetadata: [],
-        date: row.date,
-        visibility: 'private',
-      });
+      const { row: entryRow } = await insertEntry(
+        userId,
+        {
+          rawText,
+          moodTags: [],
+          activityTags: planRecordTags(planRowToPlan(row).act, result, row.questId),
+          attachmentMetadata: [],
+          date: row.date,
+          visibility: 'private',
+          // "그대로 했어"는 계획 이름을 원문으로 쓴다 — 이름을 쓴 동의와 답한 동의가 같아야 한다
+          consent: result === 'kept' && !agreedHere && row.consentId !== consent ? null : consent,
+        },
+      );
       entryId = entryRow.id;
       db.update(plans).set({ entryId }).where(eq(plans.id, row.id)).run();
       const generated = await generateForEntry(userId, entryRow, early && !autoSave);

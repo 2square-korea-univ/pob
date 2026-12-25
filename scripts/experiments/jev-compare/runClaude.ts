@@ -47,6 +47,7 @@ function toInput(record: ExperimentRecord): AdventureGenerationInput {
     date: EXPERIMENT_DATE,
     locale: 'ko-KR',
     profile: { ...PROFILE },
+    stillOverseas: () => true, // 사용자의 기록이 아니라 실험용 문장이다
   };
 }
 

@@ -4,6 +4,7 @@ import { Image, PixelRatio } from 'react-native';
 
 import { avatarApi, avatarImageUrl } from '@/api/avatar';
 import { ApiError, loadStoredAccount } from '@/api/client';
+import { useAiConsent } from '@/state/AiConsent';
 import { useAppState } from '@/state/AppState';
 import { useFirstReward } from '@/state/FirstReward';
 import type { AvatarHero } from '@/theme/ThemeContext';
@@ -43,7 +44,8 @@ interface AvatarState {
   sendSelfie: (base64: string) => Promise<SelfieSend>;
   pick: (picks: AvatarPicks) => Promise<boolean>;
   reset: () => Promise<boolean>;
-  refresh: () => Promise<void>;
+  /** 새로 받은 값을 준다. 닿지 못했으면 null */
+  refresh: () => Promise<AvatarView | null>;
 }
 
 const AvatarContext = createContext<AvatarState | null>(null);
@@ -99,6 +101,7 @@ async function prefetchSet(key: string): Promise<{ key: string; images: HeroImag
 export function AvatarProvider({ children }: { children: React.ReactNode }) {
   const { profile, mode } = useAppState();
   const { coatOn } = useFirstReward();
+  const { view: consent } = useAiConsent();
   const account = mode === 'online' ? profile.id : null;
   const [view, setView] = useState<AvatarView>(remembered.view);
   const [loaded, setLoaded] = useState(remembered.loaded);
@@ -143,12 +146,13 @@ export function AvatarProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refresh = useCallback(async () => {
-    if (!account) return;
+    if (!account) return null;
     try {
       const res = await avatarApi.get();
       accept(res.avatar, account);
+      return res.avatar;
     } catch {
-      // 닿지 못하면 지금 그대로 (다음 기회에)
+      return null; // 닿지 못하면 지금 그대로 (다음 기회에)
     }
   }, [account, accept]);
 
@@ -163,6 +167,16 @@ export function AvatarProvider({ children }: { children: React.ReactNode }) {
     }
     void refresh();
   }, [account, refresh]);
+
+  // 셀카를 외부 AI로 보내는 동의가 바뀌면 찍을 수 있는지도 바뀐다. 켜면 서버가 미뤄 둔 코트 차림도 그리기 시작한다
+  const selfieGranted = consent?.selfie.granted;
+  const seenGranted = useRef(selfieGranted);
+  useEffect(() => {
+    if (selfieGranted === undefined || selfieGranted === seenGranted.current) return;
+    const first = seenGranted.current === undefined;
+    seenGranted.current = selfieGranted;
+    if (!first) void refresh();
+  }, [selfieGranted, refresh]);
 
   // 그리는 중이면 다시 묻는다 (셀카, 그 뒤 코트 차림)
   const making = view.job?.state === 'making';

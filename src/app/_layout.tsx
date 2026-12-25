@@ -5,6 +5,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { ConsentSheet } from '@/components/ai/ConsentSheet';
 import { api, loadStoredAccount } from '@/api/client';
 import { AppColumn } from '@/components/common/AppColumn';
 import { BootSplash } from '@/components/common/BootSplash';
@@ -19,6 +20,7 @@ import { LoginLostNotice } from '@/components/login/LoginLostNotice';
 import { NativeHandoff } from '@/components/login/NativeHandoff';
 import { DRAG_RESET_AFTER_CLOSE_MS } from '@/components/sheet/sheetDrag';
 import { listenAccountDeleted } from '@/state/accountDelete';
+import { AiConsentProvider } from '@/state/AiConsent';
 import { AppStateProvider, forgetAppSnapshot, useAppState } from '@/state/AppState';
 import { AvatarProvider, forgetAvatarMemory, useAvatar } from '@/state/Avatar';
 import { WinterProvider } from '@/state/Winter';
@@ -197,27 +199,30 @@ export default function RootLayout() {
       ) : null}
       {screen === 'ready' ? (
         <AppStateProvider key={appKey} initialThemeId={lastTheme}>
-          <TutorialProvider>
-            <QuestsProvider>
-              <PlansProvider>
-                <FirstRewardProvider>
-                  <AvatarProvider>
-                    <AppTheme>
-                      {/* 넓은 화면의 웹은 폰 폭 한 줄 (src/theme/appColumn.ts) — 화면·알림이 모두 그 안에 */}
-                      <AppColumn>
-                        <Screens />
-                        <Toast />
-                        <FreshStartNotice />
-                      </AppColumn>
-                      <AgeSheet />
-                      <LoginLostNotice />
-                      <AgeWatch onUnder14={holdUnder14} />
-                    </AppTheme>
-                  </AvatarProvider>
-                </FirstRewardProvider>
-              </PlansProvider>
-            </QuestsProvider>
-          </TutorialProvider>
+          <AiConsentProvider>
+            <TutorialProvider>
+              <QuestsProvider>
+                <PlansProvider>
+                  <FirstRewardProvider>
+                    <AvatarProvider>
+                      <AppTheme>
+                        {/* 넓은 화면의 웹은 폰 폭 한 줄 (src/theme/appColumn.ts) — 화면·알림이 모두 그 안에 */}
+                        <AppColumn>
+                          <Screens />
+                          <Toast />
+                          <FreshStartNotice />
+                        </AppColumn>
+                        <ConsentSheet />
+                        <AgeSheet />
+                        <LoginLostNotice />
+                        <AgeWatch onUnder14={holdUnder14} />
+                      </AppTheme>
+                    </AvatarProvider>
+                  </FirstRewardProvider>
+                </PlansProvider>
+              </QuestsProvider>
+            </TutorialProvider>
+          </AiConsentProvider>
         </AppStateProvider>
       ) : null}
       {/* 웹은 스플래시가 없다 — 첫 바탕색은 HTML 머리가 칠한다 (+html.tsx) */}

@@ -18,6 +18,8 @@ import { ClaudeAdventureProvider } from '../src/llm/claudeProvider.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider, ProviderName } from '../src/llm/provider.js';
 import { StatDeciderChain } from '../src/llm/stats.js';
+import type { Recipients } from '../src/ai/consent.js';
+import { AGREED, agreeToAi } from './aiConsentHelper.js';
 import { afterTerms } from './helpers/terms.js';
 
 /**
@@ -40,9 +42,12 @@ afterAll(() => fs.rmSync(TMP, { recursive: true, force: true }));
 /** 받은 원문을 적어 두는 프로바이더 — 이야기는 키워드 엔진 값 */
 class SpyProvider implements AdventureGenerationProvider {
   readonly storyOnly = true;
+  readonly recipients: Recipients;
   readonly seen: string[] = [];
   private readonly engine = new MockAdventureProvider();
-  constructor(readonly name: ProviderName) {}
+  constructor(readonly name: ProviderName) {
+    this.recipients = name === 'library' ? [] : ['openai'];
+  }
   generate(input: AdventureGenerationInput) {
     this.seen.push(input.rawText);
     return this.engine.generate(input);
@@ -50,6 +55,7 @@ class SpyProvider implements AdventureGenerationProvider {
 }
 
 class SpyDecider implements StatDecider {
+  readonly recipients = ['openai'] as const;
   readonly seen: string[] = [];
   async decide(input: AdventureGenerationInput) {
     this.seen.push(input.rawText);
@@ -59,6 +65,7 @@ class SpyDecider implements StatDecider {
 
 /** 부르면 세고 실패한다 — 불렸는지만 본다 */
 class SpyGenerator implements AvatarImageGenerator {
+  readonly recipients = ['openai'] as const;
   sheets = 0;
   coats = 0;
   available() {
@@ -118,6 +125,9 @@ async function make(over: Partial<AppDeps> = {}) {
       });
       return { status: r.status, json: (await r.json()) as Json };
     };
+    // 동의한 사람도 나이로 막히는지 본다
+    agreeToAi(db, String(made.profile.id), 'record');
+    agreeToAi(db, String(made.profile.id), 'selfie');
     // 받은 임시 닉네임을 그대로 쓴다 — 고르기 전이면 친구 길이 나이 다음에 닉네임을 묻는다
     expect((await call('PUT', '/me/nickname', { nickname: made.profile.name })).status).toBe(200);
     if (band) expect((await call('PUT', '/me/age', { ageBand: band })).status).toBe(200);
@@ -140,7 +150,7 @@ const NONE = { primary: 0, decider: 0, capped: 0, admitted: 0 };
 
 /** 기록 한 건을 만들고 이야기·능력치가 다 찰 때까지 기다린다 */
 async function record(who: Account, body: object) {
-  const { status, json } = await who.call('POST', '/adventures/generate', { rawText: RAW, date: TODAY, ...body });
+  const { status, json } = await who.call('POST', '/adventures/generate', { rawText: RAW, date: TODAY, consent: AGREED, ...body });
   expect(status).toBe(201);
   const id = String(json.adventure.id);
   let adventure = json.adventure;
@@ -167,11 +177,11 @@ describe('만 14세 미만의 기록 (보호자가 동의한 뒤)', () => {
   it('이미 있는 기록으로 만들 때와 계획 묻기로 남긴 기록도 같다', async () => {
     const t = await make();
     const kid = await t.signUp('under14');
-    const entry = await kid.call('POST', '/entries', { rawText: RAW, date: TODAY });
+    const entry = await kid.call('POST', '/entries', { rawText: RAW, date: TODAY, consent: AGREED });
     await record(kid, { rawText: undefined, entryId: entry.json.entry.id });
     for (const early of [false, true]) {
-      const plan = await kid.call('POST', '/me/plans', { date: TODAY, startMin: 600, endMin: 660, act: 'cook', title: '점심 만들기' });
-      const check = await kid.call('POST', `/me/plans/${plan.json.plan.id}/check`, { result: 'changed', text: `대신 책을 읽었다 ${early}`, early });
+      const plan = await kid.call('POST', '/me/plans', { date: TODAY, startMin: 600, endMin: 660, act: 'cook', title: '점심 만들기', consent: AGREED });
+      const check = await kid.call('POST', `/me/plans/${plan.json.plan.id}/check`, { result: 'changed', text: `대신 책을 읽었다 ${early}`, early, consent: AGREED });
       expect(check.status).toBe(201);
       await kid.call('GET', `/adventures/${check.json.generated.adventure.id}/wait?timeoutMs=1000`);
     }
@@ -218,7 +228,7 @@ describe('번역을 기다리는 사이', () => {
     };
     const t = await make({ statDecider: new StatDeciderChain([first, next]) });
     who = await t.signUp(null);
-    await who.call('POST', '/adventures/generate', { rawText: RAW, date: TODAY });
+    await who.call('POST', '/adventures/generate', { rawText: RAW, date: TODAY, consent: AGREED });
     return [first.seen.length, next.seen.length];
   }
 
@@ -235,7 +245,7 @@ describe('번역을 기다리는 사이', () => {
     const calls = vi.fn(async () => new Response('{"type":"error","error":{"type":"overloaded_error","message":"x"}}', { status: 529 }));
     vi.stubGlobal('fetch', calls);
     try {
-      const input = { rawText: RAW, moodTags: [], activityTags: [], date: TODAY, locale: 'ko-KR', profile: { displayName: '모험가', level: 1, className: '새내기', streakDays: 1 }, theme: 'normal', recentTitles: [] };
+      const input = { rawText: RAW, moodTags: [], activityTags: [], date: TODAY, locale: 'ko-KR', profile: { displayName: '모험가', level: 1, className: '새내기', streakDays: 1 }, theme: 'normal', recentTitles: [], stillOverseas: () => true };
       await expect(new ClaudeAdventureProvider('fake-key').generate(input as unknown as AdventureGenerationInput)).rejects.toThrow();
     } finally {
       vi.unstubAllGlobals();

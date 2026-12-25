@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PLAN_ACT_TAG_PREFIX, PLAN_RECORD_TAG, QUEST_RECORD_TAG_PREFIX } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { plans, users } from '../src/db/schema.js';
@@ -12,6 +13,7 @@ import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { OpenAiAdventureProvider } from '../src/llm/openai/translator.js';
 import { selectStatDecider } from '../src/llm/stats.js';
+import { AGREED, agreeToAi } from './aiConsentHelper.js';
 import { afterTerms } from './helpers/terms.js';
 
 /**
@@ -19,8 +21,8 @@ import { afterTerms } from './helpers/terms.js';
  * 진짜 클라이언트와 결정기를 운영과 같은 차례로 묶고 fetch만 가짜로 바꿔, 실제로 나갈 주소와 본문을 받아 적는다 (과금 없음).
  *
  *   OpenAI              기록 원문, 테마, 최근 판타지 제목·서사 — 태그 없음
- *   Treg → OpenRouter   기록 원문과 태그
- *   어디에도 없음        열린 계획의 이름·날짜·시각
+ *   Treg → OpenRouter   기록 원문과 활동 태그 (계획·퀘스트로 남긴 기록이라는 꼬리표는 뺀다)
+ *   어디에도 없음        열린 계획의 이름·날짜·시각, 기분 태그
  */
 
 const DAY = '2026-12-10';
@@ -36,6 +38,7 @@ const PLAN_TRACES = ['은하코트', '보름달치과', DAY, '2026-12-09', '19:0
 const NAME = '이름표시';
 /** 요청에 실리면 태그에서 온 것이다 */
 const TAG_TRACES = ['기분태그표시', '활동태그표시', 'workout', 'plan:'];
+
 
 interface Sent {
   url: string;
@@ -78,7 +81,8 @@ async function setup(jevProvider: 'treg' | 'openrouter', clock?: () => number) {
     clock,
   });
   const auth = await app.request('/auth/anonymous', { method: 'POST' });
-  const { token } = (await auth.json()) as { token: string };
+  const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
+  agreeToAi(db, user.id);
   const post = async (path: string, body: unknown) => {
     const res = await app.request(path, {
       method: 'POST',
@@ -98,7 +102,7 @@ async function setup(jevProvider: 'treg' | 'openrouter', clock?: () => number) {
   db.update(users).set({ displayName: NAME, ...(clock && { nickname: NAME, nicknamePick: null }) }).run();
   const planIds: string[] = [];
   for (const plan of PLANS) {
-    const id = (await post('/me/plans', plan)).body.plan.id as string;
+    const id = (await post('/me/plans', { ...plan, consent: AGREED })).body.plan.id as string;
     // 기록보다 먼저 세운 계획이어야 견줄 거리가 된다
     db.update(plans).set({ createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }).where(eq(plans.id, id)).run();
     planIds.push(id);
@@ -114,6 +118,9 @@ function expectNone(sent: Sent[], traces: readonly string[]) {
   for (const { url, body } of sent) for (const trace of traces) expect(body, `${url} ← ${trace}`).not.toContain(trace);
 }
 
+/** 능력치 질문의 활동 태그 칸 */
+const activityTags = ({ body }: Sent) => /<activity_tags>(.*?)<\/activity_tags>/.exec(body)?.[1];
+
 describe.each([
   ['treg', TREG_DECIDE_URL],
   ['openrouter', OPENROUTER_DECISIONS_URL],
@@ -126,6 +133,7 @@ describe.each([
       activityTags: ['활동태그표시', 'workout'],
       date: DAY,
       early,
+      consent: AGREED,
     });
     expect(res.status).toBe(201);
     const adventure = res.body.adventure.pending ? await s.wait(res.body.adventure.id) : res.body.adventure;
@@ -136,9 +144,9 @@ describe.each([
     expect(s.sent).toHaveLength(3);
     for (const { body } of s.sent) expect(body).toContain('스쿼시 치고 왔다');
 
-    expectNone(s.sent, [...PLAN_TRACES, NAME]);
+    expectNone(s.sent, [...PLAN_TRACES, NAME, '기분태그표시']);
     expectNone(openAiInputs(s.sent), TAG_TRACES);
-    expectNone(to(s.sent, OPENAI_URL), ['기분태그표시', '활동태그표시']);
+    expectNone(to(s.sent, OPENAI_URL), ['활동태그표시']);
     expect(to(s.sent, jevUrl)[0].body).toContain('활동태그표시');
 
     expect(adventure.plan.done).toMatchObject({ id: s.planIds[0], title: '스쿼시' });
@@ -147,27 +155,37 @@ describe.each([
     }
   });
 
+  it('앱이 스스로 붙이는 꼬리표(계획·퀘스트로 남긴 기록)는 빼고 활동 종류만 간다', async () => {
+    const s = await setup(jevProvider);
+    const tags = [PLAN_RECORD_TAG, `${PLAN_ACT_TAG_PREFIX}run`, `${QUEST_RECORD_TAG_PREFIX}2026-12-10.walk`, 'workout'];
+    expect((await s.post('/adventures/generate', { rawText: '동네를 뛰었다', activityTags: tags, date: DAY, consent: AGREED })).status).toBe(201);
+    expect(activityTags(to(s.sent, jevUrl)[0]!)).toBe('workout');
+    expectNone(s.sent, ['2026-12-10.walk']);
+  });
+
   it('닉네임이 켜진 뒤에도(바뀐 약관 시행) 고른 닉네임은 어디로도 가지 않는다', async () => {
     const s = await setup(jevProvider, afterTerms);
-    expect((await s.post('/adventures/generate', { rawText: '스쿼시 치고 왔다', date: DAY })).status).toBe(201);
+    expect((await s.post('/adventures/generate', { rawText: '스쿼시 치고 왔다', date: DAY, consent: AGREED })).status).toBe(201);
     expect(s.sent).toHaveLength(3);
     expectNone(s.sent, [NAME]);
   });
 
   it('계획 묻기로 남긴 기록: 바꿔서 했어는 새로 쓴 한 줄만, 그대로 했어는 그 기록 한 줄만 간다', async () => {
     const s = await setup(jevProvider);
-    const changed = await s.post(`/me/plans/${s.planIds[0]}/check`, { result: 'changed', text: '동네를 걸었다' });
+    const changed = await s.post(`/me/plans/${s.planIds[0]}/check`, { result: 'changed', text: '동네를 걸었다', consent: AGREED });
     expect(changed.status).toBe(201);
     expect(s.sent).toHaveLength(3);
     expectNone(s.sent, PLAN_TRACES);
+    expect(activityTags(to(s.sent, jevUrl)[0]!)).toBe('(none)');
     expectNone(openAiInputs(s.sent), TAG_TRACES);
 
     // 그대로 했어는 계획 이름이 기록 원문이 된다. 날짜·시각과 다른 계획은 그래도 가지 않는다
     s.sent.length = 0;
-    const kept = await s.post(`/me/plans/${s.planIds[2]}/check`, { result: 'kept' });
+    const kept = await s.post(`/me/plans/${s.planIds[2]}/check`, { result: 'kept', consent: AGREED });
     expect(kept.status).toBe(201);
     expect(s.sent).toHaveLength(3);
     expectNone(s.sent, PLAN_TRACES.filter((t) => t !== '보름달치과'));
+    expect(activityTags(to(s.sent, jevUrl)[0]!)).toBe('(none)');
     expectNone(openAiInputs(s.sent), TAG_TRACES);
   });
 });

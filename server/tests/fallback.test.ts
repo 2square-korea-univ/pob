@@ -13,6 +13,7 @@ import {
   generateAdventure,
   type ProviderName,
 } from '../src/llm/provider.js';
+import { REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * 프로바이더 넘김(FallbackProvider, src/llm/index.ts)의 계약 — 앞이 무엇을 던져도 뒤가 이야기를 쓴다.
@@ -26,6 +27,7 @@ const INPUT: AdventureGenerationInput = {
   date: '2026-07-02',
   locale: 'ko-KR',
   profile: { displayName: '모험가', level: 12, className: '탐험가', streakDays: 7 },
+  stillOverseas: SEND_OK,
 };
 
 /** 늘 던지는 프로바이더 */
@@ -33,6 +35,7 @@ function failing(error: unknown, options: { name?: ProviderName; storyOnly?: boo
   const provider = {
     name: options.name ?? ('openai' as const),
     storyOnly: options.storyOnly,
+    recipients: REAL_RECIPIENTS[options.name ?? 'openai'],
     calls: 0,
     async generate(): Promise<never> {
       provider.calls += 1;

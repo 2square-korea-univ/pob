@@ -14,6 +14,7 @@ import { costMicro, estimateCostMicro } from '../src/llm/openai/pricing.js';
 import { OpenAiAdventureProvider } from '../src/llm/openai/translator.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider, ProviderName } from '../src/llm/provider.js';
 import { kstDay, SERVICE, usageOf } from '../src/usage.js';
+import { AGREED, agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * OpenAI 하루 상한 (llm/budget.ts) — 시계를 돌려 본다. 네트워크·과금 없음 (OpenAI 응답은 가짜).
@@ -48,6 +49,7 @@ function spyProvider(name: ProviderName) {
   const spy = {
     name,
     storyOnly: true,
+    recipients: REAL_RECIPIENTS[name],
     calls: 0,
     async generate(input: AdventureGenerationInput) {
       spy.calls += 1;
@@ -74,10 +76,11 @@ async function setup(options: { provider: AdventureGenerationProvider; budget: O
   const signIn = async () => {
     const auth = await app.request('/auth/anonymous', { method: 'POST' });
     const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
+    agreeToAi(options.db, user.id);
     const record = async (rawText = '퇴근하고 동네 한 바퀴 걸었다'): Promise<Json> => {
       const res = await app.request('/adventures/generate', {
         method: 'POST',
-        body: JSON.stringify({ rawText, date: '2026-12-10' }),
+        body: JSON.stringify({ rawText, date: '2026-12-10', consent: AGREED }),
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       });
       expect(res.status).toBe(201);
@@ -189,8 +192,8 @@ describe('클라이언트 비용 알림', () => {
     let i = 0;
     const fetchImpl = (async () => new Response(JSON.stringify(replies[i++]))) as unknown as typeof fetch;
     const client = new OpenAiResponsesClient({ apiKey: 'sk-test', fetchImpl, log: () => {}, onCost: (m) => costs.push(m) });
-    await client.create(body, 1_000);
-    await expect(client.create(body, 1_000)).rejects.toThrow();
+    await client.create(body, 1_000, SEND_OK);
+    await expect(client.create(body, 1_000, SEND_OK)).rejects.toThrow();
     // 500×$2 + 2000×$0.1 + 300×$10 (100만 토큰당) = 4,200µ$
     expect(costs).toEqual([4_200, 4_200]);
     expect(costMicro('gpt-6.2-sol', usage)).toBe(4_200);
@@ -204,13 +207,13 @@ describe('클라이언트 비용 알림', () => {
         JSON.stringify({ status: 'completed', model: 'gpt-9-new', output: [{ type: 'message', content: [{ type: 'output_text', text: '{}' }] }], usage }),
       )) as unknown as typeof fetch;
     const client = new OpenAiResponsesClient({ apiKey: 'sk-test', fetchImpl, log: () => {}, onCost: (m) => costs.push(m) });
-    const res = await client.create({ ...body, model: 'gpt-9-new' }, 1_000);
+    const res = await client.create({ ...body, model: 'gpt-9-new' }, 1_000, SEND_OK);
     expect(res.costMicro).toBeNull(); // 결정 기록에는 모른다고 남기고
     expect(costs).toEqual([1000 * 8 + 100 * 40]); // 상한에는 가장 비싼 값(gpt-6.2-astra)으로
 
     const hang = (() => new Promise<Response>(() => {})) as unknown as typeof fetch;
     const slow = new OpenAiResponsesClient({ apiKey: 'sk-test', fetchImpl: hang, log: () => {}, onCost: (m) => costs.push(m) });
-    await expect(slow.create(body, 5)).rejects.toThrow();
+    await expect(slow.create(body, 5, SEND_OK)).rejects.toThrow();
     expect(costs[1]).toBe(estimateCostMicro(body));
     expect(costs[1]).toBeGreaterThanOrEqual(4_000 * 10); // 출력을 다 쓴 것으로
   });

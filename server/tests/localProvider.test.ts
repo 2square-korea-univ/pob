@@ -6,6 +6,7 @@ import {
   normalizeLocalOutput,
 } from '../src/llm/localProvider.js';
 import type { AdventureGenerationInput } from '../src/llm/provider.js';
+import { SEND_OK } from './aiConsentHelper.js';
 
 /**
  * LocalAdventureProvider 테스트.
@@ -21,6 +22,7 @@ const INPUT: AdventureGenerationInput = {
   date: '2026-07-05',
   locale: 'ko-KR',
   profile: { displayName: '모험가', level: 12, className: '탐험가', streakDays: 7 },
+  stillOverseas: SEND_OK,
 };
 
 const VALID_OUTPUT = {

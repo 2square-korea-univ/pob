@@ -68,7 +68,7 @@ const NOUN_ENDED = `(?:함|끝|완료|(?:갔다|다녀|하고|치고|타고|보�
  * 안 한 일을 지운 글(deedTextOf)에서는 이 말까지 지워질 수 있어 원문에서 찾는다
  */
 const UNSURE =
-  /어제|어저께|어젯|엊|그저께|그제|지난|저번|며칠|주말|요일|욜|전날|작년|예전|옛날|꿈|못 ?(?:하|했|가|갔|치|쳤|타|탔|보|봤|뛰|먹|읽|쓰|썼|만)|취소|포기|허탕|헛걸음|말았|그냥 ?(?:왔|돌아|집)|다더니|다면서|싫어했|귀찮아했/;
+  /어제|어저께|어젯|엊|그저께|그제|지난|저번|며칠|주말|요일|욜|전날|작년|예전|옛날|꿈|못 ?(?:하|했|함|가|갔|감|치|쳤|침|타|탔|탐|보|봤|봄|뛰|뜀|먹|읽|쓰|썼|씀|만|받|들어)|취소|포기|허탕|헛걸음|말았|그냥 ?(?:왔|나왔|나옴|돌아|집)|(?<!(?:집|숙소)(?:에|으로) ?)돌아[왔옴]|휴[진관]|휴무(?:였|이었|더라|네)|문 ?(?:닫(?!고)|안 ?열)|줄이? ?길|다더니|다면서|미루더니|(?:싫어|귀찮아|졸려)[하했]/;
 
 /** 이름 바로 뒤에 와야 하는 말. last는 기록의 마지막 문장에서만 쓴다 (WENT) */
 interface Tail {
@@ -100,7 +100,7 @@ const matchesAt = (pattern: RegExp, text: string, at: number) => {
 const squeeze = (text: string) => text.normalize('NFC').toLowerCase().replace(/[^\S\n]+/g, ' ').trim();
 /** 기록을 견줄 모양으로 — ㅋㅋ·ㅠㅠ는 뺀다 */
 const tidy = (text: string) => squeeze(text.replace(/[ㄱ-ㅎㅏ-ㅣ]+/g, ' '));
-const withoutEndMarks = (text: string) => text.replace(/[^\p{L}\p{N}]+$/u, '');
+const withoutEndMarks = (text: string) => text.replace(/(?<![^\p{L}\p{N}])[^\p{L}\p{N}]+$/u, '');
 
 /** 문장과, 그 문장에서 이름이 시작할 수 있는 자리들 */
 interface Sentence {

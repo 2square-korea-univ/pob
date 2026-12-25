@@ -139,7 +139,7 @@ export function claimPlanForEntry(db: DB, planId: string, entryId: string, bonus
  * 할 일 기록 → 계획 한 칸 (planFromRecordText). localMin은 앱이 보낸 쓴 때(그날 0시부터 분).
  * 같은 기록이 이미 넣었거나, 같은 날 같은 이름의 열린 계획이 있으면 새로 넣지 않고 그것을 돌려준다.
  */
-export function makePlanFromRecord(db: DB, userId: string, entry: Pick<EntryRow, 'id' | 'date' | 'rawText'>, localMin?: number): PlanRow {
+export function makePlanFromRecord(db: DB, userId: string, entry: Pick<EntryRow, 'id' | 'date' | 'rawText' | 'consentId'>, localMin?: number): PlanRow {
   const mine = db.select().from(plans).where(and(eq(plans.userId, userId), eq(plans.sourceEntryId, entry.id))).get();
   if (mine) return mine;
   const draft = planFromRecordText(entry.rawText, entry.date, localMin);
@@ -158,6 +158,7 @@ export function makePlanFromRecord(db: DB, userId: string, entry: Pick<EntryRow,
     entryId: null,
     questId: null,
     sourceEntryId: entry.id,
+    consentId: entry.consentId,
     bonusXp: 0,
     checkedAt: null,
     createdAt: now,

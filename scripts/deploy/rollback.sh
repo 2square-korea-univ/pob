@@ -27,6 +27,7 @@ main() {
   [ "$commit" != "$bad" ] || { echo "이미 그 버전이에요: $tag" >&2; return 2; }
   docker image inspect "pob-app:$tag" >/dev/null 2>&1 || { echo "이미지가 없어요: pob-app:$tag" >&2; docker image ls pob-app >&2; return 2; }
   git -C "$REPO" show "$commit:deploy/compose.yaml" > "$next" || return 1
+  stay_home_without_consent "$commit" "$next" || { rm -f "$next"; return 1; }
 
   trap '' HUP INT PIPE # 여기부터는 SSH가 끊겨도 끝까지 간다 — 중간에 멈추면 상태 파일이 도는 버전과 어긋난다
   # 타이머가 다시 올리지 않을 커밋을 바꾸기 전에 적는다 — 도중에 끊겨도 나쁜 버전이 돌아오지 않게
@@ -44,7 +45,7 @@ main() {
     log "앞 버전이 안 떠요 — 원래 버전(${bad:0:7})을 다시 띄움" | tee -a "$POB_HOME/logs/deploy.log"
     rm -f "$next"
     if [ -n "$held" ]; then echo "$held" > "$STATE/failed-commit"; else rm -f "$STATE/failed-commit"; fi
-    POB_TAG="$bad_tag" compose "$LIVE_COMPOSE" up -d --no-deps app
+    stay_home_without_consent "$bad" "$LIVE_COMPOSE" && POB_TAG="$bad_tag" compose "$LIVE_COMPOSE" up -d --no-deps app
     healthy "$LIVE_COMPOSE" "$bad" || log "원래 버전도 안 떠요 — restore.sh로 배포 전 DB를 되돌려 보세요"
     return 1
   fi

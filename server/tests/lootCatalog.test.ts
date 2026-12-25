@@ -53,6 +53,8 @@ function output(loot: AdventureGenerationOutput['loot']): AdventureGenerationOut
 /** 정해진 출력을 그대로 돌려주는 가짜 claude 프로바이더 */
 class FixedProvider implements AdventureGenerationProvider {
   readonly name = 'claude' as const;
+  /** 정해 둔 값만 돌려주고 밖으로 보내지 않는다 (진짜 claude는 동의 글에 없는 곳이라 서버가 부르지 않는다) */
+  readonly recipients = [];
   constructor(private readonly fixed: AdventureGenerationOutput) {}
   async generate(): Promise<AdventureGenerationOutput> {
     return this.fixed;

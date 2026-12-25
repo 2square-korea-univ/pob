@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { findPrivacyMatches, isTitleSlot, type LootSlot, toLootSlot } from '../../../../packages/shared/src/index.js';
+import type { Recipients } from '../../ai/consent.js';
 import { MockAdventureProvider } from '../mockProvider.js';
 import {
   type AdventureGenerationInput,
@@ -123,6 +124,7 @@ function errorMessage(err: unknown): string {
 export class OpenAiAdventureProvider implements AdventureGenerationProvider {
   readonly name = 'openai' as const;
   readonly storyOnly = true;
+  readonly recipients: Recipients;
   private base = new MockAdventureProvider();
   private client: OpenAiResponsesClient;
   private model: string;
@@ -133,6 +135,7 @@ export class OpenAiAdventureProvider implements AdventureGenerationProvider {
 
   constructor(options: OpenAiTranslatorOptions) {
     this.client = options.client;
+    this.recipients = options.client.recipients;
     this.model = options.model;
     this.timeoutMs = options.timeoutMs ?? TRANSLATION_TIMEOUT_MS;
     this.random = options.random ?? Math.random;
@@ -162,7 +165,7 @@ export class OpenAiAdventureProvider implements AdventureGenerationProvider {
     const seed = pickSeed(input.theme, this.random);
     const [base, response] = await Promise.all([
       this.base.generate(input),
-      this.client.create(this.buildRequest(input, seed), this.timeoutMs),
+      this.client.create(this.buildRequest(input, seed), this.timeoutMs, input.stillOverseas),
     ]);
     const story = this.parse(response, input.rawText);
     const usage = response.usage;

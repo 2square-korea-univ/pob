@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 
+import { NoConsentError } from '../ai/consent.js';
 import { env } from '../env.js';
 import {
   ADVENTURE_COMMON_PROMPT,
@@ -25,6 +26,8 @@ import {
  */
 export class ClaudeAdventureProvider implements AdventureGenerationProvider {
   readonly name = 'claude' as const;
+  /** 동의 글(shared aiConsent.ts)에도 처리방침에도 없다. 쓰려면 둘에 먼저 넣고 회사 이름으로 바꾼다 */
+  readonly recipients = 'undisclosed' as const;
   private client: Anthropic;
 
   constructor(apiKey: string) {
@@ -32,6 +35,7 @@ export class ClaudeAdventureProvider implements AdventureGenerationProvider {
   }
 
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
+    if (!input.stillOverseas()) throw new NoConsentError();
     const response = await this.client.messages.parse(
       {
         model: env.ANTHROPIC_MODEL,
@@ -47,7 +51,7 @@ export class ClaudeAdventureProvider implements AdventureGenerationProvider {
           format: zodOutputFormat(adventureGenerationOutputSchema),
         },
       },
-      // 스스로 다시 보내지 않는다 — 그 사이 만 14세 미만을 골랐을 수 있다. 실패하면 mock으로 폴백한다
+      // 스스로 다시 보내지 않는다 — 그 사이 동의를 거두거나 만 14세 미만을 골랐을 수 있다. 실패하면 mock으로 폴백한다
       { maxRetries: 0 },
     );
 

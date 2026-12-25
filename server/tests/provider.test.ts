@@ -5,6 +5,7 @@ import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { ADVENTURE_COMMON_PROMPT } from '../src/llm/prompts/adventureGenerationPrompt.js';
 import { NORMAL_THEME } from '../../packages/shared/src/index.js';
 import { adventureGenerationOutputSchema, outputToAdventureResult } from '../src/llm/provider.js';
+import { SEND_OK } from './aiConsentHelper.js';
 
 const CANONICAL_INPUT = {
   rawText: '비 맞으면서 출근하고 회의 3개, 저녁엔 헬스장 갔어요',
@@ -13,6 +14,7 @@ const CANONICAL_INPUT = {
   date: '2026-07-02',
   locale: 'ko-KR' as const,
   profile: { displayName: '모험가', level: 12, className: '탐험가', streakDays: 7 },
+  stillOverseas: SEND_OK,
 };
 
 describe('MockAdventureProvider', () => {

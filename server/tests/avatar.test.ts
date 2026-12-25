@@ -27,6 +27,7 @@ import { OpenAiBudget } from '../src/llm/budget.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { Operations } from '../src/ops/operations.js';
 import { addUsage, kstDay, SERVICE, usageOf } from '../src/usage.js';
+import { agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * 내 캐릭터 (docs/GAME_SYSTEM.md 24절) — 셀카(가짜 그림 생성, 과금 없음)·고르기·그림 내주기·지우기.
@@ -59,6 +60,7 @@ function fakeSheet(blank: number | null = null): Buffer {
 }
 
 class FakeGenerator implements AvatarImageGenerator {
+  readonly recipients = REAL_RECIPIENTS.openai;
   calls: { bytes: Buffer; mime: string }[] = [];
   coatCalls: { avatarSheet: Buffer; coatSheet: Buffer }[] = [];
   open = true;
@@ -108,6 +110,7 @@ async function setup(options: { generator?: AvatarImageGenerator | null; avatarD
   const signUp = async () => {
     const res = await app.request('/auth/anonymous', { method: 'POST' });
     const { token, user } = (await res.json()) as { token: string; user: { id: string } };
+    agreeToAi(db, user.id, 'selfie');
     const call = async (method: string, url: string, body?: unknown): Promise<{ status: number; json: Json }> => {
       const r = await app.request(url, {
         method,
@@ -209,7 +212,14 @@ describe('셀카 → 내 캐릭터', () => {
     const a = await t.signUp();
 
     const first = await a.call('GET', '/me/avatar');
-    expect(first.json.avatar).toEqual({ current: null, job: null, selfiesLeft: AVATAR_SELFIE_LIMIT, selfieOpen: true, coatMaking: false });
+    expect(first.json.avatar).toEqual({
+      current: null,
+      job: null,
+      selfiesLeft: AVATAR_SELFIE_LIMIT,
+      selfieOpen: true,
+      selfieAsk: false,
+      coatMaking: false,
+    });
 
     const sent = await a.call('POST', '/me/avatar/selfie', { data: JPEG.toString('base64') });
     expect(sent.status).toBe(202);
@@ -652,7 +662,7 @@ describe('OpenAI 이미지 클라이언트 (가짜 fetch)', () => {
         return ok({ input_tokens: 2957, input_tokens_details: { image_tokens: 2560, text_tokens: 397 }, output_tokens: 1372 });
       }) as typeof fetch,
     });
-    const result = await gen.generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('style'));
+    const result = await gen.generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('style'), SEND_OK);
     expect(result.png.equals(sheet)).toBe(true);
     // 잰 값과 같다: 397×$5 + 2560×$8 + 1372×$30 (100만 토큰당) = $0.0636
     expect(result.costMicro).toBe(63_625);
@@ -675,7 +685,7 @@ describe('OpenAI 이미지 클라이언트 (가짜 fetch)', () => {
         return ok({ input_tokens: 3328, input_tokens_details: { image_tokens: 3072, text_tokens: 256 }, output_tokens: 1372 });
       }) as typeof fetch,
     });
-    const result = await gen.generateCoat(Buffer.from('avatar'), Buffer.from('coat'));
+    const result = await gen.generateCoat(Buffer.from('avatar'), Buffer.from('coat'), SEND_OK);
     // 잰 값과 같다: 256×$5 + 3072×$8 + 1372×$30 (100만 토큰당) = $0.0670
     expect(result.costMicro).toBe(67_016);
     const images = sent[0].getAll('image[]') as File[];
@@ -697,9 +707,9 @@ describe('OpenAI 이미지 클라이언트 (가짜 fetch)', () => {
         return new Response(JSON.stringify({ error: { code: 'insufficient_quota' } }), { status: 429 });
       }) as unknown as typeof fetch,
     });
-    await expect(gen.generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('s'))).rejects.toMatchObject({ kind: 'quota' });
+    await expect(gen.generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('s'), SEND_OK)).rejects.toMatchObject({ kind: 'quota' });
     expect(gen.available()).toBe(false);
-    await expect(gen.generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('s'))).rejects.toMatchObject({ kind: 'blocked' });
+    await expect(gen.generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('s'), SEND_OK)).rejects.toMatchObject({ kind: 'blocked' });
     expect(calls).toBe(1);
     now += 10 * 60 * 1000 + 1;
     expect(gen.available()).toBe(true);
@@ -713,7 +723,7 @@ describe('OpenAI 이미지 클라이언트 (가짜 fetch)', () => {
         quality: 'medium',
         fetchImpl: (async () => new Response(JSON.stringify({ error: { code } }), { status: 400 })) as unknown as typeof fetch,
       })
-        .generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('s'))
+        .generateSheet({ bytes: JPEG, mime: 'image/jpeg' }, Buffer.from('s'), SEND_OK)
         .catch((error: { kind: string }) => error.kind);
     expect(await kindOf('moderation_blocked')).toBe('refused');
     expect(await kindOf('invalid_image_file')).toBe('http');

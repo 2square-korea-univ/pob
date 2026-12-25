@@ -13,6 +13,7 @@ import { ActPicker, WeekCard } from '@/components/plan/WeekPlan';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
 import { ACTS, ASK_COPY, PlanScope, WEEK_COPY } from '@/data/planActs';
 import { computeHeroMood } from '@/services/heroMood';
+import { useConsentQuestion } from '@/state/AiConsent';
 import { useAppState } from '@/state/AppState';
 import { usePlans } from '@/state/Plans';
 import { useQuests } from '@/state/Quests';
@@ -55,6 +56,8 @@ export default function PlanScreen() {
   const [pressed, setPressed] = useState<string | null>(null);
   const [altOpen, setAltOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** 외부 AI로 보내도 되는지 묻는 시트가 떠 있다 — 아직 기록으로 옮기는 중이 아니다 */
+  const consentOpen = useConsentQuestion().question !== null;
   const [last, setLast] = useState<LastAnswer | null>(null);
   const [adding, setAdding] = useState(false);
   /** 이번 주: 고르고 있는 요일 (null이면 남은 첫 빈 칸) */
@@ -154,6 +157,7 @@ export default function PlanScreen() {
     setBusy(true);
     const outcome = await plans.check(plan.id, result, text);
     setBusy(false);
+    if (outcome.kind === 'cancelled') return; // 카드와 쓰던 한 줄을 그대로 둔다
     setAltOpen(false);
     setPressed(null);
     switch (outcome.kind) {
@@ -321,7 +325,7 @@ export default function PlanScreen() {
                       quest={ask.questId ? (questMarks.get(ask.questId) ?? null) : null}
                       today={today}
                       altOpen={altOpen}
-                      busy={busy}
+                      busy={busy && !consentOpen}
                       more={day.asks.length - 1}
                       onAnswer={(r) => void answer(r)}
                       onChanged={(text) => void answer('changed', text)}

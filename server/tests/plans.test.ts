@@ -29,8 +29,10 @@ import {
   queuePlanOp,
   topStatGain,
   type NewPlan,
+  type PendingPlanOp,
   type Plan,
   type PlanActKey,
+  type PlanPatch,
 } from '../../packages/shared/src/index.js';
 
 /**

@@ -1,3 +1,4 @@
+import { openAiRecipients, type Recipients } from '../ai/consent.js';
 import { aiDeadline } from '../llm/deadline.js';
 import { errorKind } from '../ops/safeLog.js';
 
@@ -14,7 +15,7 @@ import { errorKind } from '../ops/safeLog.js';
  * 키가 거절되거나(401) 크레딧이 끝나면(429 insufficient_quota) 10분 동안 부르지 않는다 — 그동안 셀카는 닫힌다.
  */
 
-export type ImageFailureKind = 'auth' | 'quota' | 'blocked' | 'rate_limit' | 'timeout' | 'http' | 'network' | 'refused' | 'invalid';
+export type ImageFailureKind = 'auth' | 'quota' | 'blocked' | 'rate_limit' | 'timeout' | 'http' | 'network' | 'refused' | 'invalid' | 'no_consent';
 
 export class ImageCallError extends Error {
   constructor(
@@ -38,9 +39,16 @@ export interface ImageResult {
 export interface AvatarImageGenerator {
   /** 지금 부를 수 있는지 (키가 거절됐거나 크레딧이 끝나 쉬는 중이면 false) */
   available(): boolean;
-  generateSheet(selfie: { bytes: Buffer; mime: 'image/jpeg' | 'image/png' }, styleSheet: Buffer): Promise<ImageResult>;
+  /** 그림을 보내는 외부 회사 (ai/consent.ts) */
+  readonly recipients: Recipients;
+  /** stillAllowed: 지금도 이 사람의 그림을 보내도 되는지 — 보내기 바로 앞에서 묻고, 아니면 no_consent로 던진다 */
+  generateSheet(
+    selfie: { bytes: Buffer; mime: 'image/jpeg' | 'image/png' },
+    styleSheet: Buffer,
+    stillAllowed: () => boolean,
+  ): Promise<ImageResult>;
   /** 내 캐릭터 시트(layoutSheet) + 코트 차림 윤슬 시트(같은 칸) → 코트를 입은 내 캐릭터 시트 */
-  generateCoat(avatarSheet: Buffer, coatSheet: Buffer): Promise<ImageResult>;
+  generateCoat(avatarSheet: Buffer, coatSheet: Buffer, stillAllowed: () => boolean): Promise<ImageResult>;
 }
 
 /** 이미지 모델 가격 (100만 토큰당 $). 2026-12-11 기준 gpt-image-2·2.5·2.6 같다 */
@@ -109,6 +117,7 @@ export interface OpenAiImageOptions {
 }
 
 export class OpenAiImageGenerator implements AvatarImageGenerator {
+  readonly recipients: Recipients;
   private blockedUntil = 0;
   private warned = new Set<string>();
   private baseUrl: string;
@@ -119,6 +128,7 @@ export class OpenAiImageGenerator implements AvatarImageGenerator {
 
   constructor(private options: OpenAiImageOptions) {
     this.baseUrl = (options.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '');
+    this.recipients = openAiRecipients(this.baseUrl);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.now = options.now ?? Date.now;
     this.log = options.log ?? ((m) => console.warn(m));
@@ -141,21 +151,30 @@ export class OpenAiImageGenerator implements AvatarImageGenerator {
     }
   }
 
-  generateSheet(selfie: { bytes: Buffer; mime: 'image/jpeg' | 'image/png' }, styleSheet: Buffer): Promise<ImageResult> {
-    return this.edit(SHEET_PROMPT, [
+  generateSheet(
+    selfie: { bytes: Buffer; mime: 'image/jpeg' | 'image/png' },
+    styleSheet: Buffer,
+    stillAllowed: () => boolean,
+  ): Promise<ImageResult> {
+    return this.edit(stillAllowed, SHEET_PROMPT, [
       { bytes: selfie.bytes, mime: selfie.mime, name: selfie.mime === 'image/png' ? 'selfie.png' : 'selfie.jpg' },
       { bytes: styleSheet, mime: 'image/png', name: 'style.png' },
     ]);
   }
 
-  generateCoat(avatarSheet: Buffer, coatSheet: Buffer): Promise<ImageResult> {
-    return this.edit(COAT_PROMPT, [
+  generateCoat(avatarSheet: Buffer, coatSheet: Buffer, stillAllowed: () => boolean): Promise<ImageResult> {
+    return this.edit(stillAllowed, COAT_PROMPT, [
       { bytes: avatarSheet, mime: 'image/png', name: 'avatar.png' },
       { bytes: coatSheet, mime: 'image/png', name: 'coat.png' },
     ]);
   }
 
-  private async edit(prompt: string, images: { bytes: Buffer; mime: string; name: string }[]): Promise<ImageResult> {
+  private async edit(
+    stillAllowed: () => boolean,
+    prompt: string,
+    images: { bytes: Buffer; mime: string; name: string }[],
+  ): Promise<ImageResult> {
+    if (!stillAllowed()) throw new ImageCallError('no_consent', '외부로 보내는 데 동의하지 않음');
     if (!this.available()) throw new ImageCallError('blocked', '이미지 생성을 쉬는 중');
     const form = new FormData();
     form.append('model', this.options.model);
@@ -173,6 +192,7 @@ export class OpenAiImageGenerator implements AvatarImageGenerator {
     try {
       res = await this.fetchImpl(`${this.baseUrl}/images/edits`, {
         method: 'POST',
+        redirect: 'error', // 넘겨주는 주소는 동의 글에 없는 곳일 수 있다
         headers: { Authorization: `Bearer ${this.options.apiKey}` },
         body: form,
         signal: controller.signal,

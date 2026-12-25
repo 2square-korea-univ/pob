@@ -120,6 +120,9 @@ import { createNonceIssuer } from './accounts/nonce.js';
 import { loadXpBoost } from './game/firstReward.js';
 import { PLAZA_PHOTO_BODY_BYTES, PLAZA_PHOTO_DAILY_BYTES, createPlazaRoutes } from './plaza/routes.js';
 import { removePhotoFiles as removePlazaPhotoFiles } from './plaza/sweep.js';
+import { createAiConsent, isDisclosed, narrowConsent, recipientsOf, staysHome, writtenConsent } from './ai/consent.js';
+import { createAiReportRoutes } from './ai/reports.js';
+import { registerAiConsentRoutes } from './ai/routes.js';
 import type { AvatarImageGenerator } from './avatar/imageClient.js';
 import { AVATAR_SELFIE_BODY_BYTES, createAvatarRoutes } from './avatar/routes.js';
 
@@ -176,6 +179,9 @@ const EARLY_GRACE_MS = 50;
 const WAIT_MAX_MS = 30_000;
 const WAIT_DEFAULT_MS = 20_000;
 
+/** 외부로 보내는 데 동의하지 않은 기록의 능력치 — 묻지 않고 키워드 엔진 값을 쓴다 */
+const NO_CONSENT_DECIDER = new DisabledStatDecider('no_consent');
+
 type AdventureRow = typeof adventures.$inferSelect;
 type LateWork = Partial<Record<AdventurePart, Promise<void>>>;
 
@@ -225,8 +231,13 @@ export interface AppDeps {
   openAiBudget?: OpenAiBudget;
   /** 상한에 걸린 기록의 프로바이더 — OpenAI를 부르지 않는다 (llm/index.ts getBudgetCappedProvider) */
   cappedProvider?: AdventureGenerationProvider;
-  /** 해외 AI로 보내지 않는 기록(만 14세 미만)의 프로바이더 — 서버 안에서만 만든다. 생략하면 키워드 엔진 */
+  /**
+   * 외부로 보내는 데 동의하지 않은 사람과 만 14세 미만의 프로바이더 — 서버 안에서만 돈다. 생략하면 키워드 엔진 (운영은 번역 묶음 → 키워드 엔진).
+   * 능력치도 외부에 묻지 않고 키워드 엔진 값이다 (docs/PRIVACY_AND_SAFETY.md 11절)
+   */
   domesticProvider?: AdventureGenerationProvider;
+  /** 나이 말고도 동의와 상관없이 해외 AI로 보내지 않는 계정이면 false (시험). 나이는 이 앱이 스스로 본다 */
+  ageAllowsOverseas?: (userId: string) => boolean;
   /** 만 14세 미만의 보호자가 동의했는지. 생략하면 아무도 동의하지 않은 것으로 본다 (기능 스위치 guardian과 따로) */
   hasGuardianConsent?: GuardianConsentCheck;
   /** 하루 사용량(사진 용량)을 세는 시계 (ms). 테스트가 자정을 넘길 때만 넘긴다 */
@@ -249,7 +260,7 @@ export interface AppDeps {
   avatarDailyMicroUsd?: number;
   /** 운영 상태 (ops/operations.ts). 생략하면 이 앱의 5xx·AI 호출만 세는 것을 새로 만든다 */
   ops?: Operations;
-  /** 무엇인가 지운 요청(DELETE)이 끝날 때마다, 카카오 알림이 연결을 지웠을 때 — DB 파일에 남은 글자를 비우게 알린다 (db/residue.ts) */
+  /** 무엇인가 지운 요청(DELETE)이 끝나거나 운영자가 이야기를 내리거나 카카오 알림이 연결을 지웠을 때 — DB 파일에 남은 글자를 비우게 알린다 (db/residue.ts) */
   onDeleted?: () => void;
 }
 
@@ -273,6 +284,7 @@ export function createApp({
   openAiBudget,
   cappedProvider = baseProvider,
   domesticProvider = new MockAdventureProvider(),
+  ageAllowsOverseas = () => true,
   hasGuardianConsent,
   clock = Date.now,
   identity = NO_IDENTITY,
@@ -296,6 +308,24 @@ export function createApp({
    */
   const lateWork = new Map<string, LateWork>();
 
+  if (!staysHome(domesticProvider)) throw new Error('domesticProvider는 서버 안에서만 도는 것이어야 한다');
+  const recipients = {
+    record: recipientsOf([baseProvider, baseStatDecider, cappedProvider, cappedStatDecider]),
+    selfie: avatarGenerator ? avatarGenerator.recipients : [],
+  } as const;
+  /** 이 사람의 원문·그림을 해외 AI로 보내도 되는지. 그 사이 계정을 지웠으면 보내지 않는다 */
+  const mayGoOverseas = (userId: string) => {
+    const user = db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get();
+    return !!user && canUseOverseasAi(user.band);
+  };
+
+  const aiConsent = createAiConsent({ db, clock, recipients, ageAllowsOverseas: (userId) => mayGoOverseas(userId) && ageAllowsOverseas(userId) });
+  for (const scope of ['record', 'selfie'] as const) {
+    if (!quiet && !isDisclosed(scope, recipients[scope])) {
+      console.warn(`[ai] ${scope}: 동의 글에 없는 곳으로 보내는 설정이라 아무것도 보내지 않는다 (packages/shared/src/aiConsent.ts)`);
+    }
+  }
+
   const limits: Record<RateLimitBucket, RateLimitRule> | null =
     rateLimits === false
       ? null
@@ -308,12 +338,6 @@ export function createApp({
   const anonymousAuth = new AnonymousAuthProvider((tx) => (termsOn() ? temporaryNickname(tx, 'first', clock(), jwtSecret) : {}));
 
   const bandOf = (userId: string) => db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get()?.band ?? null;
-
-  /** 이 사람의 원문·그림을 해외 AI로 보내도 되는지. 그 사이 계정을 지웠으면 보내지 않는다 */
-  const mayGoOverseas = (userId: string) => {
-    const user = db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get();
-    return !!user && canUseOverseasAi(user.band);
-  };
 
   const byIp = keyByIp(trustProxy);
   const byUserOrIp = keyByUserOrIp(trustProxy);
@@ -464,16 +488,30 @@ export function createApp({
     generator: avatarGenerator,
     budget: openAiBudget,
     dailyMicroUsd: avatarDailyMicroUsd,
-    overseasOk: mayGoOverseas,
     rateLimited: limits !== null,
     byUserOrIp,
     clock,
     log: quiet ? () => {} : undefined,
     onImageCall: (failure) => ops.aiCall('openai_image', failure),
     track: (work) => ops.track(work),
+    allows: (userId) => aiConsent.allows(userId, 'selfie'),
+    canAsk: (userId) => aiConsent.viewOf(userId).selfie.canTurnOn,
   });
   app.route('/me/avatar', avatar.user);
   app.route('/avatars', avatar.files);
+
+  registerAiConsentRoutes(app, {
+    consent: aiConsent,
+    // 동의가 없어 미뤄 둔 코트 차림이 있으면 그리기 시작한다
+    onGranted: (userId, scope) => {
+      if (scope === 'selfie') avatar.coatFor(userId);
+    },
+  });
+
+  // 이상한 AI 결과 알리기와 운영자 처리 — server/src/ai/reports.ts
+  const aiReports = createAiReportRoutes({ db, clock, adminToken, avatar, loadAdventure, onDeleted });
+  app.route('/me/ai-reports', aiReports.user);
+  app.route('/admin/ai-reports', aiReports.admin);
 
   // 계정 지키기(로그인)·첫 레벨업 선물·친구 초대 — server/src/routes/account.ts
   registerAccountRoutes(app, {
@@ -686,6 +724,8 @@ export function createApp({
     attachmentMetadata: z.array(attachmentSchema).max(10).default([]),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     visibility: z.enum(['private', 'friends', 'public']).default('private'),
+    /** 쓸 때의 외부 AI 동의 (aiConsent.ts answerId). 없으면 이 글은 외부로 가지 않는다 */
+    consent: writtenConsent,
   });
 
   /**
@@ -711,6 +751,7 @@ export function createApp({
       attachmentMetadataJson: JSON.stringify(data.attachmentMetadata),
       visibility: data.visibility,
       privacyStatus: warnings.length > 0 ? 'warned' : 'clean',
+      consentId: data.consent,
       createdAt,
       updatedAt: now,
     });
@@ -792,6 +833,8 @@ export function createApp({
       attachmentMetadata: z.array(attachmentSchema).max(10).default([]),
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default(() => todayIso()),
       locale: z.literal('ko-KR').default('ko-KR'),
+      /** 쓸 때의 외부 AI 동의 (createEntrySchema와 같다). 이미 있던 기록을 다시 보내면 처음 것과 같을 때만 남는다 */
+      consent: writtenConsent,
       /** true면 기록·경험치를 먼저 응답하고, 능력치·판타지 번역은 서버가 이어서 채운다 (GET /adventures/:id/wait) */
       early: z.boolean().default(false),
     })
@@ -887,12 +930,23 @@ export function createApp({
     // 2) 생성 전 프라이버시 감지 (서버가 단일 진실 공급원)
     const privacyWarnings = detectPrivacyWarnings(entryRow.rawText);
     const user = db.select().from(users).where(eq(users.id, userId)).get();
-    // 만 14세 미만의 기록은 해외 AI로 나가지 않는다. 나머지는 OpenAI 하루 상한에 걸리면 OpenAI를 부르지 않는다
-    // (어느 쪽이든 번역 묶음·키워드 엔진이고 화면은 평소 모양)
-    const overseas = canUseOverseasAi(user?.ageBand ?? null);
+    // 외부 AI로 보내도 된다고 한 사람만 외부로 보낸다. 아니면 서버 안에서 만든다 — 화면은 평소 모양이고 기록은 똑같이 남는다.
+    // 부르는 쪽들은 이 함수를 요청 바로 앞에서 다시 묻는다: 결정기가 차례로 넘기는 사이 동의를 거두거나 이 기록을 지울 수 있다
+    const stillOverseas = () => {
+      const kept = db.select({ consentId: entries.consentId }).from(entries).where(eq(entries.id, entryRow.id)).get();
+      return !!kept && aiConsent.covers(userId, kept.consentId);
+    };
+    const overseas = stillOverseas();
+    // OpenAI 하루 상한 — 걸리면 이 기록은 OpenAI를 부르지 않는다 (번역 묶음·키워드 엔진, 화면은 평소 모양)
     const capped = overseas && openAiBudget ? !openAiBudget.admit(userId).allowed : false;
-    const provider = !overseas ? domesticProvider : capped ? cappedProvider : baseProvider;
-    const statDecider = !overseas ? new DisabledStatDecider() : capped ? cappedStatDecider : baseStatDecider;
+    const provider = overseas ? (capped ? cappedProvider : baseProvider) : staysHome(baseProvider) ? baseProvider : domesticProvider;
+    const statDecider = overseas
+      ? capped
+        ? cappedStatDecider
+        : baseStatDecider
+      : staysHome(baseStatDecider)
+        ? baseStatDecider
+        : NO_CONSENT_DECIDER;
 
     // 3) 프로바이더(제목·서사·칭호·전리품)와 능력치 결정기를 함께 부른다.
     //    서로 기다리지 않게 동시에 돌리고, decide()는 던지지 않는다.
@@ -901,7 +955,7 @@ export function createApp({
     // 프롬프트에는 앞의 RECENT_STORY_LIMIT개만, 번역 묶음은 제목 RECENT_TITLE_LIMIT개로 최근에 준 변주를 가린다.
     // 스타터 팩 예시 기록은 사용자가 쓴 이야기가 아니라서 뺀다.
     const recentRows = db
-      .select({ title: adventures.title, narrativeJson: adventures.narrativeJson })
+      .select({ title: adventures.title, narrativeJson: adventures.narrativeJson, generatedBy: adventures.generatedBy })
       .from(adventures)
       .innerJoin(entries, eq(entries.id, adventures.entryId))
       .where(
@@ -913,7 +967,10 @@ export function createApp({
       .orderBy(desc(adventures.createdAt))
       .limit(RECENT_TITLE_LIMIT)
       .all();
+    // 서버 안에서 만든 이야기는 외부로 싣지 않는다 — 거절하고 쓴 날의 이야기가 나중에 동의한 기록에 실려 나간다
+    const madeInside = ['library', 'mock', ...(overseas ? ['local'] : [])];
     const recentStories = recentRows
+      .filter((r) => !madeInside.includes(r.generatedBy))
       .slice(0, RECENT_STORY_LIMIT)
       .map((r) => ({ title: r.title, narrative: JSON.parse(r.narrativeJson) as string[] }));
     // 기록은 지금 테마로 쓴다 — 서버 프로필이 정본이다 (요청 본문으로 받지 않는다)
@@ -986,9 +1043,9 @@ export function createApp({
         streakDays: streak,
       },
       theme: themeId,
+      stillOverseas,
       recentStories,
       recentTitles: recentRows.map((r) => r.title),
-      stillOverseas: () => mayGoOverseas(userId),
     };
     // 계획 (docs/GAME_SYSTEM.md 20절, game/planLink.ts). 계획 묻기("그대로 했어·바꿔서 했어")로 남긴 기록이면 그 계획을 끝낸
     // 기록이다 — 보너스를 바로 정한다. 아니면 열린 계획의 이름을 기록과 견주고(서버 안에서만, 결정기에는 넘기지 않는다),
@@ -1262,7 +1319,7 @@ export function createApp({
       if (!row || row.userId !== userId) {
         return errorResponse(c, 404, 'not_found', '기록을 찾을 수 없어요.');
       }
-      entryRow = row;
+      entryRow = narrowConsent(db, row, data.consent);
     } else {
       // 지운 기록의 id로 다시 보냈다 (오프라인 대기열) — 되살리지 않는다. 앱은 410을 받으면 그 일을 버린다
       const gone = data.id ? deletedEntryOwner(db, data.id) : null;
@@ -1275,6 +1332,7 @@ export function createApp({
       if (sent) {
         // 같은 id로 다시 보냈다 — 이미 만든 결과를 준다 (만들기 전에 끊겼으면 이제 만든다)
         if (sent.userId !== userId) return errorResponse(c, 409, 'entry_id_taken', '이미 쓰인 기록 id예요.');
+        entryRow = narrowConsent(db, sent, data.consent);
         const made = await db
           .select({ id: adventures.id })
           .from(adventures)
@@ -1283,7 +1341,6 @@ export function createApp({
           .get();
         const row = made ? await loadAdventure(made.id) : undefined;
         if (row) return c.json(generateResponse(row), 200);
-        entryRow = sent;
       } else {
         const { row } = await insertEntry(
           userId,
@@ -1294,6 +1351,7 @@ export function createApp({
             attachmentMetadata: data.attachmentMetadata,
             date: data.date,
             visibility: 'private',
+            consent: data.consent,
           },
           { id: data.id, writtenAt: data.writtenAt },
         );

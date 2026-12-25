@@ -32,6 +32,7 @@ import { ensureCatalog } from '../src/game/starter.js';
 import { bannedWordsIn } from '../src/llm/bannedWords.js';
 import type { StatDecider, StatDecision } from '../src/llm/jev/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { AGREED, agreeToAi, REAL_RECIPIENTS } from './aiConsentHelper.js';
 
 /**
  * 퀘스트 (docs/GAME_SYSTEM.md 19절) — 신호, 판 고르기, API(판·다른 걸로·숨기기), 기록으로 달성, 저장 때 보너스.
@@ -281,6 +282,7 @@ function gatedDecider(statDeltas: StatDecision['statDeltas']) {
   let release = () => {};
   const gate = new Promise<void>((r) => (release = r));
   const decider: StatDecider = {
+    recipients: REAL_RECIPIENTS.openai,
     async decide() {
       await gate;
       return { statDeltas, record: { decidedBy: 'openai' } } as StatDecision;
@@ -305,7 +307,8 @@ async function setup(statDecider?: StatDecider) {
     today: () => today,
   });
   const auth = await app.request('/auth/anonymous', { method: 'POST' });
-  const { token } = (await auth.json()) as { token: string };
+  const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
+  agreeToAi(db, user.id);
   const call = async (path: string, init: RequestInit = {}): Promise<{ status: number; body: Json }> => {
     const res = await app.request(path, {
       ...init,
@@ -316,7 +319,7 @@ async function setup(statDecider?: StatDecider) {
   const post = (path: string, body?: unknown) =>
     call(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
   const record = async (rawText: string, early = false) => {
-    const res = await post('/adventures/generate', { rawText, date: today, early });
+    const res = await post('/adventures/generate', { rawText, date: today, early, consent: AGREED });
     expect(res.status).toBe(201);
     return res.body;
   };

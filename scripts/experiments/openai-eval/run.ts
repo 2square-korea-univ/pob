@@ -66,6 +66,7 @@ function input(record: EvalRecord, recentStories: RecentStory[]): AdventureGener
     locale: 'ko-KR',
     profile: { displayName: '모험가', level: 12, className: '탐험가', streakDays: 7 },
     theme: 'normal',
+    stillOverseas: () => true, // 사용자의 기록이 아니라 실험용 문장이다
     recentStories,
   };
 }
@@ -89,9 +90,9 @@ function write(file: string, data: unknown) {
 /** 마지막 응답을 붙잡아 두는 클라이언트 — 검증 실패한 응답 본문도 평가에서 보려고 */
 class RecordingClient extends OpenAiResponsesClient {
   last: OpenAiResponse | null = null;
-  async create(body: Record<string, unknown>, timeoutMs: number): Promise<OpenAiResponse> {
+  async create(...args: Parameters<OpenAiResponsesClient['create']>): Promise<OpenAiResponse> {
     this.last = null;
-    const response = await super.create(body, timeoutMs);
+    const response = await super.create(...args);
     this.last = response;
     return response;
   }

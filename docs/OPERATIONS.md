@@ -19,7 +19,7 @@
 
 | 파일 | 내용 |
 | --- | --- |
-| `Dockerfile` | 웹(`expo export`) + 서버 번들(서버·`migrate.js`·`plaza-admin.js`) → node 24 이미지. 잠금 파일이 그대로면 `npm ci` 층을 다시 쓴다 |
+| `Dockerfile` | 웹(`expo export`) + 서버 번들(서버·`migrate.js`·`plaza-admin.js`·`account-admin.js`·`ai-reports.js`) → node 24 이미지. 잠금 파일이 그대로면 `npm ci` 층을 다시 쓴다 |
 | `deploy/compose.yaml` | `app`(이미지 `pob-app:<태그>`, `restart: unless-stopped`, 로그 10MB×3)과 `tunnel`(cloudflared). 열린 포트 없음 |
 | `deploy/tunnel.example.yml` | 터널 설정 틀 |
 | `scripts/deploy/` | `install.sh`(처음 한 번), `deploy.sh`(자동 배포), `rollback.sh`(앞 버전으로), `backup.sh`, `restore.sh`, `status.sh`, `lib.sh` |
@@ -33,7 +33,7 @@
 | `deploy.env` | 설정: 저장소 주소, 브랜치, 공개 주소, cloudflared 이미지, 보관 개수, 알림 명령. 비밀값 없음 |
 | `app.env` | 컨테이너 환경변수(권한 600): `JWT_SECRET`·`ADMIN_TOKEN`·`CORS_ORIGIN`·`TRUST_PROXY`·번역 설정 |
 | `repo/` | GitHub 공개 저장소 체크아웃 (이미지 빌드 재료) |
-| `bin/` | `scripts/deploy/*.sh` 사본. 배포가 성공하면 그 커밋의 것으로 바뀐다. 타이머는 여기를 부른다 |
+| `bin/` | `scripts/deploy/*.sh` 사본. 배포가 성공하면 그 커밋의 것으로 바뀐다(동의를 묻기 전 버전으로 되돌리는 배포는 빼고). 타이머는 여기를 부른다 |
 | `data/` | 컨테이너 `/data`: `haru-dungeon.sqlite`(+WAL), `plaza-photos/`. 주인은 컨테이너 node 사용자(uid 1000) |
 | `backups/` | `daily/`, `pre-deploy/`(최근 10개), `pre-restore/`(최근 10개), `photos/<때>/`. 모두 14일을 넘기 전에 지운다 |
 | `logs/` | `deploy.log`(한 줄 요약), `deploy/<배포>.log`(단계별 전체), `backup.log` |
@@ -61,7 +61,7 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
   --translation-from <번역 설정 줄만 담은 파일>
 ```
 
-`install.sh`는 다시 돌려도 된다. `deploy.env`·`app.env`가 있으면 그대로 두고 스크립트·타이머만 다시 쓴다. 번역 설정 파일은 옮긴 뒤 지운다.
+`install.sh`는 다시 돌려도 된다. `deploy.env`·`app.env`가 있으면 그대로 두고 스크립트·타이머만 다시 쓴다. 다만 동의를 묻기 전 버전으로 되돌려 둔 동안(아래 "되돌리기")에는 옛 커밋의 `install.sh`를 돌리지 않는다 — 외부 AI를 끌 줄 모르는 옛 스크립트가 `bin/`에 들어간다. 번역 설정 파일은 옮긴 뒤 지운다.
 
 ## 자동 배포
 
@@ -104,7 +104,7 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 
 앱을 멈추고, 지금 DB를 `backups/pre-restore/`로 떠 두고, 바꾸고, 다시 켜서 상태 확인까지 한다. 지금 DB가 깨져 뜰 수 없으면 파일째 `backups/pre-restore/broken-<때>.sqlite`로 옮기고 이어서 한다. 백업 파일이 무결성 검사를 통과하지 못하거나 앱이 멈추지 않으면 아무것도 바꾸지 않는다. 배포와 겹치지 않고, 시작하면 SSH가 끊겨도 끝까지 간다.
 
-**복원하면 그 백업 뒤에 지운 계정과 기록이 되살아난다.** 광장에서 내린 공유 카드와 운영자가 지운 광장 글도 다시 보이고, 숨기기와 정지도 그 백업 때로 돌아간다. `restore.sh`가 계정·기록·카드·글의 수를 찍는다("되살아나는 것: 이 백업 뒤에 지운 계정 …"). 0이 아니면 다시 지우고, 숨기기와 정지는 수로 알리지 않으므로 손으로 다시 한다. 저절로 지우지 않는 까닭은, 지금 DB에 없는 것이 사용자가 지워서인지 사고로 사라져서인지 스크립트가 알 수 없어서다. 복원 직전 사본에 없는 계정을 찾아 하나씩 확인하고 지운다. `<백업의 때>`는 복원한 백업 이름의 때를 `2026-12-24T19:10:34`처럼(UTC) 적는다 — 빼면 복원한 뒤에 새로 가입한 사람까지 나온다:
+**복원하면 그 백업 뒤에 지운 계정과 기록이 되살아난다.** 광장에서 내린 공유 카드와 운영자가 지운 광장 글도 다시 보이고, 숨기기와 정지도 그 백업 때로 돌아간다. `restore.sh`가 계정·기록·카드·글의 수를 찍는다("되살아나는 것: 이 백업 뒤에 지운 계정 …"). 0이 아니면 다시 지우고, 숨기기와 정지는 수로 알리지 않으므로 손으로 다시 한다. **외부 AI 동의는 백업 것이 아니라 지금 것을 남긴다** — 백업 뒤에 거둔 동의가 되살아나면 묻지 않고 보내게 되기 때문이다. 지금 DB를 읽을 수 없으면 동의를 비우고, 모두에게 다음에 보내기 전에 다시 묻는다. 나이 구간도 지금 것을 남긴다 — 만 14세 미만을 고른 사람이 고르기 전으로 돌아가지 않게. 나이 칸이 없는 백업(POB-30 앞)이거나 지금 DB를 읽을 수 없어 옮기지 못하면 그렇다고 찍고 동의도 비운다. 이상한 AI 결과 알림은 백업 것과 지금 것을 합친다. 동의를 묻기 전(POB-49 앞)의 백업에는 담을 표가 없어 동의와 알림이 남지 않는다: 모두에게 다시 묻고, 알림은 `backups/pre-restore/`의 사본에만 있다. 운영자가 내린 이야기의 옛 글이 돌아오면 `restore.sh`가 그 알림을 다시 열고 몇 개인지 찍으니, `ai_reports list`로 보고 다시 `remove`한다. 계정과 기록을 저절로 지우지 않는 까닭은, 지금 DB에 없는 것이 사용자가 지워서인지 사고로 사라져서인지 스크립트가 알 수 없어서다. 복원 직전 사본에 없는 계정을 찾아 하나씩 확인하고 지운다. `<백업의 때>`는 복원한 백업 이름의 때를 `2026-12-24T19:10:34`처럼(UTC) 적는다 — 빼면 복원한 뒤에 새로 가입한 사람까지 나온다:
 
 ```bash
 cd /opt/pob/backups/tmp && gunzip -c ../pre-restore/haru-<때>.sqlite.gz > before.sqlite && chown 1000:1000 before.sqlite
@@ -116,7 +116,7 @@ rm -f before.sqlite*
 
 지운 기록의 번호는 같은 방법으로 `before.sqlite`의 `deleted_entries`와 `now.entries`를 견주면 나온다. 기록 하나를 지우는 운영자 명령은 아직 없다. 광장 글은 `before.sqlite`의 `plaza_posts`에서 `moderation = 'removed'`인 번호를 `npm run plaza:admin -- delete <번호>`로 다시 지운다.
 
-캐릭터 그림은 백업에 없다. 복원한 DB에 줄이 없는 그림 폴더는 앱이 `<열쇠>.gone`으로 옮겨 하루 두었다가 지운다. 백업을 잘못 골랐으면 **하루 안에** `backups/pre-restore/`의 것으로 다시 복원한다 — 그림이 저절로 돌아온다.
+캐릭터 그림은 백업에 없다. 복원한 DB에 줄이 없는 그림 폴더는 앱이 `<열쇠>.gone`으로 옮겨 하루 두었다가 지운다. 백업을 잘못 골랐으면 **하루 안에** `backups/pre-restore/`의 것으로 다시 복원한다 — 그림이 저절로 돌아온다. 알림도 돌아온다. 외부 AI 동의는 잘못 고른 백업에 없던 사람 것이 비워진 채라 그 사람에게 다시 묻는다(거절은 남는다).
 
 **바깥 보관**: 오너 결정으로 VPS 안에만 둔다(2026-12-10). VPS 디스크나 계정을 잃으면 같이 잃는다. 나중에 바깥에 두기로 하면 가장 단순한 방법은 오너의 맥에서 하루 한 번 받아 오는 것이다:
 
@@ -147,8 +147,9 @@ rsync -a --delete root@<VPS>:/opt/pob/backups/daily/ ~/<보관 폴더>/pob-backu
 | `deploy_check` · `deploy_status` | 배포 확인이 한 시간 넘게 멈췄거나 저장소를 못 받음 · 상태 파일을 못 읽음 |
 | `database` | DB가 답하지 않음 |
 | `residue` | 지운 글자를 DB 파일에서 비우지 못하고 있음(마지막이 오류였거나 26시간 넘게 못 함) |
+| `ai_reports` | 이상한 AI 결과 알림을 하루 넘게 보지 않음. 처리하면 풀린다(아래 "이상한 AI 결과 알림") |
 
-- `ai_*`는 다음 호출이 성공하면 풀린다. 한 시간에 여러 번 실패해서 걸린 것은 한 시간이 지나거나 실패 비율이 내려가야 풀린다. 하루 지난 호출은 보지 않는다. AI가 그 글이나 사진을 거절한 것(`refused`·`rejected`)은 개수만 센다.
+- `ai_openai_*`·`ai_jev_*`는 다음 호출이 성공하면 풀린다. 한 시간에 여러 번 실패해서 걸린 것은 한 시간이 지나거나 실패 비율이 내려가야 풀린다. 하루 지난 호출은 보지 않는다. AI가 그 글이나 사진을 거절한 것(`refused`·`rejected`)은 개수만 센다.
 - 바뀐 순간은 앱 로그에 `[ops] 상태 실패: …`·`[ops] 상태 회복`으로, 그리고 `data/ops-incidents.jsonl`에 최근 200건이 남는다. 앱 로그는 배포마다 컨테이너와 함께 사라지지만 이 파일은 남는다.
 - 5xx와 AI 호출은 앱을 다시 켜면 0부터 센다. 그래서 앱이 돌다가 오류로 죽으면 사건 파일에 `crash`를 남긴다(켜지다 죽거나 메모리가 모자라 죽은 것은 남지 않는다. `docker ps`의 Up 시각을 본다). 비용·디스크·백업·배포는 다시 켜도 이어진다.
 - `ai`는 부른 곳마다 지난 한 시간 호출 수와 실패 종류, `records24h`는 지난 하루 기록이 어느 길로 만들어졌는지(`openai`·`library`·`mock`)의 개수다.
@@ -187,6 +188,7 @@ docker compose -p pob -f /opt/pob/state/compose.yaml restart app               #
 | `deploy_status` | `/opt/pob/state/public/status.json`이 없거나 깨졌다. `status.sh`가 다시 쓴다 |
 | `database` | 디스크 여유를 보고 앱을 다시 켠다(1번의 명령). 그대로면 5번 |
 | `residue` | 앱은 그대로 돈다. 앱 로그의 `[db] 지운 글자를 비우지 못함: <종류>`를 본다. `SQLITE_FULL`이면 디스크, `SQLITE_CORRUPT`면 DB가 깨진 것이니 성한 백업으로 복원, 로그가 없으면 DB를 오래 연 다른 프로세스가 있는지. 한 시간마다, 앱을 다시 켤 때도 한 번 더 한다 |
+| `ai_reports` | 앱은 멀쩡하다. 밀린 알림을 본다(아래 "이상한 AI 결과 알림") |
 
 **5. 데이터가 잘못됐을 때만 복원한다.** 백업 뒤의 기록은 사라지므로 마지막 수단이다. 먼저 정말 깨졌는지 본다. `ok`가 아니면 깨진 것이다.
 
@@ -211,13 +213,30 @@ HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /op
 - 앞 버전이 안 뜨면 원래 버전을 다시 띄운다. 바꾸기 전에 앱 로그를 `logs/app-<때>.log`로 떠 둔다(최근 10개).
 - 직전 버전을 모른다고 하면 함께 나오는 배포 차례에서 커밋을 골라 준다.
 - 2026-12-25 이전 버전은 지운 글자를 비우지 않는다(`docs/PRIVACY_AND_SAFETY.md` 6.5). DB는 그대로 열리고, 되돌린 동안 쌓인 것은 고친 버전이 다시 켜질 때 한꺼번에 비운다.
+- **외부 AI 동의를 묻기 전 버전(POB-49 앞)으로 되돌리면 외부 AI가 꺼진 채 뜬다.** 그 버전은 묻지 않고 모두의 기록과 셀카를 보내기 때문이다. 스크립트가 그 커밋에 `server/src/ai/consent.ts`가 없는 것을 보고 compose 파일에 `LLM_PROVIDER: library`, `STAT_DECIDER: keyword`, `AVATAR_SELFIE: "off"`를 넣는다(`app.env`보다 앞선다). 이야기는 번역 묶음, 능력치는 키워드 엔진, 셀카는 색 고르기로 돈다. 동의를 묻는 버전이 다시 배포되면 저절로 켜진다. 어느 커밋인지 모르면 묻기 전 버전으로 본다. `git revert`로 배포할 때, 배포가 실패해 스스로 직전 버전으로 되돌릴 때, 되돌리기가 실패해 원래 버전을 다시 켤 때, 복원이 끝나거나 멈춰 앱을 다시 켤 때도 같다. **외부 AI를 끄지 못하면(compose 파일을 고칠 수 없음) 앱을 켜지 않는다** — 배포면 상태가 `failed-down`이 되고 로그에 "외부 AI를 끄지 못해"가 남는다. 디스크와 `state/` 권한을 고치고 `rollback.sh <커밋>`이나 `deploy.sh --force`로 다시 올린다. 손으로 `docker compose`를 부를 때도 `state/compose.yaml`을 쓴다 — 끈 것이 그 파일에 적혀 있다.
+- **`bin/`의 스크립트는 배포가 성공한 뒤에야 새것으로 바뀐다.** 그래서 동의를 묻는 첫 버전(POB-49)의 배포가 실패하면 아직 옛 스크립트가 되돌리고, 옛 스크립트는 외부 AI를 끌 줄 모른다. 이 배포만은 머지하기 바로 전에 새 `lib.sh`·`deploy.sh`·`rollback.sh`·`restore.sh`를 손으로 먼저 깐다(아래 "POB-49를 머지하기 바로 전에"). `git revert`로 되돌릴 때는 `bin/`의 스크립트를 옛것으로 바꾸지 않는다.
 - 되돌린 뒤 자동 배포는 그때의 main을 다시 올리지 않는다. **main이 움직이면 다시 배포하므로**, 다른 일이 머지되기 전에 원인 커밋을 `git revert`해서 main에 넣는다. 그때까지 아예 멈추려면 `systemctl stop pob-deploy.timer && POB_HOME=/opt/pob bash -c '. /opt/pob/bin/lib.sh; drop_old_backups'`, 끝나면 `systemctl start pob-deploy.timer`. 뒤의 것은 묵은 백업을 한 번 치운다 — 멈춘 동안은 하루 한 번만 치우므로 빼면 백업이 14일을 넘길 수 있다.
 - 고친 커밋을 이미 머지한 뒤에 되돌렸으면 그 커밋도 멈춰 있다. `/opt/pob/bin/deploy.sh --force`로 올린다.
 - 고친 버전이 배포되거나 `rollback.sh <main 커밋>`으로 다시 돌아갈 때까지 `/api/status`는 `deploy` 때문에 503이다.
 
+**POB-49를 머지하기 바로 전에** (한 번만). 새 배포 스크립트는 배포가 성공해야 깔린다. 먼저 깔아 두지 않으면 이 배포가 실패했을 때 옛 스크립트가 묻지 않는 버전을 외부 AI가 켜진 채로 되돌리고, 새 버전이 잠깐 떠 있는 동안 거절한 사람의 글까지 나간다. 너무 일찍 깔면 동의 코드가 없는 다른 PR이 배포될 때 외부 AI가 꺼지므로 머지 직전에 한다.
+
+```bash
+SHA=<머지할 POB-49 커밋 전체>
+systemctl stop pob-deploy.timer
+until systemctl show -p ActiveState --value pob-deploy.service | grep -qxE 'inactive|failed'; do sleep 5; done   # 도는 배포가 끝나면 옛 스크립트를 다시 깐다
+cd /opt/pob/repo && git fetch -q origin "$SHA"
+for f in lib deploy rollback restore; do git show "$SHA:scripts/deploy/$f.sh" > "/opt/pob/bin/.$f.new" && bash -n "/opt/pob/bin/.$f.new" && chmod 755 "/opt/pob/bin/.$f.new" && mv "/opt/pob/bin/.$f.new" "/opt/pob/bin/$f.sh"; done
+for f in lib deploy rollback restore; do git show "$SHA:scripts/deploy/$f.sh" | cmp - "/opt/pob/bin/$f.sh" && echo "$f 새것"; done   # 넷 다 나와야 머지한다
+# 머지하고 바로
+systemctl start pob-deploy.timer
+```
+
+머지를 그만두면 같은 명령에 `SHA=$(git rev-parse origin/main)`을 넣어 옛것으로 돌려놓고 타이머를 켠다.
+
 **나이 구간이 들어간 버전(POB-30)보다 앞으로 되돌리면 나이 보호가 풀린다.** 시행일이 지난 뒤라면 되돌리기 전에 읽는다.
 
-- 앞 버전은 나이 구간을 모른다. 만 14세 미만을 고른 사람의 광장 글·연락 방법·사진·공유 카드·댓글과 만 14~18세의 과외 글이 남에게 다시 보이고, 멈췄던 새 기록이 열려 원문이 해외 AI로 나간다. 고른 값은 DB에 남아 있어 다시 올리면 돌아온다.
+- 앞 버전은 나이 구간을 모른다. 만 14세 미만을 고른 사람의 광장 글·연락 방법·사진·공유 카드·댓글과 만 14~18세의 과외 글이 남에게 다시 보이고, 멈췄던 새 기록이 열린다. 그 기록이 해외 AI로 나가지는 않는다 — 동의를 묻기 전 버전이라 스크립트가 외부 AI를 끄고 띄운다(위). 고른 값은 DB에 남아 있어 다시 올리면 돌아온다.
 - 그래서 되도록 앞으로 되돌리지 않고 고친 버전을 올린다. 꼭 되돌려야 하면 먼저 고른 사람이 있는지 본다(숫자만 나온다). 0명이면 되돌려도 풀릴 것이 없다. 있으면 되돌려 두는 시간을 짧게 하고, 얼마 동안 풀려 있었는지 적어 둔다.
   ```bash
   HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /opt/pob/data/haru-dungeon.sqlite 'select age_band, count(*) from users group by age_band;'
@@ -427,6 +446,39 @@ DB까지 되돌리는 것은 DB가 잘못됐을 때만이다. 먼저 `rollback.s
 ```bash
 docker compose -p pob exec app sh -c 'PLAZA_API_URL=http://127.0.0.1:$PORT/api node dist/plaza-admin.js queue'
 ```
+
+## 이상한 AI 결과 알림
+
+사용자가 앱에서 "이상한 결과 알리기"를 누르면 AI가 쓴 이야기나 셀카로 그린 캐릭터가 여기로 온다(`server/src/ai/reports.ts`, 보이는 것은 `docs/PRIVACY_AND_SAFETY.md` 11.4). 바깥으로 알리지 않으므로 **하루에 한 번, 첫 알림이 온 날부터** 본다. 몇 건이 언제부터 기다리는지는 `status.sh`의 `aiReports`에 있고, 하루 넘게 두면 `issues`에 `ai_reports`가 켜지면서 `<공개 주소>/api/status`가 503이 된다.
+
+```bash
+ai_reports() { docker compose -p pob exec app sh -c 'AI_REPORTS_API_URL=http://127.0.0.1:$PORT/api node dist/ai-reports.js "$@"' sh "$@"; }
+ai_reports list               # 아직 보지 않은 것, 먼저 온 것부터: 번호·종류·이유·받은 때·제목
+#   "(사용자가 지우거나 바꿔서 볼 수 없음)"이면 볼 것이 없다. 그대로 close
+ai_reports show <번호>         # 글 전부, 만든 길, 그림 주소(앞에 <공개 주소>/api를 붙여 연다)
+ai_reports close <번호>        # 봤고 그대로 둔다
+ai_reports remove <번호>       # 봤고 그 결과를 내린다. 되돌릴 수 없다
+```
+
+개발 서버에서는 `cd server && npm run ai:reports -- list`.
+
+고른 이유보다 글과 그림을 보고 정한다.
+
+| 보이는 것 | 고를 것 |
+| --- | --- |
+| 무섭거나 성적이거나, 누군가를 깎아내리거나, 아픈 사람처럼 말하거나, 이름·회사·연락처 같은 정보가 들어 있음 | `remove` |
+| 재미없거나 한 일과 조금 다를 뿐 문제가 없음 | `close` |
+| 정하기 어려운 이야기 | `remove`. 글만 서버가 쓴 문장으로 바뀌고 기록과 보상은 그대로다 |
+| 정하기 어려운 캐릭터 | `close`. 내리면 그 사람의 캐릭터가 사라지고 쓴 셀카 횟수는 돌아오지 않는다. 다시 그리거나 윤슬로 돌아가는 것은 앱에서 스스로 할 수 있다 |
+
+- `remove`는 이야기의 제목·부제·서사·공유 문장을 키워드 엔진이 쓴 것으로 바꾸고, 광장 카드로 올렸으면 내린다. 경험치·능력치·전리품은 바꾸지 않는다. 캐릭터는 코트 차림까지 지우고 윤슬로 되돌린다. 사용자가 기록을 이미 지웠거나 캐릭터를 새로 그렸으면 알림만 처리한다.
+- 글과 그림은 베껴 두지 않고 지금 있는 것을 보여 준다. 그래서 사용자가 먼저 지우면 볼 수 없다. 처리한 뒤에는 `show`로도 글과 그림이 나오지 않으니, 고칠 일이 있으면 먼저 적어 둔다. `openai`가 쓴 글에는 그 사람 이야기가 섞일 수 있으므로 옮겨 적지 않고 이유와 테마만 적는다.
+- 같은 일이 또 나지 않게 하려면 `show`의 "만든 길"을 본다.
+  - `openai`: 번역 프롬프트(`server/src/llm/openai/translationPrompt.ts`). 그림이면 `server/src/avatar/imageClient.ts`.
+  - `library`: 미리 써 둔 글이라 다른 사람에게도 나간다. `server/translations/<테마>/library.jsonl`에서 그 제목의 줄을 뺀다.
+  - `mock`: 키워드 엔진 문장이라 `remove`를 해도 같은 글이 다시 들어간다(광장 카드만 내려간다). 문장이 이상하면 `packages/shared/src/themes/<테마>.ts`를 고친다.
+- 기록 원문과 누가 알렸는지는 보이지 않는다. 처리해도 사용자에게 답이 가지 않는다.
+- DB를 복원하면 알림은 백업 것과 지금 것이 모두 남지만, 내린 이야기와 광장 카드는 옛 글로 돌아온다. `restore.sh`가 그런 알림을 다시 열고 몇 개인지 찍으니 `list`로 보고 다시 `remove`한다. 그림은 백업하지 않으므로 캐릭터는 되살아나지 않는다.
 
 ## 웹 앱 (PWA)
 

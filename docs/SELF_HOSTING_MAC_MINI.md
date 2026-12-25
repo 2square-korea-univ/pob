@@ -29,7 +29,7 @@ cp .env.example .env
 
 | 변수 | 설명 |
 | --- | --- |
-| `LLM_PROVIDER` | `mock`(기본, 과금 없음), `openai`(OpenAI 판타지 번역, 과금), `claude`(실 API 호출), `local`(로컬 OpenAI 호환 서버, 과금 없음) |
+| `LLM_PROVIDER` | `mock`(기본, 과금 없음), `openai`(OpenAI 판타지 번역, 과금), `claude`(실 API 호출 — 지금은 동의 글과 처리방침에 넣기 전에는 부르지 않는다, `docs/PRIVACY_AND_SAFETY.md` 11.2), `local`(로컬 OpenAI 호환 서버, 과금 없음) |
 | `OPENAI_API_KEY` | `LLM_PROVIDER=openai`·`STAT_DECIDER=openai`에 필요. **서버에만** 존재해야 한다. 비우면 아무것도 OpenAI로 가지 않는다 |
 | `OPENAI_TRANSLATION_MODEL` / `OPENAI_STAT_MODEL` | 비우면 `gpt-6.2-sol`(번역, 기록당 약 $0.009) / `gpt-6.1-terra`(능력치, 기록당 약 $0.0005). 바꾸면 `scripts/experiments/openai-eval/`로 다시 평가할 것 |
 | `STAT_DECIDER` | 능력치 결정 경로 `openai` / `jev` / `keyword`. 비우면 OpenAI 키가 있을 때 `openai`, 없으면 `keyword`. 부팅 로그의 `능력치 결정:` 줄로 상태를 확인한다 |
@@ -232,6 +232,10 @@ cp data/backups/haru-dungeon-20260705-030000.sqlite data/haru-dungeon.sqlite
 # 4) 오래된 WAL/SHM 잔여 파일 제거 (교체한 DB와 상태가 어긋나면 손상 위험)
 rm -f data/haru-dungeon.sqlite-wal data/haru-dungeon.sqlite-shm
 
+# 백업 뒤에 거둔 외부 AI 동의가 되살아나지 않게 비운다. 다음에 보내기 전에 다시 묻는다.
+# "no such table"이면 동의가 생기기 전 백업이라 비울 것이 없다
+sqlite3 data/haru-dungeon.sqlite 'DELETE FROM ai_consents;'
+
 # 5) 재시작
 pm2 restart haru-dungeon-api
 
@@ -270,8 +274,15 @@ git checkout <previous-tag-or-commit>
 npm install
 npm run build
 
+# server/src/ai/consent.ts가 없는 커밋이면 동의를 묻지 않고 모두의 기록과 셀카를 외부 AI로 보낸다.
+# server/.env를 이렇게 바꾸고 띄운다. 동의를 묻는 버전으로 돌아오면 되돌린다
+#   LLM_PROVIDER=library
+#   STAT_DECIDER=keyword
+#   AVATAR_SELFIE=off
+
 # 스키마가 바뀐 마이그레이션이었다면 배포 전 백업으로 DB도 되돌린다
 # (마이그레이션이 스키마를 바꾸지 않았다면 이 단계는 생략 가능)
+# 되살린 뒤에는 10절처럼 외부 AI 동의도 비운다
 cp data/backups/<배포 전 백업 파일>.sqlite data/haru-dungeon.sqlite
 rm -f data/haru-dungeon.sqlite-wal data/haru-dungeon.sqlite-shm
 
@@ -321,6 +332,7 @@ pm2 restart haru-dungeon-api
 
 `LLM_PROVIDER=claude`로 전환해 실제 과금이 발생하는 호출을 켜기 전 반드시 확인한다.
 
+- [ ] 처리방침("국외로 보내는 것")과 동의 글(`packages/shared/src/aiConsent.ts`)에 Anthropic을 넣고 판을 올렸는가? `ClaudeAdventureProvider.recipients`도 그 회사로 바꾼다. Claude 요청에는 닉네임과 기분 태그도 실리므로(`adventureGenerationPrompt.ts`) 요청에서 빼거나, "보내는 것"에 함께 적는다. 그 전에는 켜도 한 건도 부르지 않는다(`docs/PRIVACY_AND_SAFETY.md` 11.2)
 - [ ] `cd server && npm test` 통과 (mock 프로바이더만 사용, 과금 없음)
 - [ ] `npm run smoke` 통과 (21단계 자체 점검, 임시 DB, 과금 없음)
 - [ ] `server/.env`에 `LLM_PROVIDER=claude`와 `ANTHROPIC_API_KEY` **둘 다** 설정했는가? (`isClaudeEnabled()`는 두 조건이 모두 참이어야 활성화되며, 하나라도 없으면 자동으로 mock 동작)

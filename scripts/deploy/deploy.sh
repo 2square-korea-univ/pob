@@ -26,6 +26,7 @@ build_release() {
   log "받기 $target"
   git -C "$REPO" checkout --quiet --detach --force "$target" && git -C "$REPO" clean -fdxq || return 1
   cp "$REPO/deploy/compose.yaml" "$STATE/compose.next.yaml" || return 1
+  stay_home_without_consent "$target" "$STATE/compose.next.yaml" || return 1
 
   step=build
   log "이미지 빌드 pob-app:$tag"
@@ -103,7 +104,9 @@ main() {
     set_live "$target" "$tag"
     [ -z "$live" ] || [ "$live" = "$target" ] || echo "$live" > "$STATE/prev-commit"   # rollback.sh가 돌아갈 곳
     rm -f "$STATE/failed-commit"
-    install -m 755 "$REPO"/scripts/deploy/*.sh "$POB_HOME/bin/"
+    # 동의를 묻지 않는 버전(git revert)의 스크립트로는 바꾸지 않는다 — 외부 AI를 끌 줄 몰라서 다음 배포가 켠 채 띄운다
+    if asks_consent "$target"; then install -m 755 "$REPO"/scripts/deploy/*.sh "$POB_HOME/bin/"
+    else say "스크립트는 지금 것을 그대로 둠 (외부 AI를 끄고 띄운 버전)"; fi
     step=done
     say "배포 끝 ${target:0:7}"
     attempt succeeded
@@ -123,6 +126,10 @@ main() {
     attempt failed-down; notify "배포 실패 (${target:0:7}) — 되돌릴 버전 없음"; return 1
   fi
   say "상태 확인 실패 — 직전 이미지 pob-app:$prev_tag로 되돌림"
+  if ! stay_home_without_consent "$live" "$LIVE_COMPOSE" >> "$dlog" 2>&1; then
+    say "직전 버전은 동의를 묻지 않는데 외부 AI를 끄지 못해 켜지 않아요"
+    attempt failed-down; notify "배포 실패 (${target:0:7}) — 외부 AI를 끄지 못해 직전 버전을 켜지 않았어요"; return 1
+  fi
   POB_TAG="$prev_tag" compose "$LIVE_COMPOSE" up -d --remove-orphans >> "$dlog" 2>&1
   if healthy "$LIVE_COMPOSE" "$live"; then
     attempt rolled-back; notify "배포 실패 (${target:0:7}) — 직전 버전으로 되돌림"; return 1

@@ -1,4 +1,5 @@
 import { env } from '../env.js';
+import { type Recipients, recipientsOf } from '../ai/consent.js';
 import {
   DisabledStatDecider,
   type EntryKindAnswer,
@@ -32,13 +33,20 @@ export type StatDeciderSetting = 'openai' | 'jev' | 'keyword';
  * 기록 종류 답은 물어본 결정기 중 확신이 가장 높은 것 (능력치를 넘긴 결정기의 종류 답도 쓸 수 있다)
  */
 export class StatDeciderChain implements StatDecider {
-  constructor(private deciders: StatDecider[]) {}
+  readonly recipients: Recipients;
+
+  constructor(private deciders: StatDecider[]) {
+    this.recipients = recipientsOf(deciders);
+  }
 
   async decide(input: AdventureGenerationInput): Promise<StatDecision> {
     const previous: StatDecisionRecord[] = [];
     const kinds: EntryKindAnswer[] = [];
     for (const [i, decider] of this.deciders.entries()) {
-      if (i > 0 && input.stillOverseas?.() === false) break;
+      // 앞 결정기를 기다리는 사이 동의를 거두거나, 만 14세 미만을 고르거나, 지웠을 수 있다
+      if (i > 0 && !input.stillOverseas()) {
+        return { statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: 'no_consent', previous }, kind: null };
+      }
       const result = await decider.decide(input);
       if (result.kind) kinds.push(result.kind);
       if (result.statDeltas || i === this.deciders.length - 1) {

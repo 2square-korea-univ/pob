@@ -262,7 +262,7 @@ describe('닉네임이 생기기 전 사용자 옮기기', () => {
     }
     upgrade(db);
     expect(contents(sqlite, columns)).toEqual(before);
-    expect(Object.keys(columnsOf(sqlite)).filter((t) => !(t in columns))).toEqual(['nickname_holds']);
+    expect(Object.keys(columnsOf(sqlite)).filter((t) => !(t in columns))).toEqual(['ai_consents', 'ai_reports', 'nickname_holds']); // 앞의 둘은 다음 번호(0021)의 것
     expect(sqlite.pragma('foreign_key_check')).toEqual([]);
   });
 

@@ -29,6 +29,7 @@ import {
 import { sanitizeForSharing } from '@/services/privacy';
 import { AdventureResult, DailyEntry, FeedPost, ThemeId, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
+import { refusalUnsaved } from './aiConsentKeeper';
 import { ageForNewAccount, isAgeDenied, isAgeUnasked, isRejected, noteProfileAge, saveAge, sendPickedAge, shareOrKeep } from './consent';
 import { useNewTerms } from './Features';
 import {
@@ -112,6 +113,8 @@ function mergeRecords(base: HeroRecord[], extra: HeroRecord[]): HeroRecord[] {
 
 interface AppState {
   mode: ConnectionMode;
+  /** 오프라인일 때 서버에 다시 닿아 본다. 닿으면 online이 되고 true */
+  reconnect: () => Promise<boolean>;
   account: string | null;
   profile: UserProfile;
   adventures: AdventureResult[];
@@ -147,12 +150,13 @@ interface AppState {
   /**
    * 한 줄로 기록 결과를 만든다 (서버 우선, 닿지 못하면 이 기기에서).
    * firstRecord: 튜토리얼 첫 기록이면 이 기기에서 만들 때도 전리품을 하나 보장한다 — 서버는 자기 진행으로 정한다
+   * consent: 쓸 때의 외부 AI 동의 — 쌓였다가 나중에 보낼 때도 그대로 따라간다. 없으면 이 글은 외부로 가지 않는다
    */
   generateAdventure: (
     rawText: string,
     moodTagIds: string[],
     attachmentCount: number,
-    options?: { firstRecord?: boolean },
+    options?: { firstRecord?: boolean; consent?: string | null },
   ) => Promise<AdventureResult>;
   /**
    * 서버가 이미 만든 기록 결과를 결과 화면에 띄운다 — 계획 "그대로 했어·바꿔서 했어"(POST /me/plans/:id/check).
@@ -451,6 +455,7 @@ export function AppStateProvider({
               date: job.date,
               writtenAt: job.createdAt,
               localMin: minuteNow(new Date(job.createdAt)),
+              consent: (await refusalUnsaved(AsyncStorage, owner)) ? null : (job.consent ?? null),
             });
             const save = () => api.saveAdventure(res.adventure.id);
             if (job.action !== 'share') await save();
@@ -865,8 +870,10 @@ export function AppStateProvider({
       pendingSource.current = 'server';
       setPendingAdventure(adventure);
       void withUnsaved(async () => {
-        const account = await loadStoredAccount();
-        if (account) await rememberUnsaved(AsyncStorage, account, adventure.id);
+        const owner = await loadStoredAccount();
+        if (!owner) return;
+        setAccount(owner); // 연결을 마치기 전에 만든 첫 기록이어도 누구 것인지는 정해졌다
+        await rememberUnsaved(AsyncStorage, owner, adventure.id);
       }).catch(() => undefined);
       noteRecord(adventure, rawText, tags);
       setMode('online');
@@ -877,7 +884,8 @@ export function AppStateProvider({
   );
 
   const generateAdventure = useCallback(
-    async (rawText: string, moodTagIds: string[], attachmentCount: number, options?: { firstRecord?: boolean }) => {
+    async (rawText: string, moodTagIds: string[], attachmentCount: number, options?: { firstRecord?: boolean; consent?: string | null }) => {
+      const consent = options?.consent ?? null;
       const generateOnServer = async () => {
         await ensureSession(); // connecting 중이어도 세션을 보장 (single-flight라 중복 계정 없음)
         const res = await api.generateAdventure({
@@ -885,6 +893,7 @@ export function AppStateProvider({
           moodTags: moodTagIds,
           date: todayIso(),
           localMin: minuteNow(),
+          consent,
         });
         openServerResult(res.adventure, rawText, moodTagIds);
         return res.adventure;
@@ -921,6 +930,7 @@ export function AppStateProvider({
         date: result.date,
         createdAt: new Date().toISOString(),
         action: 'save',
+        ...(consent ? { consent } : {}),
         adventure: result,
       };
       pendingLocalJob.current = job;
@@ -1302,6 +1312,7 @@ export function AppStateProvider({
   const value = useMemo<AppState>(
     () => ({
       mode,
+      reconnect,
       account,
       profile,
       adventures: visibleAdventures,
@@ -1336,6 +1347,7 @@ export function AppStateProvider({
     }),
     [
       mode,
+      reconnect,
       account,
       profile,
       visibleAdventures,

@@ -17,6 +17,7 @@ import { ensureCatalog } from '../src/game/starter.js';
 import type { ChoiceAnswer, StatDecider, StatDecision } from '../src/llm/jev/decider.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { Operations } from '../src/ops/operations.js';
+import { AGREED, agreeToAi, REAL_RECIPIENTS } from './aiConsentHelper.js';
 
 /**
  * 계획 완수 보너스 (docs/GAME_SYSTEM.md 20절, server/src/game/planLink.ts).
@@ -35,6 +36,7 @@ function oneHot<K extends string>(keys: readonly K[], value: K): Record<K, numbe
 /** 능력치는 체력 +3·의지 +2, 종류는 answers.kind로 답하는 결정기 (answers는 흐름 중간에 바꾼다) */
 function answeringDecider(): StatDecider & { answers: { kind?: EntryKind } } {
   const d = {
+    recipients: REAL_RECIPIENTS.jev,
     answers: {} as { kind?: EntryKind },
     async decide(): Promise<StatDecision> {
       const k = d.answers.kind;
@@ -68,7 +70,8 @@ async function setup(decider?: StatDecider) {
     rateLimits: false,
   });
   const auth = await app.request('/auth/anonymous', { method: 'POST' });
-  const { token } = (await auth.json()) as { token: string };
+  const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
+  agreeToAi(db, user.id);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   const call = async (path: string, init: { method?: string; body?: unknown } = {}) => {
     const res = await app.request(path, {
@@ -84,7 +87,7 @@ async function setup(decider?: StatDecider) {
   const record = async (rawText: string, opts: { localMin?: number; early?: boolean } = {}) => {
     const res = await call('/adventures/generate', {
       method: 'POST',
-      body: { rawText, date: DAY, early: opts.early ?? false, ...(opts.localMin !== undefined ? { localMin: opts.localMin } : {}) },
+      body: { rawText, date: DAY, early: opts.early ?? false, consent: AGREED, ...(opts.localMin !== undefined ? { localMin: opts.localMin } : {}) },
     });
     expect(res.status).toBe(201);
     let adventure = res.body.adventure;
@@ -104,7 +107,7 @@ async function setup(decider?: StatDecider) {
     return { level: p.level as number, xp: p.xp as number };
   };
   const addPlan = async (title: string, startMin = 19 * 60, act = 'run') =>
-    (await call('/me/plans', { method: 'POST', body: { date: DAY, startMin, endMin: startMin + 60, act, title } })).body
+    (await call('/me/plans', { method: 'POST', body: { date: DAY, startMin, endMin: startMin + 60, act, title, consent: AGREED } })).body
       .plan;
   const remove = (entryId: string) => call(`/entries/${entryId}`, { method: 'DELETE' });
   return { db, ops, call, stored, record, listPlans, planRow, backdate, xp, addPlan, remove };
@@ -214,7 +217,7 @@ describe('계획 탭에서 만든 계획도 같은 보너스', () => {
     const s = await setup();
     const plan = await s.addPlan(title, 19 * 60, 'other');
     s.backdate(plan.id);
-    const res = await s.call(`/me/plans/${plan.id}/check`, { method: 'POST', body: { result: 'kept', autoSave: true } });
+    const res = await s.call(`/me/plans/${plan.id}/check`, { method: 'POST', body: { result: 'kept', autoSave: true, consent: AGREED } });
     expect(s.planRow(plan.id)).toMatchObject({ status: 'kept', bonusXp: BONUS });
     const [saved] = s.db.select().from(adventures).all().filter((a) => a.date === DAY);
     expect(res.status).toBeLessThan(300);
@@ -239,13 +242,13 @@ describe('계획 탭에서 만든 계획도 같은 보너스', () => {
     const changed = await s.addPlan('독서', 21 * 60);
     s.backdate(kept.id);
     s.backdate(changed.id);
-    const k = await s.call(`/me/plans/${kept.id}/check`, { method: 'POST', body: { result: 'kept' } });
+    const k = await s.call(`/me/plans/${kept.id}/check`, { method: 'POST', body: { result: 'kept', consent: AGREED } });
     expect(k.status).toBe(201);
     expect(k.body.plan.bonusXp).toBe(BONUS);
     expect(k.body.generated.adventure.plan.done).toEqual({ id: kept.id, title: '러닝', bonusXp: BONUS });
     expect(s.stored(k.body.generated.adventure.id).planLink).toEqual({ planId: kept.id, by: 'plan_check', bonusXp: BONUS });
 
-    const c = await s.call(`/me/plans/${changed.id}/check`, { method: 'POST', body: { result: 'changed', text: '산책했다' } });
+    const c = await s.call(`/me/plans/${changed.id}/check`, { method: 'POST', body: { result: 'changed', text: '산책했다', consent: AGREED } });
     expect(c.body.plan.bonusXp).toBe(0);
     expect(c.body.generated.adventure.plan.done.bonusXp).toBe(0);
     expect(s.stored(c.body.generated.adventure.id).planLink).toMatchObject({ noBonus: 'changed' });
@@ -259,7 +262,7 @@ describe('계획 탭에서 만든 계획도 같은 보너스', () => {
     const r = await s.record('러닝 5km 했다');
     expect(r.adventure.plan).toBeUndefined();
     const before = await s.xp();
-    const res = await s.call(`/me/plans/${plan.id}/check`, { method: 'POST', body: { result: 'kept' } });
+    const res = await s.call(`/me/plans/${plan.id}/check`, { method: 'POST', body: { result: 'kept', consent: AGREED } });
     expect(res.body).toMatchObject({ linked: true, plan: { status: 'kept', bonusXp: BONUS } });
     const row = s.db.select().from(adventures).where(eq(adventures.id, r.adventure.id)).get()!;
     expect(row.xpGained).toBe(r.adventure.xpGained + BONUS);
@@ -293,7 +296,7 @@ describe('기록 지우기와 계획', () => {
     const madeB = b.adventure.plan.made.id;
     // B의 계획은 "그대로 했어"로 끝낸다
     s.backdate(madeB);
-    await s.call(`/me/plans/${madeB}/check`, { method: 'POST', body: { result: 'kept' } });
+    await s.call(`/me/plans/${madeB}/check`, { method: 'POST', body: { result: 'kept', consent: AGREED } });
 
     await s.remove(a.adventure.entryId);
     expect(s.planRow(madeA)).toBeUndefined();
@@ -331,7 +334,7 @@ describe('기록 지우기와 계획', () => {
     const gate = new Promise<void>((resolve) => (release = resolve));
     decider.decide = (input) => gate.then(() => decide(input));
     const s = await setup(decider);
-    const made = await s.call('/adventures/generate', { method: 'POST', body: { rawText: '스쿼시 치러 갑니다', date: DAY, early: true } });
+    const made = await s.call('/adventures/generate', { method: 'POST', body: { rawText: '스쿼시 치러 갑니다', date: DAY, early: true, consent: AGREED } });
     expect(made.body.adventure.pending).toContain('stats');
     expect((await s.remove(made.body.adventure.entryId)).status).toBe(200);
     release();
@@ -426,6 +429,9 @@ describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
     ['헬스', '피곤했다. 헬스장 갔다!'],
     ['병원', '병원 다녀왔다. 약 받았다'],
     ['회의', '회의 끝났다'],
+    ['산책', '산책했다. 집에 돌아왔다'],
+    ['러닝', '오늘 휴무. 러닝했다'],
+    ['청소', '청소했다. 문 닫고 나왔다'],
   ])('잇는다: 계획 "%s" ← 기록 "%s"', (title, rawText) => {
     expect(linked(title, rawText)).toBe(true);
   });
@@ -502,6 +508,17 @@ describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
     ['예매하기', '예매 끝났네'],
     ['설거지', '남편이 귀찮다더니 설거지했다'],
     ['러닝', '토욜. 러닝했다'],
+    ['병원', '병원 다녀왔다. 휴진이었다'],
+    ['은행', '은행 갔다 왔다. 문 닫았더라'],
+    ['헬스', '헬스장 다녀왔다. 문 닫아서 집에 돌아왔다'],
+    ['헬스', '헬스장 다녀왔다. 문 닫음'],
+    ['헬스', '헬스장 갔다 왔다. 사람 많아서 못 함'],
+    ['은행', '은행 다녀왔다. 번호표 끝나서 업무 못 봄'],
+    ['병원', '병원 다녀왔다. 사람 많아서 그냥 나왔다'],
+    ['헬스', '헬스장 다녀왔다. 휴무였다'],
+    ['세차', '세차장 다녀왔다. 줄이 길어서 집에 돌아왔다'],
+    ['설거지', '남편이 귀찮아하더니 설거지했다'],
+    ['방 청소', '동생이 미루더니 방 청소했다'],
     // "했다"에서 끝나지 않는다
     ['운동', '운동했다 치고 치킨 먹었다'],
     ['운동', '운동했다 거짓말했다'],
@@ -541,7 +558,7 @@ describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
 
   it('긴 기록과 많은 계획에도 서버가 멈추지 않는다', () => {
     const open = Array.from({ length: 1000 }, (_, i) => ({ title: `러닝 ${i}`, startMin: 600, endMin: 660 }) as typeof plans.$inferSelect);
-    for (const long of [`러닝 1분${' '.repeat(1990)}`, `러닝${' \n'.repeat(990)}`, `러닝 ${'1분 '.repeat(600)}`, '랑'.repeat(2000), '가랑 '.repeat(600), `러닝 1분${','.repeat(1990)}가`, '1분'.repeat(1000)]) {
+    for (const long of [`러닝 1분${' '.repeat(1990)}`, `러닝${' \n'.repeat(990)}`, `러닝 ${'1분 '.repeat(600)}`, '랑'.repeat(2000), '가랑 '.repeat(600), `러닝 1분${','.repeat(1990)}가`, `${','.repeat(1999)}가`, '1분'.repeat(1000)]) {
       const started = performance.now();
       planDoneBy(open, { rawText: long, date: DAY }, 'done');
       expect(performance.now() - started, JSON.stringify(long.slice(0, 12))).toBeLessThan(500);

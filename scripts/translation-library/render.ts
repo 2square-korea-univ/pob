@@ -133,6 +133,7 @@ async function mockOf(rawText: string) {
     date: '2026-12-07',
     locale: 'ko-KR',
     profile: { displayName: '모험가', level: 1, className: '탐험가', streakDays: 0 },
+    stillOverseas: () => true, // 사용자의 기록이 아니라 실험용 문장이다
   });
   return { title: out.title, lines: out.narrative };
 }

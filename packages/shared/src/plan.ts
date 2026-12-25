@@ -90,6 +90,8 @@ export interface Plan {
   questId: string | null;
   /** 할 일 기록("스쿼시 치러 갑니다")이 넣은 계획이면 그 기록 — 그 기록을 지우면 아직 안 끝난 계획도 지운다 */
   sourceEntryId?: string | null;
+  /** 이름을 쓸 때의 외부 AI 동의 (aiConsent.ts answerId). "그대로 했어"는 이름을 원문으로 쓴다. 동의 없이 쓴 이름이면 없다 */
+  consent?: string | null;
   /** 이 계획을 끝낸 기록이 받은 계획 완수 보너스 경험치 (없으면 0) */
   bonusXp?: number;
   checkedAt: string | null;
@@ -372,16 +374,36 @@ export function planFromRecordText(rawText: string, date: string, localMin?: num
 export type PlanPatch = Partial<Pick<Plan, 'date' | 'startMin' | 'endMin' | 'part' | 'act' | 'title' | 'questId'>> & {
   /** "못 했어" 되돌리기 */
   status?: 'planned';
+  /** 이름을 고칠 때 — 새 이름을 쓸 때의 외부 AI 동의 */
+  consent?: string | null;
 };
 
-/** 새 계획 (POST /me/plans) — id는 앱이 정한다. questId는 퀘스트 시트에서 넣을 때만 */
-export type NewPlan = Pick<Plan, 'id' | 'date' | 'startMin' | 'endMin' | 'part' | 'act' | 'title'> & { questId?: string | null };
+/** 고친 것을 얹는다. 이름이 그대로면 쓸 때의 동의도 그대로다 (서버의 PATCH와 같은 규칙) */
+const patched = <T extends { title?: string; consent?: string | null }>(before: T, patch: PlanPatch): T => ({
+  ...before,
+  ...patch,
+  consent: patch.title === undefined || patch.title === before.title ? before.consent : patch.consent,
+});
+
+/**
+ * 새 계획 (POST /me/plans) — id는 앱이 정한다. questId는 퀘스트 시트에서 넣을 때만
+ */
+export type NewPlan = Pick<Plan, 'id' | 'date' | 'startMin' | 'endMin' | 'part' | 'act' | 'title' | 'consent'> & {
+  questId?: string | null;
+};
+
+/** 못 한 계획을 다른 날 같은 시각으로. 퀘스트 계획이면 그 퀘스트 계획이고, 이름을 쓸 때의 동의도 그대로다 (지금 동의가 아니다) */
+export const movedPlan = (
+  { startMin, endMin, part, act, title, questId, consent }: Plan,
+  date: string,
+): Omit<NewPlan, 'id'> => ({ date, startMin, endMin, part, act, title, questId, consent });
 
 export type PlanOp =
   | { kind: 'create'; plan: NewPlan }
   | { kind: 'update'; id: string; patch: PlanPatch }
   | { kind: 'delete'; id: string }
-  | { kind: 'check'; id: string; result: PlanCheckResult; text?: string };
+  /** consent: 답할 때의 외부 AI 동의. agreedHere: 그 계획 앞에서 물어 방금 동의했다 (이름을 그 전에 썼어도 보낸다) */
+  | { kind: 'check'; id: string; result: PlanCheckResult; text?: string; consent?: string; agreedHere?: true };
 
 export interface PendingPlanOp {
   account: string | null;
@@ -404,12 +426,12 @@ export function queuePlanOp(queue: readonly PendingPlanOp[], account: string | n
   if (created && !touched && op.kind === 'delete') return queue.filter((p) => !mine(p));
   if (created && !touched && op.kind === 'update' && created.op.kind === 'create') {
     const { status: _status, ...patch } = op.patch;
-    const merged: PendingPlanOp = { account, op: { kind: 'create', plan: { ...created.op.plan, ...patch } } };
+    const merged: PendingPlanOp = { account, op: { kind: 'create', plan: patched(created.op.plan, patch) } };
     return queue.map((p) => (p === created ? merged : p));
   }
   const last = queue[queue.length - 1];
   if (op.kind === 'update' && last && mine(last) && last.op.kind === 'update') {
-    return [...queue.slice(0, -1), { account, op: { kind: 'update', id, patch: { ...last.op.patch, ...op.patch } } }];
+    return [...queue.slice(0, -1), { account, op: { kind: 'update', id, patch: patched(last.op.patch, op.patch) } }];
   }
   return [...queue, { account, op }];
 }
@@ -432,8 +454,7 @@ export function applyPlanOps(plans: readonly Plan[], ops: readonly PlanOp[], at:
       list = list.map((p) =>
         p.id === op.id
           ? {
-              ...p,
-              ...op.patch,
+              ...patched(p, op.patch),
               status: op.patch.status === 'planned' && p.status === 'skipped' ? 'planned' : p.status,
               checkedAt: op.patch.status === 'planned' && p.status === 'skipped' ? null : p.checkedAt,
               updatedAt: at,
@@ -465,7 +486,7 @@ function parseOp(value: unknown): PlanOp | null {
       const questId = typeof plan.questId === 'string' ? plan.questId : null;
       return {
         kind: 'create',
-        plan: { id: plan.id, date: plan.date, title: plan.title, act: plan.act, startMin: plan.startMin, endMin: plan.endMin, part, ...(questId ? { questId } : {}) },
+        plan: { id: plan.id, date: plan.date, title: plan.title, act: plan.act, startMin: plan.startMin, endMin: plan.endMin, part, ...(questId ? { questId } : {}), ...(typeof plan.consent === 'string' ? { consent: plan.consent } : {}) },
       };
     }
     return null;
@@ -474,7 +495,14 @@ function parseOp(value: unknown): PlanOp | null {
   if (op.kind === 'delete') return { kind: 'delete', id: op.id };
   if (op.kind === 'update' && op.patch && typeof op.patch === 'object') return { kind: 'update', id: op.id, patch: op.patch as PlanPatch };
   if (op.kind === 'check' && (PLAN_CHECK_RESULTS as readonly unknown[]).includes(op.result)) {
-    return { kind: 'check', id: op.id, result: op.result as PlanCheckResult, ...(typeof op.text === 'string' ? { text: op.text } : {}) };
+    return {
+      kind: 'check',
+      id: op.id,
+      result: op.result as PlanCheckResult,
+      ...(typeof op.text === 'string' ? { text: op.text } : {}),
+      ...(typeof op.consent === 'string' ? { consent: op.consent } : {}),
+      ...(op.agreedHere === true ? { agreedHere: true } : {}),
+    };
   }
   return null;
 }

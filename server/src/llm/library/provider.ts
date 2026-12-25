@@ -32,6 +32,7 @@ export interface LibraryProviderOptions {
 export class LibraryAdventureProvider implements AdventureGenerationProvider {
   readonly name = 'library' as const;
   readonly storyOnly = true;
+  readonly recipients = [];
   private base = new MockAdventureProvider();
   private libraryFor: (theme: string) => TranslationLibrary | null;
   private random: () => number;

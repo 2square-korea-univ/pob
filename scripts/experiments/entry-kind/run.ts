@@ -57,6 +57,7 @@ function input(text: string): AdventureGenerationInput {
     date: '2026-12-10',
     locale: 'ko-KR',
     profile: { displayName: '모험가', level: 3, className: '견습 모험가', streakDays: 0 },
+    stillOverseas: () => true, // 사용자의 기록이 아니라 실험용 문장이다
   };
 }
 

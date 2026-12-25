@@ -1,4 +1,10 @@
-import type { EntryKind, StatKey } from '../../../../packages/shared/src/index.js';
+import {
+  type EntryKind,
+  PLAN_ACT_TAG_PREFIX,
+  PLAN_RECORD_TAG,
+  QUEST_RECORD_TAG_PREFIX,
+  type StatKey,
+} from '../../../../packages/shared/src/index.js';
 import type { AdventureGenerationInput } from '../provider.js';
 import { statKeySchema } from '../provider.js';
 
@@ -198,17 +204,20 @@ export const KIND_QUESTION: ChoiceQuestion<EntryKind> = {
   },
 };
 
+/** 활동 종류만 싣는다. 서버가 붙인 꼬리표(plan, plan:<활동>, quest:<퀘스트 번호>)는 판단에 쓸모없고 밖으로 나갈 까닭도 없다 */
 function tagList(tags: string[]): string {
-  return tags.length ? escapeForState(tags.join(', ')) : '(none)';
+  const chosen = tags.filter((t) => t !== PLAN_RECORD_TAG && !t.startsWith(PLAN_ACT_TAG_PREFIX) && !t.startsWith(QUEST_RECORD_TAG_PREFIX));
+  return chosen.length ? escapeForState(chosen.join(', ')) : '(none)';
 }
 
 export function buildJevRequest(
-  input: Pick<AdventureGenerationInput, 'rawText' | 'moodTags' | 'activityTags'>,
+  /** 기분 태그는 동의 글에 없어 싣지 않는다. 칸은 남겨 둔다 — 문턱을 정한 실험도 빈칸이었다 */
+  input: Pick<AdventureGenerationInput, 'rawText' | 'activityTags'>,
   model: string,
 ): JevRequestBody {
   const state = `${STATE_INTRO}
 
-<mood_tags>${tagList(input.moodTags)}</mood_tags>
+<mood_tags>(none)</mood_tags>
 <activity_tags>${tagList(input.activityTags)}</activity_tags>
 
 <user_log>
