@@ -107,7 +107,7 @@
     },
     "plugins": [
       "expo-router",
-      "./scripts/with-legacy-camera-storage.js",
+      "./scripts/with-android-camera.js",
       [
         "expo-splash-screen",
         {

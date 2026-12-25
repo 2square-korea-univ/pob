@@ -22,9 +22,9 @@
 
 | 권한 | 쓰는 곳 | 거절하면 |
 | --- | --- | --- |
-| 카메라 | 셀카로 내 캐릭터 그리기 | 머리·옷 색 고르기로 넘어간다 |
+| 카메라 | 셀카로 내 캐릭터 그리기. Android에서 필수 장치로 적지 않아 카메라 없는 기기에도 깔린다 | 머리·옷 색 고르기로 넘어간다 |
 | 사진 | 광장 글 사진. 시스템 사진 고르기 화면이라 권한을 묻지 않는다 | 고르지 않고 닫으면 사진 없이 올린다 |
-| 저장소 쓰기 (Android 9 이하만) | 카메라를 열 때 `expo-image-picker`가 같이 묻는다 (`scripts/with-legacy-camera-storage.js`) | 카메라와 같다 |
+| 저장소 쓰기 (Android 9 이하만) | 카메라를 열 때 `expo-image-picker`가 같이 묻는다 (`scripts/with-android-camera.js`) | 카메라와 같다 |
 
 알림·위치·연락처·녹음은 쓰지 않는다. 라이브러리가 끼워 넣는 권한은 `android.blockedPermissions`로 막는다. 알림(POB-41)을 붙일 때는 이 목록에서 `POST_NOTIFICATIONS`를 뺀다.
 
