@@ -2,6 +2,7 @@ import 'dotenv/config';
 
 import { deleteAccountById, findAccounts, MIN_WORDS } from '../src/accounts/deleteRequest.js';
 import { createDb } from '../src/db/index.js';
+import { cleanResidue } from '../src/db/residue.js';
 import { env } from '../src/env.js';
 
 /**
@@ -30,6 +31,7 @@ if (command === 'find' && DAY.test(args[0] ?? '') && DAY.test(args[1] ?? '') && 
   const done = deleteAccountById(db, args[0], { photos: env.PLAZA_PHOTO_DIR, avatars: env.AVATAR_DIR });
   console.log(done ? '지웠어요.' : '그런 계정이 없어요.');
   if (!done) process.exitCode = 1;
+  else if (!cleanResidue(sqlite)) console.log('DB를 다른 곳에서 쓰는 중이라 파일에 남은 글자는 새벽에 서버가 비워요.');
 } else {
   console.error(`쓰는 법: npm run account:admin -- ${USAGE}`);
   process.exitCode = 1;

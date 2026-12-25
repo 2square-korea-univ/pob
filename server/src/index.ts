@@ -5,6 +5,8 @@ import path from 'node:path';
 import { createApp } from './app.js';
 import { appLinksOf } from './appLinks.js';
 import { createDb, runMigrations } from './db/index.js';
+import { startOwnerlessSweep } from './db/ownerless.js';
+import { ResidueCleaner } from './db/residue.js';
 import { seedDemoFeed } from './db/seed.js';
 import { backfillThemeKeys } from './db/themeBackfill.js';
 import { env, isDevLoginEnabled } from './env.js';
@@ -78,6 +80,13 @@ const avatarGenerator =
 // 글에 붙지 않은 광장 사진·지난 사용량 청소 — 지금 한 번, 그 뒤 한 시간마다
 startPlazaSweep(db, env.PLAZA_PHOTO_DIR);
 
+// 지운 계정이 남긴 캐릭터 그림 폴더·사용량 줄 청소 — 지금 한 번, 그 뒤 한 시간마다 (아래 비우기보다 먼저)
+startOwnerlessSweep(db, env.AVATAR_DIR);
+
+// 지운 자료의 글자를 DB 파일에서 비운다 — 지금 한 번, 무엇인가 지울 때마다, 매일 새벽
+const residue = new ResidueCleaner(sqlite);
+residue.start();
+
 // 운영 상태 (docs/OPERATIONS.md "상태 점검") — 1분마다 살피고, 바뀐 순간을 DB 옆 파일에도 남긴다
 const dataDir = path.dirname(dbPath);
 const ops = new Operations({
@@ -86,6 +95,7 @@ const ops = new Operations({
   dataDir,
   deployStatusFile: env.DEPLOY_STATUS_FILE,
   incidentFile: path.join(dataDir, 'ops-incidents.jsonl'),
+  residueStuck: () => residue.stuck(),
 });
 ops.start();
 onCrash = () => ops.crashed();
@@ -128,6 +138,7 @@ const app = createApp({
   avatarGenerator,
   avatarDailyMicroUsd: Math.round(env.AVATAR_DAILY_BUDGET_USD * 1e6),
   ops,
+  onDeleted: () => residue.request(),
 });
 
 const newTerms = () => newTermsAt(Date.now(), env.NEW_TERMS_POSTPONED_TO);
@@ -178,6 +189,7 @@ async function stop() {
   await answered;
   clearInterval(idle);
   await ops.drain(STOP_MS);
+  residue.flush();
   sqlite.close();
   process.exit(0);
 }

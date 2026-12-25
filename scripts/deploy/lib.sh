@@ -29,6 +29,7 @@ fi
 : "${APP_UID:=1000}"
 : "${KEEP_IMAGES:=3}"
 : "${KEEP_DAILY:=14}"
+[[ "$KEEP_DAILY" =~ ^([2-9]|[1-9][0-9]+)$ ]] || { echo "KEEP_DAILY가 2 이상의 숫자가 아니에요 ($KEEP_DAILY) — 14일로 봐요" >&2; KEEP_DAILY=14; }
 : "${KEEP_PRE_DEPLOY:=10}"
 : "${HEALTH_TIMEOUT:=60}"
 # 연습용 운영 폴더는 다른 이름을 준다 (docs/OPERATIONS.md "연습") — 도는 서비스와 섞이지 않게
@@ -95,20 +96,50 @@ healthy() {
   return 1
 }
 
-# 운영 DB 스냅샷 (온라인 백업 API — 앱이 도는 중에도 안전) → 한 파일로 접기 → 무결성 검사 → gzip. 만든 파일 경로를 찍는다
+# 파일 하나의 무결성 검사 (컨테이너 사용자로)
+intact() { [ "$(as_app sqlite3 "$1" 'PRAGMA integrity_check;')" = "ok" ]; }
+
+# 운영 DB 스냅샷 (온라인 백업 API — 앱이 도는 중에도 안전) → 한 파일로 접기 → 무결성 검사 → 지운 줄의 옛 글자 빼기(VACUUM)
+# → 다시 검사 → gzip. 만든 파일 경로를 찍는다. 앞의 검사를 빼면 안 된다 — VACUUM을 거치면 뒤의 검사에 안 보이는 깨짐이 있다.
+# 어디서 실패하든 만들던 파일을 남기지 않는다
 snapshot_db() {
   local kind="$1" label="$2" name tmp out
   [ -f "$DB_FILE" ] || { echo "운영 DB가 없어요: $DB_FILE" >&2; return 1; }
   name="haru-$(stamp)${label:+-$label}.sqlite"
   tmp="$POB_HOME/backups/tmp/$name"
-  out="$POB_HOME/backups/$kind/$name"
-  as_app sqlite3 "$DB_FILE" ".backup '$tmp'" || { rm -f "$tmp"*; return 1; }
-  as_app sqlite3 "$tmp" 'PRAGMA journal_mode=DELETE;' >/dev/null || { rm -f "$tmp"*; return 1; }
-  if [ "$(as_app sqlite3 "$tmp" 'PRAGMA integrity_check;')" != "ok" ]; then
-    rm -f "$tmp"*; echo "백업 무결성 검사 실패" >&2; return 1
+  out="$POB_HOME/backups/$kind/$name.gz"
+  if as_app sqlite3 "$DB_FILE" ".backup '$tmp'" && as_app sqlite3 "$tmp" 'PRAGMA journal_mode=DELETE;' >/dev/null \
+    && intact "$tmp" && as_app sqlite3 "$tmp" 'VACUUM;' && intact "$tmp" \
+    && ( umask 077; gzip -9 -c "$tmp" > "$out.partial" ) && mv "$out.partial" "$out"; then
+    rm -f "$tmp"*
+    echo "$out"
+  else
+    rm -f "$tmp"* "$out.partial"
+    echo "백업을 뜨지 못했어요 (깨졌거나 자리가 없음)" >&2
+    return 1
   fi
-  rm -f "$tmp-wal" "$tmp-shm"
-  gzip -9 -c "$tmp" > "$out.gz.partial" && mv "$out.gz.partial" "$out.gz" && rm -f "$tmp" && chmod 600 "$out.gz" && echo "$out.gz"
+}
+
+# 보관 기간(KEEP_DAILY일)이 찬 백업을 지운다. 배포 타이머(몇 분마다)와 매일 백업이 부른다.
+# 나이는 이름의 때로 잰다 — 사진 폴더와 broken-*의 mtime은 원본 파일의 것이다. 이름에 때가 없는 파일(손으로 뜬 것)만 mtime으로. 기간보다 한 시간 일찍 지워 다음 확인까지 넘기지 않는다.
+# 배포 타이머를 멈춰 두면 하루 한 번(매일 백업)만 치우므로, 그동안은 배포·복원 직전 백업을 하루 더 일찍 지운다.
+# 가장 새 DB 백업과 사진은 나이와 상관없이 남긴다 — 백업이 내리 실패할 때 마지막 하나까지 지우지 않게
+drop_old_backups() {
+  local b="$POB_HOME/backups" minutes=$(( KEEP_DAILY * 1440 - 60 )) cut cut_pre newest_db newest_photos path at limit
+  cut=$(date -u -d "-$minutes minutes" '+%Y%m%d-%H%M%S') || return 1
+  cut_pre="$cut"
+  systemctl is-active --quiet pob-deploy.timer || cut_pre=$(date -u -d "-$(( minutes - 1440 )) minutes" '+%Y%m%d-%H%M%S') || return 1
+  newest_db=$(find "$b/daily" "$b/pre-deploy" -name 'haru-[0-9]*.sqlite.gz' -printf '%f %p\n' | sort | tail -n 1 | cut -d' ' -f2-)
+  newest_photos=$(find "$b/photos" -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
+  find "$b/daily" "$b/photos" "$b/pre-deploy" "$b/pre-restore" -mindepth 1 -maxdepth 1 | while read -r path; do
+    at="${path##*/}"; at="${at#haru-}"; at="${at#broken-}"; at="${at:0:15}"
+    [[ "$at" =~ ^[0-9]{8}-[0-9]{6}$ ]] || { [ -f "$path" ] && at=$(date -u -r "$path" '+%Y%m%d-%H%M%S'); } || continue
+    limit="$cut"; case "$path" in "$b"/pre-*) limit="$cut_pre" ;; esac
+    if [[ "$at" < "$limit" && "$path" != "$newest_db" && "$path" != "$newest_photos" ]]; then rm -rf "$path"; fi
+  done
+  # 도중에 죽어 남은 것 (떠 둔 사본에는 원문이 그대로 있다)
+  find "$b/tmp" -mindepth 1 -mmin +60 -delete
+  find "$b" -mindepth 2 -maxdepth 2 -name '*.partial' -mmin +60 -delete
 }
 
 # 도는 앱의 로그를 떠 둔다 — 컨테이너를 바꾸면 사라진다. 최근 10개만

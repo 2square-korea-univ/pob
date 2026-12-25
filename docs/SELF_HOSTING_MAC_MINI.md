@@ -57,7 +57,7 @@ openssl rand -hex 32
 
 ## 3. SQLite 위치와 마이그레이션 / 시드 / 백업
 
-- DB 파일: `server/data/haru-dungeon.sqlite` (+ `-shm`, `-wal` — WAL 모드로 동작, `server/src/db/index.ts`에서 `journal_mode = WAL`, `foreign_keys = ON`, `busy_timeout = 5000`(5초) 설정). `busy_timeout`은 동시 쓰기 시 즉시 `SQLITE_BUSY`로 실패하는 대신 잠시 대기 후 재시도하게 한다. 디렉터리는 자동 생성된다.
+- DB 파일: `server/data/haru-dungeon.sqlite` (+ `-shm`, `-wal` — WAL 모드로 동작, `server/src/db/index.ts`에서 `journal_mode = WAL`, `foreign_keys = ON`, `busy_timeout = 5000`(5초), `secure_delete = ON` 설정). `busy_timeout`은 동시 쓰기 시 즉시 `SQLITE_BUSY`로 실패하는 대신 잠시 대기 후 재시도하게 한다. 디렉터리는 자동 생성된다.
 - 마이그레이션 SQL: `server/drizzle/0000_high_edwin_jarvis.sql`, `server/drizzle/0001_slim_pride.sql` 두 파일이 순서대로 적용된다. `npm run db:migrate`를 새 환경에서 처음 실행하면 두 파일이 자동으로 순차 적용된다. 스키마를 바꾼 뒤에는 `npm run db:generate`로 새 마이그레이션을 추가 생성한다(drizzle-kit).
 
 ```bash
@@ -67,7 +67,7 @@ npm run db:backup    # 온라인 백업 → server/data/backups/haru-dungeon-YYY
 npm run skills:backfill  # 숙련도가 생기기 전 기록의 숙련 경험치 채우기 — 멱등, 서버 시작·db:migrate 때도 자동
 ```
 
-`db:backup`은 better-sqlite3의 온라인 백업 API(`sqlite.backup(dest)`)를 사용해 WAL 중에도 안전하게 스냅샷을 뜬다(`server/src/db/backup.ts`).
+`db:backup`은 better-sqlite3의 온라인 백업 API(`sqlite.backup(dest)`)를 사용해 WAL 중에도 안전하게 스냅샷을 뜨고, 사본에서 지운 글자를 비운다(`server/src/db/backup.ts`). 깨진 DB면 사본을 남기지 않고 실패한다.
 
 실제로는 서버 부팅 시(`src/index.ts`)에도 `runMigrations` + `ensureCatalog` + `seedDemoFeed`가 멱등하게 자동 실행되므로, 로컬 데모 용도로는 `db:migrate`/`db:seed`를 수동으로 안 돌려도 첫 `npm run dev`/`start` 시점에 자동으로 채워진다. 다만 CI나 스크립트에서 명시적으로 검증하고 싶을 때는 위 명령을 직접 사용한다.
 
@@ -158,13 +158,15 @@ launchctl load ~/Library/LaunchAgents/com.haru.api.plist
 - cron 예시(매일 새벽 3시):
 
 ```cron
-0 3 * * * cd /Users/YOUR_USER/app/projects/pob/server && /usr/local/bin/npm run db:backup >> data/logs/backup.log 2>&1
+0 3 * * * cd /Users/YOUR_USER/app/projects/pob/server && find data/backups -name 'haru-dungeon-*.sqlite' -mtime +12 -delete; /usr/local/bin/npm run db:backup >> data/logs/backup.log 2>&1
 ```
+
+- 처리방침이 "지운 정보는 백업에 최대 14일"이라고 약속하므로 위처럼 묵은 스냅샷을 지운다. `db:backup`은 지우지 않는다.
 
 - launchd로 대체하려면 `StartCalendarInterval`을 쓰는 별도 plist(`com.haru.backup.plist`)를 만들어 `db:backup` 스크립트만 주기 실행하게 구성한다.
 - 오프사이트 보관: `data/backups/`를 `rclone`(예: `rclone sync data/backups remote:haru-backups`)이나 iCloud Drive 동기화 폴더에 복사해 로컬 디스크 장애에 대비한다. 백업 파일에는 사용자의 원본 기록(rawText)이 포함되므로 오프사이트 저장소도 신뢰할 수 있는 곳으로 제한한다.
 - 백업 파일이 실제로 쌓이고 있는지, 용량이 비정상적으로 커지지 않는지 주기적으로 확인한다.
-- **광장 사진은 DB 밖에 있다**: `db:backup`은 SQLite만 뜬다. `PLAZA_PHOTO_DIR`(기본 `data/plaza-photos/`)도 같은 주기로 복사한다(예: `rsync -a data/plaza-photos/ data/backups/plaza-photos/`). 사진 행은 DB에 있으므로, DB만 되돌리고 사진을 안 되돌리면 깨진 사진이, 그 반대면 쓰이지 않는 파일이 남는다.
+- **광장 사진은 DB 밖에 있다**: `db:backup`은 SQLite만 뜬다. `PLAZA_PHOTO_DIR`(기본 `data/plaza-photos/`)도 같은 주기로 복사한다(예: `rsync -a --delete data/plaza-photos/ data/backups/plaza-photos/` — `--delete`가 없으면 지운 사진이 계속 남는다). 사진 행은 DB에 있으므로, DB만 되돌리고 사진을 안 되돌리면 깨진 사진이, 그 반대면 쓰이지 않는 파일이 남는다.
 
 ## 7. Cloudflare Tunnel로 외부 노출 (선택)
 

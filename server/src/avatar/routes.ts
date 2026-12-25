@@ -332,6 +332,7 @@ export function createAvatarRoutes({
       // 셀카는 여기서 더 쓰지 않는다 — 이 함수의 selfie가 사라지면 서버 어디에도 없다
       const key = await writeSet(moods);
       const old = rowOf(userId);
+      if (!old) return removeKey(key); // 그리는 동안 계정을 지웠다
       patch(userId, {
         imageKey: key,
         source: 'selfie',
@@ -343,10 +344,10 @@ export function createAvatarRoutes({
         jobState: null,
         jobReason: null,
         jobAt: null,
-        selfieCount: (old?.selfieCount ?? 0) + 1,
+        selfieCount: old.selfieCount + 1,
       });
-      removeKey(old?.imageKey);
-      removeKey(old?.coatKey);
+      removeKey(old.imageKey);
+      removeKey(old.coatKey);
       log(`[avatar] 셀카 캐릭터 완성 (${result.model}, ${Math.round(result.latencyMs / 100) / 10}초, $${(result.costMicro / 1e6).toFixed(4)})`);
       ensureCoat(userId);
       return;
@@ -406,11 +407,13 @@ export function createAvatarRoutes({
     );
     if (!parsed.ok) return parsed.response;
     const userId = currentUserId(c);
-    const row = ensureRow(userId);
+    ensureRow(userId);
     if (jobs.has(userId)) return errorResponse(c, 409, 'avatar_busy', '지금 만드는 중이에요.', { avatar: viewOf(userId) });
     const picks: AvatarPicks = parsed.data;
     // 윤슬 그대로 고르면 그림을 따로 두지 않는다 — 앱이 품은 윤슬 그림을 쓴다
     const key = isDefaultPicks(picks) ? null : await writeSet(recolorAll(loadAvatarKit(kitDir), picks));
+    const old = rowOf(userId); // 쓰는 동안 코트가 끝났거나, 다른 고르기가 먼저 적었거나, 계정을 지웠을 수 있다
+    if (!old) removeKey(key);
     patch(userId, {
       imageKey: key,
       source: key ? 'picked' : null,
@@ -423,8 +426,8 @@ export function createAvatarRoutes({
       jobReason: null,
       jobAt: null,
     });
-    removeKey(row.imageKey);
-    removeKey(row.coatKey);
+    removeKey(old?.imageKey);
+    removeKey(old?.coatKey);
     ensureCoat(userId);
     return c.json({ avatar: viewOf(userId) });
   });
@@ -479,8 +482,8 @@ export function createAvatarRoutes({
     if (!fs.existsSync(file)) return errorResponse(c, 404, 'not_found', '그림을 찾을 수 없어요.');
     return c.body(new Uint8Array(fs.readFileSync(file)), 200, {
       'Content-Type': 'image/png',
-      // 열쇠는 새로 만들 때마다 바뀌므로 같은 주소의 그림은 바뀌지 않는다
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      // 열쇠는 새로 만들 때마다 바뀌므로 같은 주소의 그림은 바뀌지 않는다. private — 지운 그림이 중간 캐시(Cloudflare)에 남지 않게
+      'Cache-Control': 'private, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
     });
   });

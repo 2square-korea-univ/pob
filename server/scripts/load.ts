@@ -78,9 +78,9 @@ const STORY = {
   heroTheme: 'dawn',
 };
 
-/** 능력치 답: 칸마다 단계 숫자, 종류는 done, 끝낸 계획은 none. 글자 하나가 토큰 하나인 logprobs(확신 1)를 붙인다 */
+/** 능력치 답: 칸마다 단계 숫자, 종류는 done. 글자 하나가 토큰 하나인 logprobs(확신 1)를 붙인다 */
 function statsAnswer(keys: string[]) {
-  const fixed: Record<string, string | number> = { kind: 'done', plan: 'none', health: 3 };
+  const fixed: Record<string, string | number> = { kind: 'done', health: 3 };
   const json = JSON.stringify(Object.fromEntries(keys.map((key) => [key, fixed[key] ?? pick([0, 0, 1, 2, 3])])));
   return { text: json, logprobs: [...json].map((token) => ({ token, logprob: 0, top_logprobs: [{ token, logprob: 0 }] })) };
 }
