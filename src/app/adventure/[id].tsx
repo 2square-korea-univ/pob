@@ -13,6 +13,8 @@ import { FLICK_LEAD_MS } from '@/components/hero/motion';
 import { GrowingLevelPill } from '@/components/result/GrowingLevelPill';
 import { dropsFor, dropsLandMs, LootDrop } from '@/components/result/LootDrop';
 import { MoodShift } from '@/components/result/MoodShift';
+import { useRequireAge } from '@/components/legal/AgeSheet';
+import { usePlazaOpen } from '@/components/plaza/PlazaDoor';
 import { ConfirmSheet } from '@/components/plaza/PlazaSheets';
 import { PrivacyNote } from '@/components/result/PrivacyNote';
 import { PlanMadeCard } from '@/components/plan/PlanMadeCard';
@@ -100,6 +102,14 @@ export default function AdventureResultScreen() {
     heroRecords,
     lastMoodChange,
   } = useAppState();
+
+  const requireAge = useRequireAge();
+  const plazaOpen = usePlazaOpen();
+  // 나이 시트를 기다리는 사이 능력치·번역이 도착할 수 있다 — 답이 온 뒤의 결과로 공유한다
+  const shareNow = useRef(shareToPlaza);
+  useEffect(() => {
+    shareNow.current = shareToPlaza;
+  }, [shareToPlaza]);
 
   const adventure = findAdventure(id ?? '');
   const isPending = !!adventure && pendingAdventure?.id === adventure.id;
@@ -269,12 +279,20 @@ export default function AdventureResultScreen() {
     router.dismissTo('/first-day');
   };
 
-  const onShare = () => {
+  const onShare = async () => {
     if (busy || !isPending || storyPending) return;
     setBusy(true);
+    if (!(await requireAge())) {
+      setBusy(false);
+      return;
+    }
     decided.current = true;
-    shareToPlaza(adventure.id); // sanitize된 판타지 요약만 나간다 — 원문은 나가지 않는다
+    shareNow.current(adventure.id); // sanitize된 판타지 요약만 나간다 — 원문은 나가지 않는다
     router.dismissTo('/(tabs)/plaza');
+  };
+
+  const onShareSaved = async () => {
+    if (await requireAge()) shareNow.current(adventure.id);
   };
 
   const example = !!record && isStarterRecord(record);
@@ -540,12 +558,12 @@ export default function AdventureResultScreen() {
               <View style={styles.manage}>
                 {shared ? (
                   <FButton tone="line" size="sm" label="광장에서 내리기" onPress={() => setSheet('unshare')} style={styles.manageBtn} />
-                ) : !example ? (
+                ) : !example && plazaOpen ? (
                   <FButton
                     tone="line"
                     size="sm"
                     label="광장에 올리기"
-                    onPress={() => shareToPlaza(adventure.id)}
+                    onPress={() => void onShareSaved()}
                     disabled={storyPending}
                     accessibilityHint="쓴 문장은 빼고 판타지 요약만 광장에 올려요"
                     style={styles.manageBtn}
@@ -593,18 +611,20 @@ export default function AdventureResultScreen() {
               accessibilityHint="일지에 나만 보는 기록으로 남겨요"
               style={styles.action}
             />
-            <FButton
-              label="공유 카드 만들기"
-              tone="line"
-              icon={<LineIcon name="share" />}
-              textSize={15}
-              onPress={onShare}
-              disabled={busy || storyPending}
-              accessibilityHint={
-                storyPending ? '이야기를 다 옮기면 광장에 올릴 수 있어요' : '쓴 문장은 빼고 판타지 요약만 광장에 올려요'
-              }
-              style={styles.action}
-            />
+            {plazaOpen ? (
+              <FButton
+                label="공유 카드 만들기"
+                tone="line"
+                icon={<LineIcon name="share" />}
+                textSize={15}
+                onPress={() => void onShare()}
+                disabled={busy || storyPending}
+                accessibilityHint={
+                  storyPending ? '이야기를 다 옮기면 광장에 올릴 수 있어요' : '쓴 문장은 빼고 판타지 요약만 광장에 올려요'
+                }
+                style={styles.action}
+              />
+            ) : null}
           </View>
         ) : null}
       <SceneStatusBar />

@@ -174,7 +174,7 @@ async function open(user: User, route: string) {
 async function virtualUser(user: User, until: number) {
   await sleep(between(0, Math.min(10_000, SECONDS * 150))); // 한꺼번에 몰려들지 않고 차례로 앱을 연다
   const isNew = !user.token;
-  if (isNew) user.token = (await call<{ token: string }>(user, 'write', 'POST /auth/anonymous', { body: { deviceName: 'load' } }))?.token ?? '';
+  if (isNew) user.token = (await call<{ token: string }>(user, 'write', 'POST /auth/anonymous', { body: { deviceName: 'load', ageBand: 'adult' } }))?.token ?? '';
   if (!user.token) return;
   await open(user, 'GET /me');
   await Promise.all(['GET /adventures', 'GET /feed', 'GET /entries'].map((route) => open(user, route)));
@@ -191,7 +191,7 @@ async function virtualUser(user: User, until: number) {
 
 async function seedVeteran(db: DB): Promise<string> {
   const [userId, now] = [crypto.randomUUID(), new Date().toISOString()];
-  db.insert(users).values({ id: userId, displayName: '모험가', createdAt: now, updatedAt: now }).run();
+  db.insert(users).values({ id: userId, displayName: '모험가', ageBand: 'adult', createdAt: now, updatedAt: now }).run();
   await createStarterData(db, userId);
   for (const step of ['record', 'result', 'plan'] as const) recordTutorialMark(db, userId, { step });
   const story = {

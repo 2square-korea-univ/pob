@@ -118,7 +118,7 @@ describe('옷장 (PUT /me/theme)', () => {
   beforeAll(async () => {
     ctx = setup();
     await ensureCatalog(ctx.db);
-    const res = await ctx.app.request('/auth/anonymous', { method: 'POST' });
+    const res = await ctx.app.request('/auth/anonymous', { method: 'POST', body: JSON.stringify({ ageBand: 'adult' }) });
     const body = (await res.json()) as { token: string; user: { id: string } };
     token = body.token;
     userId = body.user.id;

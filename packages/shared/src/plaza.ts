@@ -124,6 +124,8 @@ export interface PlazaPost {
   detail: PlazaDetail;
   state: PlazaPostState;
   author: { name: string; isMine: boolean };
+  /** 내 글인데 내 나이 구간으로는 올릴 수 없는 종류라 남에게 감췄다 (age.ts showsPlazaPost) */
+  hiddenForAge?: true;
   createdAt: string;
   updatedAt: string;
 }

@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
+import { AgeSheet, useRequireAge } from '@/components/legal/AgeSheet';
 import { useFirstReward } from '@/state/FirstReward';
 import { useFeature } from '@/state/Features';
 import { fRadius, fSpace } from '@/theme/f';
@@ -23,9 +24,13 @@ export function PouchSection() {
   const { text } = useTheme();
   const gift = useFirstReward();
   const social = useFeature('social');
+  const requireAge = useRequireAge();
   const [inviting, setInviting] = useState(false);
   if (!gift.reward.openedAt) return null;
   const k = text.keepsakes;
+  const invite = async () => {
+    if (await requireAge()) setInviting(true);
+  };
 
   return (
     <View style={styles.root}>
@@ -61,7 +66,11 @@ export function PouchSection() {
         inviting ? (
           <InviteCard />
         ) : (
-          <FButton label="친구 초대" tone="line" onPress={() => setInviting(true)} />
+          <>
+            <FButton label="친구 초대" tone="line" onPress={() => void invite()} />
+            {/* 가방 시트(Modal) 위에 띄울 나이 시트 (src/state/ageAsk.ts) */}
+            <AgeSheet />
+          </>
         )
       ) : null}
     </View>

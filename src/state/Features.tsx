@@ -1,16 +1,28 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { request } from '@/api/client';
+import { api } from '@/api/client';
 import type { Feature } from '../../packages/shared/src/features';
 import { readNewTerms, type NewTerms } from '../../packages/shared/src/newTerms';
 import { FEATURE_POLL_MS, FEATURES_LOADING, settleFeatures, type FeatureFlags } from './featureFlags';
+import { readLastTerms, saveLastTerms } from './lastTerms';
 
 /** 기능 스위치 (docs/FEATURES.md) — 시작할 때, 앱으로 돌아올 때, 쓰는 동안 1분마다 서버 값을 받는다. 못 받는 동안에는 더 자주 묻는다 */
 const FeatureContext = createContext<FeatureFlags>(FEATURES_LOADING);
+/** 지난 실행에서 서버에게 들은 시행일 — 이번 실행에서 듣기 전과 오프라인에서 쓴다 */
+const LastTermsContext = createContext<NewTerms>(readNewTerms(null));
 
 export function FeatureProvider({ children }: React.PropsWithChildren) {
   const [flags, setFlags] = useState(FEATURES_LOADING);
+  const [lastTerms, setLastTerms] = useState(() => readNewTerms(null));
+  useEffect(() => {
+    void readLastTerms(AsyncStorage).then(setLastTerms);
+  }, []);
+  const { day, inForce } = flags.newTerms ?? {};
+  useEffect(() => {
+    if (day !== undefined && inForce !== undefined) void saveLastTerms(AsyncStorage, { day, inForce });
+  }, [day, inForce]);
   useEffect(() => {
     let revision = 0;
     let current = FEATURES_LOADING;
@@ -18,7 +30,7 @@ export function FeatureProvider({ children }: React.PropsWithChildren) {
     const refresh = async () => {
       const mine = ++revision;
       clearTimeout(timer);
-      const answer = await request<unknown>('/features', { auth: false }).catch(() => null);
+      const answer = await api.features().catch(() => null);
       if (revision !== mine) return;
       current = settleFeatures(current, answer, Date.now());
       setFlags(current);
@@ -39,16 +51,21 @@ export function FeatureProvider({ children }: React.PropsWithChildren) {
       listener.remove();
     };
   }, []);
-  return <FeatureContext.Provider value={flags}>{children}</FeatureContext.Provider>;
+  return (
+    <LastTermsContext.Provider value={lastTerms}>
+      <FeatureContext.Provider value={flags}>{children}</FeatureContext.Provider>
+    </LastTermsContext.Provider>
+  );
 }
 
 export function useFeature(key: Feature): boolean {
   return useContext(FeatureContext).features[key];
 }
 
-/** 바뀐 약관의 시행일과 시행 여부 (packages/shared/src/newTerms.ts). 서버 답을 받기 전에는 시행 전이다 */
+/** 바뀐 약관의 시행일과 시행 여부 (packages/shared/src/newTerms.ts). 서버 답을 받기 전에는 지난 실행에서 들은 대로 */
 export function useNewTerms(): NewTerms {
-  return useContext(FeatureContext).newTerms ?? readNewTerms(null);
+  const last = useContext(LastTermsContext);
+  return useContext(FeatureContext).newTerms ?? last;
 }
 
 /** 이번 실행에서 서버에게 시행일을 들었는지 — 미룬 날짜를 모른 채 안내를 띄우지 않게 */

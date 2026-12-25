@@ -4,8 +4,9 @@
  * React Native에 기대지 않는다 (서버 시험이 읽는다).
  */
 
-/** 그 계정의 것 — 계정을 지우면 함께 지운다 (기록·계획 대기열, 캐시, 튜토리얼, 광장·약관 안내를 본 표시, 마지막 테마·장소, 개발용 로그인, 내 캐릭터) */
+/** 그 계정의 것 — 계정을 지우면 함께 지운다 (나이 구간, 기록·계획 대기열, 캐시, 튜토리얼, 광장·약관 안내를 본 표시, 마지막 테마·장소, 개발용 로그인, 내 캐릭터) */
 export const ACCOUNT_LOCAL_KEYS = [
+  'haru.consent',
   'haru.record.outbox',
   'haru.result.unsaved',
   'haru.quests.last',
@@ -16,6 +17,7 @@ export const ACCOUNT_LOCAL_KEYS = [
   'haru.plaza.safetySeen',
   'haru.plaza.regionAsked',
   'haru.terms.seen',
+  'haru.terms.last',
   'haru.theme.id',
   'haru.scene.place',
   // 개발용 로그인 열쇠 (개발 서버만, src/api/identity.ts) — 지운 계정에 이었던 로그인이라 함께 지운다
@@ -30,8 +32,5 @@ export const ACCOUNT_LOCAL_KEYS = [
 /** 지금 세션(토큰과 계정 id) — 세션이 지운다 (session.signOut → tokenStore clear) */
 export const SESSION_LOCAL_KEYS = ['haru.auth.token', 'haru.auth.account', 'haru.auth.session'] as const;
 
-/**
- * 기기에 남기는 것 — 지운 계정과 상관없다. 나이 확인(기기에서 한 번), 예전에 잃은 다른 계정의 토큰
- * (계정 연결이 생기면 그 계정을 되찾는 데 쓴다 — tokenStore.ts archive)
- */
-export const DEVICE_LOCAL_KEYS = ['haru.consent', 'haru.auth.previous'] as const;
+/** 기기에 남기는 것 — 예전에 잃은 다른 계정의 토큰 (계정 연결이 생기면 그 계정을 되찾는 데 쓴다 — tokenStore.ts archive) */
+export const DEVICE_LOCAL_KEYS = ['haru.auth.previous'] as const;

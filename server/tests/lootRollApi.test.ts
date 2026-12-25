@@ -25,7 +25,7 @@ async function setup() {
     rateLimits: false,
     recoveryRoll: () => 0.99,
   });
-  const auth = (await (await app.request('/auth/anonymous', { method: 'POST' })).json()) as any;
+  const auth = (await (await app.request('/auth/anonymous', { method: 'POST', body: JSON.stringify({ ageBand: 'adult' }) })).json()) as any;
   const headers = { Authorization: `Bearer ${auth.token}`, 'Content-Type': 'application/json' };
   const call = async (method: string, url: string, body?: unknown) => {
     const res = await app.request(url, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) });

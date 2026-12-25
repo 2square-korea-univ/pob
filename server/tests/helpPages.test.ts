@@ -52,7 +52,7 @@ describe('앱 밖 도움 페이지', () => {
     fs.copyFileSync(path.join(root, 'public/help.css'), path.join(out, 'help.css'));
     execFileSync(process.execPath, ['--no-warnings', path.join(root, 'scripts/pwa/legal-pages.mjs'), out]);
     const made = (fs.readdirSync(out, { recursive: true }) as string[]).filter((f) => f.endsWith('.html')).sort();
-    expect(made).toEqual(['privacy.html', 'privacy/next.html', 'terms.html', 'terms/next.html']);
+    expect(made).toEqual(['_inforce/privacy.html', '_inforce/terms.html', 'privacy.html', 'privacy/next.html', 'terms.html', 'terms/next.html']);
     fs.rmSync(out, { recursive: true });
   });
 
@@ -66,7 +66,7 @@ describe('앱 밖 도움 페이지', () => {
 
   // 운영은 Cloudflare를 지난다. 표시가 없으면 주소가 "[email protected]"로 바뀌어 스크립트를 안 돌리는 곳에서는 읽을 수 없다
   it('문의 주소는 Cloudflare가 가리지 않게 표시해 둔다', () => {
-    const pages = [read('public/delete-account.html'), read('public/support.html'), ...(['privacy', 'terms'] as const).flatMap((id) => [legalPage(id), legalPage(id, true)])];
+    const pages = [read('public/delete-account.html'), read('public/support.html'), ...(['privacy', 'terms'] as const).flatMap((id) => [legalPage(id), legalPage(id, 'next'), legalPage(id, 'inforce')])];
     for (const html of pages) {
       expect(html).toContain('@');
       expect(html.replace(/<!--email_off-->[\s\S]*?<!--\/email_off-->/g, '')).not.toContain('@');
@@ -75,7 +75,7 @@ describe('앱 밖 도움 페이지', () => {
 
   it('앱 밖 처리방침·약관에 앱과 같은 글이 모두 있다', () => {
     for (const id of ['privacy', 'terms'] as const) {
-      for (const [html, doc] of [[legalPage(id), LEGAL_DOCS[id]], [legalPage(id, true), NEXT_LEGAL_DOCS[id]]] as const) {
+      for (const [html, doc] of [[legalPage(id), LEGAL_DOCS[id]], [legalPage(id, 'next'), NEXT_LEGAL_DOCS[id]]] as const) {
         const text = plain(html);
         for (const section of doc.sections) {
           expect(text).toContain(section.heading);
@@ -95,8 +95,19 @@ describe('앱 밖 도움 페이지', () => {
       for (const href of ['/terms/next', '/privacy/next', '/delete-account']) expect(html).toContain(`href="${href}"`);
       expect(current).toContain(LEGAL_DOCS[id].sections[0]!.heading);
       expect(current, '바뀔 글이 지금 전문에 섞이지 않는다').not.toContain('나이 구간');
-      expect(plain(legalPage(id, true))).toContain(legalNextNote(day));
-      expect(legalPage(id, true)).toContain(`href="/${id}"`);
+      expect(plain(legalPage(id, 'next'))).toContain(legalNextNote(day));
+      expect(legalPage(id, 'next')).toContain(`href="/${id}"`);
+    }
+  });
+
+  it('시행 뒤의 전문에는 바뀐 글만 있고, 안내와 "바뀔"이라는 말이 없다', () => {
+    for (const id of ['privacy', 'terms'] as const) {
+      const html = legalPage(id, 'inforce');
+      const text = plain(html);
+      for (const line of NEXT_LEGAL_DOCS[id].sections.flatMap((s) => s.lines.flat())) expect(text).toContain(line);
+      expect(text).toContain(`시행 ${koreanDay(NEW_TERMS_DAY)}`);
+      expect(text).not.toMatch(/바뀔|지금 전문/);
+      expect(html).not.toContain('/next');
     }
   });
 });

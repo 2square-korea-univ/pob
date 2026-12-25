@@ -2,8 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState as RNAppState } from 'react-native';
 
-import { api, ApiError, loadStoredAccount } from '@/api/client';
+import { api, type ApiError, loadStoredAccount } from '@/api/client';
 import { useAppState } from '@/state/AppState';
+import { isRejected } from '@/state/consent';
 import type { AdventureResult } from '@/types';
 import {
   applyPlanOps,
@@ -77,11 +78,6 @@ interface Cache {
 function newPlanId(): string {
   const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
   return `${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[Math.floor(Math.random() * 4)]}${hex(3)}-${hex(12)}`;
-}
-
-/** 서버가 받지 않는 것(검사·없는 계획)은 버린다. 닿지 못했거나 세션이 없거나 서버 문제면 남긴다 */
-function isRejected(error: unknown): boolean {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status);
 }
 
 function upsert(list: readonly Plan[], plan: Plan): Plan[] {

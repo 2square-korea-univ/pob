@@ -1,16 +1,22 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
-import { api, ApiError, type AuthProvider, type AuthProvidersResponse } from '@/api/client';
+import { api, ApiError, type AuthProvider, type AuthProvidersResponse, BASE_URL, type LoginProof } from '@/api/client';
 import { identityAdapters, type IdentityAdapter } from '@/api/identity';
 import {
+  awaitNativeReturn,
   LOGIN_CALLBACK_PATH,
   LOGIN_RETURN_KEY,
   type LoginIntent,
+  NATIVE_RETURN_URL,
+  type NativeReturn,
+  nativeReturnUrl,
   parsePending,
   type PendingLogin,
   readLoginReturn,
+  readNativeHandoff,
   safeReturnTo,
 } from '@/api/webLogin';
 import { parseFirstReward, type UserProfile } from '../../packages/shared/src';
@@ -22,6 +28,8 @@ import { parseFirstReward, type UserProfile } from '../../packages/shared/src';
  *
  * 웹은 제공자 화면으로 넘어갔다가 /auth/callback으로 돌아온다 — 앱이 처음부터 다시 뜨므로, 앱 맨 바깥(_layout.tsx)이
  * 계정을 올리기 전에 finishLoginReturn()으로 마저 하고, 결과 알림은 /auth/callback 화면이 띄운 뒤 시작한 화면으로 돌아간다.
+ * iOS·Android는 시스템 브라우저로 우리 웹의 로그인에 다녀온다 — 앱은 그대로 떠 있어 이 자리에서 끝난다. 그 브라우저가 돌아온
+ * 웹 페이지는 앱을 올리지 않고 표만 앱에 넘긴다 (isNativeHandoff·finishNativeHandoff, server/src/accounts/nativeLogin.ts).
  * 개발용 로그인은 넘어가지 않고 이 자리에서 바로 끝난다.
  */
 
@@ -89,10 +97,11 @@ function randomState(): string {
 }
 
 /**
- * 로그인을 시작한다. 웹 제공자면 제공자 화면으로 넘어가고 'redirect'(돌아오면 returnTo로), 개발용이면 바로 끝낸다.
+ * 로그인을 시작한다. 웹 제공자면 제공자 화면으로 넘어가고 'redirect'(돌아오면 returnTo로), 네이티브·개발용이면 여기서 끝낸다.
  * 서버에 닿지 못하면 'error'
  */
 export async function beginLogin(adapter: IdentityAdapter, intent: LoginIntent, returnTo: string): Promise<LoginStart> {
+  if (adapter.viaBrowser) return beginNativeLogin(adapter.provider, intent);
   let nonce: string | null = null;
   if (adapter.provider !== 'dev') {
     try {
@@ -118,6 +127,10 @@ export async function beginLogin(adapter: IdentityAdapter, intent: LoginIntent, 
     } catch {
       return { kind: 'error' };
     }
+    // 제공자 화면에서 뒤로 오면 브라우저가 이 화면을 멈춘 채(단추가 잠긴 채) 되살리기도 한다
+    globalThis.addEventListener('pageshow', (event) => {
+      if (event.persisted) globalThis.location.reload();
+    });
     globalThis.location.assign(adapter.authorizeUrl({ redirectUri, nonce, state }));
     return { kind: 'redirect' };
   }
@@ -129,21 +142,44 @@ export async function beginLogin(adapter: IdentityAdapter, intent: LoginIntent, 
     return { kind: 'error' };
   }
   if (!idToken) return { kind: 'cancel' };
-  return completeLogin(adapter.provider, intent, idToken, nonce);
+  return completeLogin(intent, { provider: adapter.provider, idToken, nonce: nonce ?? undefined });
+}
+
+let nativeStarted = false;
+
+/** 이 실행에서 네이티브 로그인을 시작했는지 — 그러면 결과는 시작한 화면이 알린다. 안드로이드가 앱을 껐다 켰으면 false */
+export const startedNativeLogin = () => nativeStarted;
+
+async function beginNativeLogin(provider: AuthProvider, intent: LoginIntent): Promise<LoginOutcome> {
+  nativeStarted = true;
+  let started: { state: string; secret: string };
+  try {
+    started = await api.startNativeLogin(provider);
+  } catch {
+    return { kind: 'error' };
+  }
+  const back = await awaitNativeReturn(started.state, {
+    open: () =>
+      WebBrowser.openAuthSessionAsync(`${BASE_URL}/auth/native/go?state=${encodeURIComponent(started.state)}`, NATIVE_RETURN_URL),
+    listen: (onUrl) => {
+      const subscription = Linking.addEventListener('url', ({ url }) => onUrl(url));
+      return () => subscription.remove();
+    },
+    close: () => {
+      // 안드로이드는 앱이 브라우저를 닫지 못한다
+      if (Platform.OS === 'ios') WebBrowser.dismissAuthSession();
+    },
+  });
+  return back.kind === 'ticket' ? completeLogin(intent, { ticket: back.ticket, secret: started.secret }) : back;
 }
 
 // ── 마치기 ──────────────────────────────────────────────────
 
-/** 받은 id_token으로 잇거나 들어간다 */
-async function completeLogin(
-  provider: AuthProvider,
-  intent: LoginIntent,
-  idToken: string,
-  nonce: string | null,
-): Promise<LoginOutcome> {
+/** 받은 토큰이나 표로 잇거나 들어간다 */
+async function completeLogin(intent: LoginIntent, proof: LoginProof): Promise<LoginOutcome> {
   try {
     if (intent === 'link') {
-      const res = await api.linkIdentity(provider, idToken, nonce ?? undefined);
+      const res = await api.linkIdentity(proof);
       let profile = res.profile;
       let boostClaimed = false;
       // 보관한 버프권은 로그인하자마자 받는다
@@ -156,7 +192,7 @@ async function completeLogin(
       }
       return { kind: 'linked', linked: res.linked, profile, boostClaimed };
     }
-    const res = await api.signInIdentity(provider, idToken, nonce ?? undefined, Platform.OS);
+    const res = await api.signInIdentity(proof, Platform.OS);
     await api.adoptSession(res.token, res.userId);
     await AsyncStorage.multiRemove([...SWITCH_CLEAR_KEYS]).catch(() => {});
     return { kind: 'signedIn', profile: res.profile };
@@ -172,6 +208,28 @@ export function isLoginReturn(): boolean {
   return Platform.OS === 'web' && typeof globalThis.location !== 'undefined' && globalThis.location.pathname === LOGIN_CALLBACK_PATH;
 }
 
+/** 돌아온 주소 — 페이지 머리 스크립트(+html.tsx)가 앱보다 먼저 옮겨 둔 것. 없으면 지금 주소 */
+function returnHref(): string {
+  try {
+    return globalThis.sessionStorage.getItem(LOGIN_RETURN_KEY) ?? globalThis.location.href;
+  } catch {
+    // sessionStorage를 못 쓰는 브라우저
+    return globalThis.location.href;
+  }
+}
+
+/** 돌아온 주소를 꺼내고, 옮겨 둔 자리와 주소창에서 지운다 */
+function takeReturnHref(): string {
+  const href = returnHref();
+  try {
+    globalThis.sessionStorage.removeItem(LOGIN_RETURN_KEY);
+  } catch {
+    // 옮겨 두지도 못했다
+  }
+  globalThis.history.replaceState(null, '', LOGIN_CALLBACK_PATH);
+  return href;
+}
+
 let lastReturn: LoginReturnOutcome | null = null;
 
 /**
@@ -179,15 +237,7 @@ let lastReturn: LoginReturnOutcome | null = null;
  * 결과는 /auth/callback 화면이 takeLoginReturn()으로 꺼내 알리고 시작한 화면으로 돌아간다
  */
 export async function finishLoginReturn(): Promise<LoginReturnOutcome> {
-  // 페이지 머리 스크립트(+html.tsx)가 앱보다 먼저 주소를 옮겨 두고 주소창에서 지웠다 — 없으면 지금 주소
-  let href = globalThis.location.href;
-  try {
-    href = globalThis.sessionStorage.getItem(LOGIN_RETURN_KEY) ?? href;
-    globalThis.sessionStorage.removeItem(LOGIN_RETURN_KEY);
-  } catch {
-    // sessionStorage를 못 쓰는 브라우저 — 지금 주소로
-  }
-  globalThis.history.replaceState(null, '', LOGIN_CALLBACK_PATH);
+  const href = takeReturnHref();
   const pending = parsePending(await AsyncStorage.getItem(PENDING_KEY).catch(() => null));
   await AsyncStorage.removeItem(PENDING_KEY).catch(() => {});
   const back = readLoginReturn(href, pending, Date.now());
@@ -201,7 +251,7 @@ export async function finishLoginReturn(): Promise<LoginReturnOutcome> {
   } else {
     let idToken: string | null = back.kind === 'idToken' ? back.idToken : null;
     if (back.kind === 'code') idToken = await api.kakaoIdToken(back.code, pending.redirectUri).then((r) => r.idToken, () => null);
-    outcome = idToken ? await completeLogin(pending.provider, pending.intent, idToken, pending.nonce) : { kind: 'error' };
+    outcome = idToken ? await completeLogin(pending.intent, { provider: pending.provider, idToken, nonce: pending.nonce }) : { kind: 'error' };
   }
   lastReturn = { ...outcome, ...where };
   return lastReturn;
@@ -212,6 +262,39 @@ export function takeLoginReturn(): LoginReturnOutcome | null {
   const taken = lastReturn;
   lastReturn = null;
   return taken;
+}
+
+// ── 네이티브 앱이 연 브라우저 (웹) ──────────────────────────
+
+/** 앱에 넘길 것 — url은 표나 까닭이 실린 pob:// 주소 */
+export type NativeHandoffResult = { kind: NativeReturn['kind']; url: string };
+
+let handoff: Promise<NativeHandoffResult> | null = null;
+
+/**
+ * 지금 페이지가 네이티브 앱이 연 브라우저의 돌아온 자리인가 — 그렇다면 앱을 올리지 않고(계정도 만들지 않고)
+ * NativeHandoff만 그린다. finishLoginReturn보다 먼저 묻는다
+ */
+export function isNativeHandoff(): boolean {
+  return handoff !== null || (isLoginReturn() && readNativeHandoff(returnHref()) !== null);
+}
+
+/** 돌아온 토큰·코드를 서버에 내고 앱에 넘길 주소를 만든다. 여러 번 불러도 한 번만 낸다 */
+export function finishNativeHandoff(): Promise<NativeHandoffResult> {
+  handoff ??= (async () => {
+    const read = readNativeHandoff(takeReturnHref());
+    const state = read?.state ?? '';
+    let result: NativeReturn = { kind: read?.back.kind === 'cancel' ? 'cancel' : 'error' };
+    if (read?.back.kind === 'idToken' || read?.back.kind === 'code') {
+      const carried = read.back.kind === 'code' ? { code: read.back.code } : { idToken: read.back.idToken };
+      result = await api.finishNativeLogin(state, carried).then(
+        ({ ticket }): NativeReturn => ({ kind: 'ticket', ticket }),
+        (): NativeReturn => ({ kind: 'error' }),
+      );
+    }
+    return { kind: result.kind, url: nativeReturnUrl(state, result) };
+  })();
+  return handoff;
 }
 
 /** 결과 한 줄 (알림). 닫았으면 null */

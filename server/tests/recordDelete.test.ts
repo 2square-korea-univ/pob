@@ -33,7 +33,7 @@ async function setup() {
     today: () => DAY,
   });
   const signIn = async () => {
-    const auth = await app.request('/auth/anonymous', { method: 'POST' });
+    const auth = await app.request('/auth/anonymous', { method: 'POST', body: JSON.stringify({ ageBand: 'adult' }) });
     const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
     const call = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: Json }> => {
       const res = await app.request(path, {

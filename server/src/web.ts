@@ -4,7 +4,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { koreanDay, NEW_TERMS_DAY, newTermsAt } from '../../packages/shared/src/newTerms.js';
+import { koreanDay, NEW_TERMS_DAY, type NewTerms, newTermsAt } from '../../packages/shared/src/newTerms.js';
 import type { AppLinks } from './appLinks.js';
 import { errorTrace } from './ops/safeLog.js';
 
@@ -65,7 +65,7 @@ const TYPES: Record<string, string> = {
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const REVALIDATE = 'no-cache';
 
-/** 앱 밖 처리방침·약관과 바뀔 전문 (scripts/pwa/legal-pages.mjs) */
+/** 앱 밖 처리방침·약관과 바뀔 전문 (scripts/pwa/legal-pages.mjs). 시행 뒤의 전문은 주소로 바로 열리지 않는 _inforce/에 있다 */
 const LEGAL_PAGE = /^\/(privacy|terms)(\/next)?\.html$/;
 
 /** 이 요청이 프록시를 거쳐 왔나 (터널·serve가 붙이는 머리글) — 맥 안에서 곧장 부른 요청에는 없다 */
@@ -127,14 +127,14 @@ type FetchHandler = (request: Request, env?: unknown) => Response | Promise<Resp
 
 /**
  * 웹 빌드 + /api 아래 API 하나의 주소. deployStatusFile을 주면 /deploy-status.json으로 그 파일을 낸다.
- * newTermsPostponedTo(바뀐 약관을 미룬 날)를 주면 빌드 때 박힌 /privacy·/terms의 시행일을 그날로 바꿔 낸다
+ * newTerms(바뀐 약관의 시행일과 시행 여부, 서버 시계)로 /privacy·/terms를 고른다 — 앞에는 지금 전문과 안내, 뒤에는 바뀐 전문
  */
 export function createSite(
   api: { fetch: FetchHandler },
   build: WebBuild,
   deployStatusFile?: string,
   links?: AppLinks,
-  newTermsPostponedTo?: string,
+  newTerms: () => NewTerms = () => newTermsAt(Date.now()),
 ) {
   const site = new Hono();
   site.use('*', secureHeaders());
@@ -170,12 +170,12 @@ export function createSite(
   site.get('/.well-known/assetlinks.json', wellKnown(links?.android));
 
   site.use('*', compress());
-  site.on(['GET', 'HEAD'], '*', (c) => serveFile(c, build, newTermsPostponedTo));
+  site.on(['GET', 'HEAD'], '*', (c) => serveFile(c, build, newTerms));
   site.all('*', (c) => c.text('Method Not Allowed', 405));
   return site;
 }
 
-async function serveFile(c: Context, build: WebBuild, newTermsPostponedTo?: string) {
+async function serveFile(c: Context, build: WebBuild, newTerms: () => NewTerms) {
   let urlPath: string;
   try {
     urlPath = decodeURIComponent(c.req.path);
@@ -189,10 +189,17 @@ async function serveFile(c: Context, build: WebBuild, newTermsPostponedTo?: stri
     file = build.notFound;
     status = 404;
   }
+  const legal = LEGAL_PAGE.exec(file);
+  const terms = legal && newTerms();
+  if (legal && terms?.inForce) {
+    if (legal[2]) return c.redirect(`/${legal[1]}`, 302);
+    if (build.files.has(`/_inforce${file}`)) file = `/_inforce${file}`;
+  }
   const body = await fs.promises.readFile(path.join(build.root, file));
   const hashed = file.startsWith('/_expo/static/') || file.startsWith('/assets/');
-  const postponed = newTermsPostponedTo && LEGAL_PAGE.test(file) ? koreanDay(newTermsAt(0, newTermsPostponedTo).day) : null;
-  return c.body(postponed ? body.toString('utf8').replaceAll(koreanDay(NEW_TERMS_DAY), postponed) : body, status, {
+  // 빌드 때 박힌 시행일을 미룬 날로 바꿔 낸다
+  const moved = terms && terms.day !== NEW_TERMS_DAY ? koreanDay(terms.day) : null;
+  return c.body(moved ? body.toString('utf8').replaceAll(koreanDay(NEW_TERMS_DAY), moved) : body, status, {
     'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
     'Cache-Control': hashed ? IMMUTABLE : REVALIDATE,
   });

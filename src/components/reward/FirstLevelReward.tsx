@@ -7,6 +7,7 @@ import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { Hero } from '@/components/hero';
+import { AgeSheet, useRequireAge } from '@/components/legal/AgeSheet';
 import { type Drop, dropsLandMs, LootDrop } from '@/components/result/LootDrop';
 import type { FirstLevelRewardProps } from '@/components/tutorial/slots/types';
 import { useAppState } from '@/state/AppState';
@@ -40,6 +41,7 @@ export function FirstLevelReward({ level, onDone }: FirstLevelRewardProps) {
   const { text } = useAppTheme();
   const gift = useFirstReward();
   const social = useFeature('social');
+  const requireAge = useRequireAge();
   const { open } = gift;
 
   // 열기 (이미 열었으면 바로). null = 여는 중, false = 서버에 닿지 못함 (오늘 탭 선물 상자에서 다시)
@@ -91,9 +93,10 @@ export function FirstLevelReward({ level, onDone }: FirstLevelRewardProps) {
   };
   const onSignedIn = useCallback(() => speak(REWARD_SAY.boost), [speak]);
 
-  const next = () => {
+  const next = async () => {
     if (step === 'pick') return toBoost();
-    if (step === 'boost' && gift.signedIn && social) return toInvite();
+    // 나이 시트를 닫으면 초대는 건너뛴다
+    if (step === 'boost' && gift.signedIn && social && (await requireAge())) return toInvite();
     onDone();
   };
   const later = step === 'boost' && !gift.signedIn;
@@ -142,10 +145,12 @@ export function FirstLevelReward({ level, onDone }: FirstLevelRewardProps) {
         <FButton
           label={later && opened ? '나중에' : '다음'}
           tone={later && opened ? 'line' : 'ink'}
-          onPress={opened === false ? onDone : next}
+          onPress={opened === false ? onDone : () => void next()}
           disabled={opened === null}
         />
       </View>
+      {/* 오늘 탭 선물 상자로 열면 이 화면이 Modal 안이다 (src/state/ageAsk.ts) */}
+      <AgeSheet />
     </Page>
   );
 }

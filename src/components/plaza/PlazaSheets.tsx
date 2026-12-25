@@ -362,7 +362,7 @@ export function ConfirmSheet({
         </>
       }
     >
-      <Text style={[styles.note, KEEP_WORDS]} lineBreakStrategyIOS="hangul-word">
+      <Text style={[styles.note, KEEP_WORDS]} lineBreakStrategyIOS="hangul-word" accessibilityLiveRegion="polite">
         {message}
       </Text>
     </PlazaSheet>

@@ -65,7 +65,7 @@ describe('광장 말: 서버 429', () => {
       quiet: true,
       rateLimits: { generate: { windowMs: 60_000, max: 1 } },
     });
-    const res = await app.request('/auth/anonymous', { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } });
+    const res = await app.request('/auth/anonymous', { method: 'POST', body: JSON.stringify({ ageBand: 'teen' }), headers: { 'Content-Type': 'application/json' } });
     const token = ((await res.json()) as any).token as string;
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
     return { app, headers };

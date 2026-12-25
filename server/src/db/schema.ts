@@ -1,4 +1,5 @@
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { AGE_BANDS } from '../../../packages/shared/src/age.js';
 
 /**
  * 하루던전 SQLite 스키마 (Drizzle).
@@ -19,6 +20,11 @@ export const users = sqliteTable('users', {
   displayName: text('display_name').notNull(),
   avatarKey: text('avatar_key').notNull().default('🧑‍🎓'),
   authProvider: text('auth_provider').notNull().default('anonymous'),
+  ageBand: text('age_band', { enum: AGE_BANDS }),
+  ageBandSetAt: text('age_band_set_at'),
+  recoveryCardSeenAt: text('recovery_card_seen_at'),
+  /** 하나뿐이던 로그인을 제공자 쪽에서 끊었다 — 앱이 다음에 켤 때 알린다. 닫거나 다시 이으면 null (accounts/link.ts) */
+  loginLostProvider: text('login_lost_provider'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -453,6 +459,8 @@ export const authIdentities = sqliteTable(
     provider: text('provider').notNull(),
     subject: text('subject').notNull(),
     createdAt: createdAt(),
+    /** 이 로그인을 마지막으로 확인한 때(잇기·들어가기). null이면 이 칸이 생기기 전에 이은 것 — createdAt을 본다 */
+    verifiedAt: text('verified_at'),
   },
   (t) => [
     uniqueIndex('auth_identities_provider_subject').on(t.provider, t.subject),

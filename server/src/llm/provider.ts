@@ -58,6 +58,8 @@ export interface AdventureGenerationInput {
    * 번역 묶음이 최근에 준 변주를 다시 주지 않으려고 읽는다. 없으면 recentStories의 제목을 쓴다
    */
   recentTitles?: string[];
+  /** 지금도 원문을 해외 AI로 보내도 되는지 — 기다리는 사이 만 14세 미만을 고를 수 있어 다음 결정기를 부르기 전에 다시 묻는다 */
+  stillOverseas?: () => boolean;
   /**
    * 기록 종류 (docs/GAME_SYSTEM.md 23절) — 정해졌으면 그 값, 능력치 결정기의 답을 기다리는 중이면 그 약속.
    * 키워드 엔진(보상·mock 이야기)과 번역 묶음(씨앗 고르기)이 읽는다. OpenAI 번역은 이 값을 기다리지 않고 부르고
