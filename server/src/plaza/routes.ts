@@ -32,6 +32,7 @@ import {
 } from '../../../packages/shared/src/index.js';
 import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
+import { CLEARED_POST } from '../db/ownerless.js';
 import {
   plazaAdReports,
   plazaAds,
@@ -948,7 +949,7 @@ export function createPlazaRoutes({
     return c.json({ post: adminView(postRow(row.id)!) });
   });
 
-  /** 삭제 — 글은 removed로 남기고(신고 기록 보존) 사진 파일은 지운다 */
+  /** 삭제 — 사진과 쓴 내용(제목·글·연락처·값과 때)은 지우고, 신고 기록이 딸린 빈 줄만 removed로 남긴다 */
   admin.delete('/posts/:id', (c) => {
     const row = postRow(c.req.param('id'));
     if (!row) return notFound(c);
@@ -956,7 +957,7 @@ export function createPlazaRoutes({
     const now = new Date().toISOString();
     db.transaction((tx) => {
       tx.delete(plazaPhotos).where(eq(plazaPhotos.postId, row.id)).run();
-      tx.update(plazaPosts).set({ moderation: 'removed', updatedAt: now }).where(eq(plazaPosts.id, row.id)).run();
+      tx.update(plazaPosts).set({ ...CLEARED_POST, moderation: 'removed', updatedAt: now }).where(eq(plazaPosts.id, row.id)).run();
       settle(tx, 'post', row.id, 'delete', now);
     });
     removePhotoFiles(photos);

@@ -133,14 +133,18 @@ export function pickSeed(themeId: ThemeId | undefined, random: () => number = Ma
   };
 }
 
-/** 사용자 턴. 프로필 이름은 넣지 않는다 (실명일 수 있고, 번역에 필요 없다) */
-export function buildTranslationInput(input: AdventureGenerationInput, seed: TranslationSeed): string {
+/**
+ * 사용자 턴. 프로필 이름은 넣지 않는다 (실명일 수 있고, 번역에 필요 없다).
+ * 기록에 붙은 태그도 넣지 않는다 — 처리방침이 OpenAI에 태그를 보낸다고 밝히지 않았다. "(없음)" 두 줄은 평가와 번역 묶음을
+ * 돌린 프롬프트 그대로라 남긴다 (줄을 지우면 프롬프트가 달라져 다시 평가해야 한다)
+ */
+export function buildTranslationInput(input: Pick<AdventureGenerationInput, 'rawText' | 'recentStories'>, seed: TranslationSeed): string {
   const recent = (input.recentStories ?? []).slice(0, RECENT_STORY_LIMIT);
   const recentBlock = recent.length
     ? recent.map((s) => `- 「${s.title}」 ${s.narrative.join(' ')}`).join('\n')
     : '(아직 없음)';
-  return `무드 태그: ${input.moodTags.join(', ') || '(없음)'}
-활동 태그: ${input.activityTags.join(', ') || '(없음)'}
+  return `무드 태그: (없음)
+활동 태그: (없음)
 
 최근 이야기 (무대·존재·소품·문장 첫머리·제목 모양이 겹치지 않게):
 ${recentBlock}

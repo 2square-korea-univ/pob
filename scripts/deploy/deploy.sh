@@ -57,6 +57,7 @@ main() {
   # 겹쳐 돌지 않게 (타이머와 손으로 돌린 것)
   exec 9> "$STATE/deploy.lock"
   flock -n 9 || return 0
+  drop_old_backups
 
   [ -d "$REPO/.git" ] || git clone --quiet "$REPO_URL" "$REPO"
   if ! err=$(git -C "$REPO" fetch --quiet --prune origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>&1); then

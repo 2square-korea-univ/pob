@@ -68,10 +68,6 @@ export const PLAN_BONUS_RULES = {
   minLeadMinutes: 30,
   /** 하루(기록 날짜)에 받는 보너스 횟수 */
   perDay: 2,
-  /** 한 일 기록이 끝낼 수 있는 계획: 기록 날짜와 그 앞 이틀의 열린 계획 */
-  lookbackDays: 2,
-  /** 결정기 보기로 보이는 열린 계획 수 (가까운 날부터) */
-  maxCandidates: 5,
 } as const;
 
 /** 저장된 계획 한 칸 (GET /me/plans) */

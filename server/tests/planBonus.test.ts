@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   ENTRY_KINDS,
@@ -11,20 +11,18 @@ import {
 } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { adventures, plans } from '../src/db/schema.js';
-import { PLAN_LINK_RULE } from '../src/game/planLink.js';
+import { adventures, plans, users } from '../src/db/schema.js';
+import { openPlansFor, planDoneBy } from '../src/game/planLink.js';
 import { ensureCatalog } from '../src/game/starter.js';
-import { type ChoiceAnswer, parseJevResponse, type StatDecider, type StatDecision } from '../src/llm/jev/decider.js';
-import { buildJevRequest, JEV_PLAN_KEY, JEV_STAT_KEYS, PLAN_NONE } from '../src/llm/jev/questions.js';
+import type { ChoiceAnswer, StatDecider, StatDecision } from '../src/llm/jev/decider.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
-import { statJsonSchema } from '../src/llm/openai/statDecider.js';
-import type { AdventureGenerationInput } from '../src/llm/provider.js';
+import { Operations } from '../src/ops/operations.js';
 
 /**
  * 계획 완수 보너스 (docs/GAME_SYSTEM.md 20절, server/src/game/planLink.ts).
  * 할 일 기록("스쿼시 치러 갑니다")은 +10과 계획 한 칸이 되고, 나중에 한 일 기록이 열린 계획을 끝내면 평소 보상에
- * 완수 보너스를 더한다. 어떤 계획을 끝냈는지는 결정기의 선택 질문이 정하고(확신 0.7 미만이면 잇지 않는다),
- * 결정기가 답하지 못하면 원문 규칙(취미·활동이 맞는 계획이 하나뿐일 때만).
+ * 완수 보너스를 더한다. 어떤 계획을 끝냈는지는 서버가 계획 이름을 기록과 견줘 정한다(맞는 계획이 하나뿐일 때만).
+ * 계획이 외부 AI로 나가지 않는지는 sentOutside.test.ts가 본다.
  */
 
 const DAY = '2026-12-10';
@@ -34,50 +32,34 @@ function oneHot<K extends string>(keys: readonly K[], value: K): Record<K, numbe
   return Object.fromEntries(keys.map((k) => [k, k === value ? 1 : 0])) as Record<K, number>;
 }
 
-interface Answers {
-  kind?: EntryKind;
-  /** 열린 계획 보기를 받으면 고를 답 (없으면 답하지 않는다) */
-  plan?: (input: AdventureGenerationInput) => { value: string; confidence: number };
-}
-
-/** 능력치는 체력 +3·의지 +2, 종류와 끝낸 계획은 answers대로 답하는 결정기 (answers는 흐름 중간에 바꾼다) */
-function answeringDecider(): StatDecider & { answers: Answers; inputs: AdventureGenerationInput[] } {
+/** 능력치는 체력 +3·의지 +2, 종류는 answers.kind로 답하는 결정기 (answers는 흐름 중간에 바꾼다) */
+function answeringDecider(): StatDecider & { answers: { kind?: EntryKind } } {
   const d = {
-    answers: {} as Answers,
-    inputs: [] as AdventureGenerationInput[],
-    async decide(input: AdventureGenerationInput): Promise<StatDecision> {
-      d.inputs.push(input);
-      const { kind: k, plan: choose } = d.answers;
+    answers: {} as { kind?: EntryKind },
+    async decide(): Promise<StatDecision> {
+      const k = d.answers.kind;
       const kind: ChoiceAnswer<EntryKind> | null = k ? { value: k, confidence: 0.97, probabilities: oneHot(ENTRY_KINDS, k) } : null;
-      const options = input.openPlans?.length ? [PLAN_NONE, ...input.openPlans.map((p) => p.key)] : [];
-      const picked = options.length && choose ? choose(input) : null;
-      const plan: ChoiceAnswer | null = picked ? { ...picked, probabilities: oneHot(options, picked.value) } : null;
       return {
         statDeltas: [
           { key: 'health', delta: 3, tone: 'positive' },
           { key: 'will', delta: 2, tone: 'positive' },
         ],
-        record: { decidedBy: 'jev', route: 'treg', ...(kind ? { kind } : {}), ...(plan ? { plan } : {}) },
+        record: { decidedBy: 'jev', route: 'treg', ...(kind ? { kind } : {}) },
         kind,
-        plan,
       };
     },
   };
   return d;
 }
 
-/** 열린 계획 보기 중 이름이 title인 것을 고른다 */
-const pick = (title: string, confidence = 0.92) => (input: AdventureGenerationInput) => ({
-  value: input.openPlans?.find((p) => p.title === title)?.key ?? PLAN_NONE,
-  confidence,
-});
-
 async function setup(decider?: StatDecider) {
   const { db } = createDb(':memory:');
   runMigrations(db);
   await ensureCatalog(db);
+  const ops = new Operations({ db, log: () => {} });
   const app = createApp({
     db,
+    ops,
     jwtSecret: 'test-secret-1234',
     corsOrigin: '*',
     provider: new MockAdventureProvider(),
@@ -125,7 +107,7 @@ async function setup(decider?: StatDecider) {
     (await call('/me/plans', { method: 'POST', body: { date: DAY, startMin, endMin: startMin + 60, act, title } })).body
       .plan;
   const remove = (entryId: string) => call(`/entries/${entryId}`, { method: 'DELETE' });
-  return { db, call, stored, record, listPlans, planRow, backdate, xp, addPlan, remove };
+  return { db, ops, call, stored, record, listPlans, planRow, backdate, xp, addPlan, remove };
 }
 
 /** 같은 글의 평소 경험치 (계획이 없는 새 계정) */
@@ -178,25 +160,22 @@ describe('스쿼시 — 할 일 기록이 계획이 되고, 한 일 기록이 �
     ]);
 
     s.backdate(made.id);
-    d.answers = { kind: 'done', plan: pick('스쿼시') };
+    d.answers = { kind: 'done' };
     const done = await s.record('스쿼시 치고 왔다');
-    // 결정기에 열린 계획을 보기로 물었다
-    expect(d.inputs.at(-1)!.openPlans).toEqual([{ key: '1', title: '스쿼시', when: `${DAY} 18:10` }]);
     // 평소 보상 = 새 계정의 같은 글 + 이어 쓴 날 보너스 (둘째 기록부터)
     const usual = (await plainXp('스쿼시 치고 왔다')) + (done.adventure.streakBonusXp ?? 0);
     expect(done.adventure.xpGained).toBe(usual + BONUS);
     expect(done.adventure.plan).toEqual({ done: { id: made.id, title: '스쿼시', bonusXp: BONUS } });
-    expect(done.stored.planLink).toEqual({ planId: made.id, by: 'decider', bonusXp: BONUS });
+    expect(done.stored.planLink).toEqual({ planId: made.id, by: 'rules', bonusXp: BONUS });
     expect(s.planRow(made.id)).toMatchObject({ status: 'kept', entryId: done.adventure.entryId, bonusXp: BONUS });
     // 저장하면 보너스까지 프로필에 (레벨 1에서 넘지 않는 크기)
     const after = await s.xp();
     expect(after.level).toBe(before.level);
     expect(after.xp - before.xp).toBe(10 + usual + BONUS);
 
-    // 같은 계획은 한 번만 끝난다 — 다시 써도 열린 계획이 없어 묻지 않는다
+    // 같은 계획은 한 번만 끝난다
     const again = await s.record('스쿼시 치고 왔다');
     expect(again.adventure.plan).toBeUndefined();
-    expect(d.inputs.at(-1)!.openPlans).toBeUndefined();
   });
 
   it('early 경로도 같다 — 결정기 답과 함께 계획이 생긴다', async () => {
@@ -209,7 +188,7 @@ describe('스쿼시 — 할 일 기록이 계획이 되고, 한 일 기록이 �
     expect(await s.listPlans()).toHaveLength(1);
   });
 
-  it('결정기가 꺼져 있으면 원문 규칙 — 취미가 같은 열린 계획이 하나뿐이면 잇는다', async () => {
+  it('결정기가 꺼져 있어도 잇는다', async () => {
     const s = await setup();
     const first = await s.record('스쿼시 치러 갑니다');
     expect(first.adventure.plan.made).toMatchObject({ part: 'evening' });
@@ -248,7 +227,7 @@ describe('계획 탭에서 만든 계획도 같은 보너스', () => {
     const plan = await s.addPlan('저녁 러닝');
     expect(plan).toMatchObject({ sourceEntryId: null, bonusXp: 0 });
     s.backdate(plan.id);
-    d.answers = { kind: 'done', plan: pick('저녁 러닝') };
+    d.answers = { kind: 'done' };
     const done = await s.record('러닝 5km 했다');
     expect(done.adventure.xpGained).toBe((await plainXp('러닝 5km 했다')) + BONUS);
     expect(s.planRow(plan.id)).toMatchObject({ status: 'kept', bonusXp: BONUS });
@@ -273,12 +252,10 @@ describe('계획 탭에서 만든 계획도 같은 보너스', () => {
   });
 
   it('"그대로 했어"가 이미 남긴 기록에 이으면 그 기록에 보너스를 더한다', async () => {
-    const d = answeringDecider();
-    const s = await setup(d);
-    const plan = await s.addPlan('러닝');
+    const s = await setup();
+    const plan = await s.addPlan('운동');
     s.backdate(plan.id);
-    // 결정기가 "없음"이라 기록을 쓸 때는 잇지 않았다
-    d.answers = { kind: 'done', plan: () => ({ value: PLAN_NONE, confidence: 0.95 }) };
+    // 이름이 겹치지 않아 기록을 쓸 때는 잇지 않았다 — 사용자가 계획 탭에서 답한다
     const r = await s.record('러닝 5km 했다');
     expect(r.adventure.plan).toBeUndefined();
     const before = await s.xp();
@@ -321,7 +298,46 @@ describe('기록 지우기와 계획', () => {
     await s.remove(a.adventure.entryId);
     expect(s.planRow(madeA)).toBeUndefined();
     await s.remove(b.adventure.entryId);
-    expect(s.planRow(madeB)).toMatchObject({ status: 'kept', sourceEntryId: null });
+    // 남긴 계획에는 지운 기록에서 나온 이름이 없다
+    expect(s.planRow(madeB)).toMatchObject({ status: 'kept', sourceEntryId: null, title: '계획' });
+  });
+
+  it('할 일 기록을 지우면 그 계획을 끝낸 다른 기록에 베껴 둔 이름도 지운다 — 보너스와 남의 계획 이름은 그대로', async () => {
+    const s = await setup();
+    const own = await s.addPlan('러닝');
+    s.backdate(own.id);
+    const run = await s.record('러닝 5km 했다');
+    const made = await s.record('스쿼시 치러 갑니다');
+    s.backdate(made.adventure.plan.made.id);
+    const done = await s.record('스쿼시 치고 왔다');
+    expect(done.adventure.plan.done).toMatchObject({ title: '스쿼시', bonusXp: BONUS });
+
+    await s.remove(made.adventure.entryId);
+    const planOf = async (id: string) => (await s.call(`/adventures/${id}`)).body.adventure.plan;
+    expect(await planOf(done.adventure.id)).toEqual({ done: { ...done.adventure.plan.done, title: '계획' } });
+    expect(await planOf(run.adventure.id)).toEqual(run.adventure.plan);
+
+    // 그 기록까지 지우면 이름 없는 계획이 다시 열린다 — "계획했다"는 글이 그 계획을 끝낸 것은 아니다
+    await s.remove(done.adventure.entryId);
+    expect(s.planRow(made.adventure.plan.made.id)).toMatchObject({ status: 'planned', title: '계획' });
+    expect((await s.record('계획했다')).adventure.plan).toBeUndefined();
+  });
+
+  it('이야기를 채우는 동안 할 일 기록을 지우면 그 계획이 다시 생기지 않는다', async () => {
+    const decider = answeringDecider();
+    decider.answers = { kind: 'plan' };
+    const decide = vi.fn(decider.decide);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    decider.decide = (input) => gate.then(() => decide(input));
+    const s = await setup(decider);
+    const made = await s.call('/adventures/generate', { method: 'POST', body: { rawText: '스쿼시 치러 갑니다', date: DAY, early: true } });
+    expect(made.body.adventure.pending).toContain('stats');
+    expect((await s.remove(made.body.adventure.entryId)).status).toBe(200);
+    release();
+    await s.ops.drain(5000);
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(await s.listPlans()).toEqual([]);
   });
 });
 
@@ -354,29 +370,17 @@ describe('완수 보너스 악용 막기', () => {
     ]);
   });
 
-  it(`결정기 확신이 ${PLAN_LINK_RULE.minConfidence} 미만이면 잇지 않는다 (규칙이 이을 수 있어도)`, async () => {
-    const d = answeringDecider();
-    const s = await setup(d);
-    const plan = await s.addPlan('러닝');
-    s.backdate(plan.id);
-    d.answers = { kind: 'done', plan: pick('러닝', 0.6) };
-    const r = await s.record('러닝 5km 했다');
-    expect(r.adventure.plan).toBeUndefined();
-    expect(r.stored.planLink).toBeUndefined();
-    expect(s.planRow(plan.id)).toMatchObject({ status: 'planned' });
-  });
-
   it('할 일·하기 싫음 기록은 계획을 끝내지 않는다', async () => {
     const d = answeringDecider();
     const s = await setup(d);
     const plan = await s.addPlan('러닝');
     s.backdate(plan.id);
-    d.answers = { kind: 'reluctant', plan: pick('러닝', 0.99) };
+    d.answers = { kind: 'reluctant' };
     await s.record('러닝 하기 싫다');
     expect(s.planRow(plan.id)).toMatchObject({ status: 'planned' });
   });
 
-  it('두 계획이 맞으면 원문 규칙은 어느 것인지 몰라 잇지 않는다', async () => {
+  it('두 계획이 맞으면 어느 것인지 몰라 잇지 않는다', async () => {
     const s = await setup();
     s.backdate((await s.addPlan('러닝', 7 * 60)).id);
     s.backdate((await s.addPlan('러닝', 19 * 60)).id);
@@ -385,38 +389,172 @@ describe('완수 보너스 악용 막기', () => {
   });
 });
 
-// ── 결정기 질문 ───────────────────────────────────────────────
+// ── 어떤 계획을 끝냈나 ─────────────────────────────────────────
 
-describe('끝낸 계획 질문 — 결정기 요청', () => {
-  const openPlans = [
-    { key: '1', title: '스쿼시 "저녁"', when: `${DAY} 19:00` },
-    { key: '2', title: '러닝', when: `${DAY} 07:00` },
-  ];
-  const input = { rawText: '스쿼시 치고 왔다', moodTags: [], activityTags: [] };
+/** 종류를 한 일로 두고(결정기가 done으로 답한 것과 같다) 이름만 견준다. 계획은 저녁 7시 */
+const linked = (title: string, rawText: string, startMin = 19 * 60, localMin?: number) => {
+  const plan = { title, date: DAY, startMin, endMin: startMin + 60 } as typeof plans.$inferSelect;
+  return planDoneBy([plan], { rawText, date: DAY }, 'mixed', localMin) === plan;
+};
 
-  it('Jev: 열린 계획이 있을 때만 선택 질문을 하나 더 — 보기는 none과 계획 번호', () => {
-    expect(buildJevRequest(input, 'jev-test').questions[JEV_PLAN_KEY]).toBeUndefined();
-    const q = buildJevRequest({ ...input, openPlans }, 'jev-test').questions[JEV_PLAN_KEY] as { criteria: Record<string, string> };
-    // 숫자 키는 JS 객체에서 앞에 온다 — 보기 차례가 늘 같으면 된다 (멱등 키가 본문 해시)
-    expect(Object.keys(q.criteria)).toEqual(['1', '2', PLAN_NONE]);
-    expect(q.criteria['1']).toContain('스쿼시');
-    expect(q.criteria['1']).not.toContain('"저녁"');
+describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
+  it.each([
+    ['방 청소', '퇴근하고 방청소했다'],
+    ['방 청소하기', '방 청소했다'],
+    ['방 청소할 거야', '방 청소 끝!'],
+    ['병원', '병원 다녀왔다'],
+    ['치과 가기', '치과 갔다 옴'],
+    ['영화 보기', '친구랑 영화 봤다'],
+    ['공부하기', '공부 2시간 했다'],
+    ['책 읽기', '책 읽었어요'],
+    ['장보기', '장 봤다'],
+    ['친구 만나기', '친구 만났다ㅎㅎ'],
+    ['엄마한테 전화할 예정', '엄마한테 전화했어'],
+    ['스쿼시 치러 갑니다', '스쿼시 치고 왔다'],
+    ['스쿼시', '스쿼시 치고 왔다'],
+    ['저녁 러닝', '러닝했는데 힘들었다'],
+    ['러닝', '한강에서 러닝 5km 했다. 뿌듯하다'],
+    ['러닝 5km', '러닝 5km'],
+    ['헬스', '헬스장 갔다'],
+    ['시험', '드디어 시험 봤다'],
+    ['숙제', '숙제 다 했다'],
+    ['보고서 쓰기', '보고서 다 썼다'],
+    ['러닝', '러닝 5km 뛰었다'],
+    ['러닝', '5km 러닝했다'],
+    ['공부', '1시간 공부했다'],
+    ['저녁 약속', '저녁 약속 다녀왔다'],
+    ['헬스', '피곤했다. 헬스장 갔다!'],
+    ['병원', '병원 다녀왔다. 약 받았다'],
+    ['회의', '회의 끝났다'],
+  ])('잇는다: 계획 "%s" ← 기록 "%s"', (title, rawText) => {
+    expect(linked(title, rawText)).toBe(true);
   });
 
-  it('Jev 답: 보기 안의 답만 받는다', () => {
-    const answers = Object.fromEntries(JEV_STAT_KEYS.map((k) => [k, { type: 'score', score: 1, confidence: 0.9 }]));
-    const raw = (plan: unknown) => ({ model: 'typesafe/jev-1', answers: { ...answers, [JEV_PLAN_KEY]: plan } });
-    const options = [PLAN_NONE, '1', '2'];
-    expect(parseJevResponse(raw({ type: 'choice', choice: '1', confidence: 0.9 }), options).plan).toMatchObject({ value: '1', confidence: 0.9 });
-    expect(parseJevResponse(raw({ type: 'choice', choice: '7', confidence: 0.9 }), options).plan).toBeNull();
-    expect(parseJevResponse(raw({ type: 'choice', choice: '1', confidence: 0.9 })).plan).toBeNull();
+  it.each([
+    // 낱말 사이에 걸친 글자
+    ['은행', '오늘은 행복한 하루였다. 친구랑 밥 먹었다'],
+    ['이사', '친구들이 사줬다'],
+    ['고기', '영화 보고 기뻤다'],
+    ['전시', '오전 시간에 푹 쉬었다'],
+    ['과제', '사과 제일 맛있었다'],
+    ['시장', '다시 장을 봤다'],
+    ['일', '일요일이라 늦잠 잤다'],
+    // 준비만 했거나 못 했다
+    ['면접', '면접 준비했다'],
+    ['병원', '병원 예약했다'],
+    ['병원', '병원 문 닫아서 그냥 왔다'],
+    ['치과 예약', '치과 예약이 내일로 밀렸다'],
+    ['영화', '영화 예매했다'],
+    ['영화', '영화 보고서 썼다'],
+    ['시험', '시험 공부했다'],
+    ['회의', '회의 자료 만들었다'],
+    ['저녁 러닝', '러닝화 샀다'],
+    ['러닝', '러닝은 비 와서 취소하고 집에서 잤다'],
+    ['러닝', '러닝 했어야 했는데 잤다'],
+    ['러닝', '러닝하고 싶었다'],
+    ['러닝', '러닝 했다 말았다'],
+    ['러닝', '목표는 러닝 5km. 일단 신발부터 샀다'],
+    ['스쿼시', '스쿼시 라켓 샀다'],
+    // 옮긴 말·물음·가정
+    ['러닝', '친구가 러닝했다고 자랑했다'],
+    ['청소', '엄마가 청소했냐고 물어봤다'],
+    ['청소', '청소했냐고 물어봤다'],
+    ['청소', '청소했어? 라고 들었다'],
+    ['공부', '공부했더라면 붙었을 텐데'],
+    // 남이 했거나 나에게 왔다
+    ['방 청소', '동생이 방 청소했다'],
+    ['전화하기', '회사에서 전화 왔다'],
+    ['택배', '택배 왔다'],
+    ['친구', '친구하고 통화했다'],
+    // 다른 일
+    ['요가 매트 사기', '요가 했다'],
+    ['옷 사기', '옷 봤다'],
+    ['러닝 후 요가', '요가 했다'],
+    ['테니스', '탁구 쳤다'],
+    ['회의 자료', '야근했다'],
+    ['운동', '러닝 5km 했다'],
+    ['방 청소', '방 청소해야 하는데 귀찮다'],
+    // 다른 날·다른 때
+    ['러닝', '어제 러닝했더니 다리가 아프다'],
+    ['러닝', '어제 일을 적는다. 러닝했다.'],
+    ['치과', '지난주에 치과 다녀왔는데 아직도 아프다'],
+    ['저녁 러닝', '아침에 러닝했다'],
+    ['저녁 산책', '점심시간에 산책했다'],
+    ['저녁 식사', '점심 식사했다'],
+    ['저녁 러닝', '아침에 러닝했다. 저녁에는 푹 쉬었다'],
+    ['저녁 산책', '점심에 산책했다. 저녁은 집에서 먹었다'],
+    // 싫은 마음을 적은 마디에만 날과 때가 있다
+    ['러닝', '어제 너무 귀찮았는데 러닝했다'],
+    ['청소', '어제 진짜 하기 싫었는데 청소했다'],
+    ['저녁 러닝', '아침에 귀찮았지만 러닝했다'],
+    // 갔지만 못 했다
+    ['러닝', '러닝 갔는데 비 와서 못 했다'],
+    ['헬스', '헬스장 갔는데 문 닫아서 그냥 왔다'],
+    ['헬스', '헬스장 갔는데 문 닫았다'],
+    ['스쿼시', '스쿼시 갔는데 코트 없어서 못 쳤다'],
+    ['병원', '병원 갔다. 사람이 많아서 그냥 왔다'],
+    ['헬스', '헬스장 갔다. 문 닫았다'],
+    ['러닝', '러닝 갔다. 비 와서 못 함'],
+    ['은행', '은행 갔다\n문 닫혀 있었다'],
+    ['세차', '세차장 갔다. 줄이 길어서 돌아왔다'],
+    ['헬스', '헬스장 갔다. 문 닫은 거 실화?'],
+    ['전시 보기', '전시 끝났다'],
+    ['예매하기', '예매 끝났네'],
+    ['설거지', '남편이 귀찮다더니 설거지했다'],
+    ['러닝', '토욜. 러닝했다'],
+    // "했다"에서 끝나지 않는다
+    ['운동', '운동했다 치고 치킨 먹었다'],
+    ['운동', '운동했다 거짓말했다'],
+    // 이름은 같지만 다른 행동
+    ['축구', '저녁에 축구 봤다'],
+    ['책', '책 샀다'],
+    ['저녁 약속', '친구랑 약속했다'],
+  ])('잇지 않는다: 계획 "%s" ← 기록 "%s"', (title, rawText) => {
+    expect(linked(title, rawText)).toBe(false);
   });
 
-  it('OpenAI 결정기: 계획 칸은 보기 enum이고 반드시 답한다', () => {
-    const schema = statJsonSchema(false, [PLAN_NONE, '1', '2']) as any;
-    expect(schema.properties.plan.properties.choice).toMatchObject({ enum: [PLAN_NONE, '1', '2'] });
-    expect((statJsonSchema(true, [PLAN_NONE, '1']) as any).properties.plan).toMatchObject({ enum: [PLAN_NONE, '1'] });
-    expect(schema.required).toContain('plan');
-    expect((statJsonSchema(false) as any).properties.plan).toBeUndefined();
+  it('오후 회의는 "오전 회의 끝냈다"로 끝나지 않는다', () => {
+    expect(linked('오후 회의', '오전 회의 끝냈다', 15 * 60)).toBe(false);
+    expect(linked('오후 회의', '오전 회의 끝냈다. 점심은 김치찌개', 15 * 60)).toBe(false);
+    expect(linked('오후 회의', '오후 회의 끝냈다', 15 * 60)).toBe(true);
+  });
+
+  it('어제 계획은 새벽에 쓴 기록만 끝낸다', async () => {
+    const { db } = createDb(':memory:');
+    runMigrations(db);
+    const at = '2026-12-09T00:00:00.000Z';
+    db.insert(users).values({ id: 'u', displayName: '모험가', createdAt: at, updatedAt: at }).run();
+    db.insert(plans)
+      .values({ id: 'p', userId: 'u', date: '2026-12-09', startMin: 22 * 60, endMin: 23 * 60, title: '러닝', act: 'run', status: 'planned', createdAt: at, updatedAt: at })
+      .run();
+    const entry = { id: 'e', date: DAY, createdAt: '2026-12-10T00:00:00.000Z' };
+    expect(openPlansFor(db, 'u', entry, 18 * 60)).toEqual([]);
+    expect(openPlansFor(db, 'u', entry)).toEqual([]);
+    expect(openPlansFor(db, 'u', entry, 30).map((p) => p.id)).toEqual(['p']);
+  });
+
+  it('시작까지 두 시간 넘게 남은 계획은 끝내지 않는다', () => {
+    expect(linked('회의', '회의했다', 15 * 60, 11 * 60)).toBe(false);
+    expect(linked('러닝', '러닝했다', 19 * 60, 18 * 60)).toBe(true);
+    expect(linked('러닝', '러닝했다', 19 * 60)).toBe(true);
+  });
+
+  it('긴 기록과 많은 계획에도 서버가 멈추지 않는다', () => {
+    const open = Array.from({ length: 1000 }, (_, i) => ({ title: `러닝 ${i}`, startMin: 600, endMin: 660 }) as typeof plans.$inferSelect);
+    for (const long of [`러닝 1분${' '.repeat(1990)}`, `러닝${' \n'.repeat(990)}`, `러닝 ${'1분 '.repeat(600)}`, '랑'.repeat(2000), '가랑 '.repeat(600), `러닝 1분${','.repeat(1990)}가`, '1분'.repeat(1000)]) {
+      const started = performance.now();
+      planDoneBy(open, { rawText: long, date: DAY }, 'done');
+      expect(performance.now() - started, JSON.stringify(long.slice(0, 12))).toBeLessThan(500);
+    }
+  });
+
+  it('같은 이름이 둘이어도 적은 때로 하나가 남으면 잇는다', async () => {
+    const s = await setup();
+    const morning = await s.addPlan('러닝', 7 * 60);
+    const evening = await s.addPlan('러닝', 19 * 60);
+    for (const p of [morning, evening]) s.backdate(p.id);
+    const r = await s.record('아침에 러닝 5km 했다');
+    expect(r.adventure.plan.done.id).toBe(morning.id);
+    expect(s.planRow(evening.id)).toMatchObject({ status: 'planned' });
   });
 });

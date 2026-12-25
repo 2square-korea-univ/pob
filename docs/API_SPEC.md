@@ -452,7 +452,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 **계획 (2026-12-10)**: `adventure.plan`(없으면 칸이 없다, `docs/GAME_SYSTEM.md` 20절):
 - `{ "made": { "id", "title", "date", "startMin", "endMin", "part", "bonusXp": 20 } }` — 할 일 기록이 넣은 계획. `bonusXp`는 끝내면 받을 보너스. 앱은 "언제부터 언제까지"를 물어 `PATCH /me/plans/:id`로 시각을 고친다.
 - `{ "done": { "id", "title", "bonusXp": 20 } }` — 이 기록이 끝낸 계획과 받은 완수 보너스(0이면 계획만 끝냈다). 보너스는 `xpGained`에 들어 있다 — 앱은 경험치 칩에서 빼서 따로 보인다. `early`면 능력치와 함께 온다.
-- 어떤 계획을 끝냈는지: 열린 계획(기록 날짜와 그 앞 이틀, 기록보다 먼저 만든 `planned`, 가까운 날부터 다섯)이 있으면 능력치 결정기 요청에 `plan` 선택 질문(보기 `none`·`"1"`…)을 하나 더 넣는다. Jev는 `answers.plan`, OpenAI 결정기는 구조화 출력의 `plan` 칸. 확신 0.7 이상이고 `none`이 아닐 때만 잇는다. 결정기가 답하지 못하면 원문 규칙(맞는 계획이 하나뿐일 때만). `stat_decision_json`에는 `plan`(결정기 답)과 `planLink: { "planId", "by": "decider" | "rules" | "plan_check" | "made", "bonusXp", "noBonus"?: "too_soon" | "daily_cap" | "changed" }`가 남는다.
+- 어떤 계획을 끝냈는지: 서버가 열린 계획(기록 날짜, 새벽 5시 전에 쓴 기록이면 그 앞날까지, 기록보다 먼저 만든 `planned`)의 이름이 기록에 한 일로 적혔는지 보고, 그런 계획이 하나뿐일 때만 잇는다(`docs/GAME_SYSTEM.md` 20절). 열린 계획의 이름·날짜·시각은 외부로 보내지 않는다. `stat_decision_json`에는 `planLink: { "planId", "by": "rules" | "plan_check" | "made", "bonusXp", "noBonus"?: "too_soon" | "daily_cap" | "changed" }`가 남는다(2026-12-25 전 기록에는 결정기 답 `plan`과 `by: "decider"`도 있다).
 
 **회복 드랍 (2026-12-08)**: 이 기록까지 센 피로도(`profile.fatigue`와 같은 계산, 기준일은 요청의 `date`)가 60 이상이면 0.15~0.3 확률로 `adventure.loot`에 회복 칸(`rest`) 하나가 더해지고(없고 네 개 미만일 때), 잠·쉼·몸풀기가 든 기록(일·야근·밤샘·잠 설침이 섞이지 않은)이나 `recorded` 칭호면 `titleSlot`이 `rest`가 된다. 주사위는 entry id 해시라 `early`의 늦게 오는 이야기에도 같다. 첫 기록 전리품 보장 뒤에 얹고, 경험치·별가루·능력치는 그대로다(`docs/GAME_SYSTEM.md` 19절).
 
@@ -632,7 +632,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 | `POST /admin/plaza/posts/:id/hide` | `hide <글>` | 내림 |
 | `POST /admin/plaza/posts/:id/restore` | `restore <글>` | 되돌림. 숨은 글이 아니면 409 `not_hidden` |
 | `POST /admin/plaza/posts/:id/clear` | `clear <글>` | 문제없음 — 보이는 글의 신고만 닫는다. 숨은 글이면 409 `hidden` |
-| `DELETE /admin/plaza/posts/:id` | `delete <글>` | 지움(사진 파일도) |
+| `DELETE /admin/plaza/posts/:id` | `delete <글>` | 지움 — 사진과 쓴 내용(제목·글·연락처)을 지우고 신고 기록이 딸린 줄(쓴 사람 번호·취미·종류·때)만 남긴다 |
 | `POST /admin/plaza/photos/:id/approve` · `reject` | `photo-ok <사진…>` · `photo-no <사진…>` | 사진 확인 · 사진만 내림(파일을 지운다). 글이 아니라 사진마다 |
 | `GET /admin/plaza/users/:userId` | `person <사용자>` | 이 사람이 받은 신고, 정지, 열린 신고를 한 사람 수(`reportedBy`) |
 | `POST /admin/plaza/users/:userId/suspend` | `suspend <사용자> [일수] [까닭]` | `{ days = 7, reason }` 정지 — 글쓰기·고치기 403, 그 사람 글은 남에게 안 보임 |

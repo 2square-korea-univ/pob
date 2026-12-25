@@ -82,6 +82,8 @@ export interface OperationsOptions {
   deployStatusFile?: string;
   /** 사건을 한 줄씩 남기는 파일. 생략하면 로그에만 */
   incidentFile?: string;
+  /** 지운 글자를 비우지 못하고 있는지 (db/residue.ts) */
+  residueStuck?: () => boolean;
   clock?: () => number;
   freeBytes?: (dir: string) => number;
   log?: (line: string) => void;
@@ -107,6 +109,7 @@ export class Operations {
   private dataDir?: string;
   private deployStatusFile?: string;
   private incidentFile?: string;
+  private residueStuck: () => boolean;
   private clock: () => number;
   private freeBytes: (dir: string) => number;
   private log: (line: string) => void;
@@ -121,6 +124,7 @@ export class Operations {
     this.dataDir = options.dataDir;
     this.deployStatusFile = options.deployStatusFile;
     this.incidentFile = options.incidentFile;
+    this.residueStuck = options.residueStuck ?? (() => false);
     this.clock = options.clock ?? Date.now;
     this.freeBytes = options.freeBytes ?? freeBytesOf;
     this.log = options.log ?? ((line) => console.warn(line));
@@ -218,6 +222,8 @@ export class Operations {
       ai[route] = { hour: { calls: hour.length, failures }, last: { at: new Date(last.at).toISOString(), failure: last.failure } };
       if (aiFailing(calls, now)) issues.push(`ai_${route}`);
     }
+
+    if (this.residueStuck()) issues.push('residue');
 
     return this.settle(now, issues, { http: { windowMin: OPS_LIMITS.windowMin, requests, errors, errorRate }, ai, cost: this.checkCost(issues), disk: this.checkDisk(issues), host: this.checkHost(now, issues), plaza: this.checkPlaza(now, issues) });
   }

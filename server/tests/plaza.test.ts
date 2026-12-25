@@ -434,7 +434,17 @@ describe('광장 API', () => {
 
     expect((await t.call(ADMIN, 'DELETE', `/admin/plaza/posts/${post.id}`)).status).toBe(200);
     expect((await t.call(a.token, 'GET', '/plaza/posts/mine')).json.posts).toEqual([]);
-    expect(t.db.select().from(plazaPosts).where(eq(plazaPosts.id, post.id)).get()?.moderation).toBe('removed');
+    // 신고 기록이 딸린 빈 줄만 남는다 — 쓴 내용과 연락처는 없다
+    expect(t.db.select().from(plazaPosts).where(eq(plazaPosts.id, post.id)).get()).toMatchObject({
+      moderation: 'removed',
+      title: '',
+      body: '',
+      contact: '',
+      region: null,
+      startsAt: null,
+      detailJson: '{"kind":"meetup"}',
+    });
+    expect((await t.call(ADMIN, 'GET', `/admin/plaza/posts/${post.id}`)).json.post).toMatchObject({ moderation: 'removed', title: '' });
   });
 
   it('운영자 토큰을 두지 않으면 운영자 API는 없다', async () => {

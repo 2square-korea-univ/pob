@@ -9,7 +9,7 @@
 main() {
   # shellcheck source=lib.sh
   . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
-  local src="$1" photos="$2" tmp safety broken="" ext compose_file="$LIVE_COMPOSE"
+  local src="$1" photos="$2" tmp safety broken="" ext compose_file="$LIVE_COMPOSE" back users entries cards posts new_users new_entries
   [ -f "$src" ] || { echo "사용: restore.sh <백업 .sqlite.gz> [사진 스냅샷 폴더]" >&2; return 2; }
   [ -z "$photos" ] || [ -d "$photos" ] || { echo "사진 스냅샷 폴더가 없어요: $photos" >&2; return 2; }
   [ -f "$compose_file" ] || { echo "도는 배포가 없어요 ($compose_file)" >&2; return 2; }
@@ -44,6 +44,17 @@ main() {
   if [ -f "$DB_FILE" ]; then
     if safety=$(snapshot_db pre-restore); then
       log "복원 전 지금 DB → $safety"
+      # 이 백업을 뜬 뒤에 지운 것은 되살아난다 — 세어 알리기만 한다. 지금 DB에 없는 까닭이 지워서인지 깨져서인지 여기서는 모른다
+      back=$(as_app sqlite3 -separator ' ' "$tmp" "ATTACH '$DB_FILE' AS cur;
+        SELECT (SELECT count(*) FROM users WHERE id NOT IN (SELECT id FROM cur.users)),
+               (SELECT count(*) FROM entries WHERE id IN (SELECT id FROM cur.deleted_entries)),
+               (SELECT count(*) FROM feed_posts WHERE id NOT IN (SELECT id FROM cur.feed_posts)),
+               (SELECT count(*) FROM plaza_posts WHERE moderation <> 'removed' AND id IN (SELECT id FROM cur.plaza_posts WHERE moderation = 'removed')),
+               (SELECT count(*) FROM cur.users WHERE id NOT IN (SELECT id FROM main.users)),
+               (SELECT count(*) FROM cur.entries WHERE id NOT IN (SELECT id FROM main.entries));" 2>/dev/null) \
+        && read -r users entries cards posts new_users new_entries <<< "$back" \
+        && log "되살아나는 것: 이 백업 뒤에 지운 계정 $users, 지운 기록 $entries, 내린 공유 카드 $cards, 운영자가 지운 광장 글 $posts / 사라지는 것: 새 계정 $new_users, 새 기록 $new_entries" \
+        || log "되살아나는 것을 세지 못했어요 — 이 백업 뒤에 지운 계정이 있는지 손으로 보세요"
     else
       broken="$POB_HOME/backups/pre-restore/broken-$(stamp).sqlite"
       log "지금 DB를 뜰 수 없어요(깨졌거나 자리가 없음) — 파일째 $broken 으로 옮겨요"

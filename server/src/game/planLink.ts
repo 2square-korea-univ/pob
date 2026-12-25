@@ -1,23 +1,19 @@
 import crypto from 'node:crypto';
 
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
 
 import {
   deedTextOf,
   type EntryKind,
-  hobbiesInText,
   isUndoneKind,
   PLAN_BONUS_RULES,
-  planActsOfText,
   planFromRecordText,
   type RecordPlanLink,
   shiftIsoDate,
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, plans } from '../db/schema.js';
-import type { PlanAnswer } from '../llm/jev/decider.js';
-import { PLAN_NONE } from '../llm/jev/questions.js';
-import type { OpenPlanOption } from '../llm/provider.js';
+import { planNameMatcher } from './planName.js';
 import type { PlanRow } from './plans.js';
 import { applyQuestBonusInTx } from './rewards.js';
 
@@ -26,102 +22,80 @@ import { applyQuestBonusInTx } from './rewards.js';
  *
  * - 할 일 기록("스쿼시 치러 갑니다")은 그 내용을 계획 하나로 넣는다 (makePlanFromRecord).
  * - 한 일 기록("스쿼시 치고 왔다")이 열린 계획을 끝내면 그 계획을 "그대로 했어"로 닫고 계획 완수 보너스를 더한다.
- *   어떤 계획을 끝냈는지는 능력치 결정기가 같은 요청의 선택 질문으로 답한다 (보기: 열린 계획들 + none).
- *   확신이 낮으면 잇지 않는다. 결정기가 답하지 못했을 때(꺼짐·실패)만 원문 규칙으로 — 취미·활동이 맞는 열린 계획이 하나뿐일 때.
+ *   어떤 계획을 끝냈는지는 여기서 이름으로 견준다 (planDoneBy). 열린 계획의 이름과 때는 서버 밖으로 보내지 않는다 —
+ *   처리방침이 외부 AI에 보낸다고 밝힌 것은 기록 원문과 태그뿐이다 (2026-12-25, 전에는 능력치 결정기에 물었다).
  * - 보너스(PLAN_BONUS_RULES): 계획을 넣고 30분 안에 끝냈다고 쓴 기록은 잇기만 하고 보너스는 없다. 하루 두 번까지.
  *   "바꿔서 했어"는 계획대로 한 것이 아니라 보너스가 없다.
  */
 
-/** 결정기 답을 믿는 확신 — 틀리게 이으면 계획이 사라지고 보너스가 엉뚱하게 붙으니 종류(0.6)보다 높게 */
-export const PLAN_LINK_RULE = { minConfidence: 0.7 } as const;
-
 type EntryRow = typeof entries.$inferSelect;
 
-/** 이 기록이 끝낼 수 있는 열린 계획 하나와 결정기 보기 키 */
-export interface PlanCandidate {
-  key: string;
-  plan: PlanRow;
-}
-
-function clock(min: number): string {
-  return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-}
+const OPEN_PLANS_MAX = 300;
+/** 할 일 기록을 지워 원문에서 나온 이름을 비운 계획 (forgetRecordPlansInTx) */
+const NAMELESS = '계획';
+/** 계획이 시작하기 이보다 먼저 쓴 기록은 다른 일로 본다 (아침 11시의 "회의했다"와 오후 3시 "회의") */
+const EARLY_MIN = 120;
+/** 이보다 이른 때에 쓴 기록은 어제 한 일일 수 있다 (새벽 5시) */
+const DAWN_MIN = 5 * 60;
 
 /**
- * 이 기록이 끝낼 수 있는 열린 계획 — 기록 날짜와 그 앞 이틀의 아직 답하지 않은 계획 중 이 기록보다 먼저 넣은 것.
- * 이 기록이 넣은 계획은 빼고, 가까운 날·이른 시각부터 최대 다섯.
+ * 이 기록이 끝낼 수 있는 열린 계획 — 기록 날짜의 아직 답하지 않은 계획 중 이 기록보다 먼저 넣은 것. 이 기록이 넣은 계획과 이름을 비운 계획은 뺀다.
+ * 날을 적지 않은 "러닝했다"는 오늘 한 일이므로 지난 계획은 새벽에 쓴 기록만 끝낸다. localMin은 앱이 보낸 쓴 때(그날 0시부터 분).
+ * 계획은 수를 막지 않으므로 견주는 데 서버가 오래 붙잡히지 않게 OPEN_PLANS_MAX개까지만 본다.
  */
-export function openPlanCandidates(db: DB, userId: string, entry: Pick<EntryRow, 'id' | 'date' | 'createdAt'>): PlanCandidate[] {
-  const rows = db
+export function openPlansFor(
+  db: DB,
+  userId: string,
+  entry: Pick<EntryRow, 'id' | 'date' | 'createdAt'>,
+  localMin?: number,
+): PlanRow[] {
+  const pastMidnight = localMin !== undefined && localMin < DAWN_MIN;
+  return db
     .select()
     .from(plans)
     .where(
       and(
         eq(plans.userId, userId),
         eq(plans.status, 'planned'),
-        gte(plans.date, shiftIsoDate(entry.date, -PLAN_BONUS_RULES.lookbackDays)),
+        gte(plans.date, pastMidnight ? shiftIsoDate(entry.date, -1) : entry.date),
         lte(plans.date, entry.date),
         lt(plans.createdAt, entry.createdAt),
       ),
     )
-    .orderBy(desc(plans.date), asc(plans.startMin), asc(plans.createdAt))
+    .orderBy(desc(plans.createdAt))
+    .limit(OPEN_PLANS_MAX)
     .all()
-    .filter((p) => p.sourceEntryId !== entry.id)
-    .slice(0, PLAN_BONUS_RULES.maxCandidates);
-  return rows.map((plan, i) => ({ key: String(i + 1), plan }));
+    .filter((p) => p.sourceEntryId !== entry.id && p.title !== NAMELESS);
 }
 
-/** 결정기 보기 — 계획 이름과 때 ("2026-12-10 16:50") */
-export function openPlanOptions(candidates: readonly PlanCandidate[]): OpenPlanOption[] {
-  return candidates.map(({ key, plan }) => ({ key, title: plan.title, when: `${plan.date} ${clock(plan.startMin)}` }));
-}
-
-export type SettledPlanLink = { plan: PlanRow; by: 'decider' | 'rules' } | { plan: null; by: 'none' };
-
-const NO_LINK: SettledPlanLink = { plan: null, by: 'none' };
+/** 기록에 적은 때 → 그때 시작하는 계획 (그날 0시부터 분) */
+const DAY_PARTS = [
+  { words: /아침|새벽|오전/, from: 0, to: 12 * 60 },
+  { words: /점심|낮|오후/, from: 11 * 60, to: 18 * 60 },
+  { words: /저녁|밤|퇴근/, from: 17 * 60, to: 24 * 60 },
+] as const;
 
 /**
- * 원문 규칙으로 고른 계획 — 한 일 마디의 취미가 계획 이름의 취미와 같거나, 이름에 취미가 없는 계획이면 활동 칸이 같을 때.
- * 맞는 계획이 하나뿐일 때만 잇는다 (둘 이상이면 어느 것인지 모르니 잇지 않는다)
+ * 이 기록이 끝낸 계획 — 이름이 기록에 한 일로 적혔고(planName.ts) 때가 어긋나지 않는 열린 계획이 하나뿐일 때 그 계획,
+ * 아니면 null. 잇지 못한 계획은 계획 탭이 묻고 사용자가 답한다. localMin은 앱이 보낸 쓴 때(그날 0시부터 분).
  */
-export function planByRules(
-  candidates: readonly PlanCandidate[],
-  rawText: string,
-  tags: readonly string[],
+export function planDoneBy(
+  open: readonly PlanRow[],
+  { rawText, date }: Pick<EntryRow, 'rawText' | 'date'>,
   kind: EntryKind,
+  localMin?: number,
 ): PlanRow | null {
-  const done = deedTextOf(rawText, kind);
-  if (!done.trim()) return null;
-  const hobbies = hobbiesInText(rawText, kind);
-  const acts = planActsOfText(done, tags.filter((t) => t !== 'plan' && !t.startsWith('plan:')));
-  const matches = candidates.filter(({ plan }) => {
-    const named = hobbiesInText(plan.title);
-    if (named.length > 0) return named.some((h) => hobbies.includes(h));
-    return plan.act !== 'other' && acts.includes(plan.act as (typeof acts)[number]);
-  });
-  return matches.length === 1 ? matches[0].plan : null;
-}
-
-/**
- * 이 기록이 끝낸 계획. 한 일이 있는 기록(done·mixed)만 계획을 끝낸다.
- * 결정기 답이 있으면 그것만 본다 — 확신 0.7 이상이고 none이 아닐 때 그 계획, 아니면 잇지 않는다.
- * 결정기가 답하지 못했으면(꺼짐·실패·묻지 않음) 원문 규칙.
- */
-export function settlePlanLink(
-  answer: PlanAnswer | null | undefined,
-  candidates: readonly PlanCandidate[],
-  rawText: string,
-  tags: readonly string[],
-  kind: EntryKind,
-): SettledPlanLink {
-  if (isUndoneKind(kind) || candidates.length === 0) return NO_LINK;
-  if (answer) {
-    if (answer.confidence < PLAN_LINK_RULE.minConfidence || answer.value === PLAN_NONE) return NO_LINK;
-    const found = candidates.find((c) => c.key === answer.value);
-    return found ? { plan: found.plan, by: 'decider' } : NO_LINK;
-  }
-  const plan = planByRules(candidates, rawText, tags, kind);
-  return plan ? { plan, by: 'rules' } : NO_LINK;
+  if (isUndoneKind(kind) || open.length === 0) return null;
+  const nameDone = planNameMatcher(rawText, deedTextOf(rawText, kind));
+  // 때는 안 한 일까지 적힌 원문에서 찾는다. 둘을 적었으면("아침에 러닝했다. 저녁에는 쉬었다") 어느 문장의 때인지 몰라 둘 다 맞아야 한다
+  const said = DAY_PARTS.filter((part) => part.words.test(rawText));
+  const matches = open.filter(
+    (plan) =>
+      nameDone(plan.title) &&
+      said.every((part) => plan.startMin >= part.from && plan.startMin < part.to) &&
+      !(localMin !== undefined && plan.date === date && plan.startMin > localMin + EARLY_MIN),
+  );
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export interface PlanBonus {
@@ -238,13 +212,19 @@ export function grantPlanBonusToEntry(db: DB, userId: string, plan: PlanRow, ent
 
 /**
  * 기록을 지울 때 (game/recordDelete.ts): 이 기록이 넣은 계획 중 아직 끝내지 않은 것(계획됨·못 했어)은 지우고, 끝낸 것은
- * 출처만 비워 남긴다. 이 기록으로 끝낸 계획은 recordDelete가 답하기 전으로 돌리며 보너스도 0으로 한다.
+ * 출처와 원문에서 나온 이름을 비워 남긴다("계획") — 그 계획을 끝낸 다른 기록이 베껴 둔 이름도. 이 기록으로 끝낸 계획은 recordDelete가 답하기 전으로 돌리며 보너스도 0으로 한다.
  */
 export function forgetRecordPlansInTx(tx: Parameters<Parameters<DB['transaction']>[0]>[0], userId: string, entryId: string, now: string) {
   const made = tx.select().from(plans).where(and(eq(plans.userId, userId), eq(plans.sourceEntryId, entryId))).all();
-  const open = made.filter((p) => p.status === 'planned' || p.status === 'skipped').map((p) => p.id);
+  const isOpen = (p: PlanRow) => p.status === 'planned' || p.status === 'skipped';
+  const open = made.filter(isOpen).map((p) => p.id);
+  const ended = made.filter((p) => !isOpen(p)).map((p) => p.id);
   if (open.length > 0) tx.delete(plans).where(inArray(plans.id, open)).run();
-  if (made.length > open.length) {
-    tx.update(plans).set({ sourceEntryId: null, updatedAt: now }).where(and(eq(plans.userId, userId), eq(plans.sourceEntryId, entryId))).run();
+  if (ended.length > 0) {
+    tx.update(plans).set({ sourceEntryId: null, title: NAMELESS, updatedAt: now }).where(inArray(plans.id, ended)).run();
+    tx.update(adventures)
+      .set({ planJson: sql`json_set(${adventures.planJson}, '$.done.title', ${NAMELESS})`, updatedAt: now })
+      .where(and(eq(adventures.userId, userId), inArray(sql`json_extract(${adventures.planJson}, '$.done.id')`, ended)))
+      .run();
   }
 }
