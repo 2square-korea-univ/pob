@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-import { and, desc, eq, gt, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 
 import {
   deedTextOf,
@@ -233,12 +233,14 @@ export function grantPlanBonusToEntry(db: DB, userId: string, plan: PlanRow, ent
   });
 }
 
-function forgetCopiedTitleInTx(tx: Tx, plan: PlanRow, original: string, now: string) {
+function syncDoneTitleInTx(tx: Tx, plan: PlanRow, original: string | undefined, now: string) {
   if (!plan.entryId) return;
   const draftTitle = retainedPlanTitle(plan, original);
+  const draft = and(eq(adventures.statsPending, true), eq(adventures.isSaved, false));
+  const copied = original === undefined ? undefined : eq(sql`json_extract(${adventures.planJson}, '$.done.title')`, original);
   tx.update(adventures)
     .set({
-      planJson: sql`json_set(${adventures.planJson}, '$.done.title', CASE WHEN ${adventures.statsPending} THEN ${draftTitle} ELSE ${NAMELESS} END)`,
+      planJson: sql`json_set(${adventures.planJson}, '$.done.title', CASE WHEN ${draft} THEN ${draftTitle} ELSE ${NAMELESS} END)`,
       updatedAt: now,
     })
     .where(
@@ -246,7 +248,7 @@ function forgetCopiedTitleInTx(tx: Tx, plan: PlanRow, original: string, now: str
         eq(adventures.userId, plan.userId),
         eq(adventures.entryId, plan.entryId),
         eq(sql`json_extract(${adventures.planJson}, '$.done.id')`, plan.id),
-        eq(sql`json_extract(${adventures.planJson}, '$.done.title')`, original),
+        or(draft, copied),
       ),
     )
     .run();
@@ -258,7 +260,7 @@ export function deletePlan(db: DB, userId: string, planId: string) {
     const plan = tx.select().from(plans).where(owned).get();
     if (!plan) return;
     const original = sourceTitle(tx, plan);
-    if (original !== undefined) forgetCopiedTitleInTx(tx, plan, original, new Date().toISOString());
+    syncDoneTitleInTx(tx, plan, original, new Date().toISOString());
     tx.delete(plans).where(owned).run();
     return { entryId: plan.entryId, title: retainedPlanTitle(plan, original) };
   });
@@ -274,6 +276,6 @@ export function forgetRecordPlansInTx(tx: Tx, entry: EntryRow, now: string) {
     const original = planTitleOfText(entry.rawText);
     const title = retainedPlanTitle(plan, original);
     tx.update(plans).set({ sourceEntryId: null, title, updatedAt: now }).where(eq(plans.id, plan.id)).run();
-    forgetCopiedTitleInTx(tx, plan, original, now);
+    syncDoneTitleInTx(tx, plan, original, now);
   }
 }

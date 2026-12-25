@@ -474,6 +474,91 @@ describe('기록 지우기와 계획', () => {
     expect(await s.xp()).toEqual(xp);
   });
 
+  describe.each(['일반', '조기 응답 전', '조기 응답 후', '자동 저장'])('계획 삭제 직전 개명 · %s', (mode) => {
+    it.each(['원본 삭제 → 개명 → 계획 삭제', '두 번째 개명 → 계획 삭제 → 원본 삭제'])('%s', async (order) => {
+      const decider = answeringDecider();
+      const s = await setup(decider);
+      const source = (await s.record('내일 요가 갈 거야')).adventure;
+      const { id, title } = source.plan.made;
+      const sibling = await s.addPlan(title);
+      const before = s.planRow(sibling.id);
+      const path = `/me/plans/${id}`;
+      const rename = (name: string) => s.call(path, { method: 'PATCH', body: { title: name } });
+      const twice = order.startsWith('두 번째');
+      if (twice) expect((await rename('첫 수정')).status).toBe(200);
+      s.backdate(id);
+      const early = mode.startsWith('조기');
+      const autoSave = mode === '자동 저장';
+      const body = autoSave ? { result: 'kept', autoSave } : { result: 'changed', text: '공원을 걸었다', early };
+      const check = () => s.call(path + '/check', { method: 'POST', body });
+      const { started, resume } = pauseDecision(decider);
+      const job = check();
+      await started;
+      const entryId = s.planRow(id)!.entryId!;
+      const rows = () => s.db.select().from(adventures).where(eq(adventures.entryId, entryId)).all();
+      if (mode === '조기 응답 후') expect((await job).body.generated.adventure.pending).toContain('stats');
+      expect((await check()).body.alreadyChecked).toBe(true);
+      if (!twice) expect((await s.remove(source.entryId)).status).toBe(200);
+      const expected = { id, title: '개인 연습', bonusXp: autoSave ? BONUS : 0 };
+      expect((await rename(expected.title)).status).toBe(200);
+      expect((await s.call(path, { method: 'DELETE' })).status).toBe(200);
+      if (twice) expect((await s.remove(source.entryId)).status).toBe(200);
+      const draft = early ? rows()[0] : undefined;
+      const save = (aid: string) => s.call(`/adventures/${aid}/save`, { method: 'POST' });
+      const wait = (aid: string) => s.call(`/adventures/${aid}/wait?pending=stats,story&timeoutMs=2000`);
+      const initial = early ? await job : undefined;
+      const saving = draft && save(draft.id);
+      const waiting = draft && wait(draft.id);
+      resume();
+      const reply = initial ?? await job;
+      expect(reply.status).toBe(201);
+      const generated = reply.body.generated.adventure;
+      if (mode !== '조기 응답 후') {
+        expect(reply.body.plan).toBeNull();
+        expect(generated.plan.done).toEqual(expected);
+      }
+      if (early) {
+        expect(draft?.statsPending).toBe(true);
+        expect(JSON.parse(draft!.planJson!).done).toEqual(expected);
+      }
+      const saved = autoSave ? reply.body.saved : (await (saving ?? save(generated.id))).body;
+      expect(saved.profileDelta).not.toBeNull();
+      const xp = await s.xp();
+      expect((await check()).status).toBe(404);
+      const again = await save(generated.id);
+      expect(again.body.profileDelta).toBeNull();
+      expect(await s.xp()).toEqual(xp);
+      const get = await s.call(`/adventures/${generated.id}`);
+      const settled = await (waiting ?? wait(generated.id));
+      for (const result of [saved, again.body, get.body, settled.body]) {
+        expect(result.adventure.plan.done).toEqual(expected);
+        expect(result.adventure.xpGained).toBe(saved.adventure.xpGained);
+      }
+      expect(rows()).toMatchObject([{ id: generated.id, isSaved: true, statsPending: false, xpGained: saved.adventure.xpGained }]);
+      expect(JSON.parse(rows()[0].planJson!).done).toEqual(expected);
+      const raw = s.db.select().from(entries).where(eq(entries.id, entryId)).get()?.rawText;
+      expect(raw).toBe(autoSave ? (twice ? '첫 수정' : title) : '공원을 걸었다');
+      expect(s.planRow(sibling.id)).toEqual(before);
+    });
+  });
+
+  it('계획 삭제 직전 개명은 이미 저장한 완료 기록의 수정 이름을 바꾸지 않는다', async () => {
+    const s = await setup();
+    const source = (await s.record('내일 요가 갈 거야')).adventure;
+    const path = `/me/plans/${source.plan.made.id}`;
+    const rename = (title: string) => s.call(path, { method: 'PATCH', body: { title } });
+    expect((await rename('첫 수정')).status).toBe(200);
+    const body = { result: 'changed', text: '공원을 걸었다', autoSave: true };
+    const saved = (await s.call(path + '/check', { method: 'POST', body })).body.saved.adventure;
+    expect(saved.plan.done.title).toBe('첫 수정');
+    expect((await s.remove(source.entryId)).status).toBe(200);
+    expect((await rename('나중 수정')).status).toBe(200);
+    expect((await s.call(path, { method: 'DELETE' })).status).toBe(200);
+    const read = (await s.call(`/adventures/${saved.id}`)).body.adventure;
+    expect(read.plan.done).toEqual(saved.plan.done);
+    expect(read.xpGained).toBe(saved.xpGained);
+  });
+
   describe.each([false, true])('원본과 계획 삭제 순서 (early=%s)', (early) => {
     it.each([
       ['완료 후 개명', false, false, false],
