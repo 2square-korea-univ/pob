@@ -69,10 +69,9 @@ import {
   claimPlanForEntry,
   madeLink,
   makePlanFromRecord,
-  openPlanCandidates,
-  openPlanOptions,
+  openPlansFor,
   planBonusFor,
-  settlePlanLink,
+  planDoneBy,
 } from './game/planLink.js';
 import { loadSkillRecords, skillGainsForEntry } from './game/skills.js';
 import { loadStreakDays } from './game/streak.js';
@@ -831,11 +830,10 @@ export function createApp({
       recentTitles: recentRows.map((r) => r.title),
     };
     // 계획 (docs/GAME_SYSTEM.md 20절, game/planLink.ts). 계획 묻기("그대로 했어·바꿔서 했어")로 남긴 기록이면 그 계획을 끝낸
-    // 기록이다 — 보너스를 바로 정한다. 아니면 이 기록이 끝냈을 수 있는 열린 계획을 결정기에 보기로 묻고(같은 요청),
+    // 기록이다 — 보너스를 바로 정한다. 아니면 열린 계획의 이름을 기록과 견주고(서버 안에서만, 결정기에는 넘기지 않는다),
     // 할 일 기록이면 그 내용을 계획 하나로 넣는다. 보너스 경험치는 xpGained에 더한다
     const checkedPlan = db.select().from(plans).where(and(eq(plans.userId, userId), eq(plans.entryId, entryRow.id))).get();
-    const planCandidates = checkedPlan ? [] : openPlanCandidates(db, userId, entryRow);
-    if (planCandidates.length > 0) generationInput.openPlans = openPlanOptions(planCandidates);
+    const openPlans = checkedPlan ? [] : openPlansFor(db, userId, entryRow);
     type PlanOutcome = { link: RecordPlanLink | null; bonusXp: number; info: StatDecisionRecord['planLink'] | null };
     const checkedOutcome: PlanOutcome | null = checkedPlan
       ? (() => {
@@ -859,14 +857,14 @@ export function createApp({
         const made = makePlanFromRecord(db, userId, entryRow, localMin);
         return { link: { made: madeLink(made) }, bonusXp: 0, info: { planId: made.id, by: 'made', bonusXp: 0 } };
       }
-      const settled = settlePlanLink(d.decision.plan, planCandidates, entryRow.rawText, tags, d.kind.value);
-      if (settled.plan) {
-        const bonus = planBonusFor(db, userId, settled.plan, entryRow);
-        if (claimPlanForEntry(db, settled.plan.id, entryRow.id, bonus.xp)) {
+      const done = planDoneBy(openPlans, entryRow.rawText, d.kind.value);
+      if (done) {
+        const bonus = planBonusFor(db, userId, done, entryRow);
+        if (claimPlanForEntry(db, done.id, entryRow.id, bonus.xp)) {
           return {
-            link: { done: { id: settled.plan.id, title: settled.plan.title, bonusXp: bonus.xp } },
+            link: { done: { id: done.id, title: done.title, bonusXp: bonus.xp } },
             bonusXp: bonus.xp,
-            info: { planId: settled.plan.id, by: settled.by, bonusXp: bonus.xp, ...(bonus.noBonus ? { noBonus: bonus.noBonus } : {}) },
+            info: { planId: done.id, by: 'rules', bonusXp: bonus.xp, ...(bonus.noBonus ? { noBonus: bonus.noBonus } : {}) },
           };
         }
       }
@@ -874,7 +872,7 @@ export function createApp({
     };
     const planJsonOf = (o: PlanOutcome) => (o.link ? JSON.stringify(o.link) : null);
 
-    // 결정기는 기록마다 한 번 — 능력치와 기록 종류(와 끝낸 계획)를 같은 요청에서 묻는다 (decide()는 던지지 않지만 혹시 몰라 막는다)
+    // 결정기는 기록마다 한 번 — 능력치와 기록 종류를 같은 요청에서 묻는다 (decide()는 던지지 않지만 혹시 몰라 막는다)
     const decided: Promise<Decided> = statDecider
       .decide(generationInput)
       .catch((error: unknown): StatDecision => ({

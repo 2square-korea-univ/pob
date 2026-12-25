@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm';
 
 import {
   deedTextOf,
@@ -8,16 +8,12 @@ import {
   hobbiesInText,
   isUndoneKind,
   PLAN_BONUS_RULES,
-  planActsOfText,
   planFromRecordText,
   type RecordPlanLink,
   shiftIsoDate,
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, plans } from '../db/schema.js';
-import type { PlanAnswer } from '../llm/jev/decider.js';
-import { PLAN_NONE } from '../llm/jev/questions.js';
-import type { OpenPlanOption } from '../llm/provider.js';
 import type { PlanRow } from './plans.js';
 import { applyQuestBonusInTx } from './rewards.js';
 
@@ -26,33 +22,20 @@ import { applyQuestBonusInTx } from './rewards.js';
  *
  * - 할 일 기록("스쿼시 치러 갑니다")은 그 내용을 계획 하나로 넣는다 (makePlanFromRecord).
  * - 한 일 기록("스쿼시 치고 왔다")이 열린 계획을 끝내면 그 계획을 "그대로 했어"로 닫고 계획 완수 보너스를 더한다.
- *   어떤 계획을 끝냈는지는 능력치 결정기가 같은 요청의 선택 질문으로 답한다 (보기: 열린 계획들 + none).
- *   확신이 낮으면 잇지 않는다. 결정기가 답하지 못했을 때(꺼짐·실패)만 원문 규칙으로 — 취미·활동이 맞는 열린 계획이 하나뿐일 때.
+ *   어떤 계획을 끝냈는지는 여기서 이름으로 견준다 (planDoneBy). 계획의 이름과 때는 서버 밖으로 보내지 않는다 —
+ *   처리방침이 외부 AI에 보낸다고 밝힌 것은 기록 원문과 태그뿐이다 (2026-12-25, 전에는 능력치 결정기에 물었다).
  * - 보너스(PLAN_BONUS_RULES): 계획을 넣고 30분 안에 끝냈다고 쓴 기록은 잇기만 하고 보너스는 없다. 하루 두 번까지.
  *   "바꿔서 했어"는 계획대로 한 것이 아니라 보너스가 없다.
  */
 
-/** 결정기 답을 믿는 확신 — 틀리게 이으면 계획이 사라지고 보너스가 엉뚱하게 붙으니 종류(0.6)보다 높게 */
-export const PLAN_LINK_RULE = { minConfidence: 0.7 } as const;
-
 type EntryRow = typeof entries.$inferSelect;
-
-/** 이 기록이 끝낼 수 있는 열린 계획 하나와 결정기 보기 키 */
-export interface PlanCandidate {
-  key: string;
-  plan: PlanRow;
-}
-
-function clock(min: number): string {
-  return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-}
 
 /**
  * 이 기록이 끝낼 수 있는 열린 계획 — 기록 날짜와 그 앞 이틀의 아직 답하지 않은 계획 중 이 기록보다 먼저 넣은 것.
- * 이 기록이 넣은 계획은 빼고, 가까운 날·이른 시각부터 최대 다섯.
+ * 이 기록이 넣은 계획은 뺀다.
  */
-export function openPlanCandidates(db: DB, userId: string, entry: Pick<EntryRow, 'id' | 'date' | 'createdAt'>): PlanCandidate[] {
-  const rows = db
+export function openPlansFor(db: DB, userId: string, entry: Pick<EntryRow, 'id' | 'date' | 'createdAt'>): PlanRow[] {
+  return db
     .select()
     .from(plans)
     .where(
@@ -64,64 +47,29 @@ export function openPlanCandidates(db: DB, userId: string, entry: Pick<EntryRow,
         lt(plans.createdAt, entry.createdAt),
       ),
     )
-    .orderBy(desc(plans.date), asc(plans.startMin), asc(plans.createdAt))
     .all()
-    .filter((p) => p.sourceEntryId !== entry.id)
-    .slice(0, PLAN_BONUS_RULES.maxCandidates);
-  return rows.map((plan, i) => ({ key: String(i + 1), plan }));
+    .filter((p) => p.sourceEntryId !== entry.id);
 }
 
-/** 결정기 보기 — 계획 이름과 때 ("2026-12-10 16:50") */
-export function openPlanOptions(candidates: readonly PlanCandidate[]): OpenPlanOption[] {
-  return candidates.map(({ key, plan }) => ({ key, title: plan.title, when: `${plan.date} ${clock(plan.startMin)}` }));
-}
-
-export type SettledPlanLink = { plan: PlanRow; by: 'decider' | 'rules' } | { plan: null; by: 'none' };
-
-const NO_LINK: SettledPlanLink = { plan: null, by: 'none' };
+/** 띄어쓰기·문장부호를 뺀 글 ("방 청소" ↔ "방청소했다") */
+const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 /**
- * 원문 규칙으로 고른 계획 — 한 일 마디의 취미가 계획 이름의 취미와 같거나, 이름에 취미가 없는 계획이면 활동 칸이 같을 때.
- * 맞는 계획이 하나뿐일 때만 잇는다 (둘 이상이면 어느 것인지 모르니 잇지 않는다)
+ * 이 기록이 끝낸 계획 — 계획 이름이 기록의 한 일 마디와 분명히 겹치는 열린 계획이 하나뿐일 때 그 계획, 아니면 null.
+ * 겹친다: 이름에 취미가 있으면 같은 취미를 했을 때("저녁 러닝" ↔ "조깅했다"), 없으면 이름이 그대로 들어 있을 때.
+ * 활동 칸(일·모임)만 같은 것은 잇지 않는다 — "회의 자료"가 "야근했다"로 끝나면 안 된다. 잇지 못한 계획은 계획 탭이 묻는다.
  */
-export function planByRules(
-  candidates: readonly PlanCandidate[],
-  rawText: string,
-  tags: readonly string[],
-  kind: EntryKind,
-): PlanRow | null {
-  const done = deedTextOf(rawText, kind);
-  if (!done.trim()) return null;
+export function planDoneBy(open: readonly PlanRow[], rawText: string, kind: EntryKind): PlanRow | null {
+  if (isUndoneKind(kind) || open.length === 0) return null;
   const hobbies = hobbiesInText(rawText, kind);
-  const acts = planActsOfText(done, tags.filter((t) => t !== 'plan' && !t.startsWith('plan:')));
-  const matches = candidates.filter(({ plan }) => {
+  const done = bare(deedTextOf(rawText, kind));
+  const matches = open.filter((plan) => {
     const named = hobbiesInText(plan.title);
     if (named.length > 0) return named.some((h) => hobbies.includes(h));
-    return plan.act !== 'other' && acts.includes(plan.act as (typeof acts)[number]);
+    const name = bare(plan.title);
+    return name.length >= 2 && done.includes(name);
   });
-  return matches.length === 1 ? matches[0].plan : null;
-}
-
-/**
- * 이 기록이 끝낸 계획. 한 일이 있는 기록(done·mixed)만 계획을 끝낸다.
- * 결정기 답이 있으면 그것만 본다 — 확신 0.7 이상이고 none이 아닐 때 그 계획, 아니면 잇지 않는다.
- * 결정기가 답하지 못했으면(꺼짐·실패·묻지 않음) 원문 규칙.
- */
-export function settlePlanLink(
-  answer: PlanAnswer | null | undefined,
-  candidates: readonly PlanCandidate[],
-  rawText: string,
-  tags: readonly string[],
-  kind: EntryKind,
-): SettledPlanLink {
-  if (isUndoneKind(kind) || candidates.length === 0) return NO_LINK;
-  if (answer) {
-    if (answer.confidence < PLAN_LINK_RULE.minConfidence || answer.value === PLAN_NONE) return NO_LINK;
-    const found = candidates.find((c) => c.key === answer.value);
-    return found ? { plan: found.plan, by: 'decider' } : NO_LINK;
-  }
-  const plan = planByRules(candidates, rawText, tags, kind);
-  return plan ? { plan, by: 'rules' } : NO_LINK;
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export interface PlanBonus {
