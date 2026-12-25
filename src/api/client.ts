@@ -182,6 +182,16 @@ export const api = {
     return request<{ profile: UserProfile }>('/me/theme', { method: 'PUT', body: { themeId } });
   },
 
+  /** 닉네임 정하기·바꾸기·되돌리기. 임시 닉네임을 그대로 보내면 "그대로 쓰기"다. 거절의 message는 화면에 그대로 쓴다 */
+  setNickname(nickname: string) {
+    return request<{ profile: UserProfile }>('/me/nickname', { method: 'PUT', body: { nickname } });
+  },
+
+  /** 지금 쓸 수 있는 닉네임인지 (1분에 10번) */
+  nicknameAvailable(nickname: string) {
+    return request<{ available: boolean }>(`/nicknames/${encodeURIComponent(nickname)}/available`);
+  },
+
   generateAdventure(input: {
     /** 앱이 정한 새 기록 id (대기열이 다시 보낼 때) — 같은 id로 다시 보내면 서버가 새로 만들지 않고 그 결과를 준다 */
     id?: string;

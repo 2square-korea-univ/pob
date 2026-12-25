@@ -11,6 +11,7 @@ import React, {
 import { AppState as RNAppState, Platform } from 'react-native';
 
 import { api, ApiError, EntryResponse, loadStoredAccount, request, userMessage } from '@/api/client';
+import { NICKNAME_COPY } from '@/components/nickname/nicknameCopy';
 import { minuteNow } from '@/components/plan/model';
 import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
@@ -171,6 +172,11 @@ interface AppState {
    * 다시 보낸다. 서버가 거절하면(잠김) 되돌리고 false
    */
   changeTheme: (themeId: ThemeId) => Promise<boolean>;
+  /**
+   * 닉네임 정하기·바꾸기·되돌리기. 겹치는지는 서버만 알아서 서버에 닿아야 한다.
+   * 됐으면 프로필과 내 광장 카드의 이름을 바꾸고 null, 아니면 화면에 보일 한 줄
+   */
+  changeNickname: (nickname: string) => Promise<string | null>;
   showToast: (message: string) => void;
   dismissToast: () => void;
 }
@@ -1145,6 +1151,23 @@ export function AppStateProvider({
     [profile.themeId, mode, sendTheme, setProfile, showToast, refreshCharacter],
   );
 
+  const changeNickname = useCallback(
+    async (nickname: string): Promise<string | null> => {
+      if (mode !== 'online') return NICKNAME_COPY.offline;
+      try {
+        const res = await api.setNickname(nickname);
+        setProfile(res.profile);
+        setFeedPosts((prev) =>
+          prev.map((p) => (p.isMine ? { ...p, author: { ...p.author, name: res.profile.name } } : p)),
+        );
+        return null;
+      } catch (error) {
+        return userMessage(error, NICKNAME_COPY.failed);
+      }
+    },
+    [mode, setProfile],
+  );
+
   /** 서버 인벤토리를 새로고침해 profile.inventory에 반영 — 오프라인이면 안전한 no-op */
   const refreshInventory = useCallback(async () => {
     if (mode !== 'online') return;
@@ -1222,6 +1245,7 @@ export function AppStateProvider({
       refreshCharacter,
       refreshInventory,
       changeTheme,
+      changeNickname,
       showToast,
       dismissToast,
     }),
@@ -1253,6 +1277,7 @@ export function AppStateProvider({
       refreshCharacter,
       refreshInventory,
       changeTheme,
+      changeNickname,
       showToast,
       dismissToast,
     ],
