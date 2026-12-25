@@ -32,6 +32,14 @@
 
 `ios.privacyManifests`에 앱이 모으는 자료 종류를 적는다. 추적은 없다. App Store Connect의 "앱이 수집하는 개인정보" 답과 같아야 하므로, 모으는 자료가 늘면 셋(여기, 콘솔 답, `src/components/legal/legalDocs.ts`)을 같이 고친다. 친구 관계를 저장하는 `social` 스위치를 켤 때는 연락처(`NSPrivacyCollectedDataTypeContacts`, 친구 목록이 여기 들어간다)를 더한다. 라이브러리가 쓰는 시스템 기능의 까닭은 `pod install`이 모아 넣는다.
 
+코드가 바뀌면 함께 뺄 것:
+
+| 적은 것 | 까닭 | 빼도 되는 때 |
+|---|---|---|
+| 기타 콘텐츠·피트니스의 "타사 광고" | 광장 광고를 기록에서 찾은 취미로 고른다 (`server/src/plaza/routes.ts`의 `pickAd`) | 광고를 고를 때 기록 취미를 쓰지 않을 때 |
+| 기타 자료의 "타사 광고" | 광장에서 고른 취미로도 광고를 고른다 | 고른 취미도 쓰지 않을 때 |
+| 결제 정보 | 본문에 계좌번호를 쓰면 연락 칸에 적으라고 안내한다 (`packages/shared/src/plaza.ts`의 `plazaProblemMessage`) | 안내와 약관이 계좌번호를 적지 말라고 바뀔 때 |
+
 ## 서명 없이 배포용 빌드 보기
 
 가상 기기용이다. 스토어에 올리는 파일은 서명 키가 있어야 만든다.

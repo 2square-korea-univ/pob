@@ -17,10 +17,19 @@ const strongs = (html: string) => [...html.matchAll(/<strong>([^<]+)<\/strong>/g
 
 /** 화면에 그려지는 글만 뽑는다. 파일 전체에서 찾으면 주석에 남은 옛 이름도 맞다고 나온다 */
 const drawnIn = (file: string) =>
-  [...read(file).matchAll(/(?:label|confirmLabel)="([^"]+)"|title: '([^']+)'|<Text[^>]*>\s*([^<{]+?)\s*<\/Text>/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+  [...read(file).matchAll(/(?:label|confirmLabel)="([^"]+)"|title: '([^']+)'|<Text[^>]*>\s*([^<{]+?)\s*(?:<\/Text>|\{)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 
 const LOAD = '다른 기기 기록 불러오기';
-const drawn = [LOAD, ...['src/components/legal/AccountDelete.tsx', 'src/app/(tabs)/_layout.tsx'].flatMap(drawnIn)];
+const drawn = [
+  LOAD,
+  ...[
+    'src/components/legal/AccountDelete.tsx',
+    'src/app/(tabs)/_layout.tsx',
+    'src/app/adventure/[id].tsx',
+    'src/components/avatar/AvatarLine.tsx',
+    'src/components/avatar/SelfieFlow.tsx',
+  ].flatMap(drawnIn),
+];
 
 describe('앱 밖 도움 페이지', () => {
   it.each(['public/delete-account.html', 'public/support.html'])('%s의 단추 이름이 앱 화면에 있다', (file) => {
