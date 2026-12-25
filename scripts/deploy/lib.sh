@@ -10,8 +10,9 @@
 #   data/                      컨테이너 /data: 운영 DB(haru-dungeon.sqlite)와 광장 사진(plaza-photos-gated/) — uid 1000
 #   backups/{daily,pre-deploy,pre-restore,photos}/
 #   logs/                      deploy.log(한 줄 요약), deploy/<배포>.log, backup.log
-#   state/                     status.json(전체), public/status.json(운영 주소 /deploy-status.json), compose.yaml(지금 것)
-#   tunnel/                    config.yml + credentials.json (Cloudflare 터널, 커밋 금지)
+#   state/                     status.json(전체), public/status.json(운영 주소 /deploy-status.json), compose.yaml(지금 것),
+#                              closed(있으면 공개를 닫은 것 — 아래 close_public)
+#   tunnel/                    config.yml + credentials.json (Cloudflare 터널, 커밋 금지). 공개를 닫은 동안은 config.yml.closed
 
 set -o pipefail
 umask 022
@@ -43,6 +44,8 @@ DB_FILE="$DATA_DIR/haru-dungeon.sqlite"
 PHOTO_DIR="$DATA_DIR/plaza-photos-gated"   # plaza-photos는 막아 둔 자리다 (server/src/plaza/photoGate.ts)
 STATE="$POB_HOME/state"
 LIVE_COMPOSE="$STATE/compose.yaml"
+CLOSED="$STATE/closed"
+TUNNEL_CONFIG="$POB_HOME/tunnel/config.yml"
 mkdir -p "$POB_HOME/logs/deploy" "$STATE/public" "$POB_HOME/backups/daily" "$POB_HOME/backups/pre-deploy" \
   "$POB_HOME/backups/pre-restore" "$POB_HOME/backups/photos" "$POB_HOME/backups/tmp"
 chmod 700 "$POB_HOME/backups/daily" "$POB_HOME/backups/pre-deploy" "$POB_HOME/backups/pre-restore" "$POB_HOME/backups/photos"
@@ -78,6 +81,34 @@ record_attempt() {
   write_status
 }
 
+# DB 파일의 표 — 앱이 켤 때 견주는 값 (server/src/plaza/photoGate.ts markOf)
+db_mark() { stat -c '%i-%W' "$1" 2>/dev/null || echo none; }
+
+# ── 바깥 공개 ── 밖에서 앱에 닿는 길은 터널 하나다. 복원을 시작하거나 배포가 스스로 되돌리지 못하면 닫고, 점검을 마친 운영자가
+# restore.sh --open으로만 다시 연다. 닫힌 동안 앱은 안에서만 닿는다(docker compose exec, status.sh).
+# 터널을 멈추기만 하면 다시 켜는 길이 여럿이라(서버 재부팅, 타이머의 compose up, 손) 터널 설정도 옆으로 치운다 — 설정이 없으면
+# cloudflared는 어느 터널인지 몰라 끝난다.
+# state/closed는 한 줄씩: 단계(restoring·stopped·incomplete·done·failed), 때, 까닭, 그때의 DB 표, 지금 놓인 DB에 모자란 것(없으면 빈 줄)
+is_closed() { [ -e "$CLOSED" ]; }
+closed_line() { sed -n "$1p" "$CLOSED" 2>/dev/null; }
+# mark_closed <단계> <까닭> [모자란 것]. 셋째를 안 주면 앞의 것을 잇는다 — 모자란 채 복원한 뒤 다시 하다가 멈춰도 모자란 것은 남는다
+mark_closed() {
+  local gap; gap=$(closed_line 5)
+  [ "$(closed_line 1)" != restoring ] || [ "$(closed_line 4)" = "$(db_mark "$DB_FILE")" ] || gap="복원이 DB를 바꾼 뒤 끊겼어요"
+  printf '%s\n' "$1" "$(now)" "$2" "$(db_mark "$DB_FILE")" "${3-$gap}" > "$CLOSED.tmp" && sync "$CLOSED.tmp" && mv -f "$CLOSED.tmp" "$CLOSED"
+}
+# close_public <단계> <까닭> [함께 멈출 서비스]. 멈춘 것을 확인하지 못하면 실패한다
+close_public() {
+  local tag; tag=$(live_tag)
+  mark_closed "$1" "$2" || return 1
+  [ ! -f "$TUNNEL_CONFIG" ] || mv -f "$TUNNEL_CONFIG" "$TUNNEL_CONFIG.closed" || return 1
+  [ -f "$LIVE_COMPOSE" ] || return 0
+  POB_TAG="$tag" compose "$LIVE_COMPOSE" stop tunnel "${@:3}" \
+    && [ -z "$(POB_TAG="$tag" compose "$LIVE_COMPOSE" ps -q --status running tunnel "${@:3}")" ]
+}
+# 닫혀 있고 DB 파일도 없으면 앱을 켜지 않는다 — 빈 DB로 시작해 버린다
+lost_db() { is_closed && [ ! -f "$DB_FILE" ]; }
+
 # 앱 컨테이너 안에서 주소 하나를 읽는다 (바깥에 연 포트가 없다)
 app_get() {
   compose "$1" exec -T app node -e \
@@ -99,7 +130,15 @@ healthy() {
 # 파일 하나의 무결성 검사 (컨테이너 사용자로)
 intact() { [ "$(as_app sqlite3 "$1" 'PRAGMA integrity_check;')" = "ok" ]; }
 
-# 운영 DB 스냅샷 (온라인 백업 API — 앱이 도는 중에도 안전) → 한 파일로 접기 → 무결성 검사 → 지운 줄의 옛 글자 빼기(VACUUM)
+# 사본에서 지운 것의 표식을 뺀다 (server/src/db/goneMarks.ts) — 실으면 이 백업이 사는 만큼 더 남는다. 복원은 지금 DB의 표식을 쓴다.
+# 계보와 몇 번째까지 지웠는지(sqlite_sequence)는 남는다 — 이 백업 뒤의 근거가 빠짐없는지 견줄 때 쓴다
+forget_marks() {
+  local has
+  has=$(as_app sqlite3 "$1" "SELECT count(*) FROM sqlite_master WHERE name = 'gone_marks';") || return 1
+  [ "$has" = 0 ] || as_app sqlite3 "$1" "DELETE FROM gone_marks WHERE kind <> 'origin';"
+}
+
+# 운영 DB 스냅샷 (온라인 백업 API — 앱이 도는 중에도 안전) → 한 파일로 접기 → 무결성 검사 → 표식 빼기 → 지운 줄의 옛 글자 빼기(VACUUM)
 # → 다시 검사 → gzip. 만든 파일 경로를 찍는다. 앞의 검사를 빼면 안 된다 — VACUUM을 거치면 뒤의 검사에 안 보이는 깨짐이 있다.
 # 어디서 실패하든 만들던 파일을 남기지 않는다
 snapshot_db() {
@@ -109,7 +148,7 @@ snapshot_db() {
   tmp="$POB_HOME/backups/tmp/$name"
   out="$POB_HOME/backups/$kind/$name.gz"
   if as_app sqlite3 "$DB_FILE" ".backup '$tmp'" && as_app sqlite3 "$tmp" 'PRAGMA journal_mode=DELETE;' >/dev/null \
-    && intact "$tmp" && as_app sqlite3 "$tmp" 'VACUUM;' && intact "$tmp" \
+    && intact "$tmp" && forget_marks "$tmp" && as_app sqlite3 "$tmp" 'VACUUM;' && intact "$tmp" \
     && ( umask 077; gzip -9 -c "$tmp" > "$out.partial" ) && mv "$out.partial" "$out"; then
     rm -f "$tmp"*
     echo "$out"
@@ -210,7 +249,9 @@ def read_json(name):
     return json.loads(text) if text else None
 attempt = read_json('last-attempt.json')
 backup = read_json('last-backup.json')
+closed = read('closed')
 full = {
+    'closed': closed and dict(zip(('phase', 'at', 'why'), closed.split('\n'))),
     'live': {'commit': read('live-commit'), 'image': read('live-tag'), 'since': read('live-at')},
     'lastAttempt': attempt,
     'lastBackup': backup,

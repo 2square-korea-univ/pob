@@ -2,7 +2,8 @@ import { eq } from 'drizzle-orm';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { type DB, settleOrigin } from '../db/index.js';
+import { settleOrigin } from '../db/goneMarks.js';
+import type { DB } from '../db/index.js';
 import { plazaPhotos } from '../db/schema.js';
 import { errorKind } from '../ops/safeLog.js';
 
@@ -15,7 +16,7 @@ import { errorKind } from '../ops/safeLog.js';
  *    올리기는 실패하고 글과 계정 지우기는 그대로 된다. 보통 파일로 막으면 앞 버전의 계정 지우기가 ENOTDIR로 깨진다.
  *    배포의 마이그레이션 단계(db/migrate.ts)가 컨테이너를 바꾸기 전에 막으므로 새 버전이 한 번도 뜨지 못해도 막혀 있다.
  * 2. DB 파일이 바뀌었으면 거기 적힌 "확인함"을 믿지 않는다. 믿는 DB 파일을 폴더 옆에 적어 두고, 켤 때 다르면 확인한 사진을
- *    모두 확인 전으로 돌리고 새 계보로 바꾼다(db/index.ts settleOrigin). restore.sh는 복원 직전의 광장 상태를 옮긴 DB만 믿는 것으로 적는다.
+ *    모두 확인 전으로 돌리고 새 계보로 바꾼다(db/goneMarks.ts settleOrigin). restore.sh는 복원 직전의 광장 상태를 옮긴 DB만 믿는 것으로 적는다.
  */
 
 /** 막은 자리의 링크가 가리키는 이름 — 이 이름으로는 아무것도 만들지 않는다 */
@@ -73,7 +74,8 @@ export function holdPhotosOfReplacedDb(db: DB, dbPath: string, photoDir: string)
   if (dbPath === ':memory:') return 0;
   const trusted = `${photoDir}.trusted-db`;
   const mark = markOf(dbPath);
-  if (readOrNull(trusted)?.trim() === mark) return 0;
+  // 두 줄일 때가 있다: restore.sh가 파일을 바꾸기 직전에 지금 것과 새것을 함께 적는다 — 그 사이 끊겨도 어느 쪽이든 믿는다
+  if (readOrNull(trusted)?.split('\n').includes(mark)) return 0;
   const held = db.update(plazaPhotos).set({ review: 'pending', reviewedAt: null }).where(eq(plazaPhotos.review, 'approved')).run().changes;
   settleOrigin(db, { renew: true });
   try {

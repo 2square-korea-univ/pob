@@ -179,6 +179,21 @@ describe('바뀐 DB의 "확인함"은 믿지 않는다', () => {
     expect(fs.readFileSync(`${photoDir}.trusted-db`, 'utf8')).toBe(execFileSync('stat', [...format, file], { encoding: 'utf8' }));
   });
 
+  it('restore.sh가 바꾸기 직전에 두 DB를 함께 적어 두면 어느 쪽이 놓여 있어도 믿고, 다른 파일이면 믿지 않는다', async () => {
+    const { t, photoDir, seen, hold, reviewOf } = await reviewed();
+    hold();
+    await t.admin('POST', `/photos/${seen}/approve`);
+    const trusted = `${photoDir}.trusted-db`;
+    const mine = fs.readFileSync(trusted, 'utf8');
+    for (const both of [`${mine}1-2\n`, `1-2\n${mine}`]) {
+      fs.writeFileSync(trusted, both);
+      expect(hold()).toBe(0);
+    }
+    expect(reviewOf(seen)).toBe('approved');
+    fs.writeFileSync(trusted, `1-2\n${mine.trim()}3\n`);
+    expect(hold()).toBe(1);
+  });
+
   it('적은 파일을 읽거나 쓰지 못해도 서버를 세우지 않고, 확인 전으로 둔다', async () => {
     const { photoDir, seen, hold, reviewOf } = await reviewed();
     vi.spyOn(console, 'error').mockImplementation(() => {});

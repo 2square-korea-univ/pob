@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { dropOldMarks, KEEP_HOURS } from '../src/db/goneMarks.js';
 import { createDb, MIGRATIONS_FOLDER } from '../src/db/index.js';
+import { seedDemoFeed } from '../src/db/seed.js';
 import { ORPHAN_PHOTO_MS, sweepPlaza } from '../src/plaza/sweep.js';
 import { JPEG, plazaApp, plazaDraft } from './helpers/plaza.js';
 
@@ -17,9 +19,13 @@ import { JPEG, plazaApp, plazaDraft } from './helpers/plaza.js';
  * 폴더에 돌린다. 복원 전체는 docs/OPERATIONS.md "연습".
  */
 
-const RESTORE = fs.readFileSync(path.resolve(import.meta.dirname, '../../scripts/deploy/restore.sh'), 'utf8');
+const script = (name: string) => fs.readFileSync(path.resolve(import.meta.dirname, `../../scripts/deploy/${name}`), 'utf8');
+const RESTORE = script('restore.sh');
 const CARRY = /<<'PY'\n([\s\S]*?)\nPY\n/.exec(RESTORE)![1]!;
 const FILL = /<<'PHOTOS'\n([\s\S]*?)\nPHOTOS\n/.exec(RESTORE)![1]!;
+const LOOK = /<<'LOOK'\n([\s\S]*?)\nLOOK\n/.exec(RESTORE)![1]!;
+/** snapshot_db가 백업 사본에서 표식을 빼는 문장 */
+const FORGET = /"(DELETE FROM gone_marks [^"]*)"/.exec(script('lib.sh'))![1]!;
 
 let dir: string;
 let backup: string;
@@ -30,9 +36,9 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-/** 끝 코드 0은 빠짐없이 옮김, 5는 백업에만 있는 계정·사진이 지운 것인지 모름. trusted는 지금 DB가 앱이 믿던 그 파일일 때 */
-function carry(target: string, current: string, mode: 'whole' | 'part' = 'whole', trusted = true) {
-  const args = ['-I', '-', target, current, mode, ...(trusted ? ['trusted'] : [])];
+/** 끝 코드 0은 빠짐없이 옮김, 5는 백업 뒤에 지운 계정·사진을 다 모름, 6은 기록·공유 카드만 모름. file은 지금 DB가 앱이 쓰던 그 파일인지 — null은 앱이 적은 적이 없을 때 */
+function carry(target: string, current: string, mode: 'whole' | 'part' = 'whole', file: 'trusted' | 'replaced' | null = 'trusted') {
+  const args = ['-I', '-', target, current, mode, ...(file ? [file] : [])];
   const { status, stdout } = spawnSync('python3', args, { input: CARRY, encoding: 'utf8' });
   return { status, stdout };
 }
@@ -40,6 +46,11 @@ function carry(target: string, current: string, mode: 'whole' | 'part' = 'whole'
 function fill(mode: 'match' | 'restore' | 'fill', db: string, folder: string, current = '', places: string[] = []) {
   const args = ['-I', '-', mode, db, folder, String(process.getuid!()), current, ...places];
   const { status, stdout } = spawnSync('python3', args, { input: FILL, encoding: 'utf8' });
+  return { status, stdout: stdout.trim() };
+}
+/** 공개를 열기 전에 놓인 DB를 보는 것 (restore.sh --check). 0은 지우거나 내린 것이 남아 있지 않음 */
+function look(db: string) {
+  const { status, stdout } = spawnSync('python3', ['-I', '-', db], { input: LOOK, encoding: 'utf8' });
   return { status, stdout: stdout.trim() };
 }
 const sha = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -107,7 +118,7 @@ describe('백업 뒤의 결정 옮기기', () => {
 
   it('파일이 다시 생겨도 내린·숨긴·지운·정지한 것은 닫혀 있고, 확인한 사진은 그대로 보인다', async () => {
     const made = await decidedAfterBackup();
-    expect(carry(backup, live)).toEqual({ status: 0, stdout: '지운 계정 1, 뒤에 바뀐 글 2, 지운 사진 1, 내린 사진 1, 숨긴 글 1, 지운 글 1, 정지 1, 지금 DB에 없는 글 0\n' });
+    expect(carry(backup, live)).toEqual({ status: 0, stdout: '지운 계정 1, 뒤에 바뀐 글 2, 지운 사진 1, 내린 사진 1, 숨긴 글 1, 지운 글 1, 정지 1, 지금 DB에 없는 글 0, 사라지는 새 계정 0, 사라지는 새 기록 0\n' });
     filesBack(made);
     const { t, seen } = await photosIn(made);
     expect(seen).toEqual({
@@ -171,7 +182,7 @@ describe('백업 뒤의 결정 옮기기', () => {
     const made = await decidedAfterBackup();
     expect(carry(backup, '', 'part')).toEqual({
       status: 5,
-      stdout: '지운 계정 0, 뒤에 바뀐 글 0, 지운 사진 0, 내린 사진 0, 숨긴 글 0, 지운 글 0, 정지 0, 지금 DB에 없는 글 8, 알 수 없는 계정 9, 알 수 없는 사진 8\n',
+      stdout: '지운 계정 0, 뒤에 바뀐 글 0, 지운 사진 0, 내린 사진 0, 숨긴 글 0, 지운 글 0, 정지 0, 지금 DB에 없는 글 8, 알 수 없는 계정 9, 알 수 없는 사진 8, 지웠을 수 있는 기록 27, 내렸을 수 있는 카드 0\n',
     });
     filesBack(made);
     const { t, seen } = await photosIn(made);
@@ -382,7 +393,7 @@ describe('백업 뒤에 쓴 사람이 바꾼 것', () => {
     expect(sweepPlaza(during.db, photoDir, Date.now() + 2 * ORPHAN_PHOTO_MS).orphans).toBe(1);
     const older = await saveAs(during.sqlite, 'older.sqlite');
     during.sqlite.close();
-    expect(row(wrong, 'select * from gone_marks where kind <> \'origin\'')).toEqual([{ mark: draft.slice(0, 18), kind: 'draft' }]);
+    expect(row(wrong, "select mark, kind from gone_marks where kind <> 'origin'")).toEqual([{ mark: draft.slice(0, 18), kind: 'draft' }]);
 
     expect(carry(safety, wrong).status).toBe(0);
     expect(photoRows(safety)).toEqual([{ id: draft, post_id: written.id, position: 0, review: 'pending' }]);
@@ -474,7 +485,7 @@ describe('백업 뒤에 지운 계정', () => {
     // 지운 글자가 파일의 빈자리에도 남지 않는다
     expect(fs.readFileSync(backup).includes(a.id)).toBe(false);
     // 남는 것은 번호의 앞부분뿐이다
-    expect(row(backup, "select * from gone_marks where kind = 'account'")).toEqual([{ mark: a.id.slice(0, 18), kind: 'account' }]);
+    expect(row(backup, "select mark from gone_marks where kind = 'account'")).toEqual([{ mark: a.id.slice(0, 18) }]);
     expect(JSON.stringify(row(backup, 'select * from gone_marks'))).not.toContain(a.id);
 
     const back = await plazaApp({ file: backup, photoDir });
@@ -498,40 +509,46 @@ describe('백업 뒤에 지운 계정', () => {
     }
   });
 
-  it('지운 것인지 알 수 없으면 5로 알린다: 계보가 다르거나 표식이 없던 백업, 믿지 않는 DB, 성하지 않은 DB', async () => {
+  it('지운 것을 다 알 수 없으면 5로 알리고 아무도 지우지 않는다: 순번이 빔, 계보가 다름, 표식이 없던 백업, 앱이 쓰던 파일이 아닌 DB, 성하지 않은 DB, 백업보다 옛 DB', async () => {
     const t = await plazaApp({ file: live, photoDir: path.join(dir, 'photos') });
     const [stays, leaves] = [await t.person(), await t.person()];
     await stays.write();
-    const save = () => t.sqlite.backup(backup);
-    await save();
-    // 표식을 남기지 않고 사라졌다 — 그 앞 버전에서 지웠거나, 다른 백업에서 왔거나
-    const hide = () => t.sqlite.prepare("delete from gone_marks where kind = 'account'").run();
+    await t.sqlite.backup(backup);
     await leaves.send('DELETE', '/me');
-    hide();
-    const unknown = { status: 5, stdout: expect.stringContaining('지금 DB에 없는 글 0, 알 수 없는 계정 1, 알 수 없는 사진 0') };
-    const cases: Record<string, () => ReturnType<typeof carry>> = {
-      '계보가 같음': () => carry(backup, live),
-      '믿지 않는 DB': () => carry(backup, live, 'whole', false),
-      '성하지 않은 DB': () => carry(backup, live, 'part'),
-      '계보가 다름': () => {
-        row(backup, "update gone_marks set mark = 'elsewhere' where kind = 'origin' returning mark");
-        return carry(backup, live);
-      },
-      '표식이 없던 백업': () => {
-        const db = new Database(backup);
-        db.exec('drop trigger users_gone; drop trigger plaza_photos_gone; drop table gone_marks');
-        db.close();
-        return carry(backup, live);
-      },
+    const whole = await saveAs(t.sqlite, 'whole.sqlite');
+    const accountMark = "delete from gone_marks where kind = 'account' returning seq";
+    const change = (file: string, sql: string) => () => row(file, sql);
+    const cases: Record<string, [() => unknown, ...([mode: 'whole' | 'part', file?: 'replaced' | null] | [])]> = {
+      '그 계정의 표식이 없음': [change(live, accountMark)],
+      '계보가 다름': [() => [row(live, accountMark), row(backup, "update gone_marks set mark = 'elsewhere' where kind = 'origin' returning mark")]],
+      '표식이 없던 백업': [
+        () => {
+          row(live, accountMark);
+          const db = new Database(backup);
+          for (const { type, name } of db.prepare("select type, name from sqlite_master where name = 'gone_marks' or name like '%_gone'").all() as { type: string; name: string }[]) {
+            db.exec(`drop ${type} ${name}`);
+          }
+          db.close();
+        },
+      ],
+      '앱이 쓰던 파일인지 모르는 DB': [change(live, accountMark), 'whole', null],
+      '앱이 쓰던 파일이 아닌 DB': [change(live, accountMark), 'whole', 'replaced'],
+      '성하지 않은 DB': [change(live, accountMark), 'part'],
+      '백업보다 옛 DB': [change(backup, "update sqlite_sequence set seq = 1000 where name = 'gone_marks' returning seq")],
     };
-    const fresh = fs.readFileSync(backup);
-    for (const [name, attempt] of Object.entries(cases)) {
-      fs.writeFileSync(backup, fresh);
-      expect(attempt(), name).toEqual(name === '계보가 같음' ? { status: 0, stdout: expect.not.stringContaining('알 수 없는') } : unknown);
-      // 지우지는 않는다 — 정상 계정일 수 있다
-      expect(row(backup, 'select id from users'), name).toHaveLength(2);
-    }
     t.sqlite.close();
+    const fresh = fs.readFileSync(backup);
+    expect(carry(backup, live)).toEqual({ status: 0, stdout: expect.not.stringContaining('알 수 없는') });
+    for (const [name, [make, mode, file]] of Object.entries(cases)) {
+      fs.writeFileSync(backup, fresh);
+      fs.copyFileSync(whole, live);
+      make();
+      const result = carry(backup, live, mode, file);
+      const older = name === '백업보다 옛 DB'; // 지운 계정의 표식은 있어 그 계정은 빠진다
+      expect(result, name).toEqual({ status: 5, stdout: expect.stringContaining(`알 수 없는 계정 ${older ? 0 : 1}, 알 수 없는 사진 0`) });
+      expect(row(backup, 'select id from users'), name).toHaveLength(older ? 1 : 2); // 지우지는 않는다 — 정상 계정일 수 있다
+      expect(row(backup, "select seq from gone_marks where kind = 'origin'"), name).toEqual([]); // 계보를 잇지 않는다
+    }
   });
 
   it('사진만 알 수 없어도 5다', async () => {
@@ -545,7 +562,7 @@ describe('백업 뒤에 지운 계정', () => {
     expect(photoRows(backup)).toHaveLength(1);
   });
 
-  it('백업에만 있는 것이 없으면 계보를 몰라도 빠짐이 없다', async () => {
+  it('백업에만 있는 것이 없으면 계보를 몰라도 빠짐이 없다. 앱이 쓰던 파일이 바뀌어 있으면 그래도 5다', async () => {
     const t = await plazaApp({ file: live, photoDir: path.join(dir, 'photos') });
     const author = await t.person();
     await author.write({ photoIds: [await author.upload()] });
@@ -553,10 +570,302 @@ describe('백업 뒤에 지운 계정', () => {
     await t.person();
     t.sqlite.close();
     row(backup, "delete from gone_marks where kind = 'origin' returning mark");
-    expect(carry(backup, live, 'whole', false).status).toBe(0);
+    const fresh = fs.readFileSync(backup);
+    expect(carry(backup, live, 'whole', null).status).toBe(0);
+    fs.writeFileSync(backup, fresh);
+    expect(carry(backup, live, 'whole', 'replaced').status).toBe(5);
     expect(row(backup, "select mark from gone_marks where kind = 'origin'")).toEqual([]); // 믿지 않는 DB의 계보는 잇지 않는다
     expect(carry(backup, live).status).toBe(0);
     expect(row(backup, "select mark from gone_marks where kind = 'origin'")).toEqual(row(live, "select mark from gone_marks where kind = 'origin'"));
+  });
+});
+
+describe('표식의 기한', () => {
+  const HOUR_MS = 3_600_000;
+  const marks = (file: string) => row(file, 'select seq, mark, kind, gone_at from gone_marks order by seq');
+  /** snapshot_db처럼 — 표식을 빼고 떠 둔다 */
+  async function backUp(sqlite: Database.Database, name: string) {
+    const file = await saveAs(sqlite, name);
+    const db = new Database(file);
+    db.pragma('journal_mode = DELETE');
+    db.exec(FORGET);
+    db.exec('VACUUM');
+    db.close();
+    return file;
+  }
+
+  it('줄이 빠지면 순번·종류·시간만 적는다. 계정과 사진만 번호의 앞 18자를 적고, 기록과 공유 카드는 적지 않는다', async () => {
+    const t = await plazaApp({ file: live, photoDir: path.join(dir, 'photos') });
+    const me = await t.person();
+    const [draft, photo] = [await me.upload(), await me.upload()];
+    const post = await me.write({ photoIds: [photo] });
+    const made = (await me.send('POST', '/adventures/generate', { rawText: '퇴근하고 동네 한 바퀴 걸었다' })).json.adventure;
+    await me.send('POST', `/adventures/${made.id}/share`);
+    const before = Date.now();
+    await me.send('DELETE', `/adventures/${made.id}/share`);
+    await me.send('DELETE', `/entries/${made.entryId}`);
+    await me.send('PUT', `/plaza/posts/${post.id}`, plazaDraft());
+    sweepPlaza(t.db, t.photoDir, Date.now() + 2 * ORPHAN_PHOTO_MS);
+    await me.send('DELETE', '/me'); // 남은 예시 기록 셋도 함께 빠진다
+    t.sqlite.close();
+    const hour = (ms: number) => `${new Date(ms).toISOString().slice(0, 13)}:00:00Z`;
+    const [origin, ...rest] = marks(live);
+    expect(origin).toEqual({ seq: 1, mark: expect.stringMatching(/^[0-9a-f]{32}$/), kind: 'origin', gone_at: null });
+    expect(rest.map((m) => [m.seq, m.kind, m.mark])).toEqual([
+      [2, 'card', null],
+      [3, 'record', null],
+      [4, 'photo', photo.slice(0, 18)],
+      [5, 'draft', draft.slice(0, 18)],
+      [6, 'record', null],
+      [7, 'record', null],
+      [8, 'record', null],
+      [9, 'account', me.id.slice(0, 18)],
+    ]);
+    for (const m of rest) expect([hour(before), hour(Date.now())]).toContain(m.gone_at);
+  });
+
+  it(`${KEEP_HOURS}시간이 지나면 치운다 — 바로 앞까지는 남고, 앞날로 적힌 것도 치운다. 계보와 순번은 남는다`, () => {
+    const { db, sqlite } = createDb(live);
+    migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    const put = (at: string | null) => sqlite.prepare('insert into gone_marks (mark, kind, gone_at) values (?, ?, ?)').run(at ?? 'line', at ? 'account' : 'origin', at);
+    const now = Date.parse('2026-12-25T12:59:59Z');
+    for (const at of [null, '2026-12-11T12:00:00Z', '2026-12-11T13:00:00Z', '2026-12-11T14:00:00Z', '2026-12-25T12:00:00Z', '2026-12-25T13:00:00Z', '2026-12-25T14:00:00Z']) put(at);
+    const left = () => sqlite.prepare('select mark from gone_marks order by seq').pluck().all();
+    expect(dropOldMarks(db, now)).toBe(3);
+    expect(left()).toEqual(['line', '2026-12-11T14:00:00Z', '2026-12-25T12:00:00Z', '2026-12-25T13:00:00Z']);
+    expect(dropOldMarks(db, now + 1000)).toBe(1); // 13시 정각 — 11일 14시대에 지운 것이 335시간을 채웠다
+    // 한 시간마다 치우므로 가장 늦게 치우는 것도 지운 지 14일 안이다
+    expect(KEEP_HOURS * HOUR_MS + HOUR_MS).toBe(14 * 24 * HOUR_MS);
+    dropOldMarks(db, now + 400 * HOUR_MS);
+    expect(left()).toEqual(['line']);
+    put('2027-01-11T00:00:00Z');
+    expect(sqlite.prepare("select seq from gone_marks where kind = 'account'").pluck().all()).toEqual([8]);
+    sqlite.close();
+  });
+
+  it('치울 줄 모르는 앞 버전 서버가 도는 동안에도, 계정이나 사진을 지울 때 함께 치운다', async () => {
+    const t = await plazaApp({ file: live });
+    const [a, b] = [await t.person(), await t.person()];
+    const old = t.sqlite.prepare("insert into gone_marks (mark, kind, gone_at) values ('old', 'account', strftime('%Y-%m-%dT%H:00:00Z', 'now', ?))");
+    old.run(`-${KEEP_HOURS} hours`);
+    old.run(`-${KEEP_HOURS - 1} hours`);
+    old.run('+2 hours');
+    const left = () => t.sqlite.prepare("select count(*) from gone_marks where mark = 'old'").pluck().get();
+    await a.upload();
+    t.sqlite.exec('delete from plaza_photos');
+    expect(left()).toBe(1);
+    old.run('-1000 hours');
+    await b.send('DELETE', '/me');
+    expect(left()).toBe(1);
+  });
+
+  it('백업에는 표식을 싣지 않는다. 그 백업으로도 지운 것은 지운 채고, 이어서 다른 백업으로 가도 같다', async () => {
+    const t = await plazaApp({ file: live, photoDir: path.join(dir, 'photos') });
+    const [stays, first, second] = [await t.person(), await t.person(), await t.person()];
+    const oldest = await backUp(t.sqlite, 'oldest.sqlite');
+    await first.send('DELETE', '/me');
+    const middle = await backUp(t.sqlite, 'middle.sqlite');
+    await second.send('DELETE', '/me');
+    const newest = await backUp(t.sqlite, 'newest.sqlite');
+    const kept = marks(live);
+    t.sqlite.close();
+    for (const file of [oldest, middle, newest]) {
+      expect(marks(file)).toEqual([kept[0]]);
+      expect(fs.readFileSync(file).includes(first.id.slice(0, 18))).toBe(file === oldest); // 그때는 있던 계정이다
+    }
+    let current = live;
+    for (const target of [middle, oldest, newest]) {
+      expect(carry(target, current), target).toEqual({ status: 0, stdout: expect.not.stringContaining('알 수 없는') });
+      expect(row(target, 'select id from users').map((u) => u.id)).toEqual([stays.id]);
+      expect(marks(target)).toEqual(kept); // 순번까지 그대로 이어진다 — 옮기며 빠진 줄을 다시 세지 않는다
+      current = target;
+    }
+  });
+
+  it('기한이 지나 표식을 치운 뒤에는, 그 앞의 백업이 아무리 오래 남아 있어도 믿지 않는다. 지운 것이 없던 동안의 백업은 오래돼도 된다', async () => {
+    const photoDir = path.join(dir, 'photos');
+    const t = await plazaApp({ file: live, photoDir });
+    const [stays, left] = [await t.person(), await t.person()];
+    const photo = await stays.upload();
+    const post = await stays.write({ photoIds: [photo] });
+    await t.admin('POST', `/photos/${photo}/approve`);
+    const quiet = await backUp(t.sqlite, 'quiet.sqlite'); // 이 뒤 백업이 내리 실패했다
+    const late = Date.now() + (KEEP_HOURS + 1) * HOUR_MS;
+    expect(dropOldMarks(t.db, late)).toBe(0);
+    const calm = await saveAs(t.sqlite, 'calm.sqlite');
+    expect(carry(quiet, calm).status).toBe(0); // 한 달이 지났어도 그 뒤에 지운 것이 없다
+
+    const stale = await backUp(t.sqlite, 'stale.sqlite');
+    await left.send('DELETE', '/me');
+    const before = await saveAs(t.sqlite, 'before.sqlite'); // 치우기 전 (치우기가 늦어진 때도 같다)
+    dropOldMarks(t.db, late);
+    const after = await backUp(t.sqlite, 'after.sqlite');
+    await stays.send('PUT', `/plaza/posts/${post.id}`, plazaDraft());
+    const now = await saveAs(t.sqlite, 'now.sqlite');
+    t.sqlite.close();
+
+    const fresh = fs.readFileSync(stale);
+    expect(carry(stale, before)).toEqual({ status: 0, stdout: expect.stringContaining('지운 계정 1, ') });
+    fs.writeFileSync(stale, fresh);
+    // 계정 표식은 치웠고 사진 표식만 남았다 — 남은 것은 지우고, 모르는 것이 있다고 알린다
+    expect(carry(stale, now)).toEqual({ status: 5, stdout: expect.stringMatching(/^지운 계정 0, .*알 수 없는 계정 1, 알 수 없는 사진 0, 지웠을 수 있는 기록 3/) });
+    expect(row(stale, 'select id from users')).toHaveLength(2);
+    expect(photoRows(stale)).toEqual([]);
+    // 치운 뒤에 뜬 백업은 그 뒤의 표식이 다 있으니 된다
+    expect(carry(after, now)).toEqual({ status: 0, stdout: expect.not.stringContaining('알 수 없는') });
+    expect(photoRows(after)).toEqual([]);
+  });
+
+  it('여러 표식 가운데 하나만 비어도 믿지 않는다', async () => {
+    const t = await plazaApp({ file: live });
+    const people = [await t.person(), await t.person(), await t.person()];
+    const old = await backUp(t.sqlite, 'old.sqlite');
+    for (const p of people) await p.send('DELETE', '/me');
+    const seqs = row(live, "select seq from gone_marks where kind <> 'origin'").map((m) => m.seq as number);
+    t.sqlite.close();
+    const [target, current] = [fs.readFileSync(old), await fs.promises.readFile(live)];
+    for (const seq of seqs) {
+      fs.writeFileSync(old, target);
+      fs.writeFileSync(live, current);
+      const gone = row(live, 'delete from gone_marks where seq = ? returning kind', seq)[0]!.kind;
+      expect(carry(old, live).status, `${seq} ${gone}`).toBe(gone === 'account' ? 5 : 0); // 기록 표식만 비면 되살아날 계정도 기록도 없다
+    }
+  });
+});
+
+describe('백업 뒤에 지운 기록과 내린 공유 카드', () => {
+  async function sharing() {
+    const photoDir = path.join(dir, 'photos');
+    const t = await plazaApp({ file: live, photoDir });
+    const me = await t.person();
+    const record = async (rawText: string, share = true) => {
+      const { id, entryId } = (await me.send('POST', '/adventures/generate', { rawText })).json.adventure;
+      const card = share ? ((await me.send('POST', `/adventures/${id}/share`)).json.post.id as string) : null;
+      return { id: id as string, entryId: entryId as string, card };
+    };
+    const open = (file: string) => plazaApp({ file, photoDir });
+    return { t, me, record, open };
+  }
+  type App = Awaited<ReturnType<typeof plazaApp>>;
+  const cardsIn = async (t: App, token: string) => (await t.call(token, 'GET', '/feed')).json.posts.map((p: { id: string }) => p.id);
+
+  it('되살아날 것이 있으면 6이다. 이어서 놓아도 그 카드는 남에게 보이지 않고, 쓴 사람이 내렸다 다시 올리면 보인다', async () => {
+    const { t, me, record, open } = await sharing();
+    const reader = await t.person();
+    const [kept, unshared, removed, quiet] = [await record('한강에서 5km 뛰었다'), await record('책을 읽었다'), await record('집에서 요리했다'), await record('청소를 했다', false)];
+    await t.sqlite.backup(backup);
+    const fresh = fs.readFileSync(backup);
+    expect(carry(backup, live).status).toBe(0);
+    fs.writeFileSync(backup, fresh);
+    await me.send('DELETE', `/adventures/${unshared.id}/share`);
+    await me.send('DELETE', `/entries/${removed.entryId}`);
+    await me.send('DELETE', `/entries/${quiet.entryId}`);
+    await record('백업 뒤에 산책했다');
+    t.sqlite.close();
+
+    expect(carry(backup, live)).toEqual({
+      status: 6,
+      stdout: expect.stringContaining('사라지는 새 계정 0, 사라지는 새 기록 1, 알 수 없는 계정 0, 알 수 없는 사진 0, 지웠을 수 있는 기록 2, 내렸을 수 있는 카드 2'),
+    });
+    const back = await open(backup);
+    expect(await cardsIn(back, reader.token)).toEqual([kept.card]);
+    for (const [card, status] of [[kept.card, 200], [unshared.card, 404], [removed.card, 404]] as const) {
+      expect((await back.call(reader.token, 'POST', `/feed/${card}/reactions`, { type: 'cheer' })).status).toBe(status);
+    }
+    // 이 DB에서 뜬 것이 지금 DB일 때 같은 백업을 다시 복원해도 숨긴 채다
+    fs.writeFileSync(live, fresh);
+    const held = await saveAs(back.sqlite, 'held.sqlite');
+    expect(carry(live, held).status).toBe(0);
+    const again = await open(live);
+    expect(await cardsIn(again, reader.token)).toEqual([kept.card]);
+    expect((await again.call(me.token, 'DELETE', `/adventures/${unshared.id}/share`)).json.removed).toBe(true);
+    const card = (await again.call(me.token, 'POST', `/adventures/${unshared.id}/share`)).json.post.id;
+    expect((await cardsIn(again, reader.token)).sort()).toEqual([kept.card, card].sort());
+  });
+
+  it('앞 버전 서버가 줄만 지웠어도 6이고, 내렸다 다시 올린 카드의 옛것도 센다', async () => {
+    const { t, me, record } = await sharing();
+    const [one, two] = [await record('한강에서 5km 뛰었다'), await record('책을 읽었다')];
+    const [before, later] = [await saveAs(t.sqlite, 'before.sqlite'), await saveAs(t.sqlite, 'later.sqlite')];
+    t.sqlite.prepare('delete from feed_posts where id = ?').run(one.card);
+    expect(carry(before, live)).toEqual({ status: 6, stdout: expect.stringMatching(/지웠을 수 있는 기록 0, 내렸을 수 있는 카드 1\n$/) });
+    await me.send('DELETE', `/adventures/${two.id}/share`);
+    await me.send('POST', `/adventures/${two.id}/share`);
+    t.sqlite.close();
+    expect(carry(later, live)).toEqual({ status: 6, stdout: expect.stringMatching(/내렸을 수 있는 카드 2\n$/) });
+  });
+
+  it('백업을 잘못 골랐다가 되돌리면 그 사이 지운 것이 없을 때만 그대로 돌아온다', async () => {
+    const { t, me, record, open } = await sharing();
+    const wrong = await saveAs(t.sqlite, 'wrong.sqlite');
+    const [one, two] = [await record('한강에서 5km 뛰었다'), await record('책을 읽었다')];
+    const middle = await saveAs(t.sqlite, 'middle.sqlite');
+    await me.send('DELETE', `/adventures/${two.id}/share`);
+    const safety = await saveAs(t.sqlite, 'safety.sqlite');
+    const spare = await saveAs(t.sqlite, 'spare.sqlite');
+    t.sqlite.close();
+
+    expect(carry(wrong, live).status).toBe(0);
+    expect(row(wrong, 'select id from feed_posts')).toEqual([]);
+    // 두 기록이 없던 DB를 거쳐도, 그 앞에 내린 일이 순번으로 남아 있다
+    expect(carry(middle, wrong)).toEqual({ status: 6, stdout: expect.stringContaining('내렸을 수 있는 카드 2') });
+    expect(carry(safety, wrong)).toEqual({ status: 0, stdout: expect.not.stringContaining('카드') });
+    const back = await open(safety);
+    expect(await cardsIn(back, me.token)).toEqual([one.card]);
+    back.sqlite.close();
+
+    const during = await open(wrong);
+    const other = (await during.call(me.token, 'POST', '/adventures/generate', { rawText: '되돌리기 전에 걸었다' })).json.adventure;
+    await during.call(me.token, 'DELETE', `/entries/${other.entryId}`);
+    during.sqlite.close();
+    expect(carry(spare, wrong)).toEqual({ status: 6, stdout: expect.stringContaining('지웠을 수 있는 기록 2, 내렸을 수 있는 카드 0') });
+  });
+
+  it('지운 계정의 기록과 카드는 계정과 함께 빠지므로 멈추지 않고, 데모 카드는 세지도 숨기지도 않는다', async () => {
+    const { t, record, open, me } = await sharing();
+    await record('한강에서 5km 뛰었다');
+    await seedDemoFeed(t.db);
+    const demo = row(live, 'select id from feed_posts where adventure_id is null').length;
+    expect(demo).toBeGreaterThan(0);
+    await t.sqlite.backup(backup);
+    const fresh = fs.readFileSync(backup);
+    await me.send('DELETE', '/me');
+    t.sqlite.close();
+    expect(carry(backup, live)).toEqual({ status: 0, stdout: expect.stringContaining('지운 계정 1, ') });
+    fs.writeFileSync(backup, fresh);
+    expect(carry(backup, '', 'part')).toEqual({ status: 5, stdout: expect.stringContaining('내렸을 수 있는 카드 1') });
+    const back = await open(backup);
+    expect(await cardsIn(back, (await back.person()).token)).toHaveLength(demo);
+  });
+});
+
+describe('공개를 다시 열기 전에 보는 것', () => {
+  it('옮긴 DB에는 지우거나 내린 것이 없다. 옮기지 않았으면 무엇이 남았는지 센다', async () => {
+    await decidedAfterBackup();
+    const fresh = fs.readFileSync(backup);
+    expect(carry(backup, live).status).toBe(0);
+    expect(look(backup)).toEqual({ status: 0, stdout: '확인 전 사진 1, 복원으로 숨긴 글 0, 복원으로 숨긴 공유 카드 0, 처리 전 신고 2, 가리키는 줄이 없는 줄 0' });
+
+    // (확인 전 하나는 바꾼 글에 새로 붙인 사진이다) 결정과 표식만 있고 줄은 그대로인 DB
+    fs.writeFileSync(backup, fresh);
+    const db = new Database(backup);
+    db.prepare('attach ? as cur').run(live);
+    db.exec(`insert into gone_marks (mark, kind, gone_at) select mark, kind, gone_at from cur.gone_marks where kind <> 'origin';
+      insert into plaza_rejected_photos select * from cur.plaza_rejected_photos;
+      update plaza_posts set moderation = 'removed' where id in (select id from cur.plaza_posts where moderation = 'removed')`);
+    db.close();
+    expect(look(backup)).toEqual({ status: 1, stdout: expect.stringMatching(/^지운 계정 1, 지운 사진 [1-9]\d*, 내린 사진 1, 지운 글의 내용 1$/) });
+  });
+
+  it('사람이 볼 것을 세고, 표가 없는 옛 DB에서도 된다. 읽지 못하는 DB는 통과시키지 않는다', async () => {
+    await decidedAfterBackup();
+    expect(carry(backup, '', 'part').status).toBe(5);
+    expect(look(backup)).toEqual({ status: 0, stdout: expect.stringMatching(/^확인 전 사진 8, 복원으로 숨긴 글 8, /) });
+    const old = path.join(dir, 'old.sqlite');
+    new Database(old).exec('create table users(id primary key)').close();
+    expect(look(old).status).toBe(0);
+    fs.writeFileSync(old, 'not a database at all, just text'.repeat(100));
+    expect(look(old).status).toBe(1);
   });
 });
 

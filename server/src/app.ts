@@ -1411,7 +1411,7 @@ export function createApp({
       .select(getTableColumns(feedPosts))
       .from(feedPosts)
       .innerJoin(users, eq(users.id, feedPosts.userId))
-      .where(and(eq(feedPosts.id, postId), authorShown))
+      .where(and(eq(feedPosts.id, postId), eq(feedPosts.visibility, 'public'), authorShown))
       .get();
 
   async function commentCountFor(postId: string): Promise<number> {

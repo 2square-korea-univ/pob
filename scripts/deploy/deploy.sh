@@ -4,6 +4,8 @@
 # 빌드·마이그레이션까지는 도는 컨테이너를 건드리지 않는다. 교체 뒤 상태 확인이 실패하면 직전 이미지로 되돌리고,
 # 그래도 안 뜨면(이번에 마이그레이션이 돌았으면) 배포 전 백업으로 DB까지 되돌린다.
 # 실패한 커밋은 main이 움직일 때까지 다시 빌드하지 않는다(--force로 다시).
+# DB까지 되돌렸거나 앞 버전도 안 뜨면 바깥 공개를 닫는다. 닫힌 동안 타이머는 배포하지 않고, --force는 앱만 안에서 바꾼다 — 공개는
+# restore.sh --open만 연다.
 #
 #   deploy.sh               main의 새 커밋이 있으면 배포
 #   deploy.sh --force       같은 커밋이어도·실패했던 커밋이어도 다시
@@ -58,6 +60,8 @@ main() {
   exec 9> "$STATE/deploy.lock"
   flock -n 9 || return 0
   drop_old_backups
+  if [ "$force" = 0 ] && is_closed; then write_status; return 0; fi
+  if lost_db; then echo "DB가 없어요 — 복원부터 하세요 (restore.sh)" >&2; return 1; fi
 
   [ -d "$REPO/.git" ] || git clone --quiet "$REPO_URL" "$REPO"
   if ! err=$(git -C "$REPO" fetch --quiet --prune origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>&1); then
@@ -97,7 +101,9 @@ main() {
 
   step=switch
   say "교체 → pob-app:$tag"
-  POB_TAG="$tag" compose "$STATE/compose.next.yaml" up -d --remove-orphans >> "$dlog" 2>&1
+  local services=(--remove-orphans)
+  if is_closed; then services=(--no-deps app); say "공개가 닫혀 있어 앱만 바꿔요"; fi
+  POB_TAG="$tag" compose "$STATE/compose.next.yaml" up -d "${services[@]}" >> "$dlog" 2>&1
   if healthy "$STATE/compose.next.yaml" "$target"; then
     mv "$STATE/compose.next.yaml" "$LIVE_COMPOSE"
     set_live "$target" "$tag"
@@ -123,7 +129,7 @@ main() {
     attempt failed-down; notify "배포 실패 (${target:0:7}) — 되돌릴 버전 없음"; return 1
   fi
   say "상태 확인 실패 — 직전 이미지 pob-app:$prev_tag로 되돌림"
-  POB_TAG="$prev_tag" compose "$LIVE_COMPOSE" up -d --remove-orphans >> "$dlog" 2>&1
+  POB_TAG="$prev_tag" compose "$LIVE_COMPOSE" up -d "${services[@]}" >> "$dlog" 2>&1
   if healthy "$LIVE_COMPOSE" "$live"; then
     attempt rolled-back; notify "배포 실패 (${target:0:7}) — 직전 버전으로 되돌림"; return 1
   fi
@@ -131,13 +137,17 @@ main() {
     say "직전 버전도 안 떠요 — 이번 마이그레이션 전 DB로 되돌림"
     # 지운 것을 다 옮길 수 없거나 사진이 모자라면 restore.sh가 DB를 바꾸지 않고 멈춘다 — 되돌린 것으로 적지 않는다
     if ! POB_DEPLOY_LOCKED=1 "$POB_HOME/bin/restore.sh" "$(cat "$STATE/pre-deploy-backup")" >> "$dlog" 2>&1; then
-      say "DB를 되돌리지 않고 멈춤 — 까닭과 이어 하는 법은 $dlog"
+      say "DB를 되돌리지 못함 — 까닭과 이어 하는 법은 $dlog"
     elif healthy "$LIVE_COMPOSE" "$live"; then
-      attempt rolled-back-with-db; notify "배포 실패 (${target:0:7}) — 직전 버전·DB로 되돌림"; return 1
+      say "직전 버전·DB로 되돌림 — 공개는 닫혀 있어요. restore.sh --check 뒤 --open"
+      attempt rolled-back-with-db; notify "배포 실패 (${target:0:7}) — 직전 버전·DB로 되돌림. 공개는 닫혀 있어요"; return 1
     fi
   fi
+  # 앱이 나중에 저절로 떠도 아무도 보지 않은 채 공개되지 않게
+  is_closed || close_public failed "배포 ${target:0:7} 실패, 앞 버전도 안 뜸" >> "$dlog" 2>&1 || say "터널을 멈추지 못함"
+  say "앱이 안 떠요 — 공개를 닫아 둠"
   attempt failed-down
-  notify "배포 실패 — 앱이 안 떠요. $STATE/status.json"
+  notify "배포 실패 — 앱이 안 뜨고 공개는 닫혀 있어요. $STATE/status.json"
   return 1
 }
 

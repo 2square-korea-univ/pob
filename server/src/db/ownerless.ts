@@ -5,6 +5,7 @@ import path from 'node:path';
 import { errorKind } from '../ops/safeLog.js';
 import { kstDay, SERVICE } from '../usage.js';
 import { avatars } from './avatarSchema.js';
+import { dropOldMarks } from './goneMarks.js';
 import type { DB } from './index.js';
 import { plazaPosts } from './schema.js';
 
@@ -16,6 +17,7 @@ import { plazaPosts } from './schema.js';
  *   (주소로 열리지 않는다) ASIDE_MS 동안 둔다 — 그림은 백업이 없어서, 옛 DB로 잘못 복원했다가 돌아왔을 때 되돌려야 한다.
  * - 하루 사용량: 외래 키가 없어 지운 사람의 줄이 남을 수 있다. 사람 줄은 30일을 넘기지 않게 오늘까지 30일치만 둔다
  *   (서비스 줄 '*'은 이번 달 합계에 쓰므로 plaza/sweep.ts가 하루 더 둔다).
+ * - 지운 것의 표식(goneMarks.ts): 기한이 지난 것.
  * - 운영자가 지운 광장 글: 2026-12-25 이전 버전은 제목·글·연락처를 남겼다. 그 버전으로 되돌린 동안 지운 것도 여기서 비운다.
  */
 
@@ -41,10 +43,12 @@ export const CLEARED_POST = {
 export interface OwnerlessResult {
   avatarDirs: number;
   usageRows: number;
+  marks: number;
   removedPosts: number;
 }
 
 export function sweepOwnerless(db: DB, avatarDir: string, nowMs: number = Date.now()): OwnerlessResult {
+  const marks = dropOldMarks(db, nowMs);
   const oldest = kstDay(nowMs - (USER_USAGE_DAYS - 1) * 24 * HOUR_MS);
   const usageRows = db.run(
     sql`delete from daily_usage where subject <> ${SERVICE} and (day < ${oldest} or subject not in (select id from users))`,
@@ -79,7 +83,7 @@ export function sweepOwnerless(db: DB, avatarDir: string, nowMs: number = Date.n
       }
     }
   }
-  return { avatarDirs, usageRows, removedPosts };
+  return { avatarDirs, usageRows, marks, removedPosts };
 }
 
 /** 켜질 때 한 번, 그 뒤 한 시간마다. 타이머는 프로세스를 붙잡지 않는다 */
@@ -87,8 +91,8 @@ export function startOwnerlessSweep(db: DB, avatarDir: string, log: (message: st
   const run = () => {
     try {
       const r = sweepOwnerless(db, avatarDir);
-      if (r.avatarDirs + r.usageRows + r.removedPosts > 0) {
-        log(`[sweep] 주인 없는 캐릭터 그림 ${r.avatarDirs}, 사용량 ${r.usageRows}줄, 지운 광장 글의 내용 ${r.removedPosts}건 비움`);
+      if (r.avatarDirs + r.usageRows + r.marks + r.removedPosts > 0) {
+        log(`[sweep] 주인 없는 캐릭터 그림 ${r.avatarDirs}, 사용량 ${r.usageRows}줄, 기한이 지난 지운 표식 ${r.marks}, 지운 광장 글의 내용 ${r.removedPosts}건 비움`);
       }
     } catch (error) {
       log(`[sweep] 주인 없는 것 치우기 실패: ${errorKind(error)}`);

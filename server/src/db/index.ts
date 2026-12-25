@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { watchGone } from './goneMarks.js';
 import * as schema from './schema.js';
 
 export type DB = ReturnType<typeof createDb>['db'];
@@ -68,38 +69,9 @@ const PHOTO_REVIEW_GUARD = sql.raw(`
   CREATE TRIGGER IF NOT EXISTS plaza_photos_review_guard BEFORE INSERT ON plaza_photos WHEN NEW.review_gate = 0
   BEGIN SELECT RAISE(ABORT, 'plaza photo upload is closed while a server without photo review is running'); END`);
 
-/**
- * 계정과 광장 사진의 줄이 빠지면 표식을 남긴다 (schema.ts goneMarks). 코드가 아니라 DB가 적는 까닭: 지우는 자리가 여럿이고,
- * 앞 버전으로 되돌린 동안 지운 것도 남아야 한다. 마이그레이션 파일에 두지 않는 까닭은 위와 같다.
- */
-const GONE_MARKS = [
-  sql.raw(`
-  CREATE TRIGGER IF NOT EXISTS plaza_photos_gone AFTER DELETE ON plaza_photos
-  BEGIN
-    INSERT INTO gone_marks (mark, kind) VALUES (substr(OLD.id, 1, 18), iif(OLD.post_id IS NULL, 'draft', 'photo'))
-    ON CONFLICT (mark) DO UPDATE SET kind = excluded.kind WHERE kind = 'draft';
-  END`),
-  sql.raw(`
-  CREATE TRIGGER IF NOT EXISTS users_gone AFTER DELETE ON users
-  BEGIN
-    INSERT OR IGNORE INTO gone_marks (mark, kind) VALUES (substr(OLD.id, 1, 18), 'account');
-  END`),
-];
-
-/**
- * 이 DB의 계보를 정한다. 있으면 그대로 둔다. 지운 것을 옮기지 않고 놓인 DB는 그동안 지운 것을 모르므로 새 계보로 바꾼다(renew) —
- * 그 앞의 백업을 다시 복원할 때 표식이 빠짐없다고 믿지 않게 (scripts/deploy/restore.sh).
- */
-export function settleOrigin(db: DB, { renew = false } = {}) {
-  if (renew) db.run(sql`DELETE FROM gone_marks WHERE kind = 'origin'`);
-  db.run(sql`INSERT INTO gone_marks (mark, kind) SELECT lower(hex(randomblob(16))), 'origin'
-    WHERE NOT EXISTS (SELECT 1 FROM gone_marks WHERE kind = 'origin')`);
-}
-
 /** 마이그레이션 적용 (서버 기동 시 + db:migrate 스크립트에서 호출) */
 export function runMigrations(db: DB) {
   migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
   db.run(PHOTO_REVIEW_GUARD);
-  for (const trigger of GONE_MARKS) db.run(trigger);
-  settleOrigin(db);
+  watchGone(db);
 }

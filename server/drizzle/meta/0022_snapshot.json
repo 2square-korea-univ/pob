@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0cd1ac1b-38a8-43a5-a63f-e7dc5668ddb3",
+  "id": "efea7422-a5b4-4ab0-b3b5-a235eaaf30b3",
   "prevId": "597ee179-f23f-4833-802a-f9682bedfad0",
   "tables": {
     "adventures": {
@@ -924,11 +924,18 @@
     "gone_marks": {
       "name": "gone_marks",
       "columns": {
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
         "mark": {
           "name": "mark",
           "type": "text",
-          "primaryKey": true,
-          "notNull": true,
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "kind": {
@@ -936,6 +943,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "gone_at": {
+          "name": "gone_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },
