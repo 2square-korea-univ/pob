@@ -120,6 +120,43 @@ snapshot_db() {
   fi
 }
 
+# 떠 둔 DB(.sqlite.gz)의 사진 줄마다 폴더에 같은 크기의 보통 파일이 있는지 본다. 하나라도 모자라면 실패
+photo_snapshot() {
+  python3 - "$POB_HOME" "$@" <<'PY'
+import gzip, shutil, sqlite3, sys, tempfile, zlib
+from contextlib import closing
+from pathlib import Path
+
+backups = Path(sys.argv[1]) / 'backups'
+
+def matches(db, folder):
+    try:
+        with gzip.open(db) as source, tempfile.NamedTemporaryFile(dir=backups / 'tmp') as copy:
+            shutil.copyfileobj(source, copy)
+            copy.flush()
+            if not copy.tell():
+                return False
+            with closing(sqlite3.connect(copy.name)) as conn:
+                if conn.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+                    return False
+                if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plaza_photos'").fetchone():
+                    return True
+                for key, mime, size in conn.execute('SELECT id, mime, bytes FROM plaza_photos'):
+                    if not isinstance(key, str) or mime not in ('image/png', 'image/jpeg'):
+                        return False
+                    file = folder / (key + ('.png' if mime == 'image/png' else '.jpg'))
+                    if file.parent != folder or file.is_symlink() or not file.is_file() or file.stat().st_size != size:
+                        return False
+                return True
+    except (FileNotFoundError, gzip.BadGzipFile, EOFError, zlib.error, sqlite3.DatabaseError):
+        return False
+
+if sys.argv[2] == 'verify':
+    sys.exit(0 if matches(Path(sys.argv[3]), Path(sys.argv[4])) else 1)
+sys.exit(2)
+PY
+}
+
 # 보관 기간(KEEP_DAILY일)이 찬 백업을 지운다. 배포 타이머(몇 분마다)와 매일 백업이 부른다.
 # 나이는 이름의 때로 잰다 — 사진 폴더와 broken-*의 mtime은 원본 파일의 것이다. 이름에 때가 없는 파일(손으로 뜬 것)만 mtime으로. 기간보다 한 시간 일찍 지워 다음 확인까지 넘기지 않는다.
 # 배포 타이머를 멈춰 두면 하루 한 번(매일 백업)만 치우므로, 그동안은 배포·복원 직전 백업을 하루 더 일찍 지운다.
@@ -137,8 +174,8 @@ drop_old_backups() {
     limit="$cut"; case "$path" in "$b"/pre-*) limit="$cut_pre" ;; esac
     if [[ "$at" < "$limit" && "$path" != "$newest_db" && "$path" != "$newest_photos" ]]; then rm -rf "$path"; fi
   done
-  # 도중에 죽어 남은 것 (떠 둔 사본에는 원문이 그대로 있다)
-  find "$b/tmp" -mindepth 1 -mmin +60 -delete
+  # 도중에 죽어 남은 것 (떠 둔 사본에는 원문이 그대로 있다). 폴더째 본다 — 매일 백업이 모으는 사진의 mtime은 원본 것이라 오래됐다
+  find "$b/tmp" -mindepth 1 -maxdepth 1 -mmin +60 -exec rm -rf {} +
   find "$b" -mindepth 2 -maxdepth 2 -name '*.partial' -mmin +60 -delete
 }
 
