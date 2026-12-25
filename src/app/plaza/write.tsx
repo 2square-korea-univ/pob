@@ -166,7 +166,7 @@ export default function PlazaWriteScreen() {
 
   return (
     <Page>
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.fill} behavior="padding">
         <ScrollView
           ref={scroll}
           style={styles.fill}

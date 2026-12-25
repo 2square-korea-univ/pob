@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, NativeScrollEvent, NativeSyntheticEvent, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Page } from '@/components/common/Page';
@@ -247,124 +247,129 @@ export default function PlanScreen() {
 
   return (
     <Page style={{ paddingTop: insets.top }}>
-      <ScrollView
-        ref={scroll}
-        stickyHeaderIndices={[1]}
-        onScroll={onScroll}
-        scrollEventThrottle={32}
-        keyboardShouldPersistTaps="handled"
-        // iOS: 이름·"바꿔서 했어" 입력칸이 키보드에 가리지 않게 (Android는 창이 줄어든다)
-        automaticallyAdjustKeyboardInsets
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.top}>
-          <ScopeSwitch scope={scope} onChange={setScope} />
-          <Text style={styles.date}>{isWeek ? `${monthDay(week.weekStart)}부터` : `${monthDay(today)} ${clockDigits(nowMin)}`}</Text>
-        </View>
+      <KeyboardAvoidingView style={styles.fill} behavior="padding" enabled={Platform.OS === 'android'}>
+        <ScrollView
+          ref={scroll}
+          stickyHeaderIndices={[1]}
+          onScroll={onScroll}
+          scrollEventThrottle={32}
+          keyboardShouldPersistTaps="handled"
+          // iOS: 이름·"바꿔서 했어" 입력칸이 키보드에 가리지 않게. Android는 바깥 KeyboardAvoidingView가 맡는다
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.top}>
+            <ScopeSwitch scope={scope} onChange={setScope} />
+            <Text style={styles.date}>{isWeek ? `${monthDay(week.weekStart)}부터` : `${monthDay(today)} ${clockDigits(nowMin)}`}</Text>
+          </View>
 
-        <View onLayout={(e) => (heroH.current = e.nativeEvent.layout.height)}>
-          {isWeek ? (
-            <PlanHero
-              mood={week.forecast.mood}
-              line={week.line}
-              gains={week.gains}
-              say={sayNow}
-              onGreet={hush}
-              label={`${WEEKDAY_FULL[6]} 밤 윤슬의 예상 모습, 칸을 채우면 바뀌어요`}
-            />
-          ) : (
-            <PlanHero
-              mood={preview.mood}
-              line={preview.line}
-              when={preview.when}
-              say={sayNow}
-              onGreet={hush}
-              label="윤슬의 모습, 계획 칸을 고르면 미리 바뀌어요"
-            />
-          )}
-        </View>
+          <View onLayout={(e) => (heroH.current = e.nativeEvent.layout.height)}>
+            {isWeek ? (
+              <PlanHero
+                mood={week.forecast.mood}
+                line={week.line}
+                gains={week.gains}
+                say={sayNow}
+                onGreet={hush}
+                label={`${WEEKDAY_FULL[6]} 밤 윤슬의 예상 모습, 칸을 채우면 바뀌어요`}
+              />
+            ) : (
+              <PlanHero
+                mood={preview.mood}
+                line={preview.line}
+                when={preview.when}
+                say={sayNow}
+                onGreet={hush}
+                label="윤슬의 모습, 계획 칸을 고르면 미리 바뀌어요"
+              />
+            )}
+          </View>
 
-        <View style={styles.main} onLayout={(e) => (mainY.current = e.nativeEvent.layout.y)}>
-          {plans.status === 'offline' ? (
-            <Text style={styles.note} accessibilityLiveRegion="polite">
-              오프라인이에요. 바꾼 계획은 연결되면 보낼게요.
-            </Text>
-          ) : null}
-          {plans.status === 'error' ? <PlanStateCard state="error" onRetry={retry} /> : null}
-          {firstLoad ? (
-            <PlanStateCard state="loading" onRetry={retry} />
-          ) : isWeek ? (
-            <>
-              <WeekCard model={week} day={selectedDay} pop={pop} onChoose={setDayPick} onTip={tip} questMarks={questMarks} />
-              {selectedDay !== null ? (
-                <ActPicker
-                  day={selectedDay}
-                  current={week.days[selectedDay].plan?.act ?? null}
-                  onPick={(act) => pick(selectedDay, act)}
-                  onClear={week.days[selectedDay].plan ? () => clearDay(selectedDay) : undefined}
-                />
-              ) : null}
-              <RetroCard title={WEEK_COPY.retroTitle} text={week.retro} mood={day.now.mood} />
-            </>
-          ) : (
-            <>
-              {last || ask ? (
-              <View onLayout={(e) => (askY.current = e.nativeEvent.layout.y)} style={styles.asks}>
-                {last ? <DoneCard answer={last} name={planName(base, last.plan)} onUndo={last.kind === 'skipped' ? undoSkip : undefined} /> : null}
-                {ask ? (
-                  <AskCard
-                    key={ask.id}
-                    plan={ask}
-                    name={planName(base, ask)}
-                    quest={ask.questId ? (questMarks.get(ask.questId) ?? null) : null}
-                    today={today}
-                    altOpen={altOpen}
-                    busy={busy}
-                    more={day.asks.length - 1}
-                    onAnswer={(r) => void answer(r)}
-                    onChanged={(text) => void answer('changed', text)}
-                    onToggleAlt={toggleAlt}
+          <View style={styles.main} onLayout={(e) => (mainY.current = e.nativeEvent.layout.y)}>
+            {plans.status === 'offline' ? (
+              <Text style={styles.note} accessibilityLiveRegion="polite">
+                오프라인이에요. 바꾼 계획은 연결되면 보낼게요.
+              </Text>
+            ) : null}
+            {plans.status === 'error' ? <PlanStateCard state="error" onRetry={retry} /> : null}
+            {firstLoad ? (
+              <PlanStateCard state="loading" onRetry={retry} />
+            ) : isWeek ? (
+              <>
+                <WeekCard model={week} day={selectedDay} pop={pop} onChoose={setDayPick} onTip={tip} questMarks={questMarks} />
+                {selectedDay !== null ? (
+                  <ActPicker
+                    day={selectedDay}
+                    current={week.days[selectedDay].plan?.act ?? null}
+                    onPick={(act) => pick(selectedDay, act)}
+                    onClear={week.days[selectedDay].plan ? () => clearDay(selectedDay) : undefined}
                   />
                 ) : null}
-              </View>
-              ) : null}
-              {adding ? (
-                <View
-                  onLayout={(e) => {
-                    if (!revealAdd.current) return;
-                    revealAdd.current = false;
-                    reveal(e.nativeEvent.layout.y);
-                  }}
-                >
-                  <AddPlanCard today={today} nowMin={nowMin} onSave={addPlan} onClose={() => setAdding(false)} />
+                <RetroCard title={WEEK_COPY.retroTitle} text={week.retro} mood={day.now.mood} />
+              </>
+            ) : (
+              <>
+                {last || ask ? (
+                <View onLayout={(e) => (askY.current = e.nativeEvent.layout.y)} style={styles.asks}>
+                  {last ? <DoneCard answer={last} name={planName(base, last.plan)} onUndo={last.kind === 'skipped' ? undoSkip : undefined} /> : null}
+                  {ask ? (
+                    <AskCard
+                      key={ask.id}
+                      plan={ask}
+                      name={planName(base, ask)}
+                      quest={ask.questId ? (questMarks.get(ask.questId) ?? null) : null}
+                      today={today}
+                      altOpen={altOpen}
+                      busy={busy}
+                      more={day.asks.length - 1}
+                      onAnswer={(r) => void answer(r)}
+                      onChanged={(text) => void answer('changed', text)}
+                      onToggleAlt={toggleAlt}
+                    />
+                  ) : null}
                 </View>
-              ) : null}
-              <Timeline
-                model={day}
-                pressed={pressed}
-                onPress={pressSlot}
-                onAdd={openAdd}
-                onRemove={removePlan}
-                adding={adding}
-                questMarks={questMarks}
-                questWord={questWord}
-              />
-              <RetroCard
-                title="오늘 돌아보기"
-                text={day.retro}
-                mood={day.now.mood}
-                carry={day.carry ? { done: day.carry.done, onPress: carry, label: day.carry.label, doneLabel: day.carry.doneLabel } : undefined}
-              />
-            </>
-          )}
-        </View>
-      </ScrollView>
+                ) : null}
+                {adding ? (
+                  <View
+                    onLayout={(e) => {
+                      if (!revealAdd.current) return;
+                      revealAdd.current = false;
+                      reveal(e.nativeEvent.layout.y);
+                    }}
+                  >
+                    <AddPlanCard today={today} nowMin={nowMin} onSave={addPlan} onClose={() => setAdding(false)} />
+                  </View>
+                ) : null}
+                <Timeline
+                  model={day}
+                  pressed={pressed}
+                  onPress={pressSlot}
+                  onAdd={openAdd}
+                  onRemove={removePlan}
+                  adding={adding}
+                  questMarks={questMarks}
+                  questWord={questWord}
+                />
+                <RetroCard
+                  title="오늘 돌아보기"
+                  text={day.retro}
+                  mood={day.now.mood}
+                  carry={day.carry ? { done: day.carry.done, onPress: carry, label: day.carry.label, doneLabel: day.carry.doneLabel } : undefined}
+                />
+              </>
+            )}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </Page>
   );
 }
 
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
+  fill: {
+    flex: 1,
+  },
   content: {
     paddingBottom: fSpace.lg,
   },
