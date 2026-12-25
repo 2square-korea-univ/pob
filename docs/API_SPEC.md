@@ -308,7 +308,7 @@ zod: `z.object({ themeId: z.string().max(40) })`
 `date`·`startMin`·`endMin`·`part`·`act`·`title`·`questId` 중 바꿀 것만(`questId: null`이면 퀘스트와 떨어진다, 남의 퀘스트면 400 `quest_not_found`). `status: "planned"`는 "못 했어"를 되돌릴 때만 쓴다. 기록으로 남긴 계획(`kept`·`changed`)은 409 `plan_recorded`. 응답 200: `{ "plan": Plan }`.
 
 #### `DELETE /me/plans/:id`
-계획만 지운다. 그 계획으로 남긴 기록은 그대로 둔다. 응답 200: `{ "ok": true }`.
+계획을 지운다. 할 일 기록에서 만든 계획이면 완료 기록의 `plan.done.title` 중 원본에서 복사한 이름만 "계획"으로 바꾼다. 직접 고친 이름, 별도 기록의 원문과 보상은 남긴다. 응답 200: `{ "ok": true }`.
 
 #### `POST /me/plans/:id/check`
 끝난 계획 묻기에 답한다. 요청 제한은 `generate` 버킷을 같이 쓴다.

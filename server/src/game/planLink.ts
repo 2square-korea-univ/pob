@@ -8,6 +8,7 @@ import {
   isUndoneKind,
   PLAN_BONUS_RULES,
   planFromRecordText,
+  planTitleOfText,
   type RecordPlanLink,
   shiftIsoDate,
 } from '../../../packages/shared/src/index.js';
@@ -15,7 +16,7 @@ import type { DB } from '../db/index.js';
 import { adventures, entries, plans } from '../db/schema.js';
 import { planNameMatcher } from './planName.js';
 import type { PlanRow } from './plans.js';
-import { applyQuestBonusInTx } from './rewards.js';
+import { applyQuestBonusInTx, type Tx } from './rewards.js';
 
 /**
  * 기록과 계획 (docs/GAME_SYSTEM.md 20절, 2026-12-10 오너 답).
@@ -216,33 +217,49 @@ export function grantPlanBonusToEntry(db: DB, userId: string, plan: PlanRow, ent
   });
 }
 
-/**
- * 기록을 지울 때 (game/recordDelete.ts): 이 기록이 넣은 계획 중 아직 끝내지 않은 것(계획됨·못 했어)은 지우고, 끝낸 것은
- * 출처와 원문에서 나온 이름을 비워 남긴다("계획") — 그 계획을 끝낸 다른 기록이 베껴 둔 이름도. 이 기록으로 끝낸 계획은 recordDelete가 답하기 전으로 돌리며 보너스도 0으로 한다.
- */
-export function forgetRecordPlansInTx(
-  tx: Parameters<Parameters<DB['transaction']>[0]>[0],
-  userId: string,
-  entryId: string,
-  sourceTitles: ReadonlyMap<string, string>,
-  now: string,
-) {
-  const made = tx.select().from(plans).where(and(eq(plans.userId, userId), eq(plans.sourceEntryId, entryId))).all();
+function forgetCopiedTitleInTx(tx: Tx, plan: PlanRow, original: string, now: string, draftTitle = NAMELESS) {
+  if (!plan.entryId) return;
+  tx.update(adventures)
+    .set({
+      planJson: sql`json_set(${adventures.planJson}, '$.done.title', CASE WHEN ${adventures.statsPending} THEN ${draftTitle} ELSE ${NAMELESS} END)`,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(adventures.userId, plan.userId),
+        eq(adventures.entryId, plan.entryId),
+        eq(sql`json_extract(${adventures.planJson}, '$.done.id')`, plan.id),
+        eq(sql`json_extract(${adventures.planJson}, '$.done.title')`, original),
+      ),
+    )
+    .run();
+}
+
+export function deletePlan(db: DB, userId: string, planId: string): boolean {
+  return db.transaction((tx) => {
+    const owned = and(eq(plans.id, planId), eq(plans.userId, userId));
+    const plan = tx.select().from(plans).where(owned).get();
+    if (!plan) return false;
+    if (plan.sourceEntryId) {
+      const source = tx.select({ text: entries.rawText }).from(entries)
+        .where(and(eq(entries.id, plan.sourceEntryId), eq(entries.userId, userId))).get();
+      if (source) forgetCopiedTitleInTx(tx, plan, planTitleOfText(source.text), new Date().toISOString());
+    }
+    tx.delete(plans).where(owned).run();
+    return true;
+  });
+}
+
+export function forgetRecordPlansInTx(tx: Tx, entry: EntryRow, now: string) {
+  const made = tx.select().from(plans).where(and(eq(plans.userId, entry.userId), eq(plans.sourceEntryId, entry.id))).all();
   const isOpen = (p: PlanRow) => p.status === 'planned' || p.status === 'skipped';
   const open = made.filter(isOpen).map((p) => p.id);
   if (open.length > 0) tx.delete(plans).where(inArray(plans.id, open)).run();
   for (const plan of made) {
     if (isOpen(plan)) continue;
-    const original = sourceTitles.get(plan.id);
-    const title = original === undefined || original === plan.title ? NAMELESS : plan.title;
+    const original = planTitleOfText(entry.rawText);
+    const title = original === plan.title ? NAMELESS : plan.title;
     tx.update(plans).set({ sourceEntryId: null, title, updatedAt: now }).where(eq(plans.id, plan.id)).run();
-    tx.update(adventures)
-      .set({ planJson: sql`json_set(${adventures.planJson}, '$.done.title', ${NAMELESS})`, updatedAt: now })
-      .where(and(
-        eq(adventures.userId, userId),
-        eq(sql`json_extract(${adventures.planJson}, '$.done.id')`, plan.id),
-        original === undefined ? undefined : eq(sql`json_extract(${adventures.planJson}, '$.done.title')`, original),
-      ))
-      .run();
+    forgetCopiedTitleInTx(tx, plan, original, now, title);
   }
 }

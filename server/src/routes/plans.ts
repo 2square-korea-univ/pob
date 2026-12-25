@@ -19,7 +19,7 @@ import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, plans, quests } from '../db/schema.js';
 import { errorResponse, parseBody } from '../errors.js';
-import { grantPlanBonusToEntry, planBonusFor } from '../game/planLink.js';
+import { deletePlan, grantPlanBonusToEntry, planBonusFor } from '../game/planLink.js';
 import { listPlans, ownedPlan, planRowToPlan, sameActivityEntry, type PlanRow } from '../game/plans.js';
 import { progressPlannedQuest } from '../game/quests.js';
 import { recordTutorialMark } from '../game/tutorial.js';
@@ -197,10 +197,7 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
   });
 
   app.delete('/me/plans/:id', (c) => {
-    const row = ownedPlan(db, currentUserId(c), c.req.param('id'));
-    if (!row) return errorResponse(c, 404, 'not_found', '계획을 찾을 수 없어요.');
-    // 계획만 지운다 — 그 계획으로 남긴 기록은 기록이라 그대로 둔다
-    db.delete(plans).where(eq(plans.id, row.id)).run();
+    if (!deletePlan(db, currentUserId(c), c.req.param('id'))) return errorResponse(c, 404, 'not_found', '계획을 찾을 수 없어요.');
     return c.json({ ok: true });
   });
 
