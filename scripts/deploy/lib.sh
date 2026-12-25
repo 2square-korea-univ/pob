@@ -97,14 +97,15 @@ mark_closed() {
   [ "$(closed_line 1)" != restoring ] || [ "$(closed_line 4)" = "$(db_mark "$DB_FILE")" ] || gap="복원이 DB를 바꾼 뒤 끊겼어요"
   printf '%s\n' "$1" "$(now)" "$2" "$(db_mark "$DB_FILE")" "${3-$gap}" > "$CLOSED.tmp" && sync "$CLOSED.tmp" && mv -f "$CLOSED.tmp" "$CLOSED"
 }
-# close_public <단계> <까닭> [함께 멈출 서비스]. 멈춘 것을 확인하지 못하면 실패한다
-close_public() {
+# close_public <단계> <까닭> [함께 멈출 서비스]
+close_public() { mark_closed "$1" "$2" && shut_tunnel "${@:3}"; }
+# 터널(과 준 서비스)을 멈추고 설정을 치운다. 여러 번 불러도 같다. 멈춘 것을 확인하지 못하면 실패한다
+shut_tunnel() {
   local tag; tag=$(live_tag)
-  mark_closed "$1" "$2" || return 1
   [ ! -f "$TUNNEL_CONFIG" ] || mv -f "$TUNNEL_CONFIG" "$TUNNEL_CONFIG.closed" || return 1
   [ -f "$LIVE_COMPOSE" ] || return 0
-  POB_TAG="$tag" compose "$LIVE_COMPOSE" stop tunnel "${@:3}" \
-    && [ -z "$(POB_TAG="$tag" compose "$LIVE_COMPOSE" ps -q --status running tunnel "${@:3}")" ]
+  POB_TAG="$tag" compose "$LIVE_COMPOSE" stop tunnel "$@" \
+    && [ -z "$(POB_TAG="$tag" compose "$LIVE_COMPOSE" ps -q --status running tunnel "$@")" ]
 }
 # 닫혀 있고 DB 파일도 없으면 앱을 켜지 않는다 — 빈 DB로 시작해 버린다
 lost_db() { is_closed && [ ! -f "$DB_FILE" ]; }

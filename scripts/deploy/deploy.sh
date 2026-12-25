@@ -60,7 +60,11 @@ main() {
   exec 9> "$STATE/deploy.lock"
   flock -n 9 || return 0
   drop_old_backups
-  if [ "$force" = 0 ] && is_closed; then write_status; return 0; fi
+  if [ "$force" = 0 ] && is_closed; then
+    shut_tunnel >/dev/null 2>&1 || log "공개를 닫아 두어야 하는데 터널이 멈추지 않아요" # 닫다가 끊겼으면 마저 닫는다
+    write_status
+    return 0
+  fi
   if lost_db; then echo "DB가 없어요 — 복원부터 하세요 (restore.sh)" >&2; return 1; fi
 
   [ -d "$REPO/.git" ] || git clone --quiet "$REPO_URL" "$REPO"
