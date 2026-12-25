@@ -1,5 +1,4 @@
-import { hasNicknameSwear, joinedLetters, looksLikeStaff } from './nicknameWords';
-import { hasBannedWord } from './plaza';
+import { hasBannedWord, hasNicknameSwear, joinedLetters, looksLikeStaff } from './nicknameWords';
 
 /**
  * 닉네임 규칙 — 서버와 앱이 같이 쓴다. 서버가 막고, 앱은 쓰는 동안 같은 함수로 미리 알려 준다.
@@ -47,8 +46,7 @@ export function nicknameProblem(input: string): string | null {
     RESERVED_NICKNAMES.includes(joinedLetters(key)) ||
     looksLikeStaff(key) ||
     hasNicknameSwear(key) ||
-    hasBannedWord(letters) ||
-    hasBannedWord(joinedLetters(key))
+    hasBannedWord(key)
   ) {
     return '쓸 수 없는 닉네임이에요';
   }

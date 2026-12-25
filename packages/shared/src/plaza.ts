@@ -190,8 +190,8 @@ const BANNED_ITEMS: Record<string, readonly string[]> = {
   개인정보: ['개인정보', '주민등록', '주민번호', '신분증', '계정 판매', '아이디 판매', '계정 양도', '통장 판매', '대포통장', '대포폰', '유심 판매'],
 };
 
-/** 어느 글에도 쓸 수 없는 낱말 */
-const BANNED_WORDS: Record<string, readonly string[]> = {
+/** 어느 글에도 쓸 수 없는 낱말 — 닉네임도 이 목록을 쓴다 (nicknameWords.ts) */
+export const BANNED_WORDS: Record<string, readonly string[]> = {
   마약: ['마약', '대마', '필로폰', '엑스터시'],
   도박: ['도박', '스포츠토토', '사설토토', '토토 사이트', '바카라'],
   성매매: ['조건만남', '성매매', '원조교제'],
@@ -199,27 +199,11 @@ const BANNED_WORDS: Record<string, readonly string[]> = {
 };
 
 /** 금지 낱말을 품었지만 뜻이 다른 말 (낱말 경계가 없는 한국어라 글자 맞춤이 잘못 잡는 것만) */
-const OTHER_WORDS = [
+export const OTHER_WORDS = [
   '와인잔', '와인 잔', '맥주잔', '맥주 잔', '소주잔', '소주 잔', '와인 오프너', '와인오프너',
   '마약김밥', '마약 김밥', '마약떡볶이', '마약 떡볶이', '마약베개', '마약 베개', '마약토스트', '마약 토스트', '마약옥수수',
   '시발점', '시발역',
 ];
-
-/** 앞 낱말의 끝과 뒤 낱말의 처음이 이어져 생긴 것 — "도시발레", "포도박사", "고구마약과". 앞뒤 글자로 가른다 */
-const ACROSS_WORDS = new RegExp(
-  [
-    '(?<=[도다역택잠혹표즉동임전게출접몹낚무제일당가감실정공수상\\d])시발(?=[전레랄견표명굴매행송령급동화]|라드|자국|걸음|끝|가락|바닥|목|길)',
-    // "저녁 7시발 기차"
-    '(?<=\\d)시발(?=\\s*(?:버스|열차|기차|전철|지하철|비행기|항공|배편|막차|첫차|고속|ktx|srt|KTX|SRT|[가-힣]{2,4}행))',
-    '(?<=[저가날솜글불맵말])씨발(?=[견표휘랄레음끝]|라드|자국|걸음)',
-    '도박(?=물관|람회)|(?<=[가-힣])도박(?=수(?!익|수료)|자(?![금본동리]))|(?<=[포파지독속태온각완])도박(?=사(?!이)|쥐|스|살)',
-    '대마(?=법|왕|녀|라톤|스터|음(?!료)|을|카롱|린|트|켓|술|당|감|지막|들렌|이크)|(?<=[가-힣])대마(?=다|루)|' +
-      '대마도(?!매|\\s*(?:팝|팔아|팔고|팔게|판매(?!장)|구해|구합|구매|드려|드립|있어요|있습|삽니|사요|취급|거래|문의|텔레|도매))',
-    '(?<=고구|치|장|하|엄|꼬|이|도|화)마약(?=과|속|국|손|사(?!범)|수터|식|밥|쑥|초|재|방)',
-    '(?<=[간질꽃물유리발견염성])병신(?=[청고호상기발규약])|(?<=아)지랄(?=라)',
-  ].join('|'),
-  'g',
-);
 
 const ACCOUNT_NEAR_BANK =
   /(?:계좌|입금|송금|은행|뱅크|농협|국민|신한|우리|하나|기업|새마을|우체국|카카오뱅크|토스뱅크)[^\n\d]{0,12}(\d[\d\s-]{8,}\d)/;
@@ -250,16 +234,10 @@ function contactProblems(text: string): PlazaProblem[] {
 }
 
 function wordsIn(text: string, table: Record<string, readonly string[]>) {
-  const cleaned = OTHER_WORDS.reduce((t, w) => t.split(w).join(' '), text).replace(ACROSS_WORDS, ' ');
+  const cleaned = OTHER_WORDS.reduce((t, w) => t.split(w).join(' '), text);
   return Object.entries(table).flatMap(([category, words]) =>
     words.filter((word) => cleaned.includes(word)).map((word) => ({ category, word })),
   );
-}
-
-/** 어느 글에도 쓸 수 없는 낱말이 들었나 — 닉네임도 이 목록을 쓰고 더 엄한 목록(nicknameWords.ts)을 더한다. 닉네임에는 띄어쓰기가 없어 낱말의 띄어쓰기도 뗀다 */
-export function hasBannedWord(text: string): boolean {
-  const table = Object.values(BANNED_WORDS).flat();
-  return wordsIn(text, { words: [...table, ...table.map((w) => w.replace(/\s/g, ''))] }).length > 0;
 }
 
 /**
