@@ -16,6 +16,7 @@ import { CLEAN_GAP_MS, cleanResidue, ResidueCleaner } from '../src/db/residue.js
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { Operations } from '../src/ops/operations.js';
+import { afterTerms } from './helpers/terms.js';
 
 /**
  * 지운 계정의 글자가 DB 파일·WAL·새 백업에 남지 않는지 (server/src/db/residue.ts).
@@ -67,7 +68,7 @@ function found(file: string, words: string[]): string[] {
 }
 
 /** 표식을 넣은 여러 사람이 쓰는 앱. secureDelete·clean을 끄면 고치기 전과 같다 */
-async function world({ fixed }: { fixed: boolean }) {
+async function world({ fixed, clock }: { fixed: boolean; clock?: () => number }) {
   const { db, sqlite, dbPath } = createDb(`file:${path.join(dir, 'haru.sqlite')}`);
   if (!fixed) sqlite.pragma('secure_delete = OFF');
   runMigrations(db);
@@ -84,6 +85,7 @@ async function world({ fixed }: { fixed: boolean }) {
     plazaPhotoDir: path.join(dir, 'photos'),
     avatarDir: path.join(dir, 'avatars'),
     onDeleted: fixed ? () => cleaner.request() : undefined,
+    clock,
   });
   const signUp = async () => {
     // 시행일부터는 나이 구간이 없으면 공유·광장 글이 막힌다 (그 전에는 서버가 이 값을 버린다)
@@ -202,6 +204,27 @@ describe('계정을 지운 뒤 파일에 남는 글자', () => {
     w.sqlite.pragma('wal_checkpoint(TRUNCATE)');
     expect(found(w.dbPath, mine).length).toBeGreaterThan(mine.length / 2);
     expect(found(await rawBackup(w.dbPath), mine).length).toBeGreaterThan(mine.length / 2);
+    w.sqlite.close();
+  });
+
+  it('닉네임이 켜진 뒤(바뀐 약관 시행) 지운 계정의 지금·옛 닉네임도 하나도 없다 — 30일 묶는 것은 비교값뿐이다', async () => {
+    const w = await world({ fixed: true, clock: afterTerms });
+    const [a, b] = [await w.signUp(), await w.signUp()];
+    const names = ['표식옛이름끝', '표식새이름끝'];
+    for (const nickname of names) await a.call('PUT', '/me/nickname', { nickname });
+    const { adventure } = await a.call('POST', '/adventures/generate', { rawText: '한강에서 뛰었다' });
+    await a.call('POST', `/adventures/${adventure.id}/share`);
+    await b.call('PUT', '/me/nickname', { nickname: '표식남이름끝' });
+    const mine = traces(w.sqlite, a.id);
+    expect(mine).toEqual(expect.arrayContaining(names));
+    expect(found(w.dbPath, mine)).toEqual(mine);
+
+    await a.call('DELETE', '/me');
+    await vi.waitFor(() => expect(found(w.dbPath, mine)).toEqual([]), { timeout: 4000 });
+    expect(found(await rawBackup(w.dbPath), mine)).toEqual([]);
+    const held = rowsOf(w.sqlite, 'nickname_holds').filter((h) => h.until !== null && h.user_id === null);
+    expect(held.map((h) => [h.name, /^[0-9a-f]{64}$/.test(String(h.nickname_key))])).toEqual([[null, true], [null, true], [null, true]]);
+    expect(found(w.dbPath, ['표식남이름끝'])).toHaveLength(1);
     w.sqlite.close();
   });
 

@@ -38,6 +38,8 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 
 **바뀐 약관의 시행일** (2026-12-25): 바뀐 약관·처리방침(나이 구간, 만 14세 미만, 카카오 연결 해제, 닉네임)은 7일 먼저 알리고 `packages/shared/src/newTerms.ts`의 날(한국 시각 0시)에 시행한다. 그 전에는 새 정보를 받거나 저장하지 않는다 — 서버는 `newTermsAt(clock(), newTermsPostponedTo).inForce`, 앱은 `useNewTerms().inForce`(서버 시각)로 막는다. 안내는 오늘 탭 한 줄(`TermsNotice`)·처리방침과 약관 맨 위·`/privacy`·`/terms`, 바뀔 전문은 `src/components/legal/legalNext.ts`. `docs/PRIVACY_AND_SAFETY.md`.
 
+**닉네임** (2026-12-25, POB-31, 바뀐 약관의 시행일부터 — 그 전에는 만들지도 저장하지도 보여 주지도 막지도 않는다): 앱 전체에서 겹치지 않는 이름(2~12자, 한글·영문·숫자·밑줄·마침표)이고 시행 뒤 친구·초대·광장에는 늘 지금 닉네임이 보인다. 있던 이름은 시행 뒤 첫 요청이 한 번에 옮긴다(`ensureNicknames`) — 겹친 사람은 모두 임시 닉네임("모험가384920")이고 오늘 탭 카드에서 새로 고른다. 새 계정도 임시 닉네임으로 시작하고, 고르지 않아도 기록은 그대로 쓴다. 친구·파티 앞에서만 나이 구간 다음에 묻는다(서버 `requireNickname(db, termsOn)`, 409 `nickname_required`). 바꾸기는 30일에 한 번, 앞 닉네임은 30일 묶여 본인만 되돌리고, 지운 계정의 닉네임은 HMAC 비교값만 30일. 남에게 보이는 이름은 서버에서 늘 `shownName(user, termsOn())`, 앱의 닉네임 화면은 `useNicknameState()`로만 정한다. 보상과 무관하다. 규칙 `packages/shared/src/nickname.ts`, 서버 `server/src/social/nicknames.ts`, 앱 `src/components/nickname/`, 문서 `docs/GAME_SYSTEM.md` 26절·`docs/API_SPEC.md` "닉네임"·`docs/OPERATIONS.md` "닉네임 옮기기와 되돌리기".
+
 **옷장**: 캐릭터 화면 위 옷장 단추 → 옷장 시트(`src/components/wardrobe/`). 튜토리얼 전에는 잠긴 모습(미리 입어 보기만), 마치면 오늘 탭에서 한 번 해금 연출. 가진 테마(노말 + `theme_entitlements`, 프로필 `ownedThemeIds`)로만 `PUT /me/theme`. 갈아입어도 숫자·칸은 그대로, 이름·그림만 바뀌고, 지난 기록·광장 카드는 쓴 때 테마로 그린다(다르면 "○○ 테마로 쓴 기록" 한 줄). `docs/GAME_SYSTEM.md` 15절. **겨울옷** 칸(POB-28)에서 고른 옷은 기기에만 저장하고 오늘·캐릭터의 큰 그림만 뼈로 움직이는 캐릭터로 바꾼다. 화면에서는 `WinterFigure`로만 쓴다(1MB 자료를 필요할 때 받는다). `docs/wardrobe.md`.
 
 **살아 있는 장면** (배경 C): 오늘·캐릭터 위쪽을 테마 장면 그림이 채운다. 장소는 윤슬 모습이(활기·회복·든든 → 바깥, 쉼·지침·찌뿌둥 → 안), 때는 기기 시각이 고른다(낮·밤 그림, 아침·저녁은 빛만 덧입힘). 장면은 `Hero`의 `scene`이 그려서 모습·옷과 같은 순간에 바뀌고, 최근 주운 전리품 셋이 소품으로 놓인다. 그림은 `assets/themes/<테마>/scenes/`(원본 → `scripts/scenes/prepare_scenes.py`), 규칙은 `docs/GAME_SYSTEM.md` 17절. 모습 큰 한 줄에는 장소·때를 쓰지 않는다.
@@ -105,7 +107,7 @@ npm run db:migrate / db:seed / db:backup / skills:backfill
 - TypeScript strict 모드 유지, `any` 지양
 - 함수형 컴포넌트만 사용 (클래스 컴포넌트 금지)
 - 스타일은 파일 하단에 `StyleSheet.create(...)`로 배치
-- 컴포넌트 분류: `src/components/{common,f,hero,today,result,plan,plaza,sheet,journal,bag,legal}` (`legal`은 처리방침·약관·첫 실행 나이 구간 고르기·계정 지우기) — `f`는 시안 F 공용 부품(FButton·GainChip·LevelRing·LineIcon), `hero`는 윤슬 픽셀 캐릭터
+- 컴포넌트 분류: `src/components/{common,f,hero,today,result,plan,plaza,sheet,journal,bag,legal,nickname}` (`legal`은 처리방침·약관·첫 실행 나이 구간 고르기·계정 지우기) — `f`는 시안 F 공용 부품(FButton·GainChip·LevelRing·LineIcon), `hero`는 윤슬 픽셀 캐릭터
 - path alias `@/*` → `src/*`
 - 글은 react-native가 아니라 `@/components/common/ScaledText`의 `Text`·`TextInput`으로 쓴다 — 기기 글자 크기를 1.35배까지만 따른다(`src/theme/fontScale.ts`, 린트가 막는다)
 - 넓은 화면의 웹은 앱 전체가 가운데 폰 폭 한 줄(최대 440pt) 안이다 — 폭은 `useWindowDimensions` 대신 `useAppWidth()`, 새 모달 시트는 `MODAL_COLUMN`을 단다(`src/components/common/AppColumn.tsx`, 시험이 센다)

@@ -10,7 +10,9 @@
 
 `on`일 때만 켜진다. 다른 말(`true`, `1`)이 적혀 있으면 끈 채로 시작 로그에 알린다. 지금 값은 시작 로그 "기능 스위치:" 줄과 `GET /features`(운영 `/api/features`)에서 본다.
 
-`GET /features`에는 스위치가 아닌 `newTerms`(바뀐 약관의 시행일)도 함께 실린다. 앱은 `useNewTerms()`로 읽는다(`docs/PRIVACY_AND_SAFETY.md`). 나이 구간과 카카오 연결 끊기 알림은 기능 스위치가 아니라 이 시행일이 켠다.
+`GET /features`에는 스위치가 아닌 `newTerms`(바뀐 약관의 시행일)도 함께 실린다. 앱은 `useNewTerms()`로 읽는다(`docs/PRIVACY_AND_SAFETY.md`). 나이 구간, 닉네임, 카카오 연결 끊기 알림은 기능 스위치가 아니라 이 시행일이 켠다. 앱의 닉네임 화면은 `useNicknameState()`(`src/components/nickname/`)를 보고 그린다.
+
+운영에서 `social`은 닉네임이 올라간 뒤에 켠다 — 먼저 켜면 친구가 서로 "모험가"로만 보인다(`docs/OPERATIONS.md` "닉네임 옮기기와 되돌리기").
 
 ## 켜고 끄기
 

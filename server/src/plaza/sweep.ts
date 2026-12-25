@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { DB } from '../db/index.js';
 import { plazaPhotos, plazaPosts, plazaRejectedPhotos } from '../db/schema.js';
 import { errorKind } from '../ops/safeLog.js';
+import { dropExpiredHolds } from '../social/nicknames.js';
 import { kstDay, pruneUsage } from '../usage.js';
 import { photoExtension } from './photos.js';
 
@@ -19,6 +20,7 @@ import { photoExtension } from './photos.js';
  * - 남은 파일: 내린 사진(plaza_rejected_photos)의 파일이 그때 안 지워졌으면 바로 다시 지운다. 줄이 없는 파일은 STRAY_FILE_MS보다
  *   오래된 것만 지운다(올리기는 파일을 쓰고 바로 줄을 넣으므로 그 사이에 걸리지 않게). 글을 내리거나 사람을 정지한 것은
  *   사진을 내린 것이 아니다 — 그 사진은 줄이 그대로라 지우지 않는다.
+ * - 닉네임 묶음(nickname_holds): 기한이 지난 줄은 지운다 — 지운 계정의 비교값도 30일을 넘겨 두지 않는다.
  * - 하루 사용량(daily_usage): 상한은 오늘만 보므로 USAGE_KEEP_DAYS보다 오래된 날은 지운다.
  */
 
@@ -89,6 +91,7 @@ export interface SweepResult {
   /** 지운 남은 파일 */
   strays: number;
   usageRows: number;
+  nicknameHolds: number;
   /** 지우지 못한 파일. 다음 청소에서 다시 한다 */
   failed: number;
   error?: unknown;
@@ -122,7 +125,8 @@ export function sweepPlaza(db: DB, photoDir: string, nowMs: number = Date.now())
   }
 
   const usageRows = pruneUsage(db, kstDay(nowMs - USAGE_KEEP_DAYS * 24 * 60 * 60 * 1000));
-  return { orphans: orphanRows.length, strays, usageRows, failed: errors.length, ...(errors.length > 0 ? { error: errors[0] } : {}) };
+  const nicknameHolds = dropExpiredHolds(db, nowMs);
+  return { orphans: orphanRows.length, strays, usageRows, nicknameHolds, failed: errors.length, ...(errors.length > 0 ? { error: errors[0] } : {}) };
 }
 
 /** 서버가 켜질 때 한 번 돌리고 한 시간마다 다시 돈다. 타이머는 프로세스를 붙잡지 않는다 */
@@ -130,8 +134,10 @@ export function startPlazaSweep(db: DB, photoDir: string, log: (message: string)
   const run = () => {
     try {
       const r = sweepPlaza(db, photoDir);
-      if (r.orphans + r.strays + r.usageRows > 0) {
-        log(`[sweep] 글에 붙지 않은 사진 ${r.orphans}, 남은 파일 ${r.strays}, 지난 사용량 ${r.usageRows}줄 지움`);
+      if (r.orphans + r.strays + r.usageRows + r.nicknameHolds > 0) {
+        log(
+          `[sweep] 글에 붙지 않은 사진 ${r.orphans}, 남은 파일 ${r.strays}, 지난 사용량 ${r.usageRows}줄, 닉네임 묶음 ${r.nicknameHolds}줄 지움`,
+        );
       }
       if (r.failed > 0) log(`[sweep] 사진 파일 ${r.failed}개를 지우지 못함: ${errorKind(r.error)}`);
     } catch (error) {

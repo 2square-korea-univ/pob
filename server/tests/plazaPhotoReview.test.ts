@@ -379,28 +379,29 @@ describe('사진 확인을 모르는 앞 버전으로 되돌릴 때', () => {
     expect(foreignKeys.map((k) => [k.table, k.on_delete]).sort()).toEqual([['plaza_posts', 'CASCADE'], ['users', 'CASCADE']]);
   });
 
-  it('내린 사진을 plaza_photos에 표시하던 DB(0020까지)도 옮겨서 올린다', () => {
+  it('사진이 이미 있던 운영 DB를 옮기면 모두 확인 전이고 줄은 그대로다', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-migrations-'));
     fs.cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
     const journalFile = path.join(folder, 'meta/_journal.json');
     const journal = JSON.parse(fs.readFileSync(journalFile, 'utf8'));
-    const guard = journal.entries.findIndex((e: { tag: string }) => e.tag.endsWith('_plaza_photo_guard'));
-    fs.writeFileSync(journalFile, JSON.stringify({ ...journal, entries: journal.entries.slice(0, guard) }));
+    const mine = journal.entries.findIndex((e: { tag: string }) => e.tag.endsWith('_plaza_moderation'));
+    fs.writeFileSync(journalFile, JSON.stringify({ ...journal, entries: journal.entries.slice(0, mine) }));
 
     const { db } = createDb(':memory:');
     migrate(db, { migrationsFolder: folder });
-    db.insert(users).values({ id: 'u', displayName: '모험가', createdAt: '2026-12-25', updatedAt: '2026-12-25' }).run();
+    db.run(sql`insert into users (id, display_name, created_at, updated_at) values ('u', '모험가', '2026-12-25', '2026-12-25')`);
     db.run(sql`insert into plaza_posts (id, user_id, kind, hobby_id, title, body, contact, detail_json, created_at, updated_at)
       values ('p', 'u', 'used', 'running', '제목', '글', '연락', '{}', '2026-12-25', '2026-12-25')`);
-    for (const review of ['pending', 'approved', 'rejected']) {
-      db.run(sql`insert into plaza_photos (id, user_id, post_id, mime, bytes, width, height, review, reviewed_at, created_at)
-        values (${review}, 'u', 'p', 'image/png', 1, 1, 1, ${review}, ${review === 'pending' ? null : '2026-12-26'}, '2026-12-25')`);
+    for (const [id, post] of [['붙은 것', 'p'], ['아직 안 붙인 것', null]]) {
+      db.run(sql`insert into plaza_photos (id, user_id, post_id, mime, bytes, width, height, created_at)
+        values (${id}, 'u', ${post}, 'image/png', 1, 1, 1, '2026-12-25')`);
     }
     runMigrations(db);
-    expect(db.select().from(plazaPhotos).all().map((r) => [r.id, r.review])).toEqual([['pending', 'pending'], ['approved', 'approved']]);
-    expect(db.select().from(plazaRejectedPhotos).all()).toEqual([
-      { id: 'rejected', userId: 'u', postId: 'p', mime: 'image/png', rejectedAt: '2026-12-26' },
+    expect(db.select().from(plazaPhotos).all().map((r) => [r.id, r.postId, r.review, r.reviewedAt])).toEqual([
+      ['붙은 것', 'p', 'pending', null],
+      ['아직 안 붙인 것', null, 'pending', null],
     ]);
+    expect(db.select().from(plazaRejectedPhotos).all()).toEqual([]);
   });
 
   it('앞 버전에서 계정을 지워 남은 파일은 새 버전이 치운다', async () => {

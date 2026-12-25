@@ -8,6 +8,8 @@ import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { Hero, MoodTag, SCENE_PAPER_BAND, SCENE_WALKER_BOTTOM, SceneStatusBar, useHeroScene } from '@/components/hero';
 import { TermsNotice } from '@/components/legal/TermsNotice';
+import { NicknameCard, useNicknameNotice } from '@/components/nickname/NicknameCard';
+import { NicknameSheet } from '@/components/nickname/NicknameSheet';
 import { QuestPill } from '@/components/quest/QuestPill';
 import { GiftProp } from '@/components/reward/GiftProp';
 import { QuestSheet } from '@/components/quest/QuestSheet';
@@ -94,6 +96,9 @@ export default function TodayScreen() {
     setWardrobeOpen(true);
     wardrobe.seeUnlock();
   };
+  // 옮기면서 닉네임이 바뀐 사람에게만. 카드는 프로필만 보고 떠서 기록 결과가 열리고 닫혀도 무대가 움직이지 않는다
+  const askNickname = useNicknameNotice();
+  const [nicknameOpen, setNicknameOpen] = useState(false);
   const progress = profile.nextLevelXp > 0 ? profile.xp / profile.nextLevelXp : 0;
   // 퀘스트: 윤슬 곁 작은 알약 하나 (오늘은 글을 줄인다). 오늘 탭이 앞으로 올 때마다 판을 새로 받는다
   const quests = useQuests();
@@ -158,7 +163,12 @@ export default function TodayScreen() {
                 onScene={!!scene}
               />
               <TermsNotice style={styles.headLine} />
-              <FirstDayLine style={styles.headLine} />
+              {/* 한 번에 한 줄만 — 약관 안내는 시행 전에만, 닉네임 카드는 시행 뒤에만 뜬다 */}
+              {askNickname ? (
+                <NicknameCard onPress={() => setNicknameOpen(true)} style={styles.nickname} />
+              ) : (
+                <FirstDayLine style={styles.headLine} />
+              )}
             </View>
 
             {/* 서버 기록을 받기 전에는 윤슬 없는 무대 — 푹 쉬는 중이 잠깐 비쳤다 바뀌지 않게.
@@ -234,6 +244,7 @@ export default function TodayScreen() {
       </View>
       <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} intro />
       <QuestSheet visible={questsOpen} onClose={() => setQuestsOpen(false)} />
+      <NicknameSheet visible={nicknameOpen} onClose={() => setNicknameOpen(false)} />
       {/* 밤 장면은 맨 위가 어두워서 상태 막대 글자를 밝게 */}
       {scene ? <SceneStatusBar /> : null}
     </KeyboardAvoidingView>
@@ -268,6 +279,10 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   headLine: {
     marginTop: fSpace.xs,
+  },
+  // 첫 하루 한 줄(8 + 40)과 높이를 맞춘다(4 + 44) — 둘이 바뀌어도 무대가 그대로다
+  nickname: {
+    marginTop: fSpace['2xs'],
   },
   // 윤슬 오른쪽 발밑 줄 (무대 바닥 24pt 위). 가장 넓은 모습(누워 자기)의 발끝과 겹치지 않는 자리
   wardrobe: {

@@ -9,6 +9,7 @@ import {
   canOfferLesson,
   type HobbyId,
   LOCAL_DATE_TIME,
+  NICKNAME_FALLBACK,
   PLAZA_LIMITS,
   PLAZA_REPORT_CHOICES,
   PLAZA_REPORT_HIDE_AT,
@@ -54,6 +55,7 @@ import { errorKind } from '../ops/safeLog.js';
 import { loadSkills } from '../game/skills.js';
 import { ageUnasked } from '../middleware/ageGate.js';
 import { type RateLimitRule, rateLimit } from '../middleware/rateLimit.js';
+import { shownName } from '../social/nicknames.js';
 import { addUsage, kstDay, usageOf } from '../usage.js';
 import { moderationLog, settle, waitingAds, waitingPeople, waitingPosts } from './moderation.js';
 import { stripImageMetadata } from './photos.js';
@@ -122,8 +124,8 @@ export interface PlazaDeps {
   photoDailyBytes?: number;
   /** 하루 사용량을 세는 시계 (ms) */
   clock?: () => number;
-  /** 나이 구간을 묻는 때인지 (middleware/ageGate.ts) */
-  asksAge?: () => boolean;
+  /** 바뀐 약관이 시행됐는지 — 나이 구간을 묻고(middleware/ageGate.ts) 닉네임을 보이는 때 */
+  termsOn?: () => boolean;
 }
 
 // ── 검증 ──
@@ -209,7 +211,7 @@ export function createPlazaRoutes({
   photoDir,
   photoDailyBytes = PLAZA_PHOTO_DAILY_BYTES,
   clock = Date.now,
-  asksAge = () => true,
+  termsOn = () => true,
 }: PlazaDeps) {
   const user = new Hono<PlazaEnv>();
   const admin = new Hono<PlazaEnv>();
@@ -315,13 +317,18 @@ export function createPlazaRoutes({
       authorIds.length === 0
         ? []
         : db
-            .select({ id: users.id, name: users.displayName, band: users.ageBand })
+            .select({ id: users.id, nickname: users.nickname, displayName: users.displayName, band: users.ageBand })
             .from(users)
             .where(inArray(users.id, authorIds))
             .all()
             .map((u) => [u.id, u]),
     );
     const viewerSuspended = isSuspended(db.select().from(plazaMembers).where(eq(plazaMembers.userId, viewerId)).get());
+    const nicknames = termsOn();
+    const nameOf = (userId: string) => {
+      const author = authors.get(userId);
+      return author ? shownName(author, nicknames) : NICKNAME_FALLBACK;
+    };
     return rows.map((row) => {
       const isMine = row.userId === viewerId;
       // 숨은 글이거나 정지 중이면 쓴 사람에게도 사진을 주지 않는다 (사진 라우트도 같다)
@@ -340,7 +347,7 @@ export function createPlazaRoutes({
         state: postState(row),
         ...(isMine && row.moderation === 'hidden' && row.hiddenReason === 'admin' ? { takenDown: true as const } : {}),
         ...(rejected > 0 ? { rejectedPhotos: rejected } : {}),
-        author: { name: authors.get(row.userId)?.name ?? '모험가', isMine },
+        author: { name: nameOf(row.userId), isMine },
         ...(isMine && !showsPlazaPost(authors.get(row.userId)?.band ?? null, row.kind) ? { hiddenForAge: true as const } : {}),
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -391,7 +398,7 @@ export function createPlazaRoutes({
   const noPhoto = (c: Context) => errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
 
   const bandOf = (userId: string) => db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get()?.band ?? null;
-  const mayOfferLesson = (band: AgeBand | null) => canOfferLesson(band) || ageUnasked(band, asksAge());
+  const mayOfferLesson = (band: AgeBand | null) => canOfferLesson(band) || ageUnasked(band, termsOn());
 
   function postsToday(userId: string): number {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();

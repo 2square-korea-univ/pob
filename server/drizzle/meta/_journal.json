@@ -145,22 +145,15 @@
     {
       "idx": 20,
       "version": "6",
-      "when": 1798193109603,
-      "tag": "0020_plaza_moderation",
+      "when": 1798193034143,
+      "tag": "0020_nicknames",
       "breakpoints": true
     },
     {
       "idx": 21,
       "version": "6",
-      "when": 1798193110111,
-      "tag": "0021_plaza_photo_guard",
-      "breakpoints": true
-    },
-    {
-      "idx": 22,
-      "version": "6",
-      "when": 1798200793483,
-      "tag": "0022_gone_marks",
+      "when": 1798201877846,
+      "tag": "0021_plaza_moderation",
       "breakpoints": true
     }
   ]

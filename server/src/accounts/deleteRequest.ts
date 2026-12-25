@@ -8,6 +8,7 @@ import type { DB } from '../db/index.js';
 import { authIdentities, entries, plans, plazaPosts, users } from '../db/schema.js';
 import { deleteAccount } from '../game/accountDelete.js';
 import { removePhotoFiles } from '../plaza/sweep.js';
+import type { ErasedHold } from '../social/nicknames.js';
 import { kstDay } from '../usage.js';
 
 /**
@@ -92,15 +93,20 @@ export function findAccounts(db: DB, firstDay: string, lastDay: string, words: s
     }));
 }
 
-/** DELETE /me와 같은 것을 지운다: 모든 줄, 광장 사진 파일, 내 캐릭터 그림 폴더. 그런 계정이 없으면 false */
-export function deleteAccountById(db: DB, userId: string, dirs: { photos: string; avatars: string }): boolean {
+/** DELETE /me와 같은 것을 지운다: 모든 줄, 광장 사진 파일, 내 캐릭터 그림 폴더. 닉네임도 똑같이 묶는다. 그런 계정이 없으면 false */
+export function deleteAccountById(
+  db: DB,
+  userId: string,
+  dirs: { photos: string; avatars: string },
+  hold: ErasedHold | null,
+): boolean {
   if (!db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get()) return false;
   const drawn = db
     .select({ imageKey: avatars.imageKey, coatKey: avatars.coatKey })
     .from(avatars)
     .where(eq(avatars.userId, userId))
     .get();
-  const { photos } = deleteAccount(db, userId);
+  const { photos } = deleteAccount(db, userId, hold);
   removePhotoFiles(dirs.photos, photos);
   for (const key of [drawn?.imageKey, drawn?.coatKey]) {
     if (key && /^[0-9a-f]{32}$/.test(key)) fs.rmSync(path.join(dirs.avatars, key), { recursive: true, force: true });

@@ -9,7 +9,7 @@ import { readKakaoEvent } from '../accounts/kakaoEvents.js';
 import { createNativeLogins, type NativeLogins } from '../accounts/nativeLogin.js';
 import type { NonceIssuer } from '../accounts/nonce.js';
 import { enterIdentity, isRecoverable, linkIdentity, linkedProviders, unlinkIdentity } from '../accounts/link.js';
-import { currentUserId, type GuardianConsentCheck, issueToken } from '../auth.js';
+import { currentUserId, type GuardianConsentCheck, issueToken, requireNickname } from '../auth.js';
 import type { DB } from '../db/index.js';
 import { friendships, users } from '../db/schema.js';
 import { errorResponse, parseBody } from '../errors.js';
@@ -43,7 +43,7 @@ export interface AccountRouteDeps {
   /** 레이트리밋 — 꺼져 있으면 null */
   limit: { link: MiddlewareHandler; native: MiddlewareHandler; invite: MiddlewareHandler; webhook: MiddlewareHandler } | null;
   loadProfile: (userId: string) => Promise<UserProfile | null>;
-  /** 바뀐 약관이 시행됐는지 — 그 전에는 나이 구간·로그인 확인 시각·카카오 알림을 받지도 저장하지도 않는다 */
+  /** 바뀐 약관이 시행됐는지 — 그 전에는 나이 구간·로그인 확인 시각·카카오 알림을 받지도 저장하지도 않고, 닉네임도 없다 */
   termsOn: () => boolean;
   /** 만 14세 미만의 보호자가 동의했는지 (auth.ts) */
   hasGuardianConsent?: GuardianConsentCheck;
@@ -347,7 +347,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
 
   // ── 친구 초대 (링크·코드) ─────────────────────────────────
 
-  for (const path of ['/invites', '/invites/*', '/friends']) app.use(path, auth);
+  for (const path of ['/invites', '/invites/*', '/friends']) app.use(path, auth, requireNickname(db, termsOn));
   if (limit) {
     app.get('/invites/:code', limit.invite);
     app.post('/invites/:code/accept', limit.invite);
@@ -381,7 +381,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
   app.get('/invites/:code', (c) => {
     const code = normalizeInviteCode(c.req.param('code'));
     if (!code) return inviteError(c, 'not_found');
-    const result = previewInvite(db, currentUserId(c), code, joinable);
+    const result = previewInvite(db, currentUserId(c), code, joinable, termsOn());
     return typeof result === 'string' ? inviteError(c, result) : c.json(result);
   });
 
@@ -389,10 +389,10 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
   app.post('/invites/:code/accept', (c) => {
     const code = normalizeInviteCode(c.req.param('code'));
     if (!code) return inviteError(c, 'not_found');
-    const result = acceptInvite(db, currentUserId(c), code, joinable);
+    const result = acceptInvite(db, currentUserId(c), code, joinable, termsOn());
     return typeof result === 'string' ? inviteError(c, result) : c.json(result);
   });
 
   /** 내 친구 이름 */
-  app.get('/friends', (c) => c.json({ friends: listFriends(db, currentUserId(c)) }));
+  app.get('/friends', (c) => c.json({ friends: listFriends(db, currentUserId(c), termsOn()) }));
 }

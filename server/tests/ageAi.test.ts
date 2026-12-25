@@ -118,6 +118,8 @@ async function make(over: Partial<AppDeps> = {}) {
       });
       return { status: r.status, json: (await r.json()) as Json };
     };
+    // 받은 임시 닉네임을 그대로 쓴다 — 고르기 전이면 친구 길이 나이 다음에 닉네임을 묻는다
+    expect((await call('PUT', '/me/nickname', { nickname: made.profile.name })).status).toBe(200);
     if (band) expect((await call('PUT', '/me/age', { ageBand: band })).status).toBe(200);
     return { id: String(made.profile.id), call };
   };

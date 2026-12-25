@@ -206,24 +206,35 @@ const BANNED_ITEMS: Record<string, readonly string[]> = {
   개인정보: ['개인정보', '주민등록', '주민번호', '신분증', '계정 판매', '아이디 판매', '계정 양도', '통장 판매', '대포통장', '대포폰', '유심 판매'],
 };
 
-/** 어느 글에도 쓸 수 없는 낱말 */
-const BANNED_WORDS: Record<string, readonly string[]> = {
+/** 어느 글에도 쓸 수 없는 낱말 — 닉네임도 이 목록을 쓴다 (nicknameWords.ts) */
+export const BANNED_WORDS: Record<string, readonly string[]> = {
   마약: ['마약', '대마', '필로폰', '엑스터시'],
   도박: ['도박', '스포츠토토', '사설토토', '토토 사이트', '바카라'],
-  성매매: ['조건만남', '조건 만남', '성매매', '원조교제', '오피걸', '출장안마'],
-  '성적인 말': ['섹스', '섹파', '포르노', '몸캠', '알몸 사진'],
-  혐오: ['한남충', '김치녀', '된장녀', '맘충', '틀딱', '급식충', '짱깨', '쪽바리', '깜둥이', '똥남아'],
-  협박: ['죽여버', '죽여 버', '칼부림'],
+  성매매: ['조건만남', '성매매', '원조교제'],
   욕설: ['씨발', '시발', 'ㅅㅂ', '병신', '개새끼', '좆', '지랄', '미친놈', '미친년'],
 };
 
 /** 금지 낱말을 품었지만 뜻이 다른 말 (낱말 경계가 없는 한국어라 글자 맞춤이 잘못 잡는 것만) */
-const OTHER_WORDS = [
-  '유니섹스', '섹스폰', '남양주', '양주시', '양주역',
-  '현장검', '공장검', '사진검', '최소주', '총기간', '대마도', '한남충전', '맘충전', '조건 만남 장소',
+export const OTHER_WORDS = [
   '와인잔', '와인 잔', '맥주잔', '맥주 잔', '소주잔', '소주 잔', '와인 오프너', '와인오프너',
   '마약김밥', '마약 김밥', '마약떡볶이', '마약 떡볶이', '마약베개', '마약 베개', '마약토스트', '마약 토스트', '마약옥수수',
   '시발점', '시발역',
+];
+
+/** 글에서만 더 막는 낱말. 닉네임은 nicknameWords.ts가 앞뒤 글자까지 보고 따로 막는다 — 여기 더해도 닉네임 판정은 그대로다 */
+const POST_WORDS: Record<string, readonly string[]> = {
+  ...BANNED_WORDS,
+  성매매: [...BANNED_WORDS.성매매!, '조건 만남', '오피걸', '출장안마'],
+  '성적인 말': ['섹스', '섹파', '포르노', '몸캠', '알몸 사진'],
+  혐오: ['한남충', '김치녀', '된장녀', '맘충', '틀딱', '급식충', '짱깨', '쪽바리', '깜둥이', '똥남아'],
+  협박: ['죽여버', '죽여 버', '칼부림'],
+};
+
+/** 글에서 뜻이 다른 말로 보는 것. 마약·도박 낱말은 풀지 않는다 — "대마도"를 풀면 "대마도매 문의"가 통과한다 */
+const OTHER_IN_POSTS = [
+  ...OTHER_WORDS,
+  '유니섹스', '섹스폰', '남양주', '양주시', '양주역',
+  '현장검', '공장검', '사진검', '최소주', '총기간', '한남충전', '맘충전', '조건 만남 장소',
 ];
 
 /** 연락 칸에서는 다른 뜻으로 쓰는 말 ("개인정보 보호를 위해 오픈채팅으로", "양주에서 만나요") — 본문에서만 막는다 */
@@ -260,7 +271,7 @@ function contactProblems(text: string): PlazaProblem[] {
 /** 보이는 글자만 견준다 — 풀어쓴 한글은 모으고, 사이에 끼운 폭 없는 문자는 뺀다 */
 const visibleText = (text: string) => text.normalize('NFC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '');
 
-const withoutOtherWords = (text: string) => OTHER_WORDS.reduce((t, w) => t.split(w).join(' '), text);
+const withoutOtherWords = (text: string) => OTHER_IN_POSTS.reduce((t, w) => t.split(w).join(' '), text);
 
 function wordsIn(text: string, contact: string, table: Record<string, readonly string[]>) {
   const inText = withoutOtherWords(text);
@@ -284,7 +295,7 @@ export function plazaProblems(kind: PlazaKind, texts: readonly string[], contact
     kind === 'used' || kind === 'lesson'
       ? wordsIn(text, contactText, BANNED_ITEMS).map((w): PlazaProblem => ({ kind: 'banned_item', ...w }))
       : [];
-  const words = wordsIn(text, contactText, BANNED_WORDS).map((w): PlazaProblem => ({ kind: 'banned_word', ...w }));
+  const words = wordsIn(text, contactText, POST_WORDS).map((w): PlazaProblem => ({ kind: 'banned_word', ...w }));
   return [...contactProblems(text), ...items, ...words];
 }
 

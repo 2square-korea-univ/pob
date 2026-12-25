@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "597ee179-f23f-4833-802a-f9682bedfad0",
-  "prevId": "5f44fb4b-429e-484c-b447-254ef2dd6afc",
+  "id": "0eebc82d-5ef7-44f4-a4f9-3f4abcbee816",
+  "prevId": "22b89fce-39d6-446c-8ccd-4161d7c55461",
   "tables": {
     "adventures": {
       "name": "adventures",
@@ -921,6 +921,44 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "gone_marks": {
+      "name": "gone_marks",
+      "columns": {
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "mark": {
+          "name": "mark",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "gone_at": {
+          "name": "gone_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "inventory_items": {
       "name": "inventory_items",
       "columns": {
@@ -1115,6 +1153,73 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "nickname_holds": {
+      "name": "nickname_holds",
+      "columns": {
+        "nickname_key": {
+          "name": "nickname_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "until": {
+          "name": "until",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "nickname_holds_user": {
+          "name": "nickname_holds_user",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": false
+        },
+        "nickname_holds_until": {
+          "name": "nickname_holds_until",
+          "columns": [
+            "until"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "nickname_holds_user_id_users_id_fk": {
+          "name": "nickname_holds_user_id_users_id_fk",
+          "tableFrom": "nickname_holds",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -2064,6 +2169,41 @@
           "notNull": true,
           "autoincrement": false
         },
+        "nickname": {
+          "name": "nickname",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "nickname_key": {
+          "name": "nickname_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "nickname_changed_at": {
+          "name": "nickname_changed_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "nickname_pick": {
+          "name": "nickname_pick",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "nickname_repick": {
+          "name": "nickname_repick",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "avatar_key": {
           "name": "avatar_key",
           "type": "text",
@@ -2123,7 +2263,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "users_nickname_key": {
+          "name": "users_nickname_key",
+          "columns": [
+            "nickname_key"
+          ],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

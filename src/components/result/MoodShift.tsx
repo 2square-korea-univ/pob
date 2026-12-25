@@ -8,16 +8,9 @@ import { HERO_MOOD_COPY, HeroMood } from '@/services/heroMood';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
+import { toward } from '../../../packages/shared/src';
 
 import { AFTER, FadeOut, Rise } from './stage';
-
-/** 받침이 없거나 ㄹ이면 '로', 그 밖엔 '으로' */
-function toParticle(word: string): '로' | '으로' {
-  const code = word.charCodeAt(word.length - 1);
-  if (code < 0xac00 || code > 0xd7a3) return '로';
-  const jong = (code - 0xac00) % 28;
-  return jong === 0 || jong === 8 ? '로' : '으로';
-}
 
 interface MoodShiftProps {
   /** 기록 전 모습 (바뀌지 않았으면 to와 같다) */
@@ -58,7 +51,7 @@ export function MoodShift({ from, to, play, swapAt }: MoodShiftProps) {
           <View
             style={styles.shift}
             accessible
-            accessibilityLabel={`${fromName}에서 ${toName}${toParticle(toName)} 바뀌었어요`}
+            accessibilityLabel={`${fromName}에서 ${toward(toName)} 바뀌었어요`}
           >
             <View style={styles.pill}>
               <Text style={[fType.pixelRegular, styles.wasName]}>{fromName}</Text>

@@ -1,6 +1,7 @@
 import { eq, inArray, or } from 'drizzle-orm';
 
 import type { DB } from '../db/index.js';
+import { type ErasedHold, holdErasedNicknames } from '../social/nicknames.js';
 import {
   adventures,
   authIdentities,
@@ -37,7 +38,9 @@ import {
  * 그 계정의 모든 줄을 한 트랜잭션으로 지운다: 기록 원문·결과·계획·가방·퀘스트·테마·튜토리얼·첫 레벨업 선물·세션(토큰),
  * 친구·초대·로그인으로 이은 계정,
  * 광장 카드와 거기 달린 남의 응원·댓글, 내가 남긴 응원·댓글, 광장 글·사진·신고·차단, 하루 사용량.
- * 남는 것은 서비스 전체 비용 줄('*', 사람 정보 없음)과, 내 글을 신고해 이미 숨겨진 남의 글 상태뿐이다.
+ * 남는 것은 서비스 전체 비용 줄('*', 사람 정보 없음)과, 내 글을 신고해 이미 숨겨진 남의 글 상태, 그리고 쓰던 닉네임을
+ * 30일 묶어 두는 비교값뿐이다 — 이름 글자도 사용자 id도 없어 지운 사람을 다시 알아볼 수 없다 (social/nicknames.ts).
+ * 닉네임이 켜지기 전(바뀐 약관 시행 전)에는 hold가 null이고 묶지 않는다.
  * 백업 파일 안의 사본은 보관 기간(14일)이 지나면 함께 사라진다 (docs/OPERATIONS.md).
  *
  * 외래 키가 켜져 있어(foreign_keys=ON) 딸린 줄부터 지운다. 사진 파일은 부르는 쪽이 트랜잭션 뒤에 지운다.
@@ -48,8 +51,10 @@ export interface DeletedAccount {
   photos: { id: string; mime: string }[];
 }
 
-export function deleteAccount(db: DB, userId: string): DeletedAccount {
+export function deleteAccount(db: DB, userId: string, hold: ErasedHold | null): DeletedAccount {
   return db.transaction((tx) => {
+    if (hold) holdErasedNicknames(tx, userId, hold);
+
     // 광장 글: 내 글에 달린 남의 신고, 내가 한 신고, 차단(양쪽), 사진(내가 올린 것 + 내 글에 붙은 것), 글, 광장 이름
     const myPostIds = tx
       .select({ id: plazaPosts.id })
