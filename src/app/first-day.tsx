@@ -208,104 +208,107 @@ export default function FirstDayScreen() {
   return (
     <Page>
       <KeyboardAvoidingView style={styles.root} behavior="padding">
-        <ScrollView
-          contentContainerStyle={[
-            styles.content,
-            { paddingTop, paddingBottom: (typing ? SAY_LINE_HEIGHT : ACTION_H + fSpace.md) + dockBottom + fSpace.md },
-          ]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <TopBar state={tutorial.state} phase={phase} onLater={phase === 'arrive' || phase === 'plan' ? later : undefined} />
+        {/* 아래 줄은 absolute라 KeyboardAvoidingView의 여백을 따라가지 않는다. 한 겹 안에 두어야 키보드 위로 올라온다 */}
+        <View style={styles.root}>
+          <ScrollView
+            contentContainerStyle={[
+              styles.content,
+              { paddingTop, paddingBottom: (typing ? SAY_LINE_HEIGHT : ACTION_H + fSpace.md) + dockBottom + fSpace.md },
+            ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <TopBar state={tutorial.state} phase={phase} onLater={phase === 'arrive' || phase === 'plan' ? later : undefined} />
 
-          <View style={[styles.middle, small && styles.middleTop]}>
-            <View style={styles.say} accessibilityLiveRegion="polite">
-              {say ? (
-                <PixelBubble popKey={POP[phase]}>
-                  {say}
-                </PixelBubble>
-              ) : null}
-            </View>
-
-            <Figure mood={mood} small={small} hopKey={hop} />
-          </View>
-
-          {phase === 'when' && draft ? (
-            <Rise delay={0} run={!reduced} style={styles.card}>
-              <View style={styles.cardHead}>
-                <Text style={styles.planTitle} numberOfLines={2}>
-                  {draft.title}
-                </Text>
-                <PlanBonusChip xp={PLAN_BONUS_RULES.xp} />
+            <View style={[styles.middle, small && styles.middleTop]}>
+              <View style={styles.say} accessibilityLiveRegion="polite">
+                {say ? (
+                  <PixelBubble popKey={POP[phase]}>
+                    {say}
+                  </PixelBubble>
+                ) : null}
               </View>
-              <PlanWhenFields
-                start={draft.startMin}
-                end={draft.endMin}
-                onChange={({ start, end }) => setDraft({ ...draft, startMin: start, endMin: end, part: null })}
-              />
-            </Rise>
-          ) : null}
 
-          {phase === 'planned' && draft ? (
-            <View style={styles.ways}>
-              <Rise delay={0} run={!reduced} style={styles.note}>
-                <LineIcon name="calendar" size={18} />
-                <Text style={styles.noteText} numberOfLines={1}>
-                  {draft.title}
-                </Text>
-                <Text style={styles.noteTime}>
-                  {clockDigits(draft.startMin)} – {clockDigits(draft.endMin)}
-                </Text>
-              </Rise>
-              <Rise delay={500} run={!reduced} style={styles.way}>
-                <View style={styles.wayIcon}>
-                  <LineIcon name="send" size={18} />
-                </View>
-                <Text style={styles.wayText}>{PLAN_WAYS.say}</Text>
-              </Rise>
-              <Rise delay={700} run={!reduced} style={styles.way}>
-                <View style={styles.wayIcon}>
-                  <LineIcon name="calendar" size={18} />
-                </View>
-                <Text style={styles.wayText}>{PLAN_WAYS.tab}</Text>
-              </Rise>
+              <Figure mood={mood} small={small} hopKey={hop} />
             </View>
-          ) : null}
 
-          {phase === 'levelup' && lift ? (
-            <LevelUp lift={lift} afterProgress={afterProgress} onFlip={() => setHop((h) => h + 1)} />
-          ) : null}
-        </ScrollView>
+            {phase === 'when' && draft ? (
+              <Rise delay={0} run={!reduced} style={styles.card}>
+                <View style={styles.cardHead}>
+                  <Text style={styles.planTitle} numberOfLines={2}>
+                    {draft.title}
+                  </Text>
+                  <PlanBonusChip xp={PLAN_BONUS_RULES.xp} />
+                </View>
+                <PlanWhenFields
+                  start={draft.startMin}
+                  end={draft.endMin}
+                  onChange={({ start, end }) => setDraft({ ...draft, startMin: start, endMin: end, part: null })}
+                />
+              </Rise>
+            ) : null}
 
-        {/* 차례마다 새로 — 앞 차례의 올라옴(Rise)을 이어 쓰지 않게 */}
-        <View key={phase} style={[styles.dock, { paddingBottom: typing ? 0 : dockBottom }]}>
-          {phase === 'arrive' ? (
-            <SayLine
-              busy={record.busy}
-              onSend={record.send}
-              onMic={() => showToast('말로 남기기는 아직 준비 중이에요. 지금은 한 줄로 적어 주세요')}
-              placeholder={TUTORIAL_PLACEHOLDER.record}
-              label="조금 전까지 한 일 한 줄"
-            />
-          ) : phase === 'plan' ? (
-            <SayLine
-              busy={false}
-              onSend={sendPlan}
-              onMic={() => showToast('말로 남기기는 아직 준비 중이에요. 지금은 한 줄로 적어 주세요')}
-              placeholder={TUTORIAL_PLACEHOLDER.plan}
-              label="이따가 할 일 한 줄"
-            />
-          ) : phase === 'when' ? (
-            <FButton label="계획에 넣기" onPress={savePlan} style={styles.action} />
-          ) : phase === 'planned' ? (
-            <Rise delay={900} run={!reduced}>
-              <FButton label="다음" onPress={() => setPhase('levelup')} style={styles.action} />
-            </Rise>
-          ) : phase === 'levelup' ? (
-            <Rise delay={reduced ? 0 : LEVEL_FLIP_AT + 500} run={!reduced}>
-              <FButton label="다음" onPress={afterLevel} style={styles.action} />
-            </Rise>
-          ) : null}
+            {phase === 'planned' && draft ? (
+              <View style={styles.ways}>
+                <Rise delay={0} run={!reduced} style={styles.note}>
+                  <LineIcon name="calendar" size={18} />
+                  <Text style={styles.noteText} numberOfLines={1}>
+                    {draft.title}
+                  </Text>
+                  <Text style={styles.noteTime}>
+                    {clockDigits(draft.startMin)} – {clockDigits(draft.endMin)}
+                  </Text>
+                </Rise>
+                <Rise delay={500} run={!reduced} style={styles.way}>
+                  <View style={styles.wayIcon}>
+                    <LineIcon name="send" size={18} />
+                  </View>
+                  <Text style={styles.wayText}>{PLAN_WAYS.say}</Text>
+                </Rise>
+                <Rise delay={700} run={!reduced} style={styles.way}>
+                  <View style={styles.wayIcon}>
+                    <LineIcon name="calendar" size={18} />
+                  </View>
+                  <Text style={styles.wayText}>{PLAN_WAYS.tab}</Text>
+                </Rise>
+              </View>
+            ) : null}
+
+            {phase === 'levelup' && lift ? (
+              <LevelUp lift={lift} afterProgress={afterProgress} onFlip={() => setHop((h) => h + 1)} />
+            ) : null}
+          </ScrollView>
+
+          {/* 차례마다 새로 — 앞 차례의 올라옴(Rise)을 이어 쓰지 않게 */}
+          <View key={phase} style={[styles.dock, { paddingBottom: typing ? 0 : dockBottom }]}>
+            {phase === 'arrive' ? (
+              <SayLine
+                busy={record.busy}
+                onSend={record.send}
+                onMic={() => showToast('말로 남기기는 아직 준비 중이에요. 지금은 한 줄로 적어 주세요')}
+                placeholder={TUTORIAL_PLACEHOLDER.record}
+                label="조금 전까지 한 일 한 줄"
+              />
+            ) : phase === 'plan' ? (
+              <SayLine
+                busy={false}
+                onSend={sendPlan}
+                onMic={() => showToast('말로 남기기는 아직 준비 중이에요. 지금은 한 줄로 적어 주세요')}
+                placeholder={TUTORIAL_PLACEHOLDER.plan}
+                label="이따가 할 일 한 줄"
+              />
+            ) : phase === 'when' ? (
+              <FButton label="계획에 넣기" onPress={savePlan} style={styles.action} />
+            ) : phase === 'planned' ? (
+              <Rise delay={900} run={!reduced}>
+                <FButton label="다음" onPress={() => setPhase('levelup')} style={styles.action} />
+              </Rise>
+            ) : phase === 'levelup' ? (
+              <Rise delay={reduced ? 0 : LEVEL_FLIP_AT + 500} run={!reduced}>
+                <FButton label="다음" onPress={afterLevel} style={styles.action} />
+              </Rise>
+            ) : null}
+          </View>
         </View>
       </KeyboardAvoidingView>
     </Page>
