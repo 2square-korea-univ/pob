@@ -1,12 +1,17 @@
+import Database from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import { sign } from 'hono/jwt';
 import crypto from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createIdentityVerifier } from '../src/accounts/identity.js';
 import { readKakaoEvent } from '../src/accounts/kakaoEvents.js';
 import { createApp } from '../src/app.js';
 import { createDb, type DB, runMigrations } from '../src/db/index.js';
+import { ResidueCleaner } from '../src/db/residue.js';
 import { authIdentities, entries, friendships, sessions, users } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
@@ -64,14 +69,19 @@ let jwks: () => Promise<Json[]>;
 let jwksCalls: number;
 /** 서버 시계를 앞으로 돌린 만큼 (ms) */
 let later: number;
+/** 지운 글자를 비우라고 부른 만큼 (AppDeps.onDeleted) */
+let cleanRequests: number;
 
-beforeEach(async () => {
-  ({ db } = createDb(':memory:'));
+async function open(databaseUrl: string, clean: (sqlite: Database.Database) => () => void = () => () => {}) {
+  const opened = createDb(databaseUrl);
+  db = opened.db;
   runMigrations(db);
   await ensureCatalog(db);
   jwksCalls = 0;
   later = 0;
+  cleanRequests = 0;
   jwks = async () => [kakao.pub];
+  const requestClean = clean(opened.sqlite);
   app = createApp({
     db,
     jwtSecret: 'test-secret-1234',
@@ -88,7 +98,16 @@ beforeEach(async () => {
       clock: () => Date.now() + later,
     }),
     clock: afterTerms,
+    onDeleted: () => {
+      cleanRequests += 1;
+      requestClean();
+    },
   });
+  return opened;
+}
+
+beforeEach(async () => {
+  await open(':memory:');
 });
 
 async function call(method: string, path: string, token?: string, body?: unknown) {
@@ -201,6 +220,95 @@ describe('카카오 연결 해제', () => {
   });
 });
 
+describe('지운 회원번호 비우기 (docs/PRIVACY_AND_SAFETY.md 6.5)', () => {
+  const MINE = '4012345678';
+  const OTHERS = '4087654321';
+  let dir: string;
+  let file: string;
+  let sqlite: Database.Database;
+
+  beforeEach(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-unlink-'));
+    ({ sqlite, dbPath: file } = await open(`file:${path.join(dir, 'haru.sqlite')}`, (opened) => {
+      const cleaner = new ResidueCleaner(opened, { log: () => {} });
+      return () => cleaner.request();
+    }));
+  });
+  afterEach(() => {
+    sqlite.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** 이 글자가 바이트로 들어 있는 파일 */
+  const holding = (word: string, of = file) => ['', '-wal', '-journal'].filter((ext) => fs.existsSync(of + ext) && fs.readFileSync(of + ext).includes(word));
+  const backup = async () => {
+    const out = path.join(dir, 'backup.sqlite');
+    const reader = new Database(file, { readonly: true });
+    await reader.backup(out);
+    reader.close();
+    return out;
+  };
+  /** 모든 표의 모든 줄 */
+  const contents = () => {
+    const tables = sqlite.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'").all() as { name: string }[];
+    return Object.fromEntries(tables.map(({ name }) => [name, sqlite.prepare(`select * from "${name}"`).all() as Json[]]));
+  };
+  /** 카카오를 잇고 기록도 하나 남긴 사람 */
+  const linkedUser = async (sub: string) => {
+    const user = await newUser();
+    expect((await login('/auth/link', 'kakao', sub, user.token)).status).toBe(200);
+    expect((await call('POST', '/adventures/generate', user.token, { rawText: '한강에서 3km 뛰었다' })).status).toBeLessThan(300);
+    return user;
+  };
+
+  it('DB 파일·WAL·새 백업에서 없어지고, 다른 계정과 기록은 그대로다. 비우기는 한 번만 부른다', async () => {
+    const [me] = [await linkedUser(MINE), await linkedUser(OTHERS)];
+    expect(holding(MINE)).not.toEqual([]);
+    const before = contents();
+
+    expect((await notify(setToken(unlinked(MINE)))).status).toBe(202);
+    expect(cleanRequests).toBe(1);
+    const after = contents();
+    expect(after).toEqual({
+      ...before,
+      auth_identities: before.auth_identities.filter((row) => row.subject !== MINE),
+      users: before.users.map((row) => (row.id === me.id ? { ...row, login_lost_provider: 'kakao' } : row)),
+    });
+
+    await vi.waitFor(() => expect(holding(MINE)).toEqual([]), { timeout: 4000 });
+    const copy = await backup();
+    expect(holding(MINE, copy)).toEqual([]);
+    // 찾는 방법이 맞는지 — 이어져 있는 번호는 두 파일에서 그대로 보인다
+    expect(holding(OTHERS)).toEqual(['']);
+    expect(holding(OTHERS, copy)).toEqual(['']);
+    expect(contents()).toEqual(after);
+    expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok');
+  });
+
+  it('같은 알림이 다시 와도 비우기를 또 부르지 않는다', async () => {
+    await linkedUser(MINE);
+    const token = setToken(unlinked(MINE));
+    await notify(token);
+    const after = contents();
+    expect((await notify(token)).status).toBe(202);
+    expect((await notify(setToken(unlinked(MINE)))).status).toBe(202);
+    expect(cleanRequests).toBe(1);
+    expect(contents()).toEqual(after);
+  });
+
+  it.each<[string, () => string]>([
+    ['없는 회원번호', () => setToken(unlinked('4099999999'))],
+    ['다른 이벤트', () => setToken(unlinked(MINE, { events: { [LINKED]: { subject: { sub: MINE, subject_type: 'iss-sub', iss: 'https://kauth.kakao.com' } } } }))],
+    ['로그인을 확인하기 전에 끊은 늦은 알림', () => setToken(unlinked(MINE, { toe: seconds(-60) }))],
+  ])('%s → 202, 자료는 그대로고 비우지 않는다', async (_name, make) => {
+    await linkedUser(MINE);
+    const before = contents();
+    expect((await notify(make())).status).toBe(202);
+    expect(cleanRequests).toBe(0);
+    expect(contents()).toEqual(before);
+  });
+});
+
 describe('카카오가 보내지 않은 것', () => {
   const cases: [string, () => string | Promise<string>, string][] = [
     ['다른 키로 서명', () => setToken(unlinked('701541'), { key: forger }), 'invalid_key'],
@@ -227,6 +335,7 @@ describe('카카오가 보내지 않은 것', () => {
     expect(res.headers.get('content-type')).toContain('application/json');
     expect((await res.json()) as Json).toEqual({ err, description: expect.any(String) });
     expect(linkRow('701541')).toBeDefined();
+    expect(cleanRequests).toBe(0);
   });
 
   it('로그인 id_token은 알림으로 통하지 않고, 알림은 로그인에 쓸 수 없다', async () => {

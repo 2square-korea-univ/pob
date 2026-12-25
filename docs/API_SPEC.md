@@ -733,7 +733,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 응답 200 `{ "token", "userId", "profile" }` — 세션은 `POST /auth/anonymous`와 같은 토큰·갱신 규칙. 이은 적 없는 제공자 계정이면 404 `not_linked`. 앱은 "다른 기기 기록 불러오기"(첫 실행 나이 확인 화면, 캐릭터 화면 맨 아래 `/continue`)에서 부르고, 받은 세션으로 바꾼다 — 그 기기의 지금 익명 세션은 지우지 않고 옛 세션 자리에 남긴다(`src/api/session.ts` adopt). 이 세션은 다른 기기의 세션을 밀어내지 않는다(기기마다 세션 줄이 따로).
 
 #### `POST /auth/kakao/events` — 카카오가 부르는 알림
-인증: 본문의 서명. 앱은 부르지 않는다. 카카오 "계정 상태 변경 웹훅"의 `User Unlinked`를 받아 **그 회원번호의 연결 줄(`auth_identities`)만** 지운다(`server/src/accounts/kakaoEvents.ts`, [카카오 문서](https://developers.kakao.com/docs/ko/kakaologin/callback#ssf), 2026-12-25 확인). 계정·기록·쓰던 기기의 세션·받은 버프권은 그대로다.
+인증: 본문의 서명. 앱은 부르지 않는다. 카카오 "계정 상태 변경 웹훅"의 `User Unlinked`를 받아 **그 회원번호의 연결 줄(`auth_identities`)만** 지운다(`server/src/accounts/kakaoEvents.ts`, [카카오 문서](https://developers.kakao.com/docs/ko/kakaologin/callback#ssf), 2026-12-25 확인). 계정·기록·쓰던 기기의 세션·받은 버프권은 그대로다. 줄을 지웠을 때만 DB 파일과 WAL에 남은 회원번호도 비운다(`docs/PRIVACY_AND_SAFETY.md` 6.5).
 
 - 요청: `Content-Type: application/secevent+jwt`, 본문 전체가 카카오가 서명한 토큰(SET). 머리 `alg=RS256`·`typ=secevent+jwt`·`kid`, 내용 `iss=https://kauth.kakao.com`·`aud`(`KAKAO_CLIENT_IDS` 가운데 하나)·`sub`(회원번호)·`toe`(일어난 때, 초)·`events`. 서명은 로그인과 같은 카카오 공개 키로 본다.
 - 응답 202(빈 본문): 지웠음, 이미 지웠음(중복), 없는 회원번호, 다른 종류의 이벤트.

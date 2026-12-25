@@ -214,7 +214,7 @@ export interface AppDeps {
   avatarDailyMicroUsd?: number;
   /** 운영 상태 (ops/operations.ts). 생략하면 이 앱의 5xx·AI 호출만 세는 것을 새로 만든다 */
   ops?: Operations;
-  /** 무엇인가 지운 요청(DELETE)이 끝날 때마다 — DB 파일에 남은 글자를 비우게 알린다 (db/residue.ts) */
+  /** 무엇인가 지운 요청(DELETE)이 끝날 때마다, 카카오 알림이 연결을 지웠을 때 — DB 파일에 남은 글자를 비우게 알린다 (db/residue.ts) */
   onDeleted?: () => void;
 }
 
@@ -445,6 +445,7 @@ export function createApp({
     hasGuardianConsent,
     publicWebUrl,
     nativeLogin,
+    onDeleted,
     // 겨울 코트를 받았거나 입으면 — 내 캐릭터의 코트 차림이 없으면 그리기 시작한다
     onCoat: avatar.coatFor,
   });

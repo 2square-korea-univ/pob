@@ -51,6 +51,8 @@ export interface AccountRouteDeps {
   publicWebUrl?: string;
   /** 네이티브 앱의 로그인을 켤지. publicWebUrl만으로는 켜지지 않는다 — 켜기 전에 볼 것은 docs/API_SPEC.md "남는 위험" */
   nativeLogin?: boolean;
+  /** DELETE가 아닌 요청이 무엇인가 지웠을 때 — 카카오 연결 해제 (AppDeps.onDeleted) */
+  onDeleted: () => void;
   /** 겨울 코트가 들어왔거나 입었을 때 (내 캐릭터의 코트 차림 그리기, avatar/routes.ts) */
   onCoat?: (userId: string) => void;
 }
@@ -282,7 +284,11 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
           ? errorResponse(c, 429, 'keys_unavailable', '잠시 뒤 다시 보내 주세요.')
           : c.json({ err: event.reason, description: 'The security event token was not accepted.' }, 400);
       }
-      if (event.unlinked) console.log(`[kakao] 연결 해제: ${unlinkIdentity(db, 'kakao', event.unlinked.subject, event.unlinked.occurredAt)}`);
+      if (event.unlinked) {
+        const result = unlinkIdentity(db, 'kakao', event.unlinked.subject, event.unlinked.occurredAt);
+        if (result === 'removed') deps.onDeleted();
+        console.log(`[kakao] 연결 해제: ${result}`);
+      }
       return c.body(null, 202);
     },
   );
