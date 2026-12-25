@@ -135,7 +135,7 @@ const serverOptions = { keepAliveTimeout: 95_000 };
 const server = serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST, serverOptions }, (info) => {
   console.log(`🏰 하루던전 ${web ? `웹 + API(/api)` : 'API'} — http://${env.HOST ?? 'localhost'}:${info.port}`);
   if (web) console.log(`   웹: ${web.root} (화면 ${web.pages.length}, version.json ${web.version ? '있음' : '없음'})`);
-  if (web) console.log(`   초대 링크로 앱 열기: iOS ${links.apple ? '켜짐' : '꺼짐'}, Android ${links.android ? '켜짐' : '꺼짐'}`);
+  if (web) console.log(`   초대 링크로 앱 열기: ${links.summary}`);
   console.log(`   DB: ${dbPath}`);
   console.log(`   기능 스위치: ${Object.entries(features).map(([key, on]) => `${key} ${on ? 'on' : 'off'}`).join(', ')}`);
   console.log(`   판타지 번역: ${getAdventureProvider().name}`);

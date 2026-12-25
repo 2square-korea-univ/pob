@@ -15,17 +15,25 @@ const SHA256 = /^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/;
 export interface AppLinks {
   apple: object | null;
   android: object | null;
+  /** 시작 로그에 찍는 한 줄 — 켜졌는지, 지문이 몇 개인지, 꼴이 틀려 버린 값이 있는지 */
+  summary: string;
 }
 
 export function appLinksOf(teamId: string | undefined, sha256s: string | undefined): AppLinks {
   const team = teamId?.trim() ?? '';
-  // Play 앱 서명 열쇠와 업로드 열쇠처럼 둘 이상일 수 있다 (쉼표로)
-  const prints = (sha256s ?? '')
+  // Play 앱 서명은 지문이 셋일 수 있다 (쉼표로 모두 적는다)
+  const given = (sha256s ?? '')
     .split(',')
     .map((s) => s.trim().toUpperCase())
-    .filter((s) => SHA256.test(s));
+    .filter(Boolean);
+  const prints = given.filter((s) => SHA256.test(s));
+  const teamOk = TEAM_ID.test(team);
+  const ios = teamOk ? '켜짐' : team ? '꺼짐 (APPLE_TEAM_ID 꼴이 틀림)' : '꺼짐';
+  const dropped = given.length - prints.length;
+  const droid = `${prints.length ? `켜짐 (지문 ${prints.length}개)` : '꺼짐'}${dropped ? `, 꼴이 틀린 지문 ${dropped}개 버림` : ''}`;
   return {
-    apple: TEAM_ID.test(team)
+    summary: `iOS ${ios}, Android ${droid}`,
+    apple: teamOk
       ? { applinks: { details: [{ appIDs: [`${team}.${NATIVE_APP_ID}`], components: [{ '/': '/i/*' }] }] } }
       : null,
     android: prints.length

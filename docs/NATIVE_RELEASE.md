@@ -56,10 +56,10 @@ cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8
 | 파일 | `app.env` 값 | 어디서 |
 | --- | --- | --- |
 | `/.well-known/apple-app-site-association` | `APPLE_TEAM_ID` (영문 대문자·숫자 10자) | Apple Developer 계정의 Membership details |
-| `/.well-known/assetlinks.json` | `ANDROID_APP_SHA256` (`AA:BB:…` 32칸, 둘 이상이면 쉼표) | Play Console의 앱 서명 키 인증서 SHA-256 |
+| `/.well-known/assetlinks.json` | `ANDROID_APP_SHA256` (`AA:BB:…` 32칸, 여럿이면 쉼표) | Play Console의 앱 서명 키 SHA-256 지문. 새 앱은 지문이 셋이니 모두 적는다. 업로드 키 지문이 아니다 |
 
 - 비밀값이 아니다. 값이 없거나 꼴이 틀리면 404다.
-- 넣은 뒤 앱 컨테이너를 다시 만든다(`docs/OPERATIONS.md` "번역 바꾸기"의 명령). 시작 로그의 "초대 링크로 앱 열기" 줄과 두 주소로 확인한다.
+- 넣은 뒤 앱 컨테이너를 다시 만든다(`docs/OPERATIONS.md` "번역 바꾸기"의 명령). 시작 로그의 "초대 링크로 앱 열기" 줄(켜졌는지, 지문 수)과 두 주소로 확인한다.
 - 아이폰은 앱을 깔거나 업데이트할 때 Apple을 거쳐 파일을 받아 간다. 값을 넣기 전에 깐 앱은 다시 깔아야 한다.
 - 앱 안에서는 `src/app/i/[code].tsx`가 받는다. `social` 스위치가 꺼져 있으면 오늘 탭으로, 켜져 있으면 초대 화면으로 간다. 친구 화면(POB-39)은 이 파일의 `OpenInvite`를 이어 쓴다.
 - 앱이 보내는 초대 글에 링크가 들어가려면 서버의 `PUBLIC_WEB_URL`이 있어야 한다. 비어 있으면 앱은 코드만 보낸다(`src/components/reward/InviteCard.tsx`).

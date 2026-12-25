@@ -94,6 +94,14 @@ describe('초대 링크로 앱 열기', () => {
     ]);
   });
 
+  it('시작 로그가 지문 수와 버린 값을 알린다', () => {
+    expect(appLinksOf(undefined, undefined).summary).toBe('iOS 꺼짐, Android 꺼짐');
+    expect(appLinksOf('AB12CD34EF', [print('ab'), print('cd'), print('0f')].join(',')).summary).toBe('iOS 켜짐, Android 켜짐 (지문 3개)');
+    expect(appLinksOf('ab12', `${print('ab')},AB:CD`).summary).toBe(
+      'iOS 꺼짐 (APPLE_TEAM_ID 꼴이 틀림), Android 켜짐 (지문 1개), 꼴이 틀린 지문 1개 버림',
+    );
+  });
+
   it('앱 설정이 같은 주소의 초대 경로를 듣는다', () => {
     const [filter] = expo.android.intentFilters;
     expect(filter!.data).toEqual([{ scheme: 'https', host: 'pob.nobaprotocol.com', pathPrefix: '/i/' }]);
