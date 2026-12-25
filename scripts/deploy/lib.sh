@@ -122,7 +122,7 @@ snapshot_db() {
 
 photo_snapshot() {
   python3 - "$POB_HOME" "$@" <<'PY'
-import gzip, json, re, shutil, sqlite3, sys, tempfile
+import gzip, json, re, shutil, sqlite3, sys, tempfile, zlib
 from contextlib import closing
 from pathlib import Path
 
@@ -134,15 +134,21 @@ def matches(db, folder, recorded=False):
         with gzip.open(db) as source, tempfile.NamedTemporaryFile(dir=backups / 'tmp') as copy:
             shutil.copyfileobj(source, copy)
             copy.flush()
+            if not copy.tell():
+                return False
             with closing(sqlite3.connect(copy.name)) as conn:
+                if conn.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+                    return False
                 if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plaza_photos'").fetchone():
                     return recorded or any(p.is_file() for p in folder.iterdir())
                 for key, mime, size in conn.execute('SELECT id, mime, bytes FROM plaza_photos'):
+                    if not isinstance(key, str) or mime not in ('image/png', 'image/jpeg'):
+                        return False
                     file = folder / (key + ('.png' if mime == 'image/png' else '.jpg'))
                     if file.parent != folder or file.is_symlink() or not file.is_file() or file.stat().st_size != size:
                         return False
                 return True
-    except (FileNotFoundError, gzip.BadGzipFile, EOFError, sqlite3.DatabaseError):
+    except (FileNotFoundError, gzip.BadGzipFile, EOFError, zlib.error, sqlite3.DatabaseError):
         return False
 
 if sys.argv[2] == 'verify':
@@ -171,28 +177,24 @@ def recorded_pair(path):
     except (OSError, KeyError, TypeError, ValueError):
         pass
 
-last = recorded_pair(state / 'last-backup.json')
 try:
     key = (backups / 'last-photo-pair').read_text().strip()
-    if key in dbs and key in dirs:
-        # 두 완료 기록이 같으면 3분마다 DB를 풀 필요가 없다. 한쪽만 남거나 서로 다르면 실제 파일을 확인한다.
-        if last == (key, key):
-            emit(key, key)
-        marker = (key, key)
-    else:
-        marker = None
+    marker = (key, key) if key in dbs and key in dirs else None
 except (OSError, ValueError):
     marker = None
 
-records = (marker, last, recorded_pair(state / 'status.json'))
-for db, folder in sorted({pair for pair in records if pair}, reverse=True):
+records = {marker, recorded_pair(state / 'last-backup.json'), recorded_pair(state / 'status.json')}
+records.discard(None)
+for db, folder in sorted(records, reverse=True):
     if matches(dbs[db], dirs[folder], recorded=True):
         emit(db, folder)
 
-for folder in sorted(dirs, reverse=True):
-    db = max((d for d in dbs if d <= folder), default=None)
-    if db and matches(dbs[db], dirs[folder]):
-        emit(db, folder)
+next_db = None
+for db in sorted(dbs, reverse=True):
+    for folder in sorted(f for f in dirs if db <= f and (not next_db or f < next_db)):
+        if (db, folder) not in records and matches(dbs[db], dirs[folder]):
+            emit(db, folder)
+    next_db = db
 PY
 }
 
@@ -202,7 +204,7 @@ PY
 # 가장 새 DB 백업과 사진은 나이와 상관없이 남긴다 — 백업이 내리 실패할 때 마지막 하나까지 지우지 않게
 drop_old_backups() (
   flock -w 60 8 || return 1
-  local b="$POB_HOME/backups" minutes=$(( KEEP_DAILY * 1440 - 60 )) cut cut_pre newest_db pair db_at photo_at path at limit
+  local b="$POB_HOME/backups" minutes=$(( KEEP_DAILY * 1440 - 60 )) cut cut_pre newest_db pair db_at photo_at path at limit checked=0
   local now next cut_next="" daily_at=$(( 19 * 3600 + 10 * 60 ))
   cut=$(date -u -d "-$minutes minutes" '+%Y%m%d-%H%M%S') || return 1
   cut_pre="$cut"
@@ -213,11 +215,6 @@ drop_old_backups() (
     cut_next=$(date -u -d "@$(( next - KEEP_DAILY * 86400 ))" '+%Y%m%d-%H%M%S') || return 1
   fi
   newest_db=$(find "$b/daily" "$b/pre-deploy" -maxdepth 1 -type f -name 'haru-[0-9]*.sqlite.gz' -printf '%f %p\n' | sort | tail -n 1 | cut -d' ' -f2-)
-  pair=$(photo_snapshot latest) || return 1
-  read -r db_at photo_at <<< "$pair"
-  if [[ -z "$pair" && "$newest_db" == "$b"/daily/* ]]; then
-    photo_at="${newest_db##*/haru-}"; photo_at="${photo_at%.sqlite.gz}"
-  fi
   find "$b/daily" "$b/photos" "$b/pre-deploy" "$b/pre-restore" -mindepth 1 -maxdepth 1 | while read -r path; do
     at="${path##*/}"; at="${at#haru-}"; at="${at#broken-}"; at="${at:0:15}"
     [[ "$at" =~ ^[0-9]{8}-[0-9]{6}$ ]] || { [ -f "$path" ] && at=$(date -u -r "$path" '+%Y%m%d-%H%M%S'); } || continue
@@ -228,10 +225,20 @@ drop_old_backups() (
                                       ( "$path" == "$b/photos/$at" && -d "$path" ) ) ]]; then
       limit="$cut_next"
     fi
-    if [[ "$at" < "$limit" && "$path" != "$newest_db" && "$path" != "$b/daily/haru-$db_at.sqlite.gz" && "$path" != "$b/photos/$photo_at" ]]; then
-      rm -rf "$path"
+    [[ "$at" < "$limit" && "$path" != "$newest_db" ]] || continue
+    if [[ "$path" == "$b"/daily/* || "$path" == "$b"/photos/* ]]; then
+      if (( ! checked )); then
+        pair=$(photo_snapshot latest) || return 1
+        read -r db_at photo_at <<< "$pair"
+        if [[ -z "$pair" && "$newest_db" == "$b"/daily/* ]]; then
+          photo_at="${newest_db##*/haru-}"; photo_at="${photo_at%.sqlite.gz}"
+        fi
+        checked=1
+      fi
+      [[ "$path" != "$b/daily/haru-$db_at.sqlite.gz" && "$path" != "$b/photos/$photo_at" ]] || continue
     fi
-  done
+    rm -rf "$path" || return 1
+  done || return 1
   # 도중에 죽어 남은 것 (떠 둔 사본에는 원문이 그대로 있다)
   find "$b/tmp" -mindepth 1 -mmin +60 -delete
   find "$b" -mindepth 2 -maxdepth 2 -name '*.partial' -mmin +60 -delete

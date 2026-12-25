@@ -65,6 +65,38 @@ check_boundary() {
 }
 notes() { mkdir "$photos/notes"; touch "$photos/notes/marker"; }
 
+lost_after_success() {
+  init "$1"
+  notes
+  clock='2026-12-03 19:10:00'
+  bash backup.sh
+  local second="$POB_HOME/backups/daily/haru-20261203-191000.sqlite.gz"
+  grep -q "$later" "$state"
+  grep -qx '20261203-191000' "$POB_HOME/backups/last-photo-pair"
+  [[ "$first/b.png" -ef "$later/b.png" ]]
+  case "$1" in
+    missing) mv "$later/b.png" "$work/missing.png" ;;
+    short) printf x > "$work/short.png"; mv "$work/short.png" "$later/b.png" ;;
+    missing-db) mv "$second" "$work/missing.gz" ;;
+    corrupt-db) printf 'broken' | gzip > "$second" ;;
+    empty-db) gzip -c /dev/null > "$second" ;;
+    *) exit 10 ;;
+  esac
+  check_boundary
+  [[ "$(photo_snapshot latest)" == '20261202-090000 20261202-090000' ]]
+  as_app sqlite3 "$DB_FILE" "UPDATE entries SET raw_text='changed';"
+  printf 'changed' > "$PHOTO_DIR/a.png"
+  bash restore.sh "$good" "$first"
+  [[ "$(as_app sqlite3 "$DB_FILE" 'PRAGMA integrity_check; SELECT raw_text FROM entries; SELECT count(*) FROM plaza_photos')" == $'ok\nkeep\n2' ]]
+  check_pair
+  echo "PASS $1 after success, previous database and both photos restored"
+}
+
+if [[ "$1" == loss ]]; then
+  lost_after_success "$2"
+  exit 0
+fi
+
 if [[ "$1" != partial ]]; then
   init notes
   notes
@@ -160,3 +192,7 @@ printf 'broken' > "$state"
 rm "$STATE/status.json"
 check_boundary
 echo 'PASS legacy timestamps, partial legacy folder, missing status'
+
+if [[ -z "$1" ]]; then
+  for mode in missing short missing-db corrupt-db empty-db; do lost_after_success "$mode"; done
+fi
