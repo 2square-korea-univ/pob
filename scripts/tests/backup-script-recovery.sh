@@ -11,7 +11,7 @@ export clock='2026-12-01 19:10:00' expected busy=''
 bin="$POB_HOME/bin"
 state="$POB_HOME/state"
 source_repo="$work/release"
-mkdir -p "$bin" "$state" "$POB_HOME"/{data/plaza-photos,backups} "$source_repo"/{scripts,deploy}
+mkdir -p "$bin" "$state" "$POB_HOME"/{data,backups} "$source_repo"/{scripts,deploy}
 chmod 711 "$POB_HOME" "$POB_HOME/backups"
 printf 'APP_UID=1000\nCOMPOSE_PROJECT=script-test\nHEALTH_TIMEOUT=2\nREPO_URL=%s\n' "$source_repo" > "$POB_HOME/deploy.env"
 
@@ -77,12 +77,27 @@ printf '\n' >> "$source_repo/scripts/deploy/restore.sh"
 incompatible=$(release incompatible)
 cp scripts/deploy/restore.sh "$source_repo/scripts/deploy/restore.sh"
 FROM_SHA=$(release second)
-manifest() ( cd "$1" && LC_ALL=C sha256sum backup.sh deploy.sh install.sh lib.sh restore.sh rollback.sh status.sh; )
-manifest "$source_repo/scripts/deploy" > "$work/installed"
-FROM_SET=$(sha256sum "$work/installed" | cut -d' ' -f1)
-manifest scripts/deploy > "$work/target"
+FROM_SET=c2531c6669aaf5f7d86d79863509fd822e0a3fb150ada1f36a3f886870add767
+incompatible_set=0ab37871aab127a3824dabcf1e0ab0c1d3b4b8dae2c18e0159b57e8ce9fa3a7c
+check_files() {
+  local name
+  for name in backup deploy install lib restore rollback status; do
+    git -C "$source_repo" cat-file blob "$2:scripts/deploy/$name.sh" | cmp - "$1/$name.sh"
+  done
+}
+
 db="$POB_HOME/data/haru-dungeon.sqlite"
-photo="$POB_HOME/data/plaza-photos/sample.png"
+photo_dir=$( . "$bin/lib.sh"; printf '%s' "$PHOTO_DIR" )
+legacy="$POB_HOME/data/plaza-photos"
+case "$photo_dir" in
+  "$legacy") wrong="$legacy-gated" ;;
+  "$legacy-gated")
+    ln -s closed-by-photo-review "$legacy"
+    wrong="$POB_HOME/data/unrelated" ;;
+  *) echo 'REJECT unexpected photo directory' >&2; exit 2 ;;
+esac
+mkdir "$photo_dir" "$wrong"
+photo="$photo_dir/sample.png"
 python3 - "$photo" <<'PY'
 import struct, sys, zlib
 def chunk(kind, data):
@@ -100,23 +115,52 @@ bash "$bin/backup.sh" > "$work/initial.log"
 b="$POB_HOME/backups"
 first="$b/daily/haru-20261201-191000.sqlite.gz"
 first_photo="$b/photos/20261201-191000/sample.png"
-sha256sum "$db" "$photo" "$first" "$first_photo" "$state/last-backup.json" "$b/last-photo-pair" > "$work/preserved"
+preserved=("$db" "$photo" "$first" "$first_photo" "$state/last-backup.json" "$b/last-photo-pair")
+mkdir "$work/preserved"
+cp --parents "${preserved[@]}" "$work/preserved"
+check_preserved() {
+  local file
+  for file in "${preserved[@]}"; do cmp "$file" "$work/preserved$file"; done
+  if [[ $photo_dir == "$legacy-gated" ]]; then
+    [[ ! -e $legacy && $(readlink "$legacy") == closed-by-photo-review ]]
+  fi
+}
+check_photo_failures() {
+  local defect clock='2026-12-02 19:10:00'
+  for defect in wrong-directory missing short; do
+    mv "$photo" "$work/full"
+    if [[ $defect == wrong-directory ]]; then cp "$work/full" "$wrong/sample.png"; fi
+    if [[ $defect == short ]]; then head -c 8 "$work/full" > "$photo"; fi
+    if bash "$bin/backup.sh" > "$work/failure" 2>&1; then exit 5; fi
+    grep -q 'DB와 사진 사본 불일치' "$work/failure"
+    [[ ! -e "$b/daily/haru-20261202-191000.sqlite.gz" && ! -e "$b/photos/20261202-191000" ]]
+    if [[ $defect == wrong-directory ]]; then
+      cmp "$work/full" "$wrong/sample.png"
+      mv "$wrong/sample.png" "$work/decoy"
+    fi
+    mv "$work/full" "$photo"
+    check_preserved
+  done
+  echo "PASS ${photo_dir##*/}: wrong directory, missing and truncated photos blocked, previous pair and markers intact"
+}
+cmp "$photo" "$first_photo"
+check_photo_failures
 expected=$FROM_SHA
 bash "$bin/deploy.sh" > "$work/deploy.log"
 [[ $(cat "$state/live-commit") == "$FROM_SHA" && $(cat "$state/prev-commit") == "$APP_SHA" ]]
-manifest "$bin" | cmp - "$work/installed"
+check_files "$bin" "$FROM_SHA"
 expected=$APP_SHA
 bash "$bin/rollback.sh" > "$work/rollback.log"
 [[ $(cat "$state/live-commit") == "$APP_SHA" && $(cat "$state/failed-commit") == "$FROM_SHA" ]]
 git -C "$source_repo" show "$APP_SHA:deploy/compose.yaml" | cmp - "$state/compose.yaml"
-manifest "$bin" | cmp - "$work/installed"
-if cmp -s "$work/target" "$work/installed"; then exit 3; fi
-sha256sum -c --status "$work/preserved"
+check_files "$bin" "$FROM_SHA"
+if cmp -s "$bin/lib.sh" scripts/deploy/lib.sh || cmp -s "$bin/backup.sh" scripts/deploy/backup.sh; then exit 3; fi
+check_preserved
 echo 'PASS deploy installed seven files, app rollback kept the later scripts and existing backup'
 
 verify_original() {
-  manifest "$bin" | cmp - "$work/installed"
-  sha256sum -c --status "$work/preserved"
+  check_files "$bin" "$FROM_SHA"
+  check_preserved
 }
 refuse() {
   if bash "$work/recover.sh" > "$work/refused" 2>&1; then exit 4; fi
@@ -129,13 +173,18 @@ for lock in deploy backup; do
   (exec 6>>"$state/$lock.lock"; flock -n 6; refuse)
 done
 APP_SHA=$FROM_SHA refuse
-TO_SHA=$FROM_SHA refuse
 FROM_SET=$(printf '%064d' 0) refuse
+if ! grep -qx 'REJECT unapproved source bundle' "$work/refused"; then
+  cat "$work/refused" >&2
+  exit 1
+fi
+TO_SHA=$FROM_SHA refuse
+grep -qx 'REJECT unapproved target bundle' "$work/refused"
 git -C "$source_repo" show "$incompatible:scripts/deploy/restore.sh" > "$bin/restore.sh"
-manifest "$bin" > "$work/incompatible"
-if FROM_SHA=$incompatible FROM_SET=$(sha256sum "$work/incompatible" | cut -d' ' -f1) \
+if FROM_SHA=$incompatible FROM_SET=$incompatible_set \
    bash "$work/recover.sh" > "$work/conflict" 2>&1; then exit 6; fi
-manifest "$bin" | cmp - "$work/incompatible"
+grep -qx 'REJECT dependency restore.sh' "$work/conflict"
+check_files "$bin" "$incompatible"
 install -m 755 scripts/deploy/restore.sh "$bin/restore.sh"
 verify_original
 echo 'PASS active or missing units, lock contention, wrong app, unapproved target, wrong source and restore drift refused'
@@ -157,7 +206,7 @@ grep -q 'original verified' "$work/interrupted"
 cmp "$work/partial-lib" scripts/deploy/lib.sh
 verify_original
 saved=$(sed -n 's/^recovery=//p' "$work/interrupted")
-manifest "$saved/before" | cmp - "$work/installed"
+check_files "$saved/before" "$FROM_SHA"
 echo 'PASS second move failed after lib.sh changed, original seven files and good pair preserved'
 
 rc=0
@@ -166,7 +215,7 @@ unset -f mv
 [[ $rc == 2 ]]
 grep -q 'incomplete recovery' "$work/incomplete"
 saved=$(sed -n 's/^recovery=//p' "$work/incomplete")
-manifest "$saved/before" | cmp - "$work/installed"
+check_files "$saved/before" "$FROM_SHA"
 refuse_mixed=0
 bash "$work/recover.sh" > "$work/mixed" 2>&1 || refuse_mixed=$?
 [[ $refuse_mixed != 0 ]]
@@ -184,27 +233,17 @@ echo 'PASS interrupted fallback halted, mixed set refused, preserved originals r
 bash "$work/recover.sh" > "$work/success"
 grep -q '^target verified' "$work/success"
 saved=$(sed -n 's/^recovery=//p' "$work/success")
-manifest "$saved/before" | cmp - "$work/installed"
-manifest "$bin" | cmp - "$work/target"
+check_files "$saved/before" "$FROM_SHA"
+check_files "$bin" "$TO_SHA"
 stat -c %i "$bin"/{backup,lib}.sh > "$work/inodes"
 bash "$work/recover.sh" > "$work/repeat"
 grep -q '^already verified' "$work/repeat"
 stat -c %i "$bin"/{backup,lib}.sh | cmp - "$work/inodes"
-manifest "$bin" | cmp - "$work/target"
-sha256sum -c --status "$work/preserved"
+check_files "$bin" "$TO_SHA"
+check_preserved
 echo 'PASS verified target, repeat without replacement, original copy and data intact'
 
-for defect in missing short; do
-  clock='2026-12-02 19:10:00'
-  mv "$photo" "$work/full"
-  if [[ $defect == short ]]; then head -c 8 "$work/full" > "$photo"; fi
-  if bash "$bin/backup.sh" > "$work/failure" 2>&1; then exit 5; fi
-  grep -q 'DB와 사진 사본 불일치' "$work/failure"
-  [[ ! -e "$b/daily/haru-20261202-191000.sqlite.gz" && ! -e "$b/photos/20261202-191000" ]]
-  mv "$work/full" "$photo"
-  sha256sum -c --status "$work/preserved"
-done
-echo 'PASS missing and truncated photos blocked, previous DB, photo and markers unchanged'
+check_photo_failures
 
 clock='2026-12-03 19:10:00'
 bash "$bin/backup.sh" > "$work/next.log"

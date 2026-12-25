@@ -88,17 +88,23 @@ for name in "${files[@]}"; do
 done
 matches "$save/before" "$save/before.sha256"
 manifest "$save/stage" > "$save/target.sha256"
-[[ $(sha256sum "$save/target.sha256" | cut -d' ' -f1) == "$target_set" ]]
+if [[ $(sha256sum "$save/target.sha256" | cut -d' ' -f1) != "$target_set" ]]; then
+  echo 'REJECT unapproved target bundle' >&2
+  exit 1
+fi
 if matches "$bin" "$save/target.sha256"; then
   echo 'already verified'
   exit 0
 fi
-[[ $(sha256sum "$save/before.sha256" | cut -d' ' -f1) == "$FROM_SET" ]]
+if [[ $(sha256sum "$save/before.sha256" | cut -d' ' -f1) != "$FROM_SET" ]]; then
+  echo 'REJECT unapproved source bundle' >&2
+  exit 1
+fi
 for name in "${files[@]}"; do
   git -C "$home/repo" cat-file blob "$FROM_SHA:scripts/deploy/$name" | cmp - "$save/before/$name"
   case "$name" in
     backup.sh|lib.sh) cp -p "$save/before/$name" "$save/fallback/$name" ;;
-    *) cmp "$save/stage/$name" "$save/before/$name" ;;
+    *) cmp -s "$save/stage/$name" "$save/before/$name" || { echo "REJECT dependency $name" >&2; exit 1; } ;;
   esac
 done
 matches "$bin" "$save/before.sha256"
@@ -137,3 +143,7 @@ echo 'target verified, timers stay stopped'
 ## 격리 회귀 시험
 
 일회용 Linux 환경에서 저장소 루트의 `sudo bash scripts/tests/backup-script-recovery.sh`를 실행한다. Git, Bash, Python 3, GNU 도구, flock, setpriv, SQLite CLI, gzip, rsync가 필요하다. 시험은 이 문서의 교체 블록을 그대로 추출한다. 합성 릴리스에서는 공백만 다른 두 파일로 버전을 구분해 사진 검사 동작을 유지한다. 두 번째 파일 이동과 복귀 실패도 따로 유도한다. 실제 로컬 Git·배포 및 롤백 스크립트·파일 교체·잠금·합성 SQLite와 사진을 사용한다. Docker와 서비스 상태·시각은 대역이다. 운영 타이머나 실제 앱 이미지는 바꾸지 않는다.
+
+1. 격리한 호스트의 `lib.sh`에서 `PHOTO_DIR`을 읽는다. 이 버전은 `data/plaza-photos`, 사진 검수 버전은 `data/plaza-photos-gated`를 쓴다. 후자는 예전 위치를 끊어진 링크로 막은 상태에서 시험한다. 지정한 위치에만 정상 사진을 두고 첫 백업을 대조한다. 엉뚱한 폴더에만 같은 파일이 있는 경우, 파일 누락과 크기 오류는 모두 새 사본 발행을 막고 기존 사본과 성공 표식을 유지해야 한다.
+2. 경로가 맞아도 승인된 일곱 파일과 다르면 `REJECT unapproved target bundle`로 중단한다. 시험의 기존 설치본과 의존 파일 불일치 대조군은 `b817e8d2f270e6490f7049459151c04e13957811`의 합성 입력을 기준으로 각각 고정했다. 이 두 값은 시험용 출처 대조에만 쓴다. 목표 묶음은 위 절차의 승인값 하나만 허용한다.
+3. 사진 검수·복원 보호가 반영된 새 기준에서는 담당자가 사진 경로, 사본 검증과 정리, 공개 차단을 포함해 일곱 파일 전체를 독립 검토해야 한다. 승인된 커밋과 합성 입력을 기준으로 문서와 시험을 함께 갱신한다. 임시 조합이나 실행 중 얻은 해시를 승인값으로 사용하지 않는다. 최종 SHA에서 `backup-script-recovery.sh`, `backup-recovery.sh`, `backup-retention.sh` 세 시험을 수정 없이 다시 실행한다.
