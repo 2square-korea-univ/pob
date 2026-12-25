@@ -85,7 +85,8 @@ async function world({ fixed }: { fixed: boolean }) {
     onDeleted: fixed ? () => cleaner.request() : undefined,
   });
   const signUp = async () => {
-    const { token, user } = (await (await app.request('/auth/anonymous', { method: 'POST' })).json()) as Json;
+    // 시행일부터는 나이 구간이 없으면 공유·광장 글이 막힌다 (그 전에는 서버가 이 값을 버린다)
+    const { token, user } = (await (await app.request('/auth/anonymous', { method: 'POST', body: JSON.stringify({ ageBand: 'adult' }) })).json()) as Json;
     const call = async (method: string, url: string, body?: unknown) => {
       const res = await app.request(url, {
         method,
