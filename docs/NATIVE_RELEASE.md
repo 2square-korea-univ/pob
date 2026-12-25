@@ -28,6 +28,10 @@
 
 알림·위치·연락처·녹음은 쓰지 않는다. 라이브러리가 끼워 넣는 권한은 `android.blockedPermissions`로 막는다. 알림(POB-41)을 붙일 때는 이 목록에서 `POST_NOTIFICATIONS`를 뺀다.
 
+## 개인정보 매니페스트 (iOS)
+
+`ios.privacyManifests`에 앱이 모으는 자료 종류를 적는다. 추적은 없다. App Store Connect의 "앱이 수집하는 개인정보" 답과 같아야 하므로, 모으는 자료가 늘면 셋(여기, 콘솔 답, `src/components/legal/legalDocs.ts`)을 같이 고친다. 친구 관계를 저장하는 `social` 스위치를 켤 때는 연락처(`NSPrivacyCollectedDataTypeContacts`, 친구 목록이 여기 들어간다)를 더한다. 라이브러리가 쓰는 시스템 기능의 까닭은 `pod install`이 모아 넣는다.
+
 ## 서명 없이 배포용 빌드 보기
 
 가상 기기용이다. 스토어에 올리는 파일은 서명 키가 있어야 만든다.
