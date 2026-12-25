@@ -126,6 +126,10 @@ main() {
     attempt failed-down; notify "배포 실패 (${target:0:7}) — 되돌릴 버전 없음"; return 1
   fi
   say "상태 확인 실패 — 직전 이미지 pob-app:$prev_tag로 되돌림"
+  if ! stay_home_without_consent "$live" "$LIVE_COMPOSE" >> "$dlog" 2>&1; then
+    say "직전 버전은 동의를 묻지 않는데 외부 AI를 끄지 못해 켜지 않아요"
+    attempt failed-down; notify "배포 실패 (${target:0:7}) — 외부 AI를 끄지 못해 직전 버전을 켜지 않았어요"; return 1
+  fi
   POB_TAG="$prev_tag" compose "$LIVE_COMPOSE" up -d --remove-orphans >> "$dlog" 2>&1
   if healthy "$LIVE_COMPOSE" "$live"; then
     attempt rolled-back; notify "배포 실패 (${target:0:7}) — 직전 버전으로 되돌림"; return 1

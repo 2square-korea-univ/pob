@@ -35,9 +35,11 @@ main() {
   log "앱 멈춤"
   save_app_log
   app_compose() { POB_TAG="$(live_tag)" compose "$compose_file" "$@"; }
+  # start로 켜면 외부로 가는 길이 켜진 채 만든 옛 컨테이너가 그대로 다시 돈다 (lib.sh stay_home_without_consent)
+  app_start() { stay_home_without_consent "$(live_commit)" "$compose_file" && app_compose up -d --no-deps app; }
   # 앱이 도는 채로 파일을 바꾸면 앱은 지워진 옛 파일에 계속 쓴다
   if ! app_compose stop app || [ -n "$(app_compose ps -q --status running app)" ]; then
-    rm -f "$tmp"; log "앱을 멈추지 못했어요 — 아무것도 바꾸지 않았어요"; app_compose start app; return 1
+    rm -f "$tmp"; log "앱을 멈추지 못했어요 — 아무것도 바꾸지 않았어요"; app_start; return 1
   fi
 
   # 멈춘 뒤에 뜬다 — 끝까지 받은 기록이 모두 들어가게
@@ -78,8 +80,8 @@ main() {
     if [ -n "$safety" ] && [ -z "$lost_age" ] && as_app sqlite3 -bail "$tmp" "ATTACH '$DB_FILE' AS cur; BEGIN;
         DELETE FROM main.ai_consents WHERE granted = 1 OR (user_id, scope) IN (SELECT user_id, scope FROM cur.ai_consents)
           OR id NOT IN (SELECT max(id) FROM main.ai_consents GROUP BY user_id, scope);
-        INSERT INTO main.ai_consents (user_id, scope, granted, version, created_at)
-          SELECT user_id, scope, granted, version, created_at FROM cur.ai_consents WHERE user_id IN (SELECT id FROM main.users) ORDER BY id;
+        INSERT INTO main.ai_consents (user_id, scope, granted, version, answer_id, created_at)
+          SELECT user_id, scope, granted, version, answer_id, created_at FROM cur.ai_consents WHERE user_id IN (SELECT id FROM main.users) ORDER BY id;
         COMMIT;" 2>/dev/null; then
       log "외부 AI 동의는 백업 것 대신 지금 것을 남겼어요 — 지금 답이 없는 사람에게는 다시 물어요"
     elif as_app sqlite3 "$tmp" 'DELETE FROM ai_consents;'; then
@@ -87,7 +89,7 @@ main() {
     else
       rm -f "$tmp"*; log "백업의 동의를 비우지 못했어요 — 복원하지 않아요"
       [ -z "$broken" ] || { log "지금 DB는 $broken 에 있어요. 앱은 꺼져 있어요"; return 1; }
-      app_compose start app; return 1
+      app_start; return 1
     fi
   else
     log "외부 AI 동의를 묻기 전의 백업이에요 — 동의와 이상한 결과 알림은 남지 않아요. 모두 다음에 보내기 전에 다시 물어요"
@@ -117,12 +119,12 @@ main() {
     fi
   fi
   rm -f "$DB_FILE-wal" "$DB_FILE-shm" # 옛 WAL이 새 DB에 섞이지 않게 먼저 지운다 (내용은 위 사본에 있다)
-  mv -f "$tmp" "$DB_FILE" || { log "DB를 바꾸지 못했어요 — 지금 DB로 다시 켜요"; app_compose start app; return 1; }
+  mv -f "$tmp" "$DB_FILE" || { log "DB를 바꾸지 못했어요 — 지금 DB로 다시 켜요"; app_start; return 1; }
   if [ -n "$photos" ]; then
     rsync -a --delete --chown="$APP_UID:$APP_UID" "$photos/" "$PHOTO_DIR/" && log "사진 ← $photos" || log "사진은 되돌리지 못했어요 — DB만 되돌려요"
   fi
   log "DB ← $src"
-  app_compose start app
+  app_start
   if healthy "$compose_file" ""; then
     log "복원 끝 — 앱이 떴어요"
   else

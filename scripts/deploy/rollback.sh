@@ -45,7 +45,7 @@ main() {
     log "앞 버전이 안 떠요 — 원래 버전(${bad:0:7})을 다시 띄움" | tee -a "$POB_HOME/logs/deploy.log"
     rm -f "$next"
     if [ -n "$held" ]; then echo "$held" > "$STATE/failed-commit"; else rm -f "$STATE/failed-commit"; fi
-    POB_TAG="$bad_tag" compose "$LIVE_COMPOSE" up -d --no-deps app
+    stay_home_without_consent "$bad" "$LIVE_COMPOSE" && POB_TAG="$bad_tag" compose "$LIVE_COMPOSE" up -d --no-deps app
     healthy "$LIVE_COMPOSE" "$bad" || log "원래 버전도 안 떠요 — restore.sh로 배포 전 DB를 되돌려 보세요"
     return 1
   fi
