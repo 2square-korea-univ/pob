@@ -1,3 +1,4 @@
+import { hasNicknameSwear, joinedLetters, looksLikeStaff } from './nicknameWords';
 import { hasBannedWord } from './plaza';
 
 /**
@@ -22,12 +23,8 @@ const STAFF_NAMES = ['하루던전', '운영자', '관리자', 'admin', 'officia
 /** 아무도 가져가지 못하는 이름 — 서버가 nickname_holds에 기한 없이 둔다 */
 export const RESERVED_NICKNAMES: readonly string[] = [...STAFF_NAMES, NICKNAME_FALLBACK, ...Object.values(NPC_NAMES)];
 
-/**
- * "광장운영자", "haru_admin"처럼 운영자로 보이는 이름. badminton·supporter는 그대로 쓸 수 있게 영문은 낱말 끝을 본다.
- * i·l·1과 o·0은 눈으로 가리기 어려워 같은 글자로 본다 ("officiaI", "adm1n").
- */
-const LOOKS_LIKE_STAFF =
-  /하루던전|노바프로토콜|운영[자팀진]|관리[자팀]|고객센터|harudunge[o0]n|n[o0]bapr[o0]t[o0]c[o0][il1]|(?<![a-z])(?:adm[il1]n|[o0]ff[il1]c[il1]a[il1])|(?:adm[il1]n|[o0]ff[il1]c[il1]a[il1]|supp[o0]rt)(?![a-z])/;
+/** 숫자는 다 합쳐 여섯 자리까지 — 전화번호나 계좌가 닉네임에 들어가지 않게 */
+const MAX_DIGITS = 6;
 
 /** 겹침 검사용 값 — 한글은 NFC로 합치고 영문은 소문자로 (Jimin과 jimin은 같은 닉네임) */
 export function nicknameKey(name: string): string {
@@ -38,7 +35,8 @@ export function nicknameKey(name: string): string {
 export function nicknameProblem(input: string): string | null {
   const key = nicknameKey(input);
   if (/\s/.test(key)) return '띄어쓰기는 빼 주세요';
-  if (key.includes('@') || key.replace(/\D/g, '').length >= 7) return '전화번호, 계좌, 이메일은 빼 주세요';
+  if (key.includes('@')) return '이메일은 빼 주세요';
+  if (key.replace(/\D/g, '').length > MAX_DIGITS) return `숫자는 ${MAX_DIGITS}자리까지만 써 주세요`;
   if (/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ_.]/.test(key)) return '한글, 영문, 숫자, 밑줄(_), 마침표(.)만 써 주세요';
   if (key.length < NICKNAME_MIN || key.length > NICKNAME_MAX) return `${NICKNAME_MIN}~${NICKNAME_MAX}자로 적어 주세요`;
   if (key.startsWith('.') || key.endsWith('.') || key.includes('..')) return '마침표는 글자 사이에 하나씩만 써 주세요';
@@ -46,9 +44,11 @@ export function nicknameProblem(input: string): string | null {
   if (/^\d*$/.test(letters)) return '한글이나 영문을 섞어 주세요';
   if (
     RESERVED_NICKNAMES.includes(letters) ||
-    LOOKS_LIKE_STAFF.test(key) ||
-    LOOKS_LIKE_STAFF.test(letters) ||
-    hasBannedWord(letters)
+    RESERVED_NICKNAMES.includes(joinedLetters(key)) ||
+    looksLikeStaff(key) ||
+    hasNicknameSwear(key) ||
+    hasBannedWord(letters) ||
+    hasBannedWord(joinedLetters(key))
   ) {
     return '쓸 수 없는 닉네임이에요';
   }
