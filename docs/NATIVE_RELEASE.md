@@ -62,12 +62,12 @@ cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8
 
 ## 앱 밖 웹 페이지
 
-`public/`의 정적 파일이라 앱·로그인·나이 확인 없이 열린다. 스토어 등록 정보에 이 주소를 넣는다.
+정적 파일이라 앱·로그인·나이 확인 없이 열린다. 스토어 등록 정보에 이 주소를 넣는다.
 
 | 주소 | 내용 |
 | --- | --- |
 | `/delete-account` | 앱을 지운 사람이 웹에서 로그인해 계정을 지우는 순서, 이메일 요청 |
 | `/support` | 문의 메일 |
-| `/legal/privacy`, `/legal/terms` | 처리방침, 약관 (앱 화면) |
+| `/privacy`, `/terms` | 처리방침, 약관. 웹 빌드 때 `scripts/pwa/legal-pages.mjs`가 앱과 같은 글(`legalDocs.ts`)에서 뽑는다. 앱 화면 `/legal/privacy`는 처음 온 사람에게 나이 확인을 먼저 띄우므로 스토어에는 이 주소를 쓴다 |
 
 `/delete-account`의 단추 이름은 앱 화면의 이름을 그대로 적은 것이다. `AgeGate`·`ContinueView`·`AccountDelete`의 이름을 바꾸면 같이 고친다(`server/tests/helpPages.test.ts`가 견준다).

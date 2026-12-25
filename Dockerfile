@@ -11,6 +11,7 @@ RUN npm ci --no-audit --no-fund --loglevel=error
 COPY . .
 ARG COMMIT=dev
 # Expo 웹 내보내기는 @2x·@3x만 있는 그림(윤슬·장면)도 배율 없는 이름(…<hash>.png)으로 부른다 — 그 이름에 @3x(없으면 @2x)를 둔다.
+# 앱 밖에서 읽는 처리방침·약관(/privacy, /terms)은 앱과 같은 글에서 뽑는다 (scripts/pwa/legal-pages.mjs).
 # Metro 변환 캐시(os.tmpdir()/metro-cache)는 빌드 사이에 남긴다 — 바뀐 파일만 다시 변환해서 배포가 빨라진다
 # (캐시 열쇠가 파일 내용·설정이라 결과는 같다. 서버 빌드 캐시가 지워지면 처음처럼 다 변환할 뿐)
 RUN --mount=type=cache,id=pob-metro,target=/tmp/metro-cache \
@@ -18,6 +19,7 @@ RUN --mount=type=cache,id=pob-metro,target=/tmp/metro-cache \
  && find dist/assets -name '*@3x.*' -o -name '*@2x.*' | sort -r | while read -r f; do \
       base=$(printf '%s' "$f" | sed -e 's/@[23]x\././'); [ -e "$base" ] || cp "$f" "$base"; \
     done \
+ && node --no-warnings scripts/pwa/legal-pages.mjs dist \
  && printf '{"commit":"%s","builtAt":"%s"}\n' "$COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/version.json
 
 # ── 서버: 번들(서버·마이그레이션·광장 검수). 타입 검사는 머지 전 PR 검사에서 한다 ──
