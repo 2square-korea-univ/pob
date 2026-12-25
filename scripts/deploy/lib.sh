@@ -168,6 +168,7 @@ snapshot_db() {
 #   photo_snapshot verify <DB> <폴더>
 #   photo_snapshot latest               지금도 맞는 마지막 매일 백업의 쌍 "<DB의 때> <사진의 때>". 표식(last-photo-pair, last-backup.json)이
 #                                       가리키는 것부터 보고, 표식이 없거나 틀리면 남은 것에서 찾는다. 없으면 아무것도 찍지 않는다
+#   photo_snapshot partial <DB>         맞는 쌍이 없을 때 치우기가 남길 사진 폴더. 손으로 일부라도 되살릴 자료일 뿐, 정상 백업이라는 뜻이 아니다
 photo_snapshot() {
   python3 - "$POB_HOME" "$@" <<'PY'
 import gzip, json, re, shutil, sqlite3, sys, tempfile, zlib
@@ -208,6 +209,26 @@ dbs = {p.name[5:20]: p for p in daily.iterdir()
        if re.fullmatch('haru-' + stamp + r'\.sqlite\.gz', p.name) and p.is_file() and not p.is_symlink()}
 dirs = {p.name: p for p in photos.iterdir()
         if re.fullmatch(stamp, p.name) and p.is_dir() and not p.is_symlink()}
+
+if sys.argv[2] == 'partial':
+    files = {name: {(p.name, p.stat().st_size) for p in dirs[name].iterdir() if not p.is_symlink() and p.is_file() and p.stat().st_size}
+             for name in sorted(dirs, reverse=True)}
+    pictured = [name for name in files if any(file.endswith(('.png', '.jpg')) for file, _ in files[name])]
+    others = [name for name in files if files[name]] or list(files)
+    try:
+        with gzip.open(sys.argv[3]) as source, tempfile.NamedTemporaryFile(dir=backups / 'tmp') as copy:
+            shutil.copyfileobj(source, copy)
+            copy.flush()
+            with closing(sqlite3.connect(copy.name)) as conn:
+                if conn.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+                    raise sqlite3.DatabaseError
+                ends = {'image/png': '.png', 'image/jpeg': '.jpg'}
+                wanted = {(f'{key}{ends[mime]}', size) for key, mime, size in conn.execute('SELECT id, mime, bytes FROM plaza_photos') if mime in ends}
+    except (OSError, EOFError, zlib.error, sqlite3.Error):
+        print(*(pictured or others[:1])) # 어느 사진이 쓸 것인지 모른다 — 사진이 든 폴더를 모두 남긴다
+    else:
+        print(*([name for name in files if files[name] & wanted] or pictured or others)[:1])
+    sys.exit(0)
 
 def emit(db, folder):
     print(db, folder)
@@ -251,7 +272,8 @@ PY
 # 배포 타이머를 멈춰 두면 매일 백업 때(install.sh의 04:10 KST = 전날 19:10 UTC)만 치운다. 그동안은 매일 백업의 DB와 사진 가운데 그다음 04:10
 # 전에 KEEP_DAILY일이 차는 것을 이번에 지운다 — 딱 그때 차는 것은 그때 지운다. 배포·복원 직전 백업은 하루 더 일찍 지운다.
 # 나이와 상관없이 남기는 것: 가장 새 DB 백업 하나, 그리고 마지막으로 검증된 매일 백업의 DB와 사진 한 쌍. 백업이 내리 실패하는 동안 더 새 배포 전
-# DB가 있어도 쌍의 한쪽만 지우지 않게. 맞는 쌍이 하나도 없으면 가장 새 사진 폴더를 남긴다.
+# DB가 있어도 쌍의 한쪽만 지우지 않게. 맞는 쌍이 하나도 없으면 가장 새 DB의 사진이 한 장이라도 온전히 든 가장 새 사진 폴더를 남긴다. 그 DB를 읽지
+# 못하면 사진이 든 폴더를 모두 남기고 0으로 끝낸다 — 실패로 끝내면 매일 백업까지 막혀 새 쌍이 생기지 않는다.
 # 매일 백업이 사본을 놓는 동안에는 기다린다(backup.lock)
 drop_old_backups() (
   flock -w 60 8 || return 1
@@ -278,10 +300,10 @@ drop_old_backups() (
     if [[ -z "$checked" && ( "$path" == "$b"/daily/* || "$path" == "$b"/photos/* ) ]]; then
       pair=$(photo_snapshot latest) || return 1 # 고르지 못하면 아무것도 지우지 않는다
       read -r db_at photo_at <<< "$pair"
-      [ -n "$pair" ] || photo_at=$(find "$b/photos" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tail -n 1)
+      [ -n "$pair" ] || photo_at=$(photo_snapshot partial "$newest_db") || return 1
       checked=1
     fi
-    [[ "$path" != "$b/daily/haru-$db_at.sqlite.gz" && "$path" != "$b/photos/$photo_at" ]] || continue
+    [[ "$path" != "$b/daily/haru-$db_at.sqlite.gz" && " $photo_at " != *" ${path#"$b/photos/"} "* ]] || continue
     rm -rf "$path" || return 1
   done || return 1
   # 도중에 죽어 남은 것 (떠 둔 사본에는 원문이 그대로 있다). 폴더째 본다 — 매일 백업이 모으는 사진의 mtime은 원본 것이라 오래됐다
