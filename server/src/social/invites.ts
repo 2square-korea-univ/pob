@@ -1,6 +1,7 @@
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
+import { NICKNAME_FALLBACK } from '../../../packages/shared/src/nickname.js';
 import type { DB } from '../db/index.js';
 import type { Tx } from '../game/rewards.js';
 import { friendships, invites, users } from '../db/schema.js';
@@ -92,8 +93,8 @@ export function previewInvite(db: DB, userId: string, code: string, now = new Da
   const row = liveInvite(db, code, now.toISOString());
   if (typeof row === 'string') return row;
   if (row.inviterId === userId) return 'own_invite';
-  const inviter = db.select({ name: users.displayName }).from(users).where(eq(users.id, row.inviterId)).get();
-  if (!inviter) return 'not_found';
+  const inviter = db.select({ name: users.nickname }).from(users).where(eq(users.id, row.inviterId)).get();
+  if (!inviter?.name) return 'not_found';
   const already = areFriends(db, userId, row.inviterId);
   if (!already && row.uses >= row.maxUses) return 'full';
   return { inviterName: inviter.name, expiresAt: row.expiresAt, already };
@@ -111,8 +112,8 @@ export function acceptInvite(
     const row = liveInvite(tx, code, at);
     if (typeof row === 'string') return row;
     if (row.inviterId === userId) return 'own_invite' as const;
-    const inviter = tx.select({ name: users.displayName }).from(users).where(eq(users.id, row.inviterId)).get();
-    if (!inviter) return 'not_found' as const;
+    const inviter = tx.select({ name: users.nickname }).from(users).where(eq(users.id, row.inviterId)).get();
+    if (!inviter?.name) return 'not_found' as const;
     const pair = pairOf(userId, row.inviterId);
     const existing = tx
       .select({ a: friendships.userA })
@@ -137,8 +138,8 @@ export function listFriends(db: DB, userId: string): { name: string; since: stri
   return rows
     .map((row) => {
       const other = row.userA === userId ? row.userB : row.userA;
-      const user = db.select({ name: users.displayName }).from(users).where(eq(users.id, other)).get();
-      return { name: user?.name ?? '모험가', since: row.createdAt };
+      const user = db.select({ name: users.nickname }).from(users).where(eq(users.id, other)).get();
+      return { name: user?.name ?? NICKNAME_FALLBACK, since: row.createdAt };
     })
     .sort((a, b) => (a.since < b.since ? 1 : -1));
 }

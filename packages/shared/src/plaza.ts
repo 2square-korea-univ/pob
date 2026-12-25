@@ -200,7 +200,8 @@ const BANNED_WORDS: Record<string, readonly string[]> = {
 const OTHER_WORDS = [
   '와인잔', '와인 잔', '맥주잔', '맥주 잔', '소주잔', '소주 잔', '와인 오프너', '와인오프너',
   '마약김밥', '마약 김밥', '마약떡볶이', '마약 떡볶이', '마약베개', '마약 베개', '마약토스트', '마약 토스트', '마약옥수수',
-  '시발점', '시발역',
+  '시발점', '시발역', '다시발견', '다시발랄',
+  '대마법', '대마왕', '대마도사', '그대마음', '엄마약', '꼬마약',
 ];
 
 const ACCOUNT_NEAR_BANK =
@@ -236,6 +237,12 @@ function wordsIn(text: string, table: Record<string, readonly string[]>) {
   return Object.entries(table).flatMap(([category, words]) =>
     words.filter((word) => cleaned.includes(word)).map((word) => ({ category, word })),
   );
+}
+
+/** 어느 글에도 쓸 수 없는 낱말이 들었나 — 닉네임도 같은 목록을 쓴다 (nickname.ts). 닉네임에는 띄어쓰기가 없어 낱말의 띄어쓰기도 뗀다 */
+export function hasBannedWord(text: string): boolean {
+  const table = Object.values(BANNED_WORDS).flat();
+  return wordsIn(text, { words: [...table, ...table.map((w) => w.replace(/\s/g, ''))] }).length > 0;
 }
 
 /**

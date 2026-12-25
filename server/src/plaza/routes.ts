@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   type HobbyId,
   LOCAL_DATE_TIME,
+  NICKNAME_FALLBACK,
   PLAZA_LIMITS,
   PLAZA_REPORT_HIDE_AT,
   PLAZA_REPORT_REASONS,
@@ -282,7 +283,7 @@ export function createPlazaRoutes({
       authorIds.length === 0
         ? []
         : db
-            .select({ id: users.id, name: users.displayName })
+            .select({ id: users.id, name: users.nickname })
             .from(users)
             .where(inArray(users.id, authorIds))
             .all()
@@ -298,7 +299,7 @@ export function createPlazaRoutes({
       photos: photos.get(row.id) ?? [],
       detail: JSON.parse(row.detailJson) as PlazaDetail,
       state: postState(row),
-      author: { name: names.get(row.userId) ?? '모험가', isMine: row.userId === viewerId },
+      author: { name: names.get(row.userId) ?? NICKNAME_FALLBACK, isMine: row.userId === viewerId },
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }));

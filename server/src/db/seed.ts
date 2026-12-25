@@ -1,8 +1,10 @@
 import { eq } from 'drizzle-orm';
 
+import { NPC_NAMES } from '../../../packages/shared/src/nickname.js';
 import { env } from '../env.js';
 import { ensureCatalog } from '../game/starter.js';
 import { createDb, runMigrations, type DB } from './index.js';
+import { backfillNicknames } from '../social/nicknames.js';
 import { backfillThemeKeys } from './themeBackfill.js';
 import { comments, feedPosts, users } from './schema.js';
 
@@ -13,9 +15,9 @@ import { comments, feedPosts, users } from './schema.js';
  */
 
 const NPC_USERS = [
-  { id: 'npc-minji', name: '민지', avatar: '🧙‍♀️', colorRole: 'gold' },
-  { id: 'npc-hyunwoo', name: '현우', avatar: '🧝', colorRole: 'mind' },
-  { id: 'npc-sohee', name: '소희', avatar: '🧚', colorRole: 'fatigue' },
+  { id: 'npc-minji', name: NPC_NAMES['npc-minji'], avatar: '🧙‍♀️', colorRole: 'gold' },
+  { id: 'npc-hyunwoo', name: NPC_NAMES['npc-hyunwoo'], avatar: '🧝', colorRole: 'mind' },
+  { id: 'npc-sohee', name: NPC_NAMES['npc-sohee'], avatar: '🧚', colorRole: 'fatigue' },
 ] as const;
 
 function hoursAgo(h: number): string {
@@ -31,6 +33,8 @@ export async function seedDemoFeed(db: DB) {
       .values({
         id: npc.id,
         displayName: npc.name,
+        nickname: npc.name,
+        nicknameKey: npc.name,
         avatarKey: npc.avatar,
         authProvider: 'seed',
         createdAt: now,
@@ -153,6 +157,7 @@ if (process.argv[1]?.endsWith('seed.ts') || process.argv[1]?.endsWith('seed.js')
   const { db, dbPath } = createDb(env.DATABASE_URL);
   runMigrations(db);
   backfillThemeKeys(db);
+  backfillNicknames(db, env.JWT_SECRET);
   await ensureCatalog(db);
   await seedDemoFeed(db);
   console.log(`[seed] 데모 데이터 시드 완료 → ${dbPath}`);

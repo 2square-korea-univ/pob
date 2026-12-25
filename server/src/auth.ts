@@ -4,9 +4,11 @@ import { sign, verify } from 'hono/jwt';
 import { JwtTokenExpired } from 'hono/utils/jwt/types';
 import crypto from 'node:crypto';
 
+import { NICKNAME_FALLBACK } from '../../packages/shared/src/nickname.js';
 import type { DB } from './db/index.js';
 import { sessions, users } from './db/schema.js';
 import { errorResponse } from './errors.js';
+import { temporaryNickname } from './social/nicknames.js';
 
 /**
  * MVP 인증: 기기 익명 계정 + JWT.
@@ -36,17 +38,29 @@ export interface AuthProvider {
 export class AnonymousAuthProvider implements AuthProvider {
   readonly kind = 'anonymous';
 
+  /** secret은 지운 계정이 쓰던 닉네임을 임시 닉네임으로 다시 주지 않으려고 (social/nicknames.ts) */
+  constructor(private readonly secret: string) {}
+
   async authenticate(db: DB, input: { deviceName?: string }) {
     const now = new Date().toISOString();
     const userId = crypto.randomUUID();
-    await db.insert(users).values({
-      id: userId,
-      displayName: '모험가',
-      avatarKey: '🧑‍🎓',
-      authProvider: this.kind,
-      createdAt: now,
-      updatedAt: now,
-    });
+    // 비어 있는 임시 닉네임을 찾아 넣기까지 한 번에
+    db.transaction(
+      (tx) =>
+        tx
+          .insert(users)
+          .values({
+            id: userId,
+            displayName: NICKNAME_FALLBACK,
+            ...temporaryNickname(tx, 'first', Date.parse(now), this.secret),
+            avatarKey: '🧑‍🎓',
+            authProvider: this.kind,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run(),
+      { behavior: 'immediate' },
+    );
     void input;
     return { userId, isNew: true };
   }
@@ -213,4 +227,13 @@ export function requireUser(db: DB, jwtSecret: string): MiddlewareHandler {
 /** 라우트 핸들러에서 검증된 userId를 꺼낸다. */
 export function currentUserId(c: Context): string {
   return c.get('userId') as string;
+}
+
+/** 친구·초대·파티 앞에 건다(requireUser 다음) — 닉네임을 고르기 전이면 409 nickname_required. 기록은 막지 않는다 */
+export function requireNickname(db: DB): MiddlewareHandler {
+  return async (c, next) => {
+    const user = db.select({ pick: users.nicknamePick }).from(users).where(eq(users.id, currentUserId(c))).get();
+    if (!user || user.pick) return errorResponse(c, 409, 'nickname_required', '먼저 닉네임을 골라 주세요');
+    await next();
+  };
 }

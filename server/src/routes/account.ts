@@ -5,7 +5,7 @@ import { type AuthProviderId, AUTH_PROVIDERS, type IdentityVerifier } from '../a
 import type { KakaoExchange } from '../accounts/kakao.js';
 import type { NonceIssuer } from '../accounts/nonce.js';
 import { identityOwner, linkIdentity, linkedProviders } from '../accounts/link.js';
-import { currentUserId, issueToken } from '../auth.js';
+import { currentUserId, issueToken, requireNickname } from '../auth.js';
 import type { DB } from '../db/index.js';
 import { errorResponse, parseBody } from '../errors.js';
 import {
@@ -173,7 +173,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
 
   // ── 친구 초대 (링크·코드) ─────────────────────────────────
 
-  for (const path of ['/invites', '/invites/*', '/friends']) app.use(path, auth);
+  for (const path of ['/invites', '/invites/*', '/friends']) app.use(path, auth, requireNickname(db));
   if (limit) {
     app.get('/invites/:code', limit.invite);
     app.post('/invites/:code/accept', limit.invite);

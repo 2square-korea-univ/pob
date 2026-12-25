@@ -13,6 +13,7 @@ import { seedDemoFeed } from '../src/db/seed.js';
 import { backfillThemeKeys, type ThemeBackfillResult } from '../src/db/themeBackfill.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { backfillNicknames } from '../src/social/nicknames.js';
 
 /**
  * 옛 데이터 옮기기 (마이그레이션 0004 + 서버 시작 때 채우기).
@@ -65,6 +66,7 @@ beforeAll(async () => {
   // 서버 시작과 같은 순서 (src/index.ts)
   runMigrations(db);
   const backfilled = backfillThemeKeys(db);
+  backfillNicknames(db, SECRET);
   await ensureCatalog(db);
   await seedDemoFeed(db);
 

@@ -127,6 +127,13 @@
       "when": 1796919361868,
       "tag": "0017_avatar_coat",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798176080230,
+      "tag": "0018_nicknames",
+      "breakpoints": true
     }
   ]
 }

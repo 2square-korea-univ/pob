@@ -19,6 +19,7 @@ export * from './scene';
 export * from './quests';
 export * from './plan';
 export * from './plaza';
+export * from './nickname';
 export * from './skills';
 export * from './streak';
 export * from './undone';

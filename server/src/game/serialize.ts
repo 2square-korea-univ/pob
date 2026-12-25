@@ -18,6 +18,7 @@ import {
   isLootSlot,
   isThemeId,
   LOOT_SLOT_DEFS,
+  NICKNAME_FALLBACK,
   ownedThemes,
   parseTutorial,
   themedLoot,
@@ -32,6 +33,7 @@ import { loadFatigue } from './fatigue.js';
 import { firstRewardOf } from './firstReward.js';
 import { loadSkills, skillGainsFromJson } from './skills.js';
 import { loadStreakDays } from './streak.js';
+import { loadNicknameState } from '../social/nicknames.js';
 import {
   adventures,
   feedPosts,
@@ -163,7 +165,12 @@ export function feedPostRowToFeedPost(
 }
 
 /** 유저의 전체 프로필(스탯/칭호/인벤토리/월드)을 shared UserProfile로 조립 */
-export async function loadUserProfile(db: DB, userId: string, today = todayIso()): Promise<UserProfile | null> {
+export async function loadUserProfile(
+  db: DB,
+  userId: string,
+  today = todayIso(),
+  now = Date.now(),
+): Promise<UserProfile | null> {
   const user = await db.select().from(users).where(eq(users.id, userId)).get();
   const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
   if (!user || !profile) return null;
@@ -207,7 +214,8 @@ export async function loadUserProfile(db: DB, userId: string, today = todayIso()
 
   return {
     id: user.id,
-    name: user.displayName,
+    name: user.nickname ?? NICKNAME_FALLBACK,
+    nicknameState: loadNicknameState(db, user, now),
     avatar: user.avatarKey,
     themeId: storedThemeId(profile.themeId),
     level: profile.level,

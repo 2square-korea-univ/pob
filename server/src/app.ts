@@ -1,4 +1,4 @@
-import { and, desc, eq, notLike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, notLike, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
@@ -14,6 +14,8 @@ import {
   isLootSlot,
   isThemeReady,
   isUndoneKind,
+  NICKNAME_FALLBACK,
+  NICKNAME_MAX,
   questIdsOfTags,
   RECORD_XP_RULES,
   settleUndone,
@@ -46,6 +48,7 @@ import {
 import { errorResponse, parseBody } from './errors.js';
 import { readFeatures, type Features } from '../../packages/shared/src/features.js';
 import { requireFeature } from './features.js';
+import { canUseNickname, changeNickname } from './social/nicknames.js';
 import {
   ReactionCounts,
   adventureRowToResult,
@@ -103,7 +106,16 @@ const TITLE_EFFECTS: Record<string, string> = {
 
 type AppEnv = { Variables: { userId: string } };
 
-type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'comment' | 'link' | 'invite';
+type RateLimitBucket =
+  | 'auth'
+  | 'refresh'
+  | 'generate'
+  | 'reaction'
+  | 'comment'
+  | 'link'
+  | 'invite'
+  | 'nicknameCheck'
+  | 'nickname';
 
 /** 기본 레이트리밋 규칙 — 셀프호스팅 규모에 맞춘 관대한 상한이다. */
 const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
@@ -114,6 +126,8 @@ const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
   comment: { windowMs: 60 * 1000, max: 20 }, // 1분당 유저 20회
   link: { windowMs: 5 * 60 * 1000, max: 20 }, // 5분당 IP 20회 — 로그인 잇기·들어가기
   invite: { windowMs: 10 * 60 * 1000, max: 20 }, // 10분당 유저 20회 — 초대 코드 보기·받기 (코드 맞혀 보기 막기)
+  nicknameCheck: { windowMs: 60 * 1000, max: 10 }, // 1분당 유저 10회 — 쓸 수 있는지 보기 (누가 있는지 떠보기 막기)
+  nickname: { windowMs: 60 * 1000, max: 10 }, // 1분당 유저 10회 — 정하기·바꾸기 (거절 응답도 쓰는 사람이 있다는 뜻이라)
 };
 
 const MAX_BODY_BYTES = 64 * 1024; // 64KB
@@ -221,7 +235,7 @@ export function createApp({
 }: AppDeps) {
   const app = new Hono<AppEnv>();
   const features = readFeatures(configuredFeatures);
-  const anonymousAuth = new AnonymousAuthProvider();
+  const anonymousAuth = new AnonymousAuthProvider(jwtSecret);
   /** early 생성의 보상 값(경험치·별가루)과 넘김 능력치·이야기 자리값 */
   const keywordEngine = new MockAdventureProvider();
   /**
@@ -238,7 +252,11 @@ export function createApp({
   const byIp = keyByIp(trustProxy);
   const byUserOrIp = keyByUserOrIp(trustProxy);
 
-  if (!quiet) app.use(logger());
+  if (!quiet) {
+    const log = logger();
+    // 확인해 본 닉네임이 주소에 들어 있어 요청 로그에 남기지 않는다
+    app.use((c, next) => (c.req.path.startsWith('/nicknames/') ? next() : log(c, next)));
+  }
   app.use(
     cors({
       origin: corsOrigin === '*' ? '*' : corsOrigin.split(',').map((s) => s.trim()),
@@ -300,7 +318,7 @@ export function createApp({
     await createStarterData(db, userId);
     const token = await issueToken(db, jwtSecret, userId, parsed.data.deviceName);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await loadUserProfile(db, userId, today(), clock());
     return c.json({ token, user, profile }, 201);
   });
 
@@ -375,7 +393,7 @@ export function createApp({
     limit: limits
       ? { link: rateLimit('link', limits.link, byIp), invite: rateLimit('invite', limits.invite, byUserOrIp) }
       : null,
-    loadProfile: (userId) => loadUserProfile(db, userId, today()),
+    loadProfile: (userId) => loadUserProfile(db, userId, today(), clock()),
     publicWebUrl,
     // 겨울 코트를 받았거나 입으면 — 내 캐릭터의 코트 차림이 없으면 그리기 시작한다
     onCoat: avatar.coatFor,
@@ -384,7 +402,7 @@ export function createApp({
   app.get('/me', async (c) => {
     const userId = currentUserId(c);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await loadUserProfile(db, userId, today(), clock());
     return c.json({ user, profile });
   });
 
@@ -395,28 +413,66 @@ export function createApp({
   app.delete('/me', (c) => {
     const userId = currentUserId(c);
     const avatarKeys = avatar.keysOf(userId);
-    const { photos } = deleteAccount(db, userId);
+    const { photos } = deleteAccount(db, userId, clock(), jwtSecret);
     removePlazaPhotoFiles(plazaPhotoDir, photos);
     // 내 캐릭터 줄은 계정과 함께 지워진다 (외래 키 cascade) — 그림 파일(지금 모습·코트 차림)만 남았다
     for (const key of avatarKeys) avatar.removeKey(key);
     return c.json({ deleted: true });
   });
 
+  // ── 닉네임 (social/nicknames.ts) ───────────────────────────
+
+  app.use('/nicknames/*', auth);
+  if (limits) {
+    const later = '잠시 뒤에 다시 해 주세요';
+    app.get('/nicknames/:nickname/available', rateLimit('nicknameCheck', limits.nicknameCheck, byUserOrIp, later));
+    const change = rateLimit('nickname', limits.nickname, byUserOrIp, later);
+    app.put('/me/nickname', change);
+    app.put('/me/profile', change);
+  }
+
+  app.get('/nicknames/:nickname/available', (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({ available: canUseNickname(db, currentUserId(c), c.req.param('nickname'), clock(), jwtSecret) });
+  });
+
+  /** 거절이면 그 응답, 됐으면 null */
+  const rename = (c: Context, nickname: string) => {
+    const error = changeNickname(db, currentUserId(c), nickname, clock(), jwtSecret);
+    return error && errorResponse(c, error.status, error.code, error.message);
+  };
+
+  app.put('/me/nickname', async (c) => {
+    // 자모로 풀린 한글(NFD)은 한 글자가 세 글자까지 늘어나서 넉넉히 받는다
+    const parsed = await parseBody(c, z.object({ nickname: z.string().max(NICKNAME_MAX * 4) }));
+    if (!parsed.ok) return parsed.response;
+    const refused = rename(c, parsed.data.nickname);
+    if (refused) return refused;
+    return c.json({ profile: await loadUserProfile(db, currentUserId(c), today(), clock()) });
+  });
+
   app.put('/me/profile', async (c) => {
     const parsed = await parseBody(
       c,
       z.object({
-        displayName: z.string().min(1).max(30).optional(),
+        displayName: z.string().min(1).max(48).optional(),
         avatarKey: z.string().max(20).optional(),
       }),
     );
     if (!parsed.ok) return parsed.response;
     const userId = currentUserId(c);
-    await db
-      .update(users)
-      .set({ ...parsed.data, updatedAt: new Date().toISOString() })
-      .where(eq(users.id, userId));
-    const profile = await loadUserProfile(db, userId, today());
+    // displayName은 닉네임이 생기기 전 이름 칸 — 같은 규칙으로 바꾼다
+    if (parsed.data.displayName !== undefined) {
+      const refused = rename(c, parsed.data.displayName);
+      if (refused) return refused;
+    }
+    if (parsed.data.avatarKey !== undefined) {
+      await db
+        .update(users)
+        .set({ avatarKey: parsed.data.avatarKey, updatedAt: new Date().toISOString() })
+        .where(eq(users.id, userId));
+    }
+    const profile = await loadUserProfile(db, userId, today(), clock());
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
     return c.json({ user, profile });
   });
@@ -444,7 +500,7 @@ export function createApp({
     const { themeId } = parsed.data;
     if (!isThemeReady(themeId)) return errorResponse(c, 404, 'theme_not_found', '아직 없는 테마예요.');
     const userId = currentUserId(c);
-    const before = await loadUserProfile(db, userId, today());
+    const before = await loadUserProfile(db, userId, today(), clock());
     if (!before?.ownedThemeIds.includes(themeId)) {
       return THEME_ACCESS[themeId] === 'paid'
         ? errorResponse(c, 403, 'theme_locked', '아직 준비 중인 테마예요.')
@@ -454,7 +510,7 @@ export function createApp({
       .update(profiles)
       .set({ themeId, updatedAt: new Date().toISOString() })
       .where(eq(profiles.userId, userId));
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await loadUserProfile(db, userId, today(), clock());
     return c.json({ profile });
   });
 
@@ -778,7 +834,8 @@ export function createApp({
       date: entryRow.date,
       locale: 'ko-KR',
       profile: {
-        displayName: user?.displayName ?? '모험가',
+        // 임시 닉네임(모험가384920)은 이야기에 부르지 않는다
+        displayName: user?.nicknamePick ? NICKNAME_FALLBACK : (user?.nickname ?? NICKNAME_FALLBACK),
         level: profile?.level ?? 1,
         className: classNameFor(theme, profile?.level ?? 1),
         streakDays: streak,
@@ -1224,7 +1281,7 @@ export function createApp({
           id: crypto.randomUUID(),
           userId,
           adventureId: row.id,
-          authorName: user?.displayName ?? '모험가',
+          authorName: user?.nickname ?? NICKNAME_FALLBACK,
           authorAvatar: user?.avatarKey ?? '🧑‍🎓',
           authorColorRole: 'will',
           // 카드는 그 기록을 쓴 때의 테마로 그린다 (나중에 테마를 바꿔도 이미 올린 카드는 그대로)
@@ -1242,9 +1299,7 @@ export function createApp({
         .onConflictDoNothing();
     }
 
-    const postRow = await db
-      .select()
-      .from(feedPosts)
+    const postRow = await cardsWithAuthors()
       .where(eq(feedPosts.adventureId, row.id))
       .get();
     return c.json({
@@ -1287,11 +1342,20 @@ export function createApp({
     return row?.count ?? 0;
   }
 
+  /** 공유 카드 — 글쓴이는 카드에 적어 둔 author_name이 아니라 지금 닉네임 (author_name은 앞 버전이 읽는다) */
+  function cardsWithAuthors() {
+    return db
+      .select({
+        ...getTableColumns(feedPosts),
+        authorName: sql<string>`coalesce(${users.nickname}, ${NICKNAME_FALLBACK})`,
+      })
+      .from(feedPosts)
+      .innerJoin(users, eq(users.id, feedPosts.userId));
+  }
+
   app.get('/feed', async (c) => {
     const userId = currentUserId(c);
-    const rows = await db
-      .select()
-      .from(feedPosts)
+    const rows = await cardsWithAuthors()
       .where(eq(feedPosts.visibility, 'public'))
       .orderBy(desc(feedPosts.createdAt))
       .limit(50)
@@ -1311,7 +1375,7 @@ export function createApp({
     const parsed = await parseBody(c, z.object({ type: reactionTypeSchema }));
     if (!parsed.ok) return parsed.response;
     const postId = c.req.param('postId');
-    const post = await db.select().from(feedPosts).where(eq(feedPosts.id, postId)).get();
+    const post = await cardsWithAuthors().where(eq(feedPosts.id, postId)).get();
     if (!post) return errorResponse(c, 404, 'not_found', '게시물을 찾을 수 없어요.');
     await db
       .insert(reactions)
@@ -1332,7 +1396,7 @@ export function createApp({
     const type = reactionTypeSchema.safeParse(c.req.param('type'));
     if (!type.success) return errorResponse(c, 400, 'validation_error', '알 수 없는 리액션이에요.');
     const postId = c.req.param('postId');
-    const post = await db.select().from(feedPosts).where(eq(feedPosts.id, postId)).get();
+    const post = await cardsWithAuthors().where(eq(feedPosts.id, postId)).get();
     if (!post) return errorResponse(c, 404, 'not_found', '게시물을 찾을 수 없어요.');
     await db
       .delete(reactions)
@@ -1361,7 +1425,7 @@ export function createApp({
       comments: rows.map(({ comment, author }) => ({
         id: comment.id,
         body: comment.body,
-        author: { name: author.displayName, avatar: author.avatarKey },
+        author: { name: author.nickname ?? NICKNAME_FALLBACK, avatar: author.avatarKey },
         createdAt: comment.createdAt,
       })),
     });
@@ -1387,7 +1451,7 @@ export function createApp({
   // ── 캐릭터 / 인벤토리 / 월드 ────────────────────────────────
 
   app.get('/character', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c), today());
+    const profile = await loadUserProfile(db, currentUserId(c), today(), clock());
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({
       profile,
@@ -1402,7 +1466,7 @@ export function createApp({
   });
 
   app.get('/inventory', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c), today());
+    const profile = await loadUserProfile(db, currentUserId(c), today(), clock());
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({
       currency: { stardust: profile.stardust, memoryStones: profile.memoryStones },
@@ -1426,7 +1490,7 @@ export function createApp({
   });
 
   app.get('/world', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c), today());
+    const profile = await loadUserProfile(db, currentUserId(c), today(), clock());
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({ areas: profile.worldAreas });
   });

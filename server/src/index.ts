@@ -15,6 +15,7 @@ import { getAdventureProvider, getBudgetCappedProvider } from './llm/index.js';
 import { getOpenAiClient, setOpenAiCostListener } from './llm/openai/index.js';
 import { getStatDecider } from './llm/stats.js';
 import { startPlazaSweep } from './plaza/sweep.js';
+import { backfillNicknames } from './social/nicknames.js';
 import { OpenAiImageGenerator } from './avatar/imageClient.js';
 import { createSite, loadWebBuild } from './web.js';
 
@@ -29,6 +30,10 @@ if (tutorial.completed + tutorial.fresh + tutorial.caughtUp > 0) {
   console.log(
     `[db] 튜토리얼 채움 — 끝낸 것으로 ${tutorial.completed}, 처음부터 ${tutorial.fresh}, 세 단계로 마침 ${tutorial.caughtUp}`,
   );
+}
+const nicknames = backfillNicknames(db, env.JWT_SECRET); // 닉네임이 생기기 전 계정 (멱등). 이름은 로그에 쓰지 않는다
+if (nicknames.users > 0) {
+  console.log(`[db] 닉네임 채움 — 사용자 ${nicknames.users} (겹친 사람 ${nicknames.shared}, 임시 닉네임 ${nicknames.temporary})`);
 }
 const skills = backfillSkills(db); // 숙련도가 생기기 전 기록: 저장한 기록 차례로 숙련 경험치를 센다 (멱등)
 if (skills.adventures > 0) {
@@ -59,7 +64,7 @@ const avatarGenerator =
       })
     : null;
 
-// 글에 붙지 않은 광장 사진·지난 사용량 청소 — 지금 한 번, 그 뒤 한 시간마다
+// 글에 붙지 않은 광장 사진·지난 사용량·기한이 지난 닉네임 묶음 청소 — 지금 한 번, 그 뒤 한 시간마다
 startPlazaSweep(db, env.PLAZA_PHOTO_DIR);
 
 const kakaoIds = splitIds(env.KAKAO_CLIENT_IDS);
