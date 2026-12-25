@@ -620,7 +620,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 | `GET /admin/plaza/posts/:id` | `show <id>` | 글 하나(지운 글도) |
 | `POST /admin/plaza/posts/:id/hide` | `hide <id>` | 숨기기 |
 | `POST /admin/plaza/posts/:id/restore` | `restore <id>` | 되살리기 — 쌓인 신고를 풀어 같은 신고로 다시 숨겨지지 않게 |
-| `DELETE /admin/plaza/posts/:id` | `delete <id>` | 지우기 — 사진과 쓴 내용(제목·글·연락처)을 지우고 신고 기록이 딸린 빈 줄만 남긴다 |
+| `DELETE /admin/plaza/posts/:id` | `delete <id>` | 지우기 — 사진과 쓴 내용(제목·글·연락처)을 지우고 신고 기록이 딸린 줄(쓴 사람 번호·취미·종류·때)만 남긴다 |
 | `POST /admin/plaza/users/:userId/suspend` | `suspend <userId> [일수] [이유]` | `{ days = 7, reason }` 정지 — 글쓰기·고치기 403, 그 사람 글은 남에게 안 보임 |
 | `POST /admin/plaza/users/:userId/unsuspend` | `unsuspend <userId>` | 정지 풀기 |
 

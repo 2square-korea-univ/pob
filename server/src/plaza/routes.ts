@@ -31,6 +31,7 @@ import {
 } from '../../../packages/shared/src/index.js';
 import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
+import { CLEARED_POST } from '../db/ownerless.js';
 import {
   plazaAds,
   plazaBlocks,
@@ -775,16 +776,7 @@ export function createPlazaRoutes({
     removePhotoFiles(photos);
     const now = new Date().toISOString();
     db.update(plazaPosts)
-      .set({
-        moderation: 'removed',
-        title: '',
-        body: '',
-        contact: '',
-        region: null,
-        startsAt: null,
-        detailJson: JSON.stringify({ kind: row.kind }),
-        updatedAt: now,
-      })
+      .set({ ...CLEARED_POST, moderation: 'removed', updatedAt: now })
       .where(eq(plazaPosts.id, row.id))
       .run();
     return c.json({ ok: true });

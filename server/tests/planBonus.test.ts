@@ -328,6 +328,22 @@ describe('기록 지우기와 계획', () => {
     expect(s.planRow(madeB)).toMatchObject({ status: 'kept', sourceEntryId: null, title: '계획' });
   });
 
+  it('할 일 기록을 지우면 그 계획을 끝낸 다른 기록에 베껴 둔 이름도 지운다 — 보너스와 남의 계획 이름은 그대로', async () => {
+    const s = await setup();
+    const own = await s.addPlan('러닝');
+    s.backdate(own.id);
+    const run = await s.record('러닝 5km 했다');
+    const made = await s.record('스쿼시 치러 갑니다');
+    s.backdate(made.adventure.plan.made.id);
+    const done = await s.record('스쿼시 치고 왔다');
+    expect(done.adventure.plan.done).toMatchObject({ title: '스쿼시', bonusXp: BONUS });
+
+    await s.remove(made.adventure.entryId);
+    const planOf = async (id: string) => (await s.call(`/adventures/${id}`)).body.adventure.plan;
+    expect(await planOf(done.adventure.id)).toEqual({ done: { ...done.adventure.plan.done, title: '계획' } });
+    expect(await planOf(run.adventure.id)).toEqual(run.adventure.plan);
+  });
+
   it('이야기를 채우는 동안 할 일 기록을 지우면 그 계획이 다시 생기지 않는다', async () => {
     const decider = answeringDecider();
     decider.answers = { kind: 'plan' };

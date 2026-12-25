@@ -20,7 +20,7 @@ import { decodePng } from '../src/avatar/raster.js';
 import { recolorAll } from '../src/avatar/recolor.js';
 import { cutSheet, layoutSheet, SheetError } from '../src/avatar/sheet.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { STRAY_AVATAR_MS, sweepOwnerless } from '../src/db/ownerless.js';
+import { ASIDE_MS, STRAY_AVATAR_MS, sweepOwnerless } from '../src/db/ownerless.js';
 import { avatars, dailyUsage, profiles } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { OpenAiBudget } from '../src/llm/budget.js';
@@ -569,7 +569,7 @@ describe('지우기', () => {
     expect(fs.readdirSync(t.dir)).toEqual([]);
   });
 
-  it('그림 파일을 못 지워도 계정은 지워진 것이고, 남은 그림은 한 시간 뒤 청소가 치운다', async () => {
+  it('그림 파일을 못 지워도 계정은 지워진 것이고, 남은 그림은 한 시간 뒤 청소가 옆에 두었다가 하루 뒤 지운다', async () => {
     const t = await setup();
     const a = await t.signUp();
     const b = await t.signUp();
@@ -586,9 +586,35 @@ describe('지우기', () => {
     quiet.mockRestore();
     fs.mkdirSync(path.join(t.dir, 'keep-me')); // 그림 열쇠 이름이 아닌 폴더는 건드리지 않는다
     expect(fs.readdirSync(t.dir)).toHaveLength(5);
-    expect(sweepOwnerless(t.db, t.dir).avatarDirs).toBe(0); // 막 쓴 폴더는 줄이 곧 생길 수 있다
-    expect(sweepOwnerless(t.db, t.dir, Date.now() + STRAY_AVATAR_MS + 1000).avatarDirs).toBe(2);
-    expect(fs.readdirSync(t.dir).sort()).toEqual([bView.current.key, bView.current.coatKey, 'keep-me'].sort());
+    const before = fs.readdirSync(t.dir).sort();
+    sweepOwnerless(t.db, t.dir);
+    expect(fs.readdirSync(t.dir).sort()).toEqual(before); // 막 쓴 폴더는 줄이 곧 생길 수 있다
+    const kept = [bView.current.key, bView.current.coatKey, 'keep-me'];
+    const asideAt = Date.now() + STRAY_AVATAR_MS + 1000;
+    sweepOwnerless(t.db, t.dir, asideAt);
+    const names = before.map((name) => (kept.includes(name) ? name : `${name}.gone`));
+    expect(fs.readdirSync(t.dir).sort()).toEqual(names.sort());
+    for (const name of names.filter((n) => n.endsWith('.gone'))) {
+      expect((await t.file(`/avatars/${name}/lively@2x.png`)).status).toBe(404);
+    }
+    expect(sweepOwnerless(t.db, t.dir, asideAt + ASIDE_MS - 1000).avatarDirs).toBe(0);
+    expect(sweepOwnerless(t.db, t.dir, asideAt + ASIDE_MS).avatarDirs).toBe(2);
+    expect(fs.readdirSync(t.dir).sort()).toEqual(kept.sort());
+  });
+
+  it('옛 DB로 한 번 켰다가 원래 DB로 돌아와도 살아 있는 사람의 그림은 그대로다', async () => {
+    const t = await setup();
+    const a = await t.signUp();
+    await a.call('PUT', '/me/avatar/picks', { hair: 'pink', outfit: 'yellow' });
+    const { current } = (await a.idle()).json.avatar;
+    const files = () => fs.readdirSync(t.dir, { recursive: true }).sort();
+    const before = files();
+    const old = createDb(':memory:').db;
+    runMigrations(old);
+    sweepOwnerless(old, t.dir, Date.now() + STRAY_AVATAR_MS + 1000);
+    expect(fs.existsSync(path.join(t.dir, current.key))).toBe(false);
+    sweepOwnerless(t.db, t.dir);
+    expect(files()).toEqual(before);
   });
 
   it('사람마다의 하루 사용량은 30일치만, 없는 사람 것은 바로 지운다. 서비스 합계 줄은 둔다', async () => {
@@ -599,7 +625,7 @@ describe('지우기', () => {
     for (const [ago, subject] of [[0, a.id], [29, a.id], [30, a.id], [30, SERVICE], [0, 'gone-user']] as const) {
       addUsage(t.db, day(ago), subject, 'plaza_photo_bytes', 1);
     }
-    expect(sweepOwnerless(t.db, t.dir, now)).toEqual({ avatarDirs: 0, usageRows: 2 });
+    expect(sweepOwnerless(t.db, t.dir, now)).toEqual({ avatarDirs: 0, usageRows: 2, removedPosts: 0 });
     const left = t.db.select().from(dailyUsage).all().map((r) => `${r.subject} ${r.day}`);
     expect(left.sort()).toEqual([`${a.id} ${day(0)}`, `${a.id} ${day(29)}`, `${SERVICE} ${day(30)}`].sort());
   });

@@ -29,6 +29,7 @@ fi
 : "${APP_UID:=1000}"
 : "${KEEP_IMAGES:=3}"
 : "${KEEP_DAILY:=14}"
+[[ "$KEEP_DAILY" =~ ^([2-9]|[1-9][0-9]+)$ ]] || { echo "KEEP_DAILY가 2 이상의 숫자가 아니에요 ($KEEP_DAILY) — 14일로 봐요" >&2; KEEP_DAILY=14; }
 : "${KEEP_PRE_DEPLOY:=10}"
 : "${HEALTH_TIMEOUT:=60}"
 # 연습용 운영 폴더는 다른 이름을 준다 (docs/OPERATIONS.md "연습") — 도는 서비스와 섞이지 않게
@@ -120,18 +121,19 @@ snapshot_db() {
 }
 
 # 보관 기간(KEEP_DAILY일)이 찬 백업을 지운다. 배포 타이머(몇 분마다)와 매일 백업이 부른다.
-# 나이는 이름의 때로 잰다 — 사진 폴더와 broken-*의 mtime은 원본 파일의 것이다. 기간보다 한 시간 일찍 지워 다음 확인까지 넘기지 않는다.
+# 나이는 이름의 때로 잰다 — 사진 폴더와 broken-*의 mtime은 원본 파일의 것이다. 이름에 때가 없는 파일(손으로 뜬 것)만 mtime으로. 기간보다 한 시간 일찍 지워 다음 확인까지 넘기지 않는다.
 # 배포·복원 직전 백업은 하루 더 일찍 — 배포 타이머를 멈춰 두어 하루 한 번만 치울 때도 기간을 넘지 않게.
 # 가장 새 DB 백업과 사진은 나이와 상관없이 남긴다 — 백업이 내리 실패할 때 마지막 하나까지 지우지 않게
 drop_old_backups() {
   local b="$POB_HOME/backups" minutes=$(( KEEP_DAILY * 1440 - 60 )) cut cut_pre newest_db newest_photos path at limit
   cut=$(date -u -d "-$minutes minutes" '+%Y%m%d-%H%M%S') && cut_pre=$(date -u -d "-$(( minutes - 1440 )) minutes" '+%Y%m%d-%H%M%S') || return 1
-  newest_db=$(find "$b/daily" "$b/pre-deploy" -name 'haru-*.sqlite.gz' -printf '%f %p\n' | sort | tail -n 1 | cut -d' ' -f2-)
+  newest_db=$(find "$b/daily" "$b/pre-deploy" -name 'haru-[0-9]*.sqlite.gz' -printf '%f %p\n' | sort | tail -n 1 | cut -d' ' -f2-)
   newest_photos=$(find "$b/photos" -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
   find "$b/daily" "$b/photos" "$b/pre-deploy" "$b/pre-restore" -mindepth 1 -maxdepth 1 | while read -r path; do
     at="${path##*/}"; at="${at#haru-}"; at="${at#broken-}"; at="${at:0:15}"
+    [[ "$at" =~ ^[0-9]{8}-[0-9]{6}$ ]] || { [ -f "$path" ] && at=$(date -u -r "$path" '+%Y%m%d-%H%M%S'); } || continue
     limit="$cut"; case "$path" in "$b"/pre-*) limit="$cut_pre" ;; esac
-    if [[ "$at" =~ ^[0-9]{8}-[0-9]{6}$ && "$at" < "$limit" && "$path" != "$newest_db" && "$path" != "$newest_photos" ]]; then rm -rf "$path"; fi
+    if [[ "$at" < "$limit" && "$path" != "$newest_db" && "$path" != "$newest_photos" ]]; then rm -rf "$path"; fi
   done
   # 도중에 죽어 남은 것 (떠 둔 사본에는 원문이 그대로 있다)
   find "$b/tmp" -mindepth 1 -mmin +60 -delete

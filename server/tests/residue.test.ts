@@ -303,17 +303,32 @@ describe('비우기', () => {
     w.sqlite.close();
   }, 20_000);
 
+  /** 색인이 표와 어긋난 DB — VACUUM은 색인을 다시 만들어 깨졌던 흔적을 지운다 */
+  function broken(): string {
+    const file = path.join(dir, 'broken.sqlite');
+    const { sqlite } = createDb(`file:${file}`);
+    sqlite.exec("create table t (aa text, bb text); create index i on t (aa); insert into t values ('가', '나')");
+    sqlite.close();
+    fs.writeFileSync(file, fs.readFileSync(file, 'latin1').replace('on t (aa)', 'on t (bb)'), 'latin1');
+    return file;
+  }
+
   it('백업 스크립트는 깨진 DB의 사본을 남기지 않는다', async () => {
-    const w = await world({ fixed: false });
-    await w.live(await w.signUp(), '가');
-    w.sqlite.close();
-    const bytes = fs.readFileSync(w.dbPath);
-    bytes.fill(0x7f, 4096 * 20, 4096 * 30);
-    fs.writeFileSync(w.dbPath, bytes);
-    const { code } = await run(['src/db/backup.ts'], { DATABASE_URL: `file:${w.dbPath}` });
+    const { code } = await run(['src/db/backup.ts'], { DATABASE_URL: `file:${broken()}` });
     expect(code).not.toBe(0);
     expect(fs.readdirSync(path.join(dir, 'backups'))).toEqual([]);
   }, 20_000);
+
+  it('깨진 DB는 VACUUM으로 덮지 않고 운영 상태에 드러낸다', () => {
+    const { sqlite } = createDb(`file:${broken()}`);
+    const log: string[] = [];
+    const cleaner = new ResidueCleaner(sqlite, { log: (line) => log.push(line) });
+    cleaner.start();
+    expect(cleaner.stuck()).toBe(true);
+    expect(log).toEqual(['[db] 지운 글자를 비우지 못함: Error SQLITE_CORRUPT']);
+    expect(sqlite.pragma('integrity_check', { simple: true })).not.toBe('ok');
+    sqlite.close();
+  });
 });
 
 describe('언제 비우나', () => {
@@ -351,14 +366,28 @@ describe('언제 비우나', () => {
     expect(cleaned).toBe(2);
   });
 
-  it('큰 DB는 켜질 때도 지울 때도 두고, 새벽 4시대에 한 번 비운다', () => {
+  it('큰 DB는 켜질 때도 지울 때도 WAL까지만 비우고, 새벽 4시대에 한 번 VACUUM한다', () => {
     const cleaner = cleanerOf({ nowBytes: 1 });
     cleaner.start();
+    sqlite.exec("insert into t values (2, '지울 줄')");
+    sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    sqlite.exec('delete from t where id = 2');
+    expect(found(file, ['지울 줄'])).toHaveLength(1);
+    cleaner.request();
+    vi.advanceTimersByTime(CLEAN_GAP_MS);
+    expect(found(file, ['지울 줄'])).toEqual([]);
     cleaner.request();
     cleaner.flush();
-    vi.advanceTimersByTime(15.9 * 3_600_000); // 03:54
+    vi.advanceTimersByTime(16 * 3_600_000 - CLEAN_GAP_MS - 1); // 04:00 바로 앞
     expect(cleaned).toBe(0);
-    vi.advanceTimersByTime(3_600_000);
+    // 새벽 차례가 다른 프로세스 때문에 미뤄져도 풀리는 대로 VACUUM한다
+    const other = new Database(file);
+    other.exec('begin; select * from t');
+    sqlite.exec("insert into t values (3, '새 줄')");
+    vi.advanceTimersByTime(1);
+    expect(cleaned).toBe(0);
+    other.close();
+    vi.advanceTimersByTime(CLEAN_GAP_MS);
     expect(cleaned).toBe(1);
     vi.advanceTimersByTime(24 * 3_600_000);
     expect(cleaned).toBe(2);
@@ -384,10 +413,23 @@ describe('언제 비우나', () => {
     vi.advanceTimersByTime(CLEAN_GAP_MS);
     expect(cleaned).toBe(1);
     other.close();
+    // WAL을 비운 뒤 VACUUM 앞에서 다른 프로세스가 끼어든 경우
+    const real = sqlite.exec.bind(sqlite);
+    sqlite.exec = () => {
+      sqlite.exec = real;
+      throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
+    };
+    cleaner.request();
+    vi.advanceTimersByTime(CLEAN_GAP_MS);
+    expect([cleaned, cleaner.stuck()]).toEqual([1, false]);
+    vi.advanceTimersByTime(CLEAN_GAP_MS);
+    expect(cleaned).toBe(2);
   });
 
   it('비우지 못하면 자료는 그대로고 운영 상태에 드러나며, 다음에 되면 풀린다', () => {
     const cleaner = cleanerOf();
+    cleaner.start();
+    cleaned = 0;
     const ops = new Operations({ db: createDb(':memory:').db, residueStuck: () => cleaner.stuck(), log: () => {} });
     const real = sqlite.exec.bind(sqlite);
     sqlite.exec = (sql: string) => {
@@ -395,12 +437,12 @@ describe('언제 비우나', () => {
       return real(sql);
     };
     cleaner.request();
-    vi.advanceTimersByTime(0);
+    vi.advanceTimersByTime(CLEAN_GAP_MS);
     expect(ops.check()).toMatchObject({ ok: false, issues: ['residue'] });
     expect(rowsOf(sqlite, 't')).toHaveLength(1);
     sqlite.exec = real;
-    cleaner.request();
-    vi.advanceTimersByTime(CLEAN_GAP_MS);
+    vi.advanceTimersByTime(3_600_000); // 다시 지우는 사람이 없어도 한 시간 안에
+    expect(cleaned).toBe(1);
     expect(ops.check()).toMatchObject({ ok: true, issues: [] });
   });
 
@@ -420,8 +462,15 @@ describe('진짜 서버 프로세스', () => {
     for (const [p, tag] of [[gone, '가'], [a, '나'], [b, '다']] as const) await w.live(p, tag);
     const old = traces(w.sqlite, gone.id);
     await gone.call('DELETE', '/me');
+    // 앞 버전에서 운영자가 지운 글에는 쓴 내용이 남아 있고, 주인 없는 그림 폴더도 하나 있다
+    w.sqlite.prepare("update plaza_posts set moderation = 'removed' where user_id = ?").run(b.id);
+    const stray = path.join(dir, 'avatars', 'a'.repeat(32));
+    fs.mkdirSync(stray, { recursive: true });
+    fs.utimesSync(stray, 0, 0);
+    const removed = ['표식제목다끝', '표식본문다끝', '표식연락다끝'];
     const next = traces(w.sqlite, a.id);
     w.sqlite.close();
+    expect(found(w.dbPath, removed)).toEqual(removed);
     expect(found(w.dbPath, old).length).toBeGreaterThan(0);
 
     const spare = http.createServer();
@@ -447,7 +496,8 @@ describe('진짜 서버 프로세스', () => {
     });
     try {
       await vi.waitFor(async () => expect((await fetch(`${base}/health`)).ok).toBe(true), { timeout: 20_000, interval: 50 });
-      expect(found(w.dbPath, old)).toEqual([]);
+      expect(found(w.dbPath, [...old, ...removed])).toEqual([]);
+      expect(fs.readdirSync(path.dirname(stray))).toEqual([`${path.basename(stray)}.gone`]);
 
       // 새 사람이 들어와 쓰고 떠난다. 1분 안에 두 번째 비우기는 미뤄지지만, 꺼질 때 마저 한다
       const { token, user } = (await (await fetch(`${base}/auth/anonymous`, { method: 'POST' })).json()) as Json;
