@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 import { AI_CONSENT, type AiConsentScope } from '../../packages/shared/src/index.js';
 import type { Recipients } from '../src/ai/consent.js';
 import type { DB } from '../src/db/index.js';
@@ -18,8 +20,11 @@ export const REAL_RECIPIENTS = {
   mock: [],
 } satisfies Record<ProviderName | 'jev', Recipients>;
 
-/** PUT /me/ai-consent 본문 — 지금 글에 "동의하고 보내기" */
-export const agreement = (scope: AiConsentScope = 'record') => ({ scope, granted: true, version: AI_CONSENT[scope].version });
+/** agreeToAi로 동의한 사람이 쓴 글에 실리는 동의 (기록 생성·계획 만들기·계획 답 본문의 consent) */
+export const AGREED = '00000000-0000-4000-8000-00000000a9ed';
+
+/** PUT /me/ai-consent 본문 — 답한 적 없는 사람이 지금 글에 "동의하고 보내기" */
+export const agreement = (scope: AiConsentScope = 'record') => ({ scope, granted: true, version: AI_CONSENT[scope].version, after: null });
 
 /**
  * 이 사람이 지금 글에 동의한 것으로 둔다. 외부로 보내지 않는 서버(mock)에서는 PUT /me/ai-consent가 403이라 표에 바로 넣는다.
@@ -27,6 +32,6 @@ export const agreement = (scope: AiConsentScope = 'record') => ({ scope, granted
  */
 export function agreeToAi(db: DB, userId: string, scope: AiConsentScope = 'record') {
   db.insert(aiConsents)
-    .values({ userId, ...agreement(scope), createdAt: new Date().toISOString() })
+    .values({ userId, ...agreement(scope), answerId: scope === 'record' ? AGREED : crypto.randomUUID(), createdAt: new Date().toISOString() })
     .run();
 }

@@ -2,7 +2,6 @@ import { serve } from '@hono/node-server';
 import type { Server } from 'node:http';
 import path from 'node:path';
 
-import { backfillStayHome } from './ai/consent.js';
 import { createApp } from './app.js';
 import { appLinksOf } from './appLinks.js';
 import { createDb, runMigrations } from './db/index.js';
@@ -53,8 +52,6 @@ const skills = backfillSkills(db); // 숙련도가 생기기 전 기록: 저장�
 if (skills.adventures > 0) {
   console.log(`[db] 숙련도 채움 — 기록 ${skills.adventures} (사용자 ${skills.users})`);
 }
-const refusedWriting = backfillStayHome(db); // 앞 버전으로 되돌려 둔 동안 거절한 사람이 쓴 글 (멱등)
-if (refusedWriting > 0) console.log(`[db] 외부로 보내지 않을 글 표시 — 기록 ${refusedWriting}`);
 await ensureCatalog(db);
 await seedDemoFeed(db); // 멱등 — 데모 피드가 비어 있으면 채운다
 

@@ -14,7 +14,7 @@ import { costMicro, estimateCostMicro } from '../src/llm/openai/pricing.js';
 import { OpenAiAdventureProvider } from '../src/llm/openai/translator.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider, ProviderName } from '../src/llm/provider.js';
 import { kstDay, SERVICE, usageOf } from '../src/usage.js';
-import { agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
+import { AGREED, agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * OpenAI 하루 상한 (llm/budget.ts) — 시계를 돌려 본다. 네트워크·과금 없음 (OpenAI 응답은 가짜).
@@ -80,7 +80,7 @@ async function setup(options: { provider: AdventureGenerationProvider; budget: O
     const record = async (rawText = '퇴근하고 동네 한 바퀴 걸었다'): Promise<Json> => {
       const res = await app.request('/adventures/generate', {
         method: 'POST',
-        body: JSON.stringify({ rawText, date: '2026-12-10' }),
+        body: JSON.stringify({ rawText, date: '2026-12-10', consent: AGREED }),
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       });
       expect(res.status).toBe(201);

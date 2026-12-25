@@ -19,18 +19,30 @@ export function registerAiConsentRoutes(
   app.put('/me/ai-consent', async (c) => {
     const parsed = await parseBody(
       c,
-      z.object({ scope: z.enum(AI_CONSENT_SCOPES), granted: z.boolean(), version: z.string().max(60).optional() }),
+      z.object({
+        scope: z.enum(AI_CONSENT_SCOPES),
+        granted: z.boolean(),
+        version: z.string().max(60).optional(),
+        id: z.uuid().optional(),
+        after: z.uuid().nullable().optional(),
+      }),
     );
     if (!parsed.ok) return parsed.response;
     const userId = currentUserId(c);
     const result = consent.decide(userId, parsed.data);
     if (!result.ok) {
       const view = { consent: consent.viewOf(userId) };
-      return result.reason === 'outdated'
-        ? errorResponse(c, 409, 'consent_outdated', '안내가 바뀌었어요. 다시 읽고 골라 주세요.', view)
-        : errorResponse(c, 403, 'consent_unavailable', '지금은 켤 수 없어요.', view);
+      switch (result.reason) {
+        case 'outdated':
+          return errorResponse(c, 409, 'consent_outdated', '안내가 바뀌었어요. 다시 읽고 골라 주세요.', view);
+        case 'changed':
+          return errorResponse(c, 409, 'consent_changed', '그사이 답이 바뀌었어요. 다시 골라 주세요.', view);
+        case 'unavailable':
+          return errorResponse(c, 403, 'consent_unavailable', '지금은 켤 수 없어요.', view);
+      }
     }
-    if (parsed.data.granted) onGranted(userId, parsed.data.scope);
+    // 다시 온 옛 동의면 그사이 거뒀을 수 있다
+    if (parsed.data.granted && result.view[parsed.data.scope].granted) onGranted(userId, parsed.data.scope);
     return c.json({ consent: result.view });
   });
 }

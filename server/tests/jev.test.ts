@@ -35,7 +35,7 @@ import {
   type JevRequestBody,
   KIND_QUESTION,
 } from '../src/llm/jev/questions.js';
-import { agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
+import { AGREED, agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * Jev 능력치 결정기 테스트. 네트워크 없음, 과금 없음 — Jev 응답은 전부 가짜이거나
@@ -437,7 +437,7 @@ async function generateVia(statDecider: StatDecider | undefined, rawText: string
   const res = await app.request('/adventures/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ rawText, date: '2026-12-03' }),
+    body: JSON.stringify({ rawText, date: '2026-12-03', consent: AGREED }),
   });
   expect(res.status).toBe(201);
   const body = (await res.json()) as {

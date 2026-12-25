@@ -9,7 +9,7 @@ import type { StatDecisionRecord } from '../src/llm/jev/decider.js';
 import { createStatDecider } from '../src/llm/jev/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { NORMAL_THEME } from '../../packages/shared/src/index.js';
-import { agreeToAi, SEND_OK } from './aiConsentHelper.js';
+import { AGREED, agreeToAi, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * Jev 실제 호출 — RUN_LIVE_LLM_TESTS=true이고 TREG_TOKEN이 있을 때만 돈다 (호출 3번, 합계 약 $0.0003).
@@ -58,7 +58,7 @@ describe.runIf(LIVE)('Jev 라이브 (Treg 경유 실제 호출)', () => {
     const res = await app.request('/adventures/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ rawText: '비 맞으면서 출근하고 회의 3개, 저녁엔 헬스장 갔어요', date: '2026-12-03' }),
+      body: JSON.stringify({ rawText: '비 맞으면서 출근하고 회의 3개, 저녁엔 헬스장 갔어요', date: '2026-12-03', consent: AGREED }),
     });
     expect(res.status).toBe(201);
     const body = (await res.json()) as {

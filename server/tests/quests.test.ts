@@ -32,7 +32,7 @@ import { ensureCatalog } from '../src/game/starter.js';
 import { bannedWordsIn } from '../src/llm/bannedWords.js';
 import type { StatDecider, StatDecision } from '../src/llm/jev/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
-import { agreeToAi, REAL_RECIPIENTS } from './aiConsentHelper.js';
+import { AGREED, agreeToAi, REAL_RECIPIENTS } from './aiConsentHelper.js';
 
 /**
  * 퀘스트 (docs/GAME_SYSTEM.md 19절) — 신호, 판 고르기, API(판·다른 걸로·숨기기), 기록으로 달성, 저장 때 보너스.
@@ -319,7 +319,7 @@ async function setup(statDecider?: StatDecider) {
   const post = (path: string, body?: unknown) =>
     call(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
   const record = async (rawText: string, early = false) => {
-    const res = await post('/adventures/generate', { rawText, date: today, early });
+    const res = await post('/adventures/generate', { rawText, date: today, early, consent: AGREED });
     expect(res.status).toBe(201);
     return res.body;
   };

@@ -107,8 +107,11 @@ export const entries = sqliteTable(
      * 결정기 답을 쓴 기록만 남기고, 없으면(null) 원문 규칙으로 그때그때 정한다
      */
     kind: text('kind'),
-    /** 외부 AI로 보내기를 거절하고 쓴 글 — 그 뒤에 동의해도 이 글은 보내지 않는다 (docs/PRIVACY_AND_SAFETY.md 11.1) */
-    stayHome: integer('stay_home', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * 쓸 때의 외부 AI 동의 (ai_consents.answer_id). 이 동의가 지금도 마지막 답일 때만 외부로 보낸다 (server/src/ai/consent.ts covers).
+     * null은 동의 없이 쓴 글 — 답하기 전, 거절한 동안, 이 칸을 모르는 앞 버전이 받은 것
+     */
+    consentId: text('consent_id'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -376,10 +379,10 @@ export const plans = sqliteTable(
     /** 할 일 기록이 넣은 계획이면 그 기록 (그 기록을 지우면 아직 안 끝난 계획도 지운다). 기록이 지워져도 끝난 계획은 남아 null */
     sourceEntryId: text('source_entry_id'),
     /**
-     * 거절하고 쓴 기록(entries.stay_home)에서 나온 이름 — 이 이름으로 남기는 기록도 외부 AI로 보내지 않는다. 옮긴 계획에도 이어진다.
-     * null은 이 칸을 모르는 앞 버전이 넣은 계획이다 — 서버가 켜질 때 정한다 (`backfillStayHome`)
+     * 이름을 쓸 때의 외부 AI 동의 (entries.consent_id와 같다). "그대로 했어"는 이름을 원문으로 쓴다. 할 일 기록이 넣은 계획은 그
+     * 기록의 것을, 다른 날로 옮긴 계획은 원래 계획의 것을 잇는다
      */
-    stayHome: integer('stay_home', { mode: 'boolean' }).$default(() => false),
+    consentId: text('consent_id'),
     /** 이 계획을 끝낸 기록이 받은 계획 완수 보너스 경험치 — 그 기록을 지우면 0으로 */
     bonusXp: integer('bonus_xp').notNull().default(0),
     checkedAt: text('checked_at'),

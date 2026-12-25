@@ -19,7 +19,7 @@ import {
   type AvatarView,
   type Plan,
 } from '../../packages/shared/src/index.js';
-import { backfillStayHome, createAiConsent, isDisclosed, NoConsentError, openAiRecipients, recipientsOf } from '../src/ai/consent.js';
+import { createAiConsent, isDisclosed, NoConsentError, openAiRecipients, recipientsOf } from '../src/ai/consent.js';
 import { createApp } from '../src/app.js';
 import { OpenAiImageGenerator, type AvatarImageGenerator } from '../src/avatar/imageClient.js';
 import { loadAvatarKit } from '../src/avatar/kit.js';
@@ -85,6 +85,9 @@ const STORY = 'OpenAI 번역';
 const SELFIE = 'OpenAI 셀카';
 const COAT = 'OpenAI 코트';
 const ALL_TEXT = [DECIDER, OPENROUTER, STORY, TREG].sort();
+
+/** 옛 글에 답한 것의 id */
+const OLD_ANSWER = { record: '11111111-1111-4111-8111-111111111111', selfie: '22222222-2222-4222-8222-222222222222' } as const;
 
 // ── 시험이 만든 그림 ───────────────────────────────────────────
 
@@ -288,15 +291,24 @@ async function openServer(options: Options = {}) {
       });
       return { status: res.status, json: (await res.json()) as Body };
     };
-    const answer = (scope: AiConsentScope, granted: boolean, version: string | null = AI_CONSENT[scope].version) =>
-      call('PUT', '/me/ai-consent', { scope, granted, ...(version === null ? {} : { version }) });
+    const consent = async () => (await call('GET', '/me/ai-consent')).json.consent;
+    /** 지금 보이는 마지막 답을 보고 누른 요청 하나 (앱의 aiConsentApi.decide). 언제 닿을지는 부르는 쪽이 정한다 */
+    const press = async (scope: AiConsentScope, granted: boolean, version: string | null = AI_CONSENT[scope].version) => {
+      const body = { scope, granted, id: crypto.randomUUID(), after: (await consent())[scope].answerId, ...(version === null ? {} : { version }) };
+      return () => call('PUT', '/me/ai-consent', body);
+    };
+    const answer = async (...args: Parameters<typeof press>) => (await press(...args))();
     const agree = async (...scopes: AiConsentScope[]) => {
       for (const scope of scopes) expect((await answer(scope, true)).status).toBe(200);
     };
     const withdraw = async (...scopes: AiConsentScope[]) => {
       for (const scope of scopes) expect((await answer(scope, false)).status).toBe(200);
     };
-    const consent = async () => (await call('GET', '/me/ai-consent')).json.consent;
+    /** 지금 쓰는 글에 실리는 동의. 동의한 적이 없거나 거절했으면 null */
+    const held = async () => {
+      const { answer: last, answerId } = (await consent()).record;
+      return last === 'agree' ? answerId : null;
+    };
     const avatar = async () => (await call('GET', '/me/avatar')).json.avatar;
     const sendSelfie = () => call('POST', '/me/avatar/selfie', { data: SELFIE_PNG.toString('base64') });
 
@@ -321,19 +333,24 @@ async function openServer(options: Options = {}) {
         localMin: 21 * 60,
         locale: 'ko-KR',
         early: true,
+        consent: await me.held(),
         ...extra,
       });
       expect(res.status).toBe(201);
       return res.json.adventure;
     };
-    const plan = async (title: string, id?: string) => {
-      const res = await call('POST', '/me/plans', { ...(id ? { id } : {}), date: DAY, startMin: 19 * 60, endMin: 20 * 60, act: 'run', title });
+    const plan = async (title: string, extra: object = {}) => {
+      const body = { date: DAY, startMin: 19 * 60, endMin: 20 * 60, act: 'run', title, consent: await me.held(), ...extra };
+      const res = await call('POST', '/me/plans', body);
       expect(res.status).toBe(201);
       db.update(plans).set({ createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }).where(eq(plans.id, res.json.plan.id)).run();
       return res.json.plan.id;
     };
+    /** 앱의 api.checkPlan */
+    const check = async (planId: string, body: object) => call('POST', `/me/plans/${planId}/check`, { consent: await me.held(), ...body });
 
-    return { id, token: auth.token, call, answer, agree, withdraw, consent, avatar, sendSelfie, finish, write, plan };
+    const me = { id, token: auth.token, call, press, answer, agree, withdraw, consent, held, avatar, sendSelfie, finish, write, plan, check };
+    return me;
   }
 
   const consentRows = (userId: string) => db.select().from(aiConsents).where(eq(aiConsents.userId, userId)).orderBy(asc(aiConsents.id)).all();
@@ -341,7 +358,7 @@ async function openServer(options: Options = {}) {
     JSON.parse(db.select().from(adventures).where(eq(adventures.id, adventureId)).get()!.statDecisionJson!) as StatDecisionRecord;
   /** 옛 글에 답한 줄 */
   const answeredBefore = (userId: string, scope: AiConsentScope, granted: boolean) =>
-    db.insert(aiConsents).values({ userId, scope, granted, version: `${scope}-2026-01-01`, createdAt: '2026-01-01T00:00:00.000Z' }).run();
+    db.insert(aiConsents).values({ userId, scope, granted, version: `${scope}-2026-01-01`, answerId: OLD_ANSWER[scope], createdAt: '2026-01-01T00:00:00.000Z' }).run();
   /** 전에 셀카로 만든 캐릭터가 있고 코트 차림은 아직 없는 사람. 첫 레벨업은 지났다 */
   const hasSelfieCharacter = (userId: string) => {
     const key = crypto.randomBytes(16).toString('hex');
@@ -363,12 +380,13 @@ type Person = Awaited<ReturnType<Server['signUp']>>;
 /** 기록 원문이 나갈 수 있는 길 전부. 앱이 실제로 보내는 차례와 본문 그대로, 저장까지 하고 결과를 돌려준다 */
 const RECORD_ROUTES: readonly (readonly [string, (p: Person) => Promise<AdventureResult>])[] = [
   ['기록 (early true, 지금 앱)', async (p) => p.finish(await p.write('스쿼시 치고 왔다'))],
-  ['기록 (early 없이, 옛 앱)', async (p) => p.finish(await p.write('스쿼시 치고 왔다', { early: false }))],
+  ['기록 (early 없이)', async (p) => p.finish(await p.write('스쿼시 치고 왔다', { early: false }))],
   [
     '써 둔 기록으로 만들기 (entryId)',
     async (p) => {
-      const { entry } = (await p.call('POST', '/entries', { rawText: '스쿼시 치고 왔다', date: DAY })).json;
-      const res = await p.call('POST', '/adventures/generate', { entryId: entry.id, early: true });
+      const consent = await p.held();
+      const { entry } = (await p.call('POST', '/entries', { rawText: '스쿼시 치고 왔다', date: DAY, consent })).json;
+      const res = await p.call('POST', '/adventures/generate', { entryId: entry.id, early: true, consent });
       expect(res.status).toBe(201);
       return p.finish(res.json.adventure);
     },
@@ -376,7 +394,7 @@ const RECORD_ROUTES: readonly (readonly [string, (p: Person) => Promise<Adventur
   [
     '계획 "그대로 했어"',
     async (p) => {
-      const res = await p.call('POST', `/me/plans/${await p.plan('스쿼시')}/check`, { result: 'kept', early: true });
+      const res = await p.check(await p.plan('스쿼시'), { result: 'kept', early: true });
       expect(res.status).toBe(201);
       return p.finish(res.json.generated.adventure);
     },
@@ -384,7 +402,7 @@ const RECORD_ROUTES: readonly (readonly [string, (p: Person) => Promise<Adventur
   [
     '계획 "바꿔서 했어"',
     async (p) => {
-      const res = await p.call('POST', `/me/plans/${await p.plan('스쿼시')}/check`, { result: 'changed', text: '동네를 걸었다', early: true });
+      const res = await p.check(await p.plan('스쿼시'), { result: 'changed', text: '동네를 걸었다', early: true });
       expect(res.status).toBe(201);
       return p.finish(res.json.generated.adventure);
     },
@@ -395,14 +413,14 @@ const RECORD_ROUTES: readonly (readonly [string, (p: Person) => Promise<Adventur
       [
         `못 보낸 계획 답 다시 보내기 (${result})`,
         async (p: Person) => {
-          const id = await p.plan('스쿼시', crypto.randomUUID());
+          const id = await p.plan('스쿼시', { id: crypto.randomUUID() });
           const body = { result, ...(result === 'changed' ? { text: '동네를 걸었다' } : {}), autoSave: true };
-          const res = await p.call('POST', `/me/plans/${id}/check`, body);
+          const res = await p.check(id, body);
           expect(res.status).toBe(201);
           expect(res.json.saved.profileDelta.xpGained).toBeGreaterThan(0);
           expect(res.json.saved.inventoryDelta.length).toBeGreaterThan(0);
           // 같은 답을 또 보내도 새로 만들지 않는다
-          expect((await p.call('POST', `/me/plans/${id}/check`, body)).json.alreadyChecked).toBe(true);
+          expect((await p.check(id, body)).json.alreadyChecked).toBe(true);
           return res.json.saved.adventure;
         },
       ] as const,
@@ -417,7 +435,7 @@ const RECORD_ROUTES: readonly (readonly [string, (p: Person) => Promise<Adventur
       expect(saved.status).toBe(200);
       expect(saved.json.profileDelta.xpGained).toBeGreaterThan(0);
       // 응답을 못 받은 줄 알고 또 보내면 같은 결과를 준다
-      const again = await p.call('POST', '/adventures/generate', { rawText: '스쿼시 치고 왔다', moodTags: ['tired'], locale: 'ko-KR', early: true, ...body });
+      const again = await p.call('POST', '/adventures/generate', { rawText: '스쿼시 치고 왔다', moodTags: ['tired'], locale: 'ko-KR', early: true, consent: await p.held(), ...body });
       expect([again.status, again.json.adventure.id]).toEqual([200, first.id]);
       return again.json.adventure;
     },
@@ -534,7 +552,7 @@ describe('이미 쓰던 사람', () => {
     expect(t.out.sent).toEqual([]);
     expect(t.consentRows(p.id)).toEqual([]);
 
-    const unanswered = { granted: false, ask: true, canTurnOn: true, answer: null, decidedAt: null };
+    const unanswered = { granted: false, ask: true, canTurnOn: true, answer: null, answerId: null, decidedAt: null };
     expect(await p.consent()).toEqual({ record: unanswered, selfie: unanswered });
   });
 
@@ -626,18 +644,15 @@ describe('동의하면 나간다', () => {
   });
 });
 
-describe('거절하고 쓴 글(stayHome)은 동의가 남아 있어도 나가지 않는다', () => {
-  // 앱이 거절을 저장하지 못했거나, 쌓아 둔 글이 동의한 뒤에 온다 (src/state/aiConsentFlow.ts AskAnswer 'home')
+describe('동의 없이 쓴 글은 서버에 동의가 남아 있어도 나가지 않는다', () => {
+  // 앱이 거절을 아직 저장하지 못했거나, 답하기 전에 쌓아 둔 글이 동의한 뒤에 온다 (consent: null)
   const ROUTES: readonly (readonly [string, (p: Person) => Promise<AdventureResult>])[] = [
-    ['기록', async (p) => p.finish(await p.write('스쿼시 치고 왔다', { stayHome: true }))],
-    ['못 보낸 기록 다시 보내기', async (p) => p.finish(await p.write('스쿼시 치고 왔다', { stayHome: true, id: crypto.randomUUID(), date: todayIso() }))],
-    [
-      '계획 "그대로 했어"',
-      async (p) => p.finish((await p.call('POST', `/me/plans/${await p.plan('스쿼시')}/check`, { result: 'kept', early: true, stayHome: true })).json.generated.adventure),
-    ],
+    ['기록', async (p) => p.finish(await p.write('스쿼시 치고 왔다', { consent: null }))],
+    ['못 보낸 기록 다시 보내기', async (p) => p.finish(await p.write('스쿼시 치고 왔다', { consent: null, id: crypto.randomUUID(), date: todayIso() }))],
+    ['계획 "그대로 했어"', async (p) => p.finish((await p.check(await p.plan('스쿼시'), { result: 'kept', early: true, consent: null })).json.generated.adventure)],
     [
       '못 보낸 계획 답 다시 보내기',
-      async (p) => (await p.call('POST', `/me/plans/${await p.plan('스쿼시')}/check`, { result: 'changed', text: '동네를 걸었다', autoSave: true, stayHome: true })).json.saved.adventure,
+      async (p) => (await p.check(await p.plan('스쿼시'), { result: 'changed', text: '동네를 걸었다', autoSave: true, consent: null })).json.saved.adventure,
     ],
   ];
   it.each(ROUTES)('%s', async (_name, run) => {
@@ -654,216 +669,157 @@ describe('거절하고 쓴 글(stayHome)은 동의가 남아 있어도 나가지
     expect(t.out.places()).toEqual(ALL_TEXT);
   });
 
-  it('표시는 기록에 남는다 — 나중에 표시 없이 다시 만들어도 나가지 않는다', async () => {
+  it.each(RECORD_ROUTES)('동의를 모르는 옛 앱이나 틀린 값이 실려 온 글도 기록은 끝까지 되고 나가지 않는다 — %s', async (_route, run) => {
+    for (const consent of [undefined, '', 'x'.repeat(500), 7]) {
+      const t = await openServer();
+      const p = await t.signUp();
+      await p.agree('record');
+      p.held = async () => consent as string;
+      await expectWhole(p, await run(p));
+      await t.settle();
+      expect(t.out.sent, String(consent)).toEqual([]);
+    }
+  });
+
+  it('쓸 때의 동의는 기록에 남는다 — 나중에 지금 동의를 실어 다시 만들어도 나가지 않는다', async () => {
     const t = await openServer();
     const p = await t.signUp();
     await p.agree('record');
-    const first = await p.finish(await p.write('스쿼시 치고 왔다', { stayHome: true }));
-    const again = await p.call('POST', '/adventures/generate', { entryId: first.entryId, early: true });
+    const first = await p.finish(await p.write('스쿼시 치고 왔다', { consent: null }));
+    const again = await p.call('POST', '/adventures/generate', { entryId: first.entryId, early: true, consent: await p.held() });
     expect(again.status).toBe(201);
     await p.finish(again.json.adventure);
     await t.settle();
     expect(t.out.sent).toEqual([]);
   });
 
-  it('이미 있던 기록을 거절하고 다시 보내면 그때부터 나가지 않는다. 다음에 표시가 없어도 풀리지 않는다', async () => {
+  it('이미 있던 기록을 동의 없이 다시 보내면 그때부터 나가지 않는다. 다음에 동의를 실어 보내도 풀리지 않는다', async () => {
     const t = await openServer();
     const p = await t.signUp();
     await p.agree('record');
-    const { entry } = (await p.call('POST', '/entries', { rawText: '스쿼시 치고 왔다', date: DAY })).json;
-    for (const extra of [{ stayHome: true }, {}, { stayHome: false }]) {
-      const res = await p.call('POST', '/adventures/generate', { entryId: entry.id, early: true, ...extra });
+    const consent = await p.held();
+    const { entry } = (await p.call('POST', '/entries', { rawText: '스쿼시 치고 왔다', date: DAY, consent })).json;
+    for (const now of [null, consent, consent]) {
+      const res = await p.call('POST', '/adventures/generate', { entryId: entry.id, early: true, consent: now });
       expect(res.status).toBe(201);
       await p.finish(res.json.adventure);
-      expect(t.db.select().from(entries).where(eq(entries.id, entry.id)).get()!.stayHome).toBe(true);
+      expect(t.db.select().from(entries).where(eq(entries.id, entry.id)).get()!.consentId).toBeNull();
     }
     await t.settle();
     expect(t.out.sent).toEqual([]);
   });
 
-  it('만들다 끊겨 같은 id로 다시 온 기록도 표시가 붙는다', async () => {
+  it('만들다 끊겨 같은 id로 다시 온 기록도, 그사이 거절했으면 나가지 않는다', async () => {
     const t = await openServer();
     const p = await t.signUp();
     await p.agree('record');
     const id = crypto.randomUUID();
     const at = new Date().toISOString();
-    t.db.insert(entries).values({ id, userId: p.id, rawText: '스쿼시 치고 왔다', date: todayIso(), createdAt: at, updatedAt: at }).run();
-    await p.finish(await p.write('스쿼시 치고 왔다', { id, date: todayIso(), stayHome: true }));
+    t.db.insert(entries).values({ id, userId: p.id, rawText: '스쿼시 치고 왔다', date: todayIso(), consentId: await p.held(), createdAt: at, updatedAt: at }).run();
+    await p.finish(await p.write('스쿼시 치고 왔다', { id, date: todayIso(), consent: null }));
     await t.settle();
     expect(t.out.sent).toEqual([]);
   });
 
-  it('거절하고 쓴 할 일 기록이 만든 계획은 "그대로 했어"도 나가지 않는다. 새로 쓴 글과 직접 넣은 계획은 동의대로 나간다', async () => {
-    const t = await openServer();
-    const check = async (p: Person, id: string, body: object) => {
-      const res = await p.call('POST', `/me/plans/${id}/check`, { early: true, ...body });
-      expect(res.status).toBe(201);
-      await p.finish(res.json.generated.adventure);
-      await t.settle();
-      return t.out.sent.splice(0);
-    };
-    /** "스쿼시 치러 갑니다"를 거절하고 쓴 사람과, 서버가 거기서 뽑아 넣은 계획 "스쿼시" */
-    const intend = async () => {
-      const p = await t.signUp();
-      await p.agree('record');
-      await p.write('스쿼시 치러 갑니다', { moodTags: [], stayHome: true });
-      await t.settle();
-      const made = t.db.select().from(plans).where(eq(plans.userId, p.id)).get()!;
-      expect(made).toMatchObject({ title: '스쿼시', status: 'planned', sourceEntryId: expect.any(String) });
-      return [p, made.id] as const;
-    };
-    expect(await check(...(await intend()), { result: 'kept' })).toEqual([]);
-
-    const changed = await check(...(await intend()), { result: 'changed', text: '동네를 걸었다' });
-    expect(changed.map((s) => s.place).sort()).toEqual(ALL_TEXT);
-    for (const { place, body } of changed) expect(body, place).not.toContain('스쿼시');
-
-    const typed = await t.signUp();
-    await typed.agree('record');
-    expect((await check(typed, await typed.plan('스쿼시'), { result: 'kept' })).map((s) => s.place).sort()).toEqual(ALL_TEXT);
-  });
-
-  it('거절하고 쓴 글에서 나온 계획은 다른 날로 옮겨도 나가지 않는다 — 처음에 표시가 없던 기록에 나중에 붙어도 같다', async () => {
-    const t = await openServer();
-    for (const marked of ['처음부터', '나중에']) {
-      const p = await t.signUp();
-      await p.agree('record');
-      const { entryId } = await p.write('스쿼시 치러 갑니다', { moodTags: [], stayHome: marked === '처음부터' });
-      if (marked === '나중에') await p.call('POST', '/adventures/generate', { entryId, early: true, stayHome: true });
-      await t.settle();
-      t.out.sent.splice(0);
-      const [made] = (await p.call('GET', `/me/plans?from=${DAY}&to=${shiftIsoDate(DAY, 2)}`)).json.plans;
-      expect(made, marked).toMatchObject({ title: '스쿼시', stayHome: true });
-      // 앱의 "내일로 옮기기" (계획 탭 carry)
-      const moved = (await p.call('POST', '/me/plans', movedPlan(made!, shiftIsoDate(DAY, 1)))).json.plan;
-      expect(moved.stayHome).toBe(true);
-      const res = await p.call('POST', `/me/plans/${moved.id}/check`, { result: 'kept', early: true });
-      expect(res.status).toBe(201);
-      await p.finish(res.json.generated.adventure);
-      await t.settle();
-      expect(t.out.sent, marked).toEqual([]);
-    }
-  });
-
-  it('표시를 모르는 옛 앱이 내일로 옮긴 계획에도 표시가 따라가고, 같은 이름을 직접 넣으면 붙지 않는다', async () => {
-    const t = await openServer();
-    const p = await t.signUp();
-    await p.agree('record');
-    await p.write('스쿼시 치러 갑니다', { moodTags: [], stayHome: true });
-    await t.settle();
-    const made = t.db.select().from(plans).where(eq(plans.userId, p.id)).get()!;
-    const add = async (extra: object) =>
-      (await p.call('POST', '/me/plans', { ...tomorrow, ...extra })).json.plan.stayHome;
-    const tomorrow = { date: shiftIsoDate(DAY, 1), startMin: made.startMin, endMin: made.endMin, act: 'other', title: '스쿼시' };
-    expect(await add({})).toBeUndefined(); // 아직 옮긴 것이 아니다
-    expect((await p.call('POST', `/me/plans/${made.id}/check`, { result: 'skipped' })).status).toBe(200);
-    expect(await add({})).toBe(true);
-    // 새 앱이 넣은 것, 몇 주 뒤나 다른 시각에 넣은 것, 다른 이름은 옮긴 것이 아니다
-    expect(await add({ stayHome: false })).toBeUndefined();
-    expect(await add({ date: shiftIsoDate(DAY, 21) })).toBeUndefined();
-    expect(await add({ startMin: 60, endMin: 120 })).toBeUndefined();
-    expect(await add({ title: '걷기' })).toBeUndefined();
-    const other = await t.signUp();
-    expect((await other.call('POST', '/me/plans', tomorrow)).json.plan.stayHome).toBeUndefined();
-  });
-
-  it('이름을 다른 것으로 바꾼 계획은 거절하고 쓴 글에서 나온 이름이 아니다. 시각만 바꾸면 그대로다', async () => {
-    const t = await openServer();
-    const p = await t.signUp();
-    await p.agree('record');
-    await p.write('스쿼시 치러 갑니다', { moodTags: [], stayHome: true });
-    await t.settle();
-    const { id } = t.db.select().from(plans).where(eq(plans.userId, p.id)).get()!;
-    const patch = async (body: object) => (await p.call('PATCH', `/me/plans/${id}`, body)).json.plan.stayHome;
-    expect(await patch({ startMin: 600, endMin: 660 })).toBe(true);
-    expect(await patch({ title: '스쿼시' })).toBe(true);
-    expect(await patch({ act: 'walk', title: '걷기' })).toBeUndefined();
-  });
-
-  it('동의를 묻기 전 버전으로 되돌려 둔 동안 거절한 사람이 쓴 글에는 서버가 다시 켜질 때 표시가 붙는다', async () => {
-    const t = await openServer();
-    const [refused, agreed, silent] = [await t.signUp(), await t.signUp(), await t.signUp()];
-    const at = (minute: number) => new Date(Date.UTC(2026, 11, 25, 0, minute)).toISOString();
-    const answer = (userId: string, granted: boolean, minute: number) =>
-      t.db.insert(aiConsents).values({ userId, scope: 'record', granted, version: AI_CONSENT.record.version, createdAt: at(minute) }).run();
-    const write = (userId: string, id: string, minute: number) => {
-      t.db.insert(entries).values({ id, userId, rawText: '스쿼시 치러 갑니다', date: DAY, createdAt: at(minute), updatedAt: at(minute) }).run();
-      t.db
-        .insert(plans)
-        .values({ id: `p-${id}`, userId, date: DAY, startMin: 600, endMin: 660, act: 'other', title: '스쿼시', status: 'planned', sourceEntryId: id, stayHome: null, createdAt: at(minute), updatedAt: at(minute) })
-        .run();
-    };
-    write(refused.id, 'before', 1);
-    answer(refused.id, false, 2);
-    write(refused.id, 'while', 3);
-    answer(refused.id, true, 4);
-    write(refused.id, 'after', 5);
-    answer(agreed.id, true, 2);
-    t.db.insert(aiConsents).values({ userId: agreed.id, scope: 'selfie', granted: false, createdAt: at(3) }).run();
-    write(agreed.id, 'agreed', 4);
-    write(silent.id, 'silent', 3);
-    expect(backfillStayHome(t.db)).toBe(1);
-    expect(t.db.select().from(entries).all().filter((e) => e.stayHome).map((e) => e.id)).toEqual(['while']);
-    expect(t.db.select().from(plans).all().filter((e) => e.stayHome).map((e) => e.id)).toEqual(['p-while']);
-    expect(backfillStayHome(t.db)).toBe(0);
-    expect(fs.readFileSync(path.join(HERE, '../src/index.ts'), 'utf8')).toContain('backfillStayHome(db)');
-  });
-
-  it('되돌려 둔 동안 내일로 옮긴 계획에도 표시가 붙는다 — 또 옮긴 것까지. 새 버전이 넣거나 이름을 바꾼 계획은 건드리지 않는다', async () => {
-    const t = await openServer();
-    const p = await t.signUp();
-    await p.agree('record');
-    await p.write('스쿼시 치러 갑니다', { moodTags: [], stayHome: true });
-    await t.settle();
-    const made = t.db.select().from(plans).where(eq(plans.userId, p.id)).get()!;
-    t.db.update(plans).set({ status: 'skipped' }).where(eq(plans.id, made.id)).run();
-    /** 원래 계획에서 며칠 뒤의 같은 계획. 앞 버전이 넣은 것은 표시 칸이 비어 있다 */
-    const put = (id: string, days: number, extra: Partial<typeof made> = {}) =>
-      t.db.insert(plans).values({ ...made, id, date: shiftIsoDate(made.date, days), status: 'planned', sourceEntryId: null, stayHome: null, ...extra }).run();
-    const other = await t.signUp();
-    put('또 옮긴 것', 2);
-    put('옮긴 것', 1, { status: 'skipped' });
-    put('이틀 띄운 것', 4);
-    put('다른 시각', 1, { startMin: made.startMin + 60, endMin: made.endMin + 60 });
-    put('다른 이름', 1, { title: '걷기' });
-    put('다른 사람', 1, { userId: other.id });
-    put('새 버전이 넣은 것', 1, { stayHome: false });
-    put('이름을 바꾼 것', 0, { title: '걷기', stayHome: false, sourceEntryId: made.sourceEntryId });
-    expect(backfillStayHome(t.db)).toBe(0); // 기록에는 이미 표시가 있다
-    const rows = t.db.select().from(plans).all();
-    expect(rows.filter((r) => r.stayHome).map((r) => r.id)).toEqual([made.id, '또 옮긴 것', '옮긴 것']);
-    expect(rows.filter((r) => r.stayHome === null)).toEqual([]);
-
-    const res = await p.call('POST', '/me/plans/또 옮긴 것/check', { result: 'kept', early: true });
+  /** 계획에 답하고 나간 곳을 준다 */
+  const keep = async (t: Server, p: Person, planId: string, body: object = {}) => {
+    const res = await p.check(planId, { result: 'kept', early: true, ...body });
     expect(res.status).toBe(201);
     await p.finish(res.json.generated.adventure);
     await t.settle();
-    expect(t.out.sent).toEqual([]);
-  });
+    return t.out.sent.splice(0);
+  };
+  const places = (sent: Sent[]) => sent.map((s) => s.place).sort();
 
-  it('이 칸을 모르는 앞 버전이 넣은 계획은 표시가 비어 있고, 이 버전이 넣은 것은 늘 정해져 있다', async () => {
-    const t = await openServer();
-    const p = await t.signUp();
-    const id = await p.plan('스쿼시');
-    expect(t.db.select().from(plans).where(eq(plans.id, id)).get()!.stayHome).toBe(false);
-    t.db.run(sql`insert into plans (id, user_id, date, start_min, end_min, act, title, created_at, updated_at)
-      values ('old', ${p.id}, ${DAY}, 600, 660, 'other', '스쿼시', ${DAY}, ${DAY})`);
-    expect(t.db.select().from(plans).where(eq(plans.id, 'old')).get()!.stayHome).toBeNull();
-  });
-
-  it('거절해 둔 사람의 글은 표시 없이 와도(옛 앱) 거절하고 쓴 글이다 — 나중에 동의해도 그 글과 그 글이 만든 계획은 나가지 않는다', async () => {
-    const t = await openServer();
+  /** "스쿼시 치러 갑니다"를 쓴 사람과, 서버가 거기서 뽑아 넣은 계획 "스쿼시" */
+  const intend = async (t: Server, extra: object) => {
     const p = await t.signUp();
     await p.agree('record');
+    await p.write('스쿼시 치러 갑니다', { moodTags: [], ...extra });
+    await t.settle();
+    t.out.sent.splice(0);
+    const [made] = (await p.call('GET', `/me/plans?from=${DAY}&to=${DAY}`)).json.plans;
+    expect(made).toMatchObject({ title: '스쿼시', status: 'planned', sourceEntryId: expect.any(String) });
+    return [p, made!] as const;
+  };
+
+  it('동의 없이 쓴 할 일 기록이 만든 계획은 "그대로 했어"도 나가지 않는다. 새로 쓴 글과 동의하고 넣은 계획은 나간다', async () => {
+    const t = await openServer();
+    const [p, made] = await intend(t, { consent: null });
+    expect(await keep(t, p, made.id)).toEqual([]);
+
+    const [q, theirs] = await intend(t, { consent: null });
+    const changed = await keep(t, q, theirs.id, { result: 'changed', text: '동네를 걸었다' });
+    expect(places(changed)).toEqual(ALL_TEXT);
+    for (const { place, body } of changed) expect(body, place).not.toContain('스쿼시');
+
+    const [r, agreed] = await intend(t, {});
+    expect(places(await keep(t, r, agreed.id))).toEqual(ALL_TEXT);
+
+    const s = await t.signUp();
+    await s.agree('record');
+    expect(places(await keep(t, s, await s.plan('스쿼시')))).toEqual(ALL_TEXT);
+  });
+
+  it('다른 날로 옮긴 계획은 이름을 쓸 때의 동의를 그대로 잇는다. 옮길 때의 동의가 아니다', async () => {
+    const t = await openServer();
+    for (const extra of [{ consent: null }, {}]) {
+      const [p, made] = await intend(t, extra);
+      const moved = (await p.call('POST', '/me/plans', movedPlan(made, shiftIsoDate(DAY, 1)))).json.plan;
+      expect(moved.consent).toBe(made.consent);
+      expect(places(await keep(t, p, moved.id))).toEqual('consent' in extra ? [] : ALL_TEXT);
+    }
+  });
+
+  it('처음에 동의가 있던 기록을 동의 없이 다시 보내면 그 기록이 만든 계획의 이름도 나가지 않는다', async () => {
+    const t = await openServer();
+    const [p, made] = await intend(t, {});
+    await p.call('POST', '/adventures/generate', { entryId: made.sourceEntryId, early: true, consent: null });
+    await t.settle();
+    expect(await keep(t, p, made.id)).toEqual([]);
+  });
+
+  it('이름을 새로 쓰면 그때의 동의고, 시각만 바꾸거나 같은 이름을 다시 보내면 처음 것 그대로다', async () => {
+    const t = await openServer();
+    const [p, { id }] = await intend(t, { consent: null });
+    const consent = await p.held();
+    const patch = async (body: object) => (await p.call('PATCH', `/me/plans/${id}`, body)).json.plan.consent;
+    expect(await patch({ startMin: 600, endMin: 660, consent })).toBeNull();
+    expect(await patch({ title: '스쿼시', consent })).toBeNull();
+    expect(await patch({ act: 'walk', title: '걷기', consent })).toBe(consent);
+    expect(await patch({ startMin: 700, endMin: 760 })).toBe(consent);
+    expect(await patch({ title: '달리기' })).toBeNull();
+  });
+
+  it('답하기 전에 쓴 이름도 그 계획 앞에서 물어 동의했으면 나간다. 그 동의를 거뒀으면 나가지 않는다', async () => {
+    const t = await openServer();
+    /** 답하기 전에 계획을 넣고, 그 뒤에 동의한 사람 */
+    const early = async () => {
+      const p = await t.signUp();
+      const id = await p.plan('스쿼시');
+      await p.agree('record');
+      return [p, id] as const;
+    };
+    expect(await keep(t, ...(await early()))).toEqual([]);
+    expect(places(await keep(t, ...(await early()), { agreedHere: true }))).toEqual(ALL_TEXT);
+    const [p, id] = await early();
+    const consent = await p.held();
     await p.withdraw('record');
-    const { entryId } = await p.write('스쿼시 치러 갑니다', { moodTags: [] });
-    await t.settle();
-    const made = t.db.select().from(plans).where(eq(plans.userId, p.id)).get()!;
     await p.agree('record');
-    expect((await p.call('POST', '/adventures/generate', { entryId, early: true })).status).toBe(201);
-    await p.finish((await p.call('POST', `/me/plans/${made.id}/check`, { result: 'kept', early: true })).json.generated.adventure);
-    await t.settle();
-    expect(t.out.sent).toEqual([]);
+    expect(await keep(t, p, id, { agreedHere: true, consent })).toEqual([]);
+  });
+
+  it('이 칸을 모르는 앞 버전이 받은 기록과 계획은 비어 있고, 동의하고 다시 보내도 나가지 않는다', async () => {
+    const t = await openServer();
+    const p = await t.signUp();
+    await p.agree('record');
+    t.db.run(sql`insert into entries (id, user_id, date, raw_text, created_at, updated_at) values ('old', ${p.id}, ${DAY}, '스쿼시 치고 왔다', ${DAY}, ${DAY})`);
+    t.db.run(sql`insert into plans (id, user_id, date, start_min, end_min, act, title, created_at, updated_at)
+      values ('old', ${p.id}, ${DAY}, 600, 660, 'other', '수영', ${DAY}, ${DAY})`);
+    const res = await p.call('POST', '/adventures/generate', { entryId: 'old', early: true, consent: await p.held() });
+    expect(res.status).toBe(201);
+    await p.finish(res.json.adventure);
+    expect(await keep(t, p, 'old')).toEqual([]);
   });
 
   it('서버 안에서 만든 이야기는 나중에 동의한 기록에 최근 이야기로 실리지 않는다', async () => {
@@ -887,11 +843,212 @@ describe('거절하고 쓴 글(stayHome)은 동의가 남아 있어도 나가지
   });
 });
 
-// ── 4. 기다리는 사이 ───────────────────────────────────────────
+// ── 4. 답의 차례 ──────────────────────────────────────────────
+
+describe.each(['record', 'selfie'] as const)('늦게 닿은 답은 더 새 답을 덮지 않는다 — %s', (scope) => {
+  /** 동의했으면 나갔을 것을 해 보고, 실제로 나간 곳을 준다 */
+  async function use(t: Server, p: Person) {
+    if (scope === 'record') await p.finish(await p.write('스쿼시 치고 왔다'));
+    else {
+      await p.sendSelfie();
+      t.db.delete(avatars).run();
+      t.hasSelfieCharacter(p.id);
+      await p.avatar();
+    }
+    await t.settle();
+    return t.out.places();
+  }
+  const answers = (t: Server, p: Person) => t.consentRows(p.id).map((r) => r.granted);
+
+  it('시간 초과로 끊긴 동의가 그 뒤의 거절보다 늦게 닿으면 받지 않는다', async () => {
+    const t = await openServer();
+    const p = await t.signUp();
+    const late = await p.press(scope, true);
+    await p.withdraw(scope);
+    const res = await late();
+    expect([res.status, res.json.error?.code]).toEqual([409, 'consent_changed']);
+    expect(res.json.error.details.consent[scope]).toMatchObject({ granted: false, ask: false, answer: 'refuse' });
+    expect(answers(t, p)).toEqual([false]);
+    expect(await use(t, p)).toEqual([]);
+  });
+
+  it('이미 거절한 사람이 켜려다 끊기고 다시 거절한 뒤에 닿아도 받지 않는다', async () => {
+    const t = await openServer();
+    const p = await t.signUp();
+    await p.withdraw(scope);
+    const late = await p.press(scope, true);
+    await p.withdraw(scope);
+    expect((await late()).status).toBe(409);
+    expect(answers(t, p)).toEqual([false, false]);
+    expect(await use(t, p)).toEqual([]);
+  });
+
+  it('받은 동의가 거둔 뒤에 한 번 더 와도(다시 보내기) 켜지지 않고, 그리기도 시작하지 않는다', async () => {
+    const t = await openServer();
+    const p = await t.signUp();
+    t.hasSelfieCharacter(p.id);
+    const agree = await p.press(scope, true);
+    expect((await agree()).json.consent[scope].granted).toBe(true);
+    await t.settle();
+    await p.withdraw(scope);
+    t.out.sent.splice(0);
+    const again = await agree();
+    expect([again.status, again.json.consent[scope].granted]).toEqual([200, false]);
+    expect(answers(t, p)).toEqual([true, false]);
+    await t.settle();
+    expect(t.out.sent).toEqual([]);
+    expect(await use(t, p)).toEqual([]);
+  });
+
+  it('다른 기기에서 거절한 것을 모르고 누른 동의는 받지 않는다. 거절을 보고 다시 누르면 받는다', async () => {
+    const t = await openServer();
+    const p = await t.signUp();
+    const stale = await p.press(scope, true); // 묻는 글을 띄워 둔 기기
+    await p.withdraw(scope); // 다른 기기
+    expect((await stale()).status).toBe(409);
+    const seen = await p.press(scope, true);
+    expect((await seen()).json.consent[scope].granted).toBe(true);
+    expect(answers(t, p)).toEqual([false, true]);
+    expect((await use(t, p)).length).toBeGreaterThan(0);
+  });
+
+  it('저장된 거절이 다시 동의한 뒤에 한 번 더 와도 동의를 끄지 않는다. 새로 누른 거절은 언제나 끈다', async () => {
+    const t = await openServer();
+    const p = await t.signUp();
+    const refuse = await p.press(scope, false);
+    await refuse();
+    await p.agree(scope);
+    expect((await refuse()).json.consent[scope].granted).toBe(true);
+    expect(answers(t, p)).toEqual([false, true]);
+    // 옛 상태를 보고 누른 거절, 무엇을 보고 눌렀는지도 id도 없는 거절
+    for (const body of [{ id: crypto.randomUUID(), after: null }, {}]) {
+      await p.agree(scope);
+      expect((await p.call('PUT', '/me/ai-consent', { scope, granted: false, ...body })).json.consent[scope].granted).toBe(false);
+    }
+  });
+
+  it('무엇을 보고 눌렀는지 말하지 않은 동의는 받지 않는다', async () => {
+    const t = await openServer();
+    const p = await t.signUp();
+    const res = await p.call('PUT', '/me/ai-consent', { scope, granted: true, version: AI_CONSENT[scope].version });
+    expect([res.status, res.json.error?.code]).toEqual([409, 'consent_changed']);
+    expect(await use(t, p)).toEqual([]);
+  });
+
+  it('차례는 사람과 자료마다 따로다', async () => {
+    const t = await openServer();
+    const [p, q] = [await t.signUp(), await t.signUp()];
+    const other = scope === 'record' ? 'selfie' : 'record';
+    const agree = await p.press(scope, true);
+    await p.withdraw(other);
+    await q.withdraw(scope);
+    expect((await agree()).status).toBe(200);
+    expect(await p.consent()).toMatchObject({ [scope]: { granted: true }, [other]: { granted: false } });
+    // 남의 답 id를 그대로 써도 내 답이 된다
+    const { answerId } = (await p.consent())[scope];
+    const mine = (await q.consent())[scope].answerId;
+    expect((await q.call('PUT', '/me/ai-consent', { scope, granted: true, id: answerId, after: mine, version: AI_CONSENT[scope].version })).json.consent[scope].granted).toBe(true);
+  });
+});
+
+// ── 5. 쓸 때의 동의 ────────────────────────────────────────────
+
+describe('글은 쓸 때의 그 동의로만 나간다', () => {
+  /** 오프라인에서 한 일. consent는 그 기기가 그때 알던 동의 (모르거나 거절했으면 null) */
+  const QUEUED: readonly (readonly [string, (p: Person, consent: string | null) => Promise<() => Promise<unknown>>])[] = [
+    [
+      '기록',
+      async (p, consent) => {
+        const written = { id: crypto.randomUUID(), date: todayIso(), writtenAt: new Date(Date.now() - 3_600_000).toISOString(), consent };
+        return async () => p.finish(await p.write('은하코트에서 스쿼시 치고 왔다', written));
+      },
+    ],
+    [
+      '계획 이름과 "그대로 했어"',
+      async (p, consent) => async () => {
+        const res = await p.check(await p.plan('은하코트 스쿼시', { consent }), { result: 'kept', autoSave: true, consent });
+        expect(res.status).toBe(201);
+      },
+    ],
+    [
+      '계획 이름만 (답은 동의한 뒤에)',
+      async (p, consent) => async () => {
+        const res = await p.check(await p.plan('은하코트 스쿼시', { consent }), { result: 'kept', early: true });
+        expect(res.status).toBe(201);
+        await p.finish(res.json.generated.adventure);
+      },
+    ],
+    [
+      '"바꿔서 했어"',
+      async (p, consent) => {
+        const id = await p.plan('스쿼시');
+        return async () => {
+          const res = await p.check(id, { result: 'changed', text: '은하코트를 걸었다', autoSave: true, consent });
+          expect(res.status).toBe(201);
+        };
+      },
+    ],
+  ];
+
+  describe.each(QUEUED)('%s', (_name, offline) => {
+    const setup = async () => {
+      const t = await openServer();
+      const p = await t.signUp();
+      const flush = async (send: () => Promise<unknown>) => {
+        await send();
+        await t.settle();
+        return t.out.places();
+      };
+      return { t, p, flush };
+    };
+
+    it('답하기 전에 오프라인에서 쓴 것은 나중에 동의해도 나가지 않는다', async () => {
+      const { p, flush } = await setup();
+      const send = await offline(p, await p.held());
+      await p.agree('record');
+      expect(await flush(send)).toEqual([]);
+    });
+
+    it('거절해 둔 동안 오프라인에서 쓴 것도 나중에 동의했다고 나가지 않는다', async () => {
+      const { p, flush } = await setup();
+      await p.agree('record');
+      await p.withdraw('record');
+      const send = await offline(p, await p.held());
+      await p.agree('record');
+      expect(await flush(send)).toEqual([]);
+    });
+
+    it('동의하고 오프라인에서 쓴 것도, 닿기 전에 거두었으면 나가지 않는다. 그 뒤에 다른 기기에서 다시 동의했어도', async () => {
+      for (const again of [false, true]) {
+        const { p, flush } = await setup();
+        await p.agree('record');
+        const send = await offline(p, await p.held());
+        await p.withdraw('record');
+        if (again) await p.agree('record');
+        expect(await flush(send), String(again)).toEqual([]);
+      }
+    });
+
+    it('동의하고 오프라인에서 쓴 것은 그 동의가 그대로면 나간다', async () => {
+      const { p, flush } = await setup();
+      await p.agree('record');
+      expect(await flush(await offline(p, await p.held()))).toEqual(ALL_TEXT);
+    });
+  });
+});
+
+// ── 6. 기다리는 사이 ───────────────────────────────────────────
 
 describe('기다리는 사이 거두면 이어지는 요청이 나가지 않는다', () => {
   const CLOSE: readonly (readonly [string, (t: Server, p: Person) => Promise<unknown>])[] = [
     ['동의를 거둠', (_t, p) => p.withdraw('record')],
+    [
+      '동의를 거두었다가 곧 다시 동의함',
+      async (_t, p) => {
+        await p.withdraw('record');
+        await p.agree('record');
+      },
+    ],
     ['나이로 막힘', async (t, p) => t.blocked.add(p.id)],
     ['계정을 지움', async (_t, p) => expect((await p.call('DELETE', '/me')).status).toBe(200)],
     [
@@ -1084,14 +1241,14 @@ describe('시작할 때 된다고 했어도 보내기 바로 앞에서 다시 �
   });
 });
 
-// ── 5. 글의 판 ────────────────────────────────────────────────
+// ── 7. 글의 판 ────────────────────────────────────────────────
 
 describe('글이 바뀌면', () => {
   it.each(['record', 'selfie'] as const)('%s: 옛 글의 동의는 동의가 아니다 — 다시 묻고, 지금 글에 동의해야 켜진다', async (scope) => {
     const t = await openServer();
     const p = await t.signUp();
     t.answeredBefore(p.id, scope, true);
-    expect((await p.consent())[scope]).toEqual({ granted: false, ask: true, canTurnOn: true, answer: 'agree', decidedAt: '2026-01-01T00:00:00.000Z' });
+    expect((await p.consent())[scope]).toEqual({ granted: false, ask: true, canTurnOn: true, answer: 'agree', answerId: OLD_ANSWER[scope], decidedAt: '2026-01-01T00:00:00.000Z' });
 
     // 옛 글을 띄운 앱이 보낸 동의, 판을 안 적은 동의, 다른 자료의 판은 받지 않는다
     const other = scope === 'record' ? 'selfie' : 'record';
@@ -1115,7 +1272,7 @@ describe('글이 바뀌면', () => {
     t.answeredBefore(p.id, 'record', false);
     t.answeredBefore(p.id, 'selfie', false);
     const refused = { granted: false, ask: false, canTurnOn: true, answer: 'refuse', decidedAt: '2026-01-01T00:00:00.000Z' };
-    expect(await p.consent()).toEqual({ record: refused, selfie: refused });
+    expect(await p.consent()).toEqual({ record: { ...refused, answerId: OLD_ANSWER.record }, selfie: { ...refused, answerId: OLD_ANSWER.selfie } });
     await p.finish(await p.write('스쿼시 치고 왔다'));
     expect(t.out.sent).toEqual([]);
     await p.agree('record');
@@ -1136,7 +1293,7 @@ describe('글이 바뀌면', () => {
   });
 });
 
-// ── 6. 나이 ───────────────────────────────────────────────────
+// ── 8. 나이 ───────────────────────────────────────────────────
 
 describe('나이로 막힌 계정', () => {
   it('켤 수 없고 묻지도 않는다. 거두기는 받고, 막힘이 풀려도 거둔 것은 거둔 것이다', async () => {
@@ -1174,12 +1331,12 @@ describe('나이로 막힌 계정', () => {
     const t = await openServer();
     const p = await t.signUp();
     t.blocked.add(p.id);
-    const closed = { granted: false, ask: false, canTurnOn: false, answer: null, decidedAt: null };
+    const closed = { granted: false, ask: false, canTurnOn: false, answer: null, answerId: null, decidedAt: null };
     expect(await p.consent()).toEqual({ record: closed, selfie: closed });
   });
 });
 
-// ── 7. 동의 글에 없는 곳 ───────────────────────────────────────
+// ── 9. 동의 글에 없는 곳 ───────────────────────────────────────
 
 describe('동의 글에 없는 곳으로는 동의가 있어도 보내지 않는다', () => {
   /** Claude 노릇 — 부르면 세고 키워드 엔진 값을 준다 */
@@ -1199,7 +1356,7 @@ describe('동의 글에 없는 곳으로는 동의가 있어도 보내지 않는
   /** 전에 동의해 둔 사람 — 이 서버에서는 켤 수 없으므로 표에 바로 넣는다 */
   const agreedEarlier = (t: Server, userId: string) => {
     for (const scope of ['record', 'selfie'] as const) {
-      t.db.insert(aiConsents).values({ userId, scope, granted: true, version: AI_CONSENT[scope].version, createdAt: new Date().toISOString() }).run();
+      t.db.insert(aiConsents).values({ userId, scope, granted: true, version: AI_CONSENT[scope].version, answerId: crypto.randomUUID(), createdAt: new Date().toISOString() }).run();
     }
   };
 
@@ -1326,20 +1483,20 @@ describe('동의 글에 없는 곳으로는 동의가 있어도 보내지 않는
     const { db } = createDb(':memory:');
     runMigrations(db);
     const consent = createAiConsent({ db, clock: Date.now, recipients: { record: [], selfie: [] }, ageAllowsOverseas: () => true });
-    const off = { granted: false, ask: false, canTurnOn: false, answer: null, decidedAt: null };
+    const off = { granted: false, ask: false, canTurnOn: false, answer: null, answerId: null, decidedAt: null };
     expect(consent.viewOf('누구든')).toEqual({ record: off, selfie: off });
 
     // 외부 AI를 켰던 때의 답은 쉬는 동안에도 보인다 — 거둘 수 있어야 하고, 거절은 거절이다
     const at = '2026-12-01T00:00:00.000Z';
     db.insert(users).values({ id: 'ann', displayName: 'ann', createdAt: at, updatedAt: at }).run();
-    db.insert(aiConsents).values({ userId: 'ann', scope: 'record', granted: true, version: AI_CONSENT.record.version, createdAt: at }).run();
-    expect(consent.viewOf('ann').record).toEqual({ ...off, answer: 'agree', decidedAt: at });
+    db.insert(aiConsents).values({ userId: 'ann', scope: 'record', granted: true, version: AI_CONSENT.record.version, answerId: 'a1', createdAt: at }).run();
+    expect(consent.viewOf('ann').record).toEqual({ ...off, answer: 'agree', answerId: 'a1', decidedAt: at });
     expect(consent.decide('ann', { scope: 'record', granted: false, version: AI_CONSENT.record.version }).ok).toBe(true);
-    expect(consent.viewOf('ann').record).toMatchObject({ ...off, answer: 'refuse', decidedAt: expect.any(String) });
+    expect(consent.viewOf('ann').record).toMatchObject({ ...off, answer: 'refuse', answerId: expect.any(String), decidedAt: expect.any(String) });
   });
 });
 
-// ── 8. 저장 ───────────────────────────────────────────────────
+// ── 10. 저장 ───────────────────────────────────────────────────
 
 describe('답을 남긴다', () => {
   it('거절은 앱이 보여 준 글의 판으로 남고, 판을 말하지 않았으면 비워 둔다', async () => {
@@ -1353,7 +1510,7 @@ describe('답을 남긴다', () => {
     ]);
   });
 
-  it('답마다 판과 시각이 있는 줄이 더해지고 앞 줄은 그대로다. 같은 답은 줄을 늘리지 않는다', async () => {
+  it('답마다 판과 시각이 있는 줄이 더해지고 앞 줄은 그대로다. 동의해 둔 글에 또 한 동의만 줄을 늘리지 않는다', async () => {
     const t = await openServer();
     const p = await t.signUp();
     const start = t.clock.ms;
@@ -1378,13 +1535,15 @@ describe('답을 남긴다', () => {
     const { version: record } = AI_CONSENT.record;
     expect(before.map((r) => [r.scope, r.granted, r.version, r.createdAt])).toEqual([
       ['record', false, record, at(0)],
+      ['record', false, record, at(1)],
       ['record', true, record, at(2)],
       ['selfie', true, AI_CONSENT.selfie.version, at(4)],
       ['record', false, record, at(5)],
       ['record', true, record, at(6)],
     ]);
+    expect(new Set(before.map((r) => r.answerId)).size).toBe(before.length);
     const { consent } = (await p.answer('record', true)).json;
-    expect(consent.record).toEqual({ granted: true, ask: false, canTurnOn: true, answer: 'agree', decidedAt: at(6) });
+    expect(consent.record).toEqual({ granted: true, ask: false, canTurnOn: true, answer: 'agree', answerId: before.at(-1)!.answerId, decidedAt: at(6) });
     expect(await p.consent()).toEqual(consent);
   });
 
@@ -1425,7 +1584,7 @@ describe('답을 남긴다', () => {
   });
 });
 
-// ── 9. 상한과 운영 상태 ────────────────────────────────────────
+// ── 11. 상한과 운영 상태 ────────────────────────────────────────
 
 describe('보내지 않은 것은 세지 않는다', () => {
   it('동의 없는 기록은 OpenAI 하루 건수를 쓰지 않는다 — 나중에 동의하면 그날 몫이 그대로 있다', async () => {
@@ -1472,7 +1631,7 @@ describe('보내지 않은 것은 세지 않는다', () => {
   });
 });
 
-// ── 10. 나가는 길이 늘면 ────────────────────────────────────────
+// ── 12. 나가는 길이 늘면 ────────────────────────────────────────
 
 describe('서버에서 밖으로 나가는 코드', () => {
   /**

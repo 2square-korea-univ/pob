@@ -1,4 +1,6 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
+import crypto from 'node:crypto';
+import { z } from 'zod';
 
 import {
   AI_CONSENT,
@@ -15,8 +17,14 @@ import { aiConsents } from '../db/schema.js';
  * 외부 AI로 보내도 되는지 — 막는 곳은 여기 하나다 (docs/PRIVACY_AND_SAFETY.md 11절).
  *
  * 기록 하나가 여러 곳을 차례로 부르고(Treg → OpenAI, 셀카 → 코트) 그 사이에 사용자가 거둘 수 있다. 그래서 시작할 때 한 번이
- * 아니라 요청을 보내기 바로 앞에서 allows()를 다시 묻는다. 답은 늘 DB의 마지막 줄에서 읽는다.
+ * 아니라 요청을 보내기 바로 앞에서 다시 묻는다 — 셀카는 allows(), 글은 covers(). 답은 늘 DB의 마지막 줄에서 읽는다.
+ *
+ * 글은 쓸 때의 그 동의로만 나간다. 기록과 계획 이름마다 쓸 때의 동의 id(consent_id)를 적어 두고, 그것이 지금도 마지막 답일
+ * 때만 보낸다. 답하기 전이나 거절한 동안 쓴 글은 비어 있어서, 거둔 동의로 쓴 글은 id가 달라서, 다시 동의해도 나가지 않는다.
  */
+
+/** 글과 함께 오는 쓸 때의 동의 id. 없거나 모양이 틀리면 동의 없이 쓴 글이다 — 그 때문에 글을 되돌려 보내지는 않는다 */
+export const writtenConsent = z.string().max(60).nullable().catch(null);
 
 /** 이 프로바이더·결정기가 자료를 보내는 외부 회사. []는 서버 안에서만 돈다. undisclosed는 동의 글에 없는 곳이라 보내지 않는다 */
 export type Recipients = readonly AiRecipient[] | 'undisclosed';
@@ -61,39 +69,26 @@ export interface AiConsentDeps {
   ageAllowsOverseas: (userId: string) => boolean;
 }
 
-export type ConsentDecision = { ok: true; view: AiConsentView } | { ok: false; reason: 'outdated' | 'unavailable' };
+export type ConsentDecision = { ok: true; view: AiConsentView } | { ok: false; reason: 'outdated' | 'unavailable' | 'changed' };
+
+export interface ConsentAnswer {
+  scope: AiConsentScope;
+  granted: boolean;
+  /** 보고 누른 글의 판 */
+  version?: string;
+  /** 누를 때마다 앱이 새로 정한다. 같은 것이 또 오면 다시 보낸 것이라 아무것도 바꾸지 않는다 */
+  id?: string;
+  /** 누를 때 보이던 마지막 답의 id, 답한 적이 없었으면 null. 동의에는 꼭 있어야 한다 */
+  after?: string | null;
+}
 
 export interface AiConsent {
   /** 지금 이 사람의 이 자료를 외부 AI로 보내도 되는지. 보내기 바로 앞마다 부른다 */
   allows(userId: string, scope: AiConsentScope): boolean;
+  /** 이 동의(글에 적힌 consent_id)로 쓴 글을 지금 외부 AI로 보내도 되는지. 보내기 바로 앞마다 부른다 */
+  covers(userId: string, consentId: string | null): boolean;
   viewOf(userId: string): AiConsentView;
-  decide(userId: string, answer: { scope: AiConsentScope; granted: boolean; version?: string }): ConsentDecision;
-}
-
-/**
- * 거절해 둔 동안 쓴 글과 거기서 나온 계획에 표시(stay_home)를 채운다. 서버가 켜질 때마다 — 동의를 묻기 전 버전으로 되돌려 둔
- * 동안 생긴 것에는 표시가 없어서, 나중에 동의하면 나갈 수 있다. 계획은 앞 버전이 넣은 것(null)만 본다. 여러 번 돌아도 같다.
- * 채운 기록 수를 돌려준다.
- */
-export function backfillStayHome(db: DB): number {
-  return db.transaction((tx) => {
-    const { changes } = tx.run(sql`
-      update entries set stay_home = 1 where stay_home = 0 and 0 = (
-        select granted from ai_consents
-        where user_id = entries.user_id and scope = 'record' and created_at <= entries.created_at
-        order by id desc limit 1)`);
-    tx.run(sql`update plans set stay_home = 1 where stay_home is null
-      and source_entry_id in (select id from entries where stay_home = 1)`);
-    // 내일로 옮긴 계획은 원래 계획과 이름, 시각이 같고 하루 뒤다. 옮긴 것을 또 옮겼을 수 있어 더 없을 때까지
-    let moved: number;
-    do {
-      moved = tx.run(sql`update plans set stay_home = 1 where stay_home is null and exists (
-        select 1 from plans s where s.user_id = plans.user_id and s.title = plans.title and s.start_min = plans.start_min
-          and s.date = date(plans.date, '-1 day') and s.status = 'skipped' and s.stay_home = 1)`).changes;
-    } while (moved > 0);
-    tx.run(sql`update plans set stay_home = 0 where stay_home is null`);
-    return changes;
-  });
+  decide(userId: string, answer: ConsentAnswer): ConsentDecision;
 }
 
 export function createAiConsent({ db, clock, recipients, ageAllowsOverseas }: AiConsentDeps): AiConsent {
@@ -119,6 +114,7 @@ export function createAiConsent({ db, clock, recipients, ageAllowsOverseas }: Ai
       ask: canTurnOn && (!last || (agreed && !current)),
       canTurnOn,
       answer: last ? (agreed ? 'agree' : 'refuse') : null,
+      answerId: last?.answerId ?? null,
       decidedAt: last?.createdAt ?? null,
     };
   }
@@ -128,22 +124,30 @@ export function createAiConsent({ db, clock, recipients, ageAllowsOverseas }: Ai
 
   return {
     allows: (userId, scope) => stateOf(userId, scope).granted,
+    covers(userId, consentId) {
+      const { granted, answerId } = stateOf(userId, 'record');
+      return granted && answerId === consentId;
+    },
     viewOf,
-    decide(userId, { scope, granted, version }) {
+    decide(userId, { scope, granted, version, id = crypto.randomUUID(), after }) {
+      const again = db.select({ id: aiConsents.id }).from(aiConsents).where(and(eq(aiConsents.userId, userId), eq(aiConsents.answerId, id))).get();
+      if (again) return { ok: true, view: viewOf(userId) };
       const now = AI_CONSENT[scope].version;
       if (granted) {
         if (!stateOf(userId, scope).canTurnOn) return { ok: false, reason: 'unavailable' };
         // 옛 글을 보고 누른 동의는 지금 글에 한 동의가 아니다
         if (version !== now) return { ok: false, reason: 'outdated' };
+        // 이미 이 글에 동의해 있다. 새 동의로 바꾸면 앞 동의로 써 둔 글이 나가지 못한다
+        if (stateOf(userId, scope).granted) return { ok: true, view: viewOf(userId) };
+        // 끊긴 줄 알았던 동의가 그 뒤의 거절보다 늦게 닿았거나, 다른 기기에서 거절한 것을 모르고 눌렀다. 거절을 보고 다시
+        // 누른 동의는 그 거절의 id를 들고 온다
+        if (after !== (lastAnswer(userId, scope)?.answerId ?? null)) return { ok: false, reason: 'changed' };
       }
-      // 앱이 보여 준 글의 판을 그대로 적는다 — 거절도 어느 글을 보고 했는지가 증거다
-      const seen = version ?? null;
-      const last = lastAnswer(userId, scope);
-      if (last?.granted !== granted || last.version !== seen) {
-        db.insert(aiConsents)
-          .values({ userId, scope, granted, version: seen, createdAt: new Date(clock()).toISOString() })
-          .run();
-      }
+      // 거절은 언제 닿든 받고, 이미 거절이어도 새 줄을 남긴다 — 그 앞을 보고 누른 동의가 늦게 와도 맞지 않게.
+      // 앱이 보여 준 글의 판을 그대로 적는다. 거절도 어느 글을 보고 했는지가 증거다
+      db.insert(aiConsents)
+        .values({ userId, scope, granted, version: version ?? null, answerId: id, createdAt: new Date(clock()).toISOString() })
+        .run();
       return { ok: true, view: viewOf(userId) };
     },
   };

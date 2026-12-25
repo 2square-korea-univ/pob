@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import type { AiConsentView } from '../../packages/shared/src/index.js';
 import { agreement } from './aiConsentHelper.js';
 
 /**
@@ -86,9 +87,10 @@ async function signUp() {
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   const agreed = await fetch(`${base}/me/ai-consent`, { method: 'PUT', headers, body: JSON.stringify(agreement()) });
   expect(agreed.status).toBe(200);
+  const { consent } = (await agreed.json()) as { consent: AiConsentView };
   const post = (url: string, body?: unknown) =>
     fetch(base + url, { method: 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { headers, post };
+  return { headers, post, consent: consent.record.answerId };
 }
 
 /** 서버가 끝난 뒤 DB에 남은 것 */
@@ -105,9 +107,9 @@ const PENDING = 'select story_pending + stats_pending as pending, is_saved as sa
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 it('채우던 이야기를 기다리던 저장까지 답하고 끝난다. 그 사이에 쓴 기록도', async () => {
-  const { post } = await signUp();
+  const { post, consent } = await signUp();
   const write = async (rawText: string) => {
-    const res = await post('/adventures/generate', { rawText, early: true });
+    const res = await post('/adventures/generate', { rawText, early: true, consent });
     expect(res.status).toBe(201);
     return ((await res.json()) as { adventure: { id: string; pending?: string[] } }).adventure;
   };
@@ -129,8 +131,8 @@ it('채우던 이야기를 기다리던 저장까지 답하고 끝난다. 그 �
 });
 
 it('받는 중이던 요청에 답하고, 그 요청이 새로 채우던 이야기까지 끝낸다', async () => {
-  const { headers } = await signUp();
-  const body = Buffer.from(JSON.stringify({ rawText: '도서관에서 책을 읽었다', early: true }));
+  const { headers, consent } = await signUp();
+  const body = Buffer.from(JSON.stringify({ rawText: '도서관에서 책을 읽었다', early: true, consent }));
   const req = http.request(`${base}/adventures/generate`, {
     method: 'POST',
     headers: { ...headers, 'Content-Length': body.length },
@@ -153,10 +155,10 @@ it('받는 중이던 요청에 답하고, 그 요청이 새로 채우던 이야�
 });
 
 it('AI가 끝내 답하지 않으면 끊고, 기다리던 계획 답을 끝까지 저장한다', async () => {
-  const { post } = await signUp();
+  const { post, consent } = await signUp();
   const plan = { date: '2026-12-24', startMin: 1260, endMin: 1290, act: 'guitar', title: '기타 연습' };
   const { plan: made } = (await (await post('/me/plans', plan)).json()) as { plan: { id: string } };
-  const checking = post(`/me/plans/${made.id}/check`, { result: 'changed', text: '집에서 푹 쉬었다', autoSave: true });
+  const checking = post(`/me/plans/${made.id}/check`, { result: 'changed', text: '집에서 푹 쉬었다', autoSave: true, consent });
   await pause(200);
 
   const exited = once(server, 'exit');

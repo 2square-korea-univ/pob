@@ -12,10 +12,10 @@ import {
   PLAN_TITLE_MAX,
   planRecordLine,
   planRecordTags,
-  shiftIsoDate,
   type AdventureResult,
   type Plan,
 } from '../../../packages/shared/src/index.js';
+import { writtenConsent } from '../ai/consent.js';
 import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, plans, quests } from '../db/schema.js';
@@ -40,8 +40,8 @@ export interface PlanRouteDeps<G extends { adventure: AdventureResult }, S> {
       attachmentMetadata: { kind: 'photo' | 'video'; label: string; id?: string }[];
       date: string;
       visibility: 'private' | 'friends' | 'public';
+      consent: string | null;
     },
-    options: { stayHome: boolean },
   ) => Promise<{ row: EntryRow }>;
   /** 보통 기록 흐름 — 번역·능력치·전리품 (POST /adventures/generate와 같은 함수) */
   generateForEntry: (userId: string, entryRow: EntryRow, early: boolean) => Promise<G>;
@@ -113,30 +113,13 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       act: z.enum(PLAN_ACT_KEYS),
       title: z.string().trim().min(1).max(PLAN_TITLE_MAX),
       questId: z.string().max(80).nullable().optional(),
-      /** 거절하고 쓴 기록에서 나온 계획을 다른 날로 옮길 때 — 표시도 함께 옮긴다 */
-      stayHome: z.boolean().optional(),
+      /** 이름을 쓸 때의 외부 AI 동의. 다른 날로 옮긴 계획이면 원래 계획의 것. 없으면 이 이름은 외부로 가지 않는다 */
+      consent: writtenConsent,
     })
     .transform(withPartTimes)
     .refine((b) => b.startMin !== undefined && b.endMin !== undefined && isValidPlanTime(b.startMin, b.endMin), {
       message: TIME_MESSAGE,
     });
-
-  /** 표시를 모르는 옛 앱의 "내일로 옮기기" — 못 했어로 남은 전날 계획과 이름, 시각이 같다 */
-  const movedFromHome = (userId: string, { title, date, startMin }: { title: string; date: string; startMin?: number }) =>
-    db
-      .select({ id: plans.id })
-      .from(plans)
-      .where(
-        and(
-          eq(plans.userId, userId),
-          eq(plans.title, title),
-          eq(plans.date, shiftIsoDate(date, -1)),
-          eq(plans.startMin, startMin!),
-          eq(plans.status, 'skipped'),
-          eq(plans.stayHome, true),
-        ),
-      )
-      .get() !== undefined;
 
   app.post('/me/plans', async (c) => {
     const parsed = await parseBody(c, createSchema);
@@ -165,7 +148,7 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       entryId: null,
       questId: body.questId ?? null,
       sourceEntryId: null,
-      stayHome: body.stayHome ?? movedFromHome(userId, body),
+      consentId: body.consent,
       bonusXp: 0,
       checkedAt: null,
       createdAt: now,
@@ -187,6 +170,8 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
     questId: z.string().max(80).nullable().optional(),
     /** "못 했어"를 되돌릴 때만 — 기록으로 남긴 계획은 되돌리지 않는다 */
     status: z.literal('planned').optional(),
+    /** 이름을 바꿀 때 — 새 이름을 쓸 때의 외부 AI 동의 */
+    consent: writtenConsent,
   });
 
   app.patch('/me/plans/:id', async (c) => {
@@ -208,8 +193,8 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       ...(body.part !== undefined && { part: body.part }),
       ...(body.act !== undefined && { act: body.act }),
       ...(body.title !== undefined && { title: body.title }),
-      // 이름을 바꾸면 거절하고 쓴 글에서 나온 이름이 아니다 (이번 주 저녁 칸에서 활동을 바꿀 때) — 직접 넣은 계획과 같다
-      ...(body.title !== undefined && body.title !== row.title && { stayHome: false }),
+      // 이름이 그대로면 처음 쓸 때의 동의 그대로다
+      ...(body.title !== undefined && body.title !== row.title && { consentId: body.consent }),
       ...(body.questId !== undefined && { questId: body.questId }),
       ...(body.status === 'planned' && { status: 'planned', checkedAt: null }),
       startMin,
@@ -237,8 +222,10 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       early: z.boolean().default(false),
       /** 대기열에서 다시 보낼 때 — 결과 화면 없이 바로 나만 보기로 저장한다 (떠나면 저장과 같다) */
       autoSave: z.boolean().default(false),
-      /** 거절하고 남긴 답 — 이 기록은 외부 AI로 보내지 않는다 (POST /adventures/generate의 stayHome과 같다) */
-      stayHome: z.boolean().default(false),
+      /** 답할 때의 외부 AI 동의 (POST /adventures/generate의 consent와 같다) */
+      consent: writtenConsent,
+      /** 이 계획 앞에서 물어 방금 동의했다 — 그 전에 쓴 이름이어도 이 답의 원문으로는 보낸다 */
+      agreedHere: z.boolean().default(false),
     })
     .refine((b) => b.result !== 'changed' || !!b.text, { message: '대신 한 일을 한 줄 써 주세요.' });
 
@@ -247,7 +234,7 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
   app.post('/me/plans/:id/check', async (c) => {
     const parsed = await parseBody(c, checkSchema);
     if (!parsed.ok) return parsed.response;
-    const { result, text, early, autoSave, stayHome } = parsed.data;
+    const { result, text, early, autoSave, consent, agreedHere } = parsed.data;
     const userId = currentUserId(c);
     const row = ownedPlan(db, userId, c.req.param('id'));
     if (!row) return errorResponse(c, 404, 'not_found', '계획을 찾을 수 없어요.');
@@ -293,9 +280,9 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
           attachmentMetadata: [],
           date: row.date,
           visibility: 'private',
+          // "그대로 했어"는 계획 이름을 원문으로 쓴다 — 이름을 쓴 동의와 답한 동의가 같아야 한다
+          consent: result === 'kept' && !agreedHere && row.consentId !== consent ? null : consent,
         },
-        // "그대로 했어"는 계획 이름을 원문으로 쓴다 — 거절하고 쓴 글에서 나온 이름이면 이 기록도 보내지 않는다
-        { stayHome: stayHome || (result === 'kept' && row.stayHome === true) },
       );
       entryId = entryRow.id;
       db.update(plans).set({ entryId }).where(eq(plans.id, row.id)).run();

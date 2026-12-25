@@ -13,7 +13,7 @@ import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { OpenAiAdventureProvider } from '../src/llm/openai/translator.js';
 import { selectStatDecider } from '../src/llm/stats.js';
-import { agreeToAi } from './aiConsentHelper.js';
+import { AGREED, agreeToAi } from './aiConsentHelper.js';
 import { afterTerms } from './helpers/terms.js';
 
 /**
@@ -102,7 +102,7 @@ async function setup(jevProvider: 'treg' | 'openrouter', clock?: () => number) {
   db.update(users).set({ displayName: NAME, ...(clock && { nickname: NAME, nicknamePick: null }) }).run();
   const planIds: string[] = [];
   for (const plan of PLANS) {
-    const id = (await post('/me/plans', plan)).body.plan.id as string;
+    const id = (await post('/me/plans', { ...plan, consent: AGREED })).body.plan.id as string;
     // 기록보다 먼저 세운 계획이어야 견줄 거리가 된다
     db.update(plans).set({ createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }).where(eq(plans.id, id)).run();
     planIds.push(id);
@@ -133,6 +133,7 @@ describe.each([
       activityTags: ['활동태그표시', 'workout'],
       date: DAY,
       early,
+      consent: AGREED,
     });
     expect(res.status).toBe(201);
     const adventure = res.body.adventure.pending ? await s.wait(res.body.adventure.id) : res.body.adventure;
@@ -157,21 +158,21 @@ describe.each([
   it('앱이 스스로 붙이는 꼬리표(계획·퀘스트로 남긴 기록)는 빼고 활동 종류만 간다', async () => {
     const s = await setup(jevProvider);
     const tags = [PLAN_RECORD_TAG, `${PLAN_ACT_TAG_PREFIX}run`, `${QUEST_RECORD_TAG_PREFIX}2026-12-10.walk`, 'workout'];
-    expect((await s.post('/adventures/generate', { rawText: '동네를 뛰었다', activityTags: tags, date: DAY })).status).toBe(201);
+    expect((await s.post('/adventures/generate', { rawText: '동네를 뛰었다', activityTags: tags, date: DAY, consent: AGREED })).status).toBe(201);
     expect(activityTags(to(s.sent, jevUrl)[0]!)).toBe('workout');
     expectNone(s.sent, ['2026-12-10.walk']);
   });
 
   it('닉네임이 켜진 뒤에도(바뀐 약관 시행) 고른 닉네임은 어디로도 가지 않는다', async () => {
     const s = await setup(jevProvider, afterTerms);
-    expect((await s.post('/adventures/generate', { rawText: '스쿼시 치고 왔다', date: DAY })).status).toBe(201);
+    expect((await s.post('/adventures/generate', { rawText: '스쿼시 치고 왔다', date: DAY, consent: AGREED })).status).toBe(201);
     expect(s.sent).toHaveLength(3);
     expectNone(s.sent, [NAME]);
   });
 
   it('계획 묻기로 남긴 기록: 바꿔서 했어는 새로 쓴 한 줄만, 그대로 했어는 그 기록 한 줄만 간다', async () => {
     const s = await setup(jevProvider);
-    const changed = await s.post(`/me/plans/${s.planIds[0]}/check`, { result: 'changed', text: '동네를 걸었다' });
+    const changed = await s.post(`/me/plans/${s.planIds[0]}/check`, { result: 'changed', text: '동네를 걸었다', consent: AGREED });
     expect(changed.status).toBe(201);
     expect(s.sent).toHaveLength(3);
     expectNone(s.sent, PLAN_TRACES);
@@ -180,7 +181,7 @@ describe.each([
 
     // 그대로 했어는 계획 이름이 기록 원문이 된다. 날짜·시각과 다른 계획은 그래도 가지 않는다
     s.sent.length = 0;
-    const kept = await s.post(`/me/plans/${s.planIds[2]}/check`, { result: 'kept' });
+    const kept = await s.post(`/me/plans/${s.planIds[2]}/check`, { result: 'kept', consent: AGREED });
     expect(kept.status).toBe(201);
     expect(s.sent).toHaveLength(3);
     expectNone(s.sent, PLAN_TRACES.filter((t) => t !== '보름달치과'));

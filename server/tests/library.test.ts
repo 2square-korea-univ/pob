@@ -24,7 +24,7 @@ import { OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { OpenAiAdventureProvider } from '../src/llm/openai/translator.js';
 import { generateAdventure, type AdventureGenerationInput } from '../src/llm/provider.js';
 import { DisabledStatDecider } from '../src/llm/jev/decider.js';
-import { agreeToAi, SEND_OK } from './aiConsentHelper.js';
+import { AGREED, agreeToAi, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * 번역 묶음(미리 만든 판타지 번역) 고르기와 넘김 경로. 네트워크 없음, 과금 없음.
@@ -325,7 +325,7 @@ async function generateMany(provider: FallbackProvider, ...rawTexts: string[]) {
     const res = await app.request('/adventures/generate', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ rawText, date: '2026-12-07' }),
+      body: JSON.stringify({ rawText, date: '2026-12-07', consent: AGREED }),
     });
     expect(res.status).toBe(201);
     bodies.push((await res.json()) as (typeof bodies)[number]);

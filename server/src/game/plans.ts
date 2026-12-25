@@ -27,7 +27,7 @@ export function planRowToPlan(row: PlanRow): Plan {
     entryId: row.entryId ?? null,
     questId: row.questId ?? null,
     sourceEntryId: row.sourceEntryId ?? null,
-    ...(row.stayHome ? { stayHome: true } : {}),
+    consent: row.consentId,
     bonusXp: row.bonusXp ?? 0,
     checkedAt: row.checkedAt ?? null,
     createdAt: row.createdAt,

@@ -30,7 +30,7 @@ import {
   withFirstRecordLoot,
   type DailyEntry,
 } from '../../packages/shared/src/index.js';
-import { agreeToAi } from './aiConsentHelper.js';
+import { AGREED, agreeToAi } from './aiConsentHelper.js';
 import { lootSlotsOf } from './helpers/loot.js';
 
 /**
@@ -264,7 +264,7 @@ async function generateOnce(
   const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
   agreeToAi(db, user.id);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-  const res = await app.request('/adventures/generate', { method: 'POST', headers, body: JSON.stringify({ rawText, date: DAY, early }) });
+  const res = await app.request('/adventures/generate', { method: 'POST', headers, body: JSON.stringify({ rawText, date: DAY, early, consent: AGREED }) });
   expect(res.status).toBe(201);
   const body = (await res.json()) as any;
   let adventure = body.adventure;

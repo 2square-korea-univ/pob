@@ -23,7 +23,7 @@ import { BLOCK_MS, OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { STAT_TIMEOUT_MS } from '../src/llm/openai/statDecider.js';
 import { OpenAiAdventureProvider, TRANSLATION_TIMEOUT_MS } from '../src/llm/openai/translator.js';
 import { selectStatDecider } from '../src/llm/stats.js';
-import { agreeToAi, SEND_OK } from './aiConsentHelper.js';
+import { AGREED, agreeToAi, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * AI가 안 될 때도 앱이 돈다 — 운영과 같은 조립(Jev → OpenAI → 키워드 엔진, OpenAI 번역 → 번역 묶음 → 키워드 엔진,
@@ -252,7 +252,7 @@ async function openServer() {
     const generate = (rawText: string, early = true): Promise<Json> =>
       call('/adventures/generate', {
         method: 'POST',
-        body: { rawText, moodTags: [], date: DAY, locale: 'ko-KR', localMin: 12 * 60, early },
+        body: { rawText, moodTags: [], date: DAY, locale: 'ko-KR', localMin: 12 * 60, early, consent: AGREED },
         timeoutMs: GENERATE_MS,
       });
     /** 앱의 followLate — pending이 빌 때까지 다시 묻는다 */
@@ -578,14 +578,14 @@ describe('둘 다 무응답일 때 앱이 포기하기 전에 끝난다', () => 
     server.outside.breakDown(ALL_HANG);
     const { plan } = await phone.call('/me/plans', {
       method: 'POST',
-      body: { date: DAY, startMin: 600, endMin: 660, part: 'evening', act: 'run', title: '러닝' },
+      body: { date: DAY, startMin: 600, endMin: 660, part: 'evening', act: 'run', title: '러닝', consent: AGREED },
     });
     const xpOf = async () => {
       const { level, xp } = await phone.profile();
       return { level, xp };
     };
     const before = await xpOf();
-    const answer = { method: 'POST', body: { result: 'kept', ...how }, timeoutMs: GENERATE_MS };
+    const answer = { method: 'POST', body: { result: 'kept', consent: AGREED, ...how }, timeoutMs: GENERATE_MS };
     const checked = await phone.call(`/me/plans/${plan.id}/check`, answer);
     const adventure = await phone.follow(checked.generated.adventure);
     expect(checked.plan).toMatchObject({ status: 'kept', entryId: adventure.entryId });

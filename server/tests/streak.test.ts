@@ -9,7 +9,7 @@ import type { AdventureGenerationProvider } from '../src/llm/provider.js';
 import { FallbackProvider } from '../src/llm/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { OpenAiAdventureProvider, OpenAiResponsesClient } from '../src/llm/openai/index.js';
-import { agreeToAi } from './aiConsentHelper.js';
+import { AGREED, agreeToAi } from './aiConsentHelper.js';
 
 /**
  * 연속 기록 (docs/GAME_SYSTEM.md 3절) — 저장한 기록 날짜로 센다. 예시 기록은 빼고, 오늘 기록이 아직 없으면 어제까지로.
@@ -64,7 +64,7 @@ async function setup(provider: AdventureGenerationProvider = new MockAdventurePr
     return res.json();
   };
   const write = async (rawText: string, date: string, save = true) => {
-    const { adventure } = await call('/adventures/generate', { rawText, date, early });
+    const { adventure } = await call('/adventures/generate', { rawText, date, early, consent: AGREED });
     if (save) await call(`/adventures/${adventure.id}/save`, {});
     return adventure as Json;
   };

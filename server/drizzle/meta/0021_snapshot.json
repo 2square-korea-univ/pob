@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ca401a79-359c-40ea-b53f-130afb9b6e83",
+  "id": "d112a44e-3ef9-4a72-bb7d-38d121084f44",
   "prevId": "22b89fce-39d6-446c-8ccd-4161d7c55461",
   "tables": {
     "adventures": {
@@ -630,13 +630,12 @@
           "notNull": false,
           "autoincrement": false
         },
-        "stay_home": {
-          "name": "stay_home",
-          "type": "integer",
+        "consent_id": {
+          "name": "consent_id",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
+          "notNull": false,
+          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",
@@ -1285,9 +1284,9 @@
           "notNull": false,
           "autoincrement": false
         },
-        "stay_home": {
-          "name": "stay_home",
-          "type": "integer",
+        "consent_id": {
+          "name": "consent_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -3100,6 +3099,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "answer_id": {
+          "name": "answer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -3117,6 +3123,14 @@
             "id"
           ],
           "isUnique": false
+        },
+        "ai_consents_answer_idx": {
+          "name": "ai_consents_answer_idx",
+          "columns": [
+            "user_id",
+            "answer_id"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {

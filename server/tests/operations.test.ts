@@ -15,7 +15,7 @@ import type { AdventureGenerationInput, AdventureGenerationProvider } from '../s
 import { Operations, OPS_LIMITS, type OperationsOptions } from '../src/ops/operations.js';
 import { errorKind, errorTrace } from '../src/ops/safeLog.js';
 import { createSite, loadWebBuild } from '../src/web.js';
-import { agreeToAi, REAL_RECIPIENTS } from './aiConsentHelper.js';
+import { AGREED, agreeToAi, REAL_RECIPIENTS } from './aiConsentHelper.js';
 
 /** 운영 상태와 로그 (docs/OPERATIONS.md "상태 점검") — 한도를 넘으면 실패로 바뀌고, 원문·닉네임·토큰은 어디에도 나가지 않는다 */
 
@@ -368,7 +368,7 @@ describe('기록 원문·닉네임·토큰은 로그와 상태에 나가지 않�
     agreeToAi(s.db, user.id);
     await call('PUT', '/me/profile', token, { displayName: NICK });
     for (const early of [false, true]) {
-      const made = await call('POST', '/adventures/generate', token, { rawText: RAW, date: todayIso(), early });
+      const made = await call('POST', '/adventures/generate', token, { rawText: RAW, date: todayIso(), early, consent: AGREED });
       expect(made.status).toBe(201);
       const { adventure } = (await made.json()) as { adventure: { id: string } };
       expect((await call('POST', `/adventures/${adventure.id}/save`, token)).status).toBe(200);
@@ -382,7 +382,7 @@ describe('기록 원문·닉네임·토큰은 로그와 상태에 나가지 않�
     s.db.run(sql.raw(`create trigger no_entry before insert on entries begin select raise(abort, '${RAW}'); end`));
     s.db.run(sql.raw(`create trigger no_name before update on users begin select raise(abort, '${NICK}'); end`));
     for (let i = 0; i < 3; i++) {
-      expect((await call('POST', '/adventures/generate', token, { rawText: RAW, date: todayIso() })).status).toBe(500);
+      expect((await call('POST', '/adventures/generate', token, { rawText: RAW, date: todayIso(), consent: AGREED })).status).toBe(500);
     }
     expect((await call('PUT', '/me/profile', token, { displayName: NICK })).status).toBe(500);
 

@@ -37,7 +37,7 @@ import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { kindProbabilities, OpenAiStatDecider } from '../src/llm/openai/statDecider.js';
 import type { AdventureGenerationInput } from '../src/llm/provider.js';
-import { agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
+import { AGREED, agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * 기록 종류 (docs/GAME_SYSTEM.md 23절, packages/shared/src/undone.ts, server/src/game/entryKind.ts).
@@ -367,7 +367,7 @@ async function generate(rawText: string, decider: StatDecider | undefined, early
   const res = await app.request('/adventures/generate', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ rawText, date: DAY, early }),
+    body: JSON.stringify({ rawText, date: DAY, early, consent: AGREED }),
   });
   expect(res.status).toBe(201);
   const body = (await res.json()) as any;

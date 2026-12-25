@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 import { adventures, users } from './schema.js';
 
@@ -19,9 +19,11 @@ export const aiConsents = sqliteTable(
     granted: integer('granted', { mode: 'boolean' }).notNull(),
     /** 보고 누른 글의 판 (AI_CONSENT[scope].version). 판을 말하지 않고 거절했으면 null — 동의에는 늘 있다 */
     version: text('version'),
+    /** 앱이 누를 때마다 정한 id. 다시 온 요청을 가려내고, 이 동의로 쓴 글(entries·plans의 consent_id)이 가리킨다 */
+    answerId: text('answer_id').notNull(),
     createdAt: text('created_at').notNull(),
   },
-  (t) => [index('ai_consents_user_idx').on(t.userId, t.scope, t.id)],
+  (t) => [index('ai_consents_user_idx').on(t.userId, t.scope, t.id), uniqueIndex('ai_consents_answer_idx').on(t.userId, t.answerId)],
 );
 
 /**

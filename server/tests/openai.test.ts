@@ -31,7 +31,7 @@ import {
 } from '../src/llm/openai/translator.js';
 import type { AdventureGenerationInput } from '../src/llm/provider.js';
 import { selectStatDecider, StatDeciderChain } from '../src/llm/stats.js';
-import { agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
+import { AGREED, agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
 import { lootSlotsOf } from './helpers/loot.js';
 
 /**
@@ -575,7 +575,7 @@ async function generateVia(
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   let last: Response | null = null;
   for (const rawText of rawTexts) {
-    last = await app.request('/adventures/generate', { method: 'POST', headers, body: JSON.stringify({ rawText, date: '2026-12-04' }) });
+    last = await app.request('/adventures/generate', { method: 'POST', headers, body: JSON.stringify({ rawText, date: '2026-12-04', consent: AGREED }) });
     expect(last.status).toBe(201);
   }
   const body = (await last!.json()) as {
@@ -665,7 +665,7 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
       const res = await app.request('/adventures/generate', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ rawText, date: '2026-12-04', early }),
+        body: JSON.stringify({ rawText, date: '2026-12-04', early, consent: AGREED }),
       });
       expect(res.status).toBe(201);
       return (await res.json()) as any;

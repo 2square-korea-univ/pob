@@ -120,7 +120,7 @@ import { createNonceIssuer } from './accounts/nonce.js';
 import { loadXpBoost } from './game/firstReward.js';
 import { PLAZA_PHOTO_BODY_BYTES, PLAZA_PHOTO_DAILY_BYTES, createPlazaRoutes } from './plaza/routes.js';
 import { removePhotoFiles as removePlazaPhotoFiles } from './plaza/sweep.js';
-import { createAiConsent, isDisclosed, recipientsOf, staysHome } from './ai/consent.js';
+import { createAiConsent, isDisclosed, recipientsOf, staysHome, writtenConsent } from './ai/consent.js';
 import { createAiReportRoutes } from './ai/reports.js';
 import { registerAiConsentRoutes } from './ai/routes.js';
 import type { AvatarImageGenerator } from './avatar/imageClient.js';
@@ -724,6 +724,8 @@ export function createApp({
     attachmentMetadata: z.array(attachmentSchema).max(10).default([]),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     visibility: z.enum(['private', 'friends', 'public']).default('private'),
+    /** 쓸 때의 외부 AI 동의 (aiConsent.ts answerId). 없으면 이 글은 외부로 가지 않는다 */
+    consent: writtenConsent,
   });
 
   /**
@@ -733,10 +735,8 @@ export function createApp({
   async function insertEntry(
     userId: string,
     data: z.infer<typeof createEntrySchema>,
-    { id, writtenAt, stayHome = false }: { id?: string; writtenAt?: string; stayHome?: boolean } = {},
+    { id, writtenAt }: { id?: string; writtenAt?: string } = {},
   ) {
-    // 표시를 모르는 옛 앱에서 왔어도 거절해 둔 사람의 글이다
-    const refused = stayHome || aiConsent.viewOf(userId).record.answer === 'refuse';
     const warnings = detectPrivacyWarnings(data.rawText);
     const now = new Date().toISOString();
     const createdAt = recordTimeOf(writtenAt);
@@ -751,7 +751,7 @@ export function createApp({
       attachmentMetadataJson: JSON.stringify(data.attachmentMetadata),
       visibility: data.visibility,
       privacyStatus: warnings.length > 0 ? 'warned' : 'clean',
-      stayHome: refused,
+      consentId: data.consent,
       createdAt,
       updatedAt: now,
     });
@@ -833,8 +833,8 @@ export function createApp({
       attachmentMetadata: z.array(attachmentSchema).max(10).default([]),
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default(() => todayIso()),
       locale: z.literal('ko-KR').default('ko-KR'),
-      /** 이 기록은 외부 AI로 보내지 않는다 — 앱에서 거절하고 쓴 글. 동의가 남아 있어도(거절을 저장하지 못했거나, 쌓였다가 동의한 뒤에 옴) 서버 안에서만 만든다 */
-      stayHome: z.boolean().default(false),
+      /** 쓸 때의 외부 AI 동의 (createEntrySchema와 같다). 이미 있던 기록을 다시 보내면 처음 것과 같을 때만 남는다 */
+      consent: writtenConsent,
       /** true면 기록·경험치를 먼저 응답하고, 능력치·판타지 번역은 서버가 이어서 채운다 (GET /adventures/:id/wait) */
       early: z.boolean().default(false),
     })
@@ -932,9 +932,10 @@ export function createApp({
     const user = db.select().from(users).where(eq(users.id, userId)).get();
     // 외부 AI로 보내도 된다고 한 사람만 외부로 보낸다. 아니면 서버 안에서 만든다 — 화면은 평소 모양이고 기록은 똑같이 남는다.
     // 부르는 쪽들은 이 함수를 요청 바로 앞에서 다시 묻는다: 결정기가 차례로 넘기는 사이 동의를 거두거나 이 기록을 지울 수 있다
-    const stillOverseas = () =>
-      aiConsent.allows(userId, 'record') &&
-      db.select({ stayHome: entries.stayHome }).from(entries).where(eq(entries.id, entryRow.id)).get()?.stayHome === false;
+    const stillOverseas = () => {
+      const kept = db.select({ consentId: entries.consentId }).from(entries).where(eq(entries.id, entryRow.id)).get();
+      return !!kept && aiConsent.covers(userId, kept.consentId);
+    };
     const overseas = stillOverseas();
     // OpenAI 하루 상한 — 걸리면 이 기록은 OpenAI를 부르지 않는다 (번역 묶음·키워드 엔진, 화면은 평소 모양)
     const capped = overseas && openAiBudget ? !openAiBudget.admit(userId).allowed : false;
@@ -1350,18 +1351,19 @@ export function createApp({
             attachmentMetadata: data.attachmentMetadata,
             date: data.date,
             visibility: 'private',
+            consent: data.consent,
           },
-          { id: data.id, writtenAt: data.writtenAt, stayHome: data.stayHome },
+          { id: data.id, writtenAt: data.writtenAt },
         );
         entryRow = row;
       }
     }
 
-    // 이미 있던 기록을 거절하고 다시 보냈다 — 한번 붙은 표시는 떼지 않는다
-    if (data.stayHome && !entryRow.stayHome) {
-      db.update(entries).set({ stayHome: true }).where(eq(entries.id, entryRow.id)).run();
-      db.update(plans).set({ stayHome: true }).where(eq(plans.sourceEntryId, entryRow.id)).run();
-      entryRow = { ...entryRow, stayHome: true };
+    // 이미 있던 기록을 그 동의 없이 다시 보냈다 (그사이 거절했다). 한번 비운 것은 다시 채우지 않는다
+    if (entryRow.consentId !== null && entryRow.consentId !== data.consent) {
+      db.update(entries).set({ consentId: null }).where(eq(entries.id, entryRow.id)).run();
+      db.update(plans).set({ consentId: null }).where(eq(plans.sourceEntryId, entryRow.id)).run();
+      entryRow = { ...entryRow, consentId: null };
     }
     return c.json(await generateForEntry(userId, entryRow, data.early, { localMin: data.localMin }), 201);
   });

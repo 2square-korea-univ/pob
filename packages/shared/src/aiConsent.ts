@@ -89,6 +89,11 @@ export interface AiConsentState {
   canTurnOn: boolean;
   /** 마지막 답. 켤 수 없는 동안에도 남아 있는 동의를 거둘 수 있어야 하고, 거절은 어느 때든 거절이다. 답한 적이 없으면 null */
   answer: 'agree' | 'refuse' | null;
+  /**
+   * 마지막 답의 id, 답한 적이 없으면 null. 두 곳에 실어 보낸다: 다음 동의(이것을 보고 눌렀다, 그사이 답이 바뀌었으면 받지 않는다)와,
+   * 동의하고 쓴 글(그 동의가 거둬지면 글도 나가지 않는다)
+   */
+  answerId: string | null;
   /** 마지막으로 답한 때 (ISO), 답한 적이 없으면 null */
   decidedAt: string | null;
 }
