@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { extractActivities } from '../../packages/shared/src/adventureEngine.js';
 import { lootWordSlots } from '../../packages/shared/src/lootWords.js';
 import type { LootSlot } from '../../packages/shared/src/themes/slots.js';
 import { doneTextOf } from '../../packages/shared/src/undone.js';
@@ -178,4 +179,18 @@ describe('전리품 낱말표', () => {
     const text = '아이 재우고 일기 씀';
     expect([1, 2, 3].map(() => slotsOf(text))).toEqual([['care', 'make'], ['care', 'make'], ['care', 'make']]);
   });
+});
+
+describe('"보고"는 일로 하는 보고만 회의다', () => {
+  const isMeeting = (text: string) => extractActivities(text, []).some((a) => a.id === 'meeting');
+
+  it.each(['보고서 수정함', '팀장님께 보고 드림', '오전에 주간보고 끝냄', '사장님이 보고 내용을 칭찬해 주셨다', '부장님한테 보고하느라 진땀', '업무 보고 두 건'])(
+    '회의: %s',
+    (text) => expect(isMeeting(text)).toBe(true),
+  );
+
+  it.each(['영화 보고 나와서 손잡았다', '장 보고 옴', '면접 보고 옴', '냉장고 열어보고 야식 포기했음', '친구한테 보고 싶다고 했다', '하늘 보고 라디오 들었다'])(
+    '아니다: %s',
+    (text) => expect(isMeeting(text)).toBe(false),
+  );
 });
