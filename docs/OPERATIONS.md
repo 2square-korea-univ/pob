@@ -35,7 +35,7 @@
 | `repo/` | GitHub 공개 저장소 체크아웃 (이미지 빌드 재료) |
 | `bin/` | `scripts/deploy/*.sh` 사본. 배포가 성공하면 그 커밋의 것으로 바뀐다. 타이머는 여기를 부른다 |
 | `data/` | 컨테이너 `/data`: `haru-dungeon.sqlite`(+WAL), `plaza-photos/`. 주인은 컨테이너 node 사용자(uid 1000) |
-| `backups/` | `daily/`(14일), `pre-deploy/`(최근 10개, 14일 넘으면 지움), `pre-restore/`, `photos/<때>/`(14일) |
+| `backups/` | `daily/`, `pre-deploy/`(최근 10개), `pre-restore/`(최근 10개), `photos/<때>/`. 모두 14일을 넘기 전에 지운다 |
 | `logs/` | `deploy.log`(한 줄 요약), `deploy/<배포>.log`(단계별 전체), `backup.log` |
 | `state/` | `status.json`(전체), `public/status.json`(운영 주소 `/deploy-status.json`), `compose.yaml`(지금 도는 것), `.env`(손으로 부르는 compose가 읽는 `POB_HOME`) |
 | `tunnel/` | `config.yml`, `credentials.json` (커밋 금지). 폴더째 cloudflared 컨테이너 사용자(uid 65532) 것 |
@@ -90,7 +90,9 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 
 ## 백업과 복원
 
-`pob-backup.timer`가 매일 04:10(KST) `backup.sh`를 부른다. 운영 DB를 온라인 백업 API로 떠서 한 파일로 접고 무결성 검사 후 gzip으로 두고, 광장 사진은 바뀌지 않은 파일을 전날 것과 하드링크로 묶어 날짜 폴더로 둔다. 14일보다 오래된 것은 지운다. 지운 기록·사진도 백업에서 14일 뒤에 사라진다(개인정보 처리방침의 보관 기간과 같게 둔다).
+`pob-backup.timer`가 매일 04:10(KST) `backup.sh`를 부른다. 운영 DB를 온라인 백업 API로 떠서 한 파일로 접고, 무결성 검사를 하고, 사본에 남은 지운 글자를 비운 뒤(VACUUM) gzip으로 둔다. 광장 사진은 바뀌지 않은 파일을 전날 것과 하드링크로 묶어 날짜 폴더로 둔다.
+
+**백업은 14일을 넘기지 않는다**(처리방침의 "백업에 최대 14일"). 치우기(`lib.sh`의 `drop_old_backups`)는 배포 타이머가 3분마다, 매일 백업이 맨 앞에서 부르고, 파일 이름의 때로 나이를 잰다. 매일 백업과 사진은 13일 23시간, 배포·복원 직전 백업은 12일 23시간이 지나면 지운다. 백업이 실패해도 치우기는 돈다. 예외는 하나다: 가장 새 DB 백업과 사진 폴더는 나이와 상관없이 남긴다. 백업이 14일 내리 실패하면 그 하나가 14일을 넘는데, 30시간이면 상태 점검의 `backup`이 먼저 걸린다.
 
 복원:
 
@@ -98,7 +100,19 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 /opt/pob/bin/restore.sh /opt/pob/backups/daily/haru-<때>.sqlite.gz [/opt/pob/backups/photos/<같은 날 때>]
 ```
 
-앱을 멈추고, 지금 DB를 `backups/pre-restore/`로 떠 두고, 바꾸고, 다시 켜서 상태 확인까지 한다. 지금 DB가 깨져 뜰 수 없으면 파일째 `backups/pre-restore/broken-<때>.sqlite`로 옮기고 이어서 한다(14일 뒤 지워진다). 백업 파일이 무결성 검사를 통과하지 못하거나 앱이 멈추지 않으면 아무것도 바꾸지 않는다. 배포와 겹치지 않고, 시작하면 SSH가 끊겨도 끝까지 간다.
+앱을 멈추고, 지금 DB를 `backups/pre-restore/`로 떠 두고, 바꾸고, 다시 켜서 상태 확인까지 한다. 지금 DB가 깨져 뜰 수 없으면 파일째 `backups/pre-restore/broken-<때>.sqlite`로 옮기고 이어서 한다. 백업 파일이 무결성 검사를 통과하지 못하거나 앱이 멈추지 않으면 아무것도 바꾸지 않는다. 배포와 겹치지 않고, 시작하면 SSH가 끊겨도 끝까지 간다.
+
+**복원하면 그 백업 뒤에 지운 계정과 기록이 되살아난다.** `restore.sh`가 그 수를 찍는다("되살아나는 것: 이 백업 뒤에 지운 계정 …"). 0이 아니면 다시 지운다. 저절로 지우지 않는 까닭은, 지금 DB에 없는 것이 사용자가 지워서인지 사고로 사라져서인지 스크립트가 알 수 없어서다. 복원 직전 사본에 없는 계정을 찾아 하나씩 확인하고 지운다:
+
+```bash
+cd /opt/pob/backups/tmp && gunzip -c ../pre-restore/haru-<때>.sqlite.gz > before.sqlite && chown 1000:1000 before.sqlite
+HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 before.sqlite \
+  "ATTACH '/opt/pob/data/haru-dungeon.sqlite' AS now; SELECT id, created_at FROM now.users WHERE id NOT IN (SELECT id FROM users);"
+docker compose -p pob -f /opt/pob/state/compose.yaml exec app node dist/account-admin.js delete <계정 번호> --yes
+rm -f before.sqlite*
+```
+
+지운 기록의 번호는 같은 방법으로 `before.sqlite`의 `deleted_entries`와 `now.entries`를 견주면 나온다. 기록 하나를 지우는 운영자 명령은 아직 없다.
 
 **바깥 보관**: 오너 결정으로 VPS 안에만 둔다(2026-12-10). VPS 디스크나 계정을 잃으면 같이 잃는다. 나중에 바깥에 두기로 하면 가장 단순한 방법은 오너의 맥에서 하루 한 번 받아 오는 것이다:
 
@@ -128,6 +142,7 @@ rsync -a --delete root@<VPS>:/opt/pob/backups/daily/ ~/<보관 폴더>/pob-backu
 | `deploy` | 마지막 배포가 실패했거나 되돌렸음 |
 | `deploy_check` · `deploy_status` | 배포 확인이 한 시간 넘게 멈췄거나 저장소를 못 받음 · 상태 파일을 못 읽음 |
 | `database` | DB가 답하지 않음 |
+| `residue` | 지운 글자를 DB 파일에서 비우지 못하고 있음(마지막이 오류였거나 26시간 넘게 못 함) |
 
 - `ai_*`는 다음 호출이 성공하면 풀린다. 한 시간에 여러 번 실패해서 걸린 것은 한 시간이 지나거나 실패 비율이 내려가야 풀린다. 하루 지난 호출은 보지 않는다. AI가 그 글이나 사진을 거절한 것(`refused`·`rejected`)은 개수만 센다.
 - 바뀐 순간은 앱 로그에 `[ops] 상태 실패: …`·`[ops] 상태 회복`으로, 그리고 `data/ops-incidents.jsonl`에 최근 200건이 남는다. 앱 로그는 배포마다 컨테이너와 함께 사라지지만 이 파일은 남는다.
@@ -167,6 +182,7 @@ docker compose -p pob -f /opt/pob/state/compose.yaml restart app               #
 | `deploy_check` | `systemctl status pob-deploy.timer`와 `logs/deploy.log`. GitHub에 못 닿았거나 타이머가 멈췄다. 앱은 그대로 돈다 |
 | `deploy_status` | `/opt/pob/state/public/status.json`이 없거나 깨졌다. `status.sh`가 다시 쓴다 |
 | `database` | 디스크 여유를 보고 앱을 다시 켠다(1번의 명령). 그대로면 5번 |
+| `residue` | 앱은 그대로 돈다. 앱 로그의 `[db] 지운 글자를 비우지 못함: <종류>`를 본다. `SQLITE_FULL`이면 디스크, 로그가 없으면 DB를 오래 연 다른 프로세스가 있는지. 앱을 다시 켜면 바로 한 번 더 한다 |
 
 **5. 데이터가 잘못됐을 때만 복원한다.** 백업 뒤의 기록은 사라지므로 마지막 수단이다. 먼저 정말 깨졌는지 본다. `ok`가 아니면 깨진 것이다.
 
@@ -190,6 +206,7 @@ HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /op
 - DB는 건드리지 않는다. 마이그레이션은 칸과 표를 더하기만 해서 앞 버전이 새 DB를 연다(아래 연습). 칸을 지우거나 이름을 바꾸는 마이그레이션을 넣는 배포는 이 길로 못 되돌린다 — 그때는 `backups/pre-deploy/`로 복원까지 한다.
 - 앞 버전이 안 뜨면 원래 버전을 다시 띄운다. 바꾸기 전에 앱 로그를 `logs/app-<때>.log`로 떠 둔다(최근 10개).
 - 직전 버전을 모른다고 하면 함께 나오는 배포 차례에서 커밋을 골라 준다.
+- 2026-12-25 앞 버전은 지운 글자를 비우지 않는다(`docs/PRIVACY_AND_SAFETY.md` 6.5). DB는 그대로 열리고, 되돌린 동안 쌓인 것은 고친 버전이 다시 켜질 때 한꺼번에 비운다.
 - 되돌린 뒤 자동 배포는 그때의 main을 다시 올리지 않는다. **main이 움직이면 다시 배포하므로**, 다른 일이 머지되기 전에 원인 커밋을 `git revert`해서 main에 넣는다. 그때까지 아예 멈추려면 `systemctl stop pob-deploy.timer`, 끝나면 `start`.
 - 고친 커밋을 이미 머지한 뒤에 되돌렸으면 그 커밋도 멈춰 있다. `/opt/pob/bin/deploy.sh --force`로 올린다.
 - 고친 버전이 배포되거나 `rollback.sh <main 커밋>`으로 다시 돌아갈 때까지 `/api/status`는 `deploy` 때문에 503이다.
@@ -258,8 +275,8 @@ OpenAI는 2026-12-14부터 카드 결제이고 월 한도는 OpenAI 대시보드
 | 레이트 리밋·본문 상한 | 켜져 있다. 100KB 본문은 413, 토큰 없는 기록 만들기는 401 |
 | `TRUST_PROXY` | `true` — 앱에 닿는 길이 터널뿐이라 Cloudflare가 붙인 `cf-connecting-ip`를 믿는다 |
 | 보안 머리글 | HSTS, `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer`, COOP·CORP |
-| 백업 | 매일 04:10 KST, 14일. VPS 안에만 둔다 (오너 결정, 위 "바깥 보관") |
-| 광장 사진 | 장당 3MB, 사람당 10분 20장, 저장 전에 EXIF·GPS를 지운다. **남은 위험**: 한 사람이 상한을 하루 내내 채우면 하루 약 8GB가 쌓이고, 글에 붙지 않은 사진은 그 사람이 다음에 올릴 때만 치운다. 사람당 하루 바이트 상한과 주기 청소가 필요하다 |
+| 백업 | 매일 04:10 KST, 14일 안. VPS 안에만 둔다 (오너 결정, 위 "바깥 보관") |
+| 광장 사진 | 장당 3MB, 사람당 10분 20장, 저장 전에 EXIF·GPS를 지운다. 사람당 하루 30MB(아래 "비용 상한")이고, 글에 붙지 않은 것은 하루 뒤 치운다(아래 "사진·그림 청소") |
 
 ## 비용 상한
 
@@ -317,9 +334,9 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 - 카카오 연결 끊기 웹훅(앱 > 웹훅)은 아직 없다. 사용자가 카카오 계정 설정에서 하루던전 연결을 끊어도 `auth_identities`의 회원번호 줄은 남는다 — 받는 곳을 만들면 그 줄을 지운다.
 - 운영 확인은 새 익명 계정으로 첫 하루 → 버프권 "카카오로 로그인"(또는 Google) → 버프권 받기, 저장소를 비우고 "다른 기기 기록 불러오기". 끝나면 `DELETE /api/me`로 지운다(연결 줄도 함께 지워진다).
 
-## 광장 사진 청소
+## 사진·그림 청소
 
-서버가 켜질 때 한 번, 그 뒤 **한 시간마다** `server/src/plaza/sweep.ts`가 돈다: 글에 붙지 않고 **하루(24시간)** 지난 사진(글을 쓰다 그만둔 것)의 줄과 파일, 한 시간 넘은 줄 없는 사진 파일, 30일 지난 하루 사용량 줄을 지운다. 지운 것이 있으면 앱 로그에 `[sweep]` 한 줄.
+서버가 켜질 때 한 번, 그 뒤 **한 시간마다** `server/src/plaza/sweep.ts`가 돈다: 글에 붙지 않고 **하루(24시간)** 지난 사진(글을 쓰다 그만둔 것)의 줄과 파일, 한 시간 넘은 줄 없는 사진 파일, 30일 지난 하루 사용량 줄을 지운다. 같은 때 `server/src/db/ownerless.ts`가 줄 없는 캐릭터 그림 폴더(한 시간 넘은 것)와 없는 사람의 사용량 줄을 지운다. 캐릭터 그림은 백업에 없으므로, 옛 DB로 복원하면 그 백업 뒤에 그린 그림도 줄이 없어 지워진다. 지운 것이 있으면 앱 로그에 `[sweep]` 한 줄.
 
 ## 운영자 (광장 검수)
 
