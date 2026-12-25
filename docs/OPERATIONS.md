@@ -194,6 +194,19 @@ HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /op
 - 고친 커밋을 이미 머지한 뒤에 되돌렸으면 그 커밋도 멈춰 있다. `/opt/pob/bin/deploy.sh --force`로 올린다.
 - 고친 버전이 배포되거나 `rollback.sh <main 커밋>`으로 다시 돌아갈 때까지 `/api/status`는 `deploy` 때문에 503이다.
 
+**나이 구간이 들어간 버전(POB-30)보다 앞으로 되돌리면 나이 보호가 풀린다.** 시행일이 지난 뒤라면 되돌리기 전에 읽는다.
+
+- 앞 버전은 나이 구간을 모른다. 만 14세 미만을 고른 사람의 광장 글·연락 방법·사진·공유 카드·댓글과 만 14~18세의 과외 글이 남에게 다시 보이고, 멈췄던 새 기록이 열려 원문이 해외 AI로 나간다. 고른 값은 DB에 남아 있어 다시 올리면 돌아온다.
+- 그래서 되도록 앞으로 되돌리지 않고 고친 버전을 올린다. 꼭 되돌려야 하면 먼저 고른 사람이 있는지 본다(숫자만 나온다). 0명이면 되돌려도 풀릴 것이 없다. 있으면 되돌려 두는 시간을 짧게 하고, 얼마 동안 풀려 있었는지 적어 둔다.
+  ```bash
+  HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /opt/pob/data/haru-dungeon.sqlite 'select age_band, count(*) from users group by age_band;'
+  ```
+- 앱과 `/privacy`·`/terms`의 전문도 앞 버전 것으로 돌아간다. 이미 시행한 뒤라면 사실과 다르다.
+- 카카오 웹훅이 콘솔에 등록돼 있으면 `POST /api/auth/kakao/events`가 404가 된다. 카카오가 세 시간쯤 다시 보내다 멈추고 웹훅을 끌 수 있다. 되돌린 동안 끊은 사람의 연결은 남는다. 새 버전을 다시 올린 뒤 아래로 길이 살아났는지 보고(400이면 살아 있음, 404면 아직), 콘솔의 웹훅이 `사용함`인지 확인한다.
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/secevent+jwt' --data x <공개 주소>/api/auth/kakao/events
+  ```
+
 ## 연습 (2026-12-25)
 
 운영은 읽기만 하고, 같은 VPS의 임시 폴더와 다른 compose 이름(`deploy.env`의 `COMPOSE_PROJECT`)으로 실제 스크립트를 돌렸다. AI는 끄고(`LLM_PROVIDER=mock`), 끝난 뒤 만든 것만 지웠다.
@@ -267,8 +280,16 @@ OpenAI는 2026-12-14부터 카드 결제이고 월 한도는 OpenAI 대시보드
 
 미루려면 `/opt/pob/app.env`에 `NEW_TERMS_POSTPONED_TO=YYYY-MM-DD`를 적고 앱 컨테이너를 다시 만든다(위 "번역 바꾸기"의 명령). 앱의 안내와 `/privacy`, `/terms`의 날짜가 그날로 바뀌고, 안내를 닫은 사람에게도 한 번 더 뜬다. 코드의 날보다 이르면 무시한다. 꼴이 틀리면 서버가 뜨지 않는다.
 
+그날 0시에 저절로 바뀌는 것(배포도 재시작도 필요 없다):
+
+- 새 사용자는 "만 14세 이상" 확인 대신 나이 구간을 고르고, 전부터 쓰던 사람에게는 한 번 묻는다. 고르기 전에는 공유·광장 글·연락·댓글·초대가 막힌다.
+- 로그인을 확인한 때를 적고, 카카오의 연결 끊기 알림을 받는다.
+- 앱의 처리방침·약관과 `/privacy`·`/terms`가 바뀐 전문이 되고, `/privacy/next`·`/terms/next`는 그리로 보낸다.
+
+0시가 지나면 `<공개 주소>/api/features`의 `newTerms.inForce`가 `true`인지, `/privacy`에 "시행"과 그날이 적혔는지, 새 익명 계정의 `GET /api/me`에 `ageBand` 칸이 있는지 본다.
+
 - 시행일에 맞춰 움직일 코드(나이 구간, 카카오 연결 해제, 닉네임)가 전날까지 운영에 없으면 미룬다. 안내와 실제가 어긋나지 않게.
-- 이미 시행된 뒤에는 미루지 않는다. 새 약관으로 받은 정보가 있는데 지금 전문이 다시 유효하다고 나온다.
+- 이미 시행된 뒤에는 되도록 미루지 않는다. 새 약관으로 받은 정보가 있는데 지금 전문이 다시 유효하다고 나온다. 그래도 미루면 이미 구간을 고른 사람은 고른 대로 지키고, 고르지 않은 사람과 새 사용자는 시행 전처럼 쓴다.
 
 ## 비용 상한
 
@@ -322,12 +343,12 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 
 - 클라이언트 id는 비밀값이 아니다(id_token의 aud를 맞춰 볼 뿐, 웹 로그인이 `GET /api/auth/providers`로 받아 간다). client secret만 비밀값이다 — `app.env`(600)에만 두고 출력하지 않는다.
 - 바꾼 뒤 앱 컨테이너를 다시 만든다: `docker compose -p pob -f /opt/pob/state/compose.yaml up -d --force-recreate app`. 켜졌는지는 `curl -s <공개 주소>/api/auth/providers`.
-- 키가 없는 제공자는 단추가 나오지 않는다. 네이티브 앱(iOS·Android)의 Google·카카오 로그인은 시스템 브라우저로 웹 로그인을 거치므로 새 키나 새 리다이렉트 주소가 없다. 대신 `app.env`에 `PUBLIC_WEB_URL=<공개 주소>`가 있어야 앱에 단추가 나온다(친구 초대 링크도 이 값을 쓴다). 확인은 `/api/auth/providers`의 `native`. iOS 앱을 심사에 내기 전에 Apple 로그인도 켠다 — App Store 심사 지침 4.8은 Google 같은 제3자 로그인을 쓰는 앱에 조건을 갖춘 다른 로그인을 함께 요구한다.
+- 키가 없는 제공자는 단추가 나오지 않는다. 네이티브 앱(iOS·Android)의 Google·카카오 로그인은 시스템 브라우저로 웹 로그인을 거치므로 새 키나 새 리다이렉트 주소가 없다. 대신 `app.env`에 `PUBLIC_WEB_URL=<공개 주소>`와 `AUTH_NATIVE_LOGIN=true`가 둘 다 있어야 켜진다. **지금은 `AUTH_NATIVE_LOGIN`을 넣지 않는다** — 다른 앱이 시작한 로그인으로 남의 계정에 들어가는 길이 있어, 돌아오는 주소를 https 앱 링크로 바꾼 뒤(POB-47)에 켠다(`docs/API_SPEC.md` "남는 위험"). `PUBLIC_WEB_URL`은 친구 초대 링크에도 쓰고, 그것만으로는 로그인이 켜지지 않는다. 꺼져 있는지는 `/api/auth/providers`의 `native`가 `[]`인지로 본다. iOS 앱을 심사에 내기 전에 Apple 로그인도 켠다 — App Store 심사 지침 4.8은 Google 같은 제3자 로그인을 쓰는 앱에 조건을 갖춘 다른 로그인을 함께 요구한다.
 - 카카오 연결 끊기 알림: 서버는 받을 준비가 됐고(`POST /api/auth/kakao/events`, `docs/API_SPEC.md`) **콘솔 등록이 남았다**. 새 비밀값은 없다. Kakao Developers 앱 "하루던전" → 앱 > 웹훅 > **계정 상태 변경 웹훅** > 웹훅 등록:
   - 상태: 사용함
   - 웹훅 URL: `<공개 주소>/api/auth/kakao/events`
   - 변경 이벤트: 카테고리 `OAUTH`에서 `User Unlinked` 하나만. `연결 해제 웹훅`(어드민 키 방식)은 비워 둔다.
-  - 이 코드가 배포된 뒤에 등록한다. 세 시간 넘게 답을 못 받으면 카카오가 웹훅을 끈다. 그러면 같은 화면에서 다시 `사용함`으로 바꾼다.
+  - 이 코드가 배포되고 **바뀐 약관이 시행된 뒤에** 등록한다. 그 전에는 알림이 404다. 세 시간 넘게 답을 못 받으면 카카오가 웹훅을 끈다. 그러면 같은 화면에서 다시 `사용함`으로 바꾼다.
   - 확인: 도구 > 웹훅 테스트. 고른 계정의 카카오 상태는 바뀌지 않지만 **우리 서버는 진짜 알림으로 받아 그 계정의 연결을 지운다**(기록은 남고, 앱에서 다시 이으면 된다). 답이 202인지와 앱 로그 `[kakao] 연결 해제: removed`(이은 적 없는 계정이면 `unknown`)를 본다. 앱 로그에 아무것도 없이 403(1010)이면 Cloudflare 보안 검사가 막은 것이다 — `/api/auth/kakao/events`만 건너뛰게 한다.
   - 콘솔에서 대표 키를 바꾸기 **전에** 새 REST API 키를 `KAKAO_CLIENT_IDS` **뒤에** 더한다. 아니면 알림이 `invalid_audience`로 거절된다. 로그인도 새 키로 옮기려면 새 키에 리다이렉트 URI를 등록한 뒤 맨 앞으로 옮기고, `KAKAO_CLIENT_SECRET`도 새 키 것으로 함께 바꾼다(맨 앞 키가 로그인에 쓰인다).
 - 운영 확인은 새 익명 계정으로 첫 하루 → 버프권 "카카오로 로그인"(또는 Google) → 버프권 받기, 저장소를 비우고 "다른 기기 기록 불러오기". 끝나면 `DELETE /api/me`로 지운다(연결 줄도 함께 지워진다).

@@ -30,6 +30,8 @@
 
 ## 나이 구간
 
+나이 구간은 **바뀐 약관의 시행일**(`packages/shared/src/newTerms.ts`, 한국 시각 0시)에 서버 시계로 켜진다. 켜는 데 배포나 재시작이 필요 없다. 시행 전과 뒤가 다른 것은 아래 "시행 전에는"에 모았다.
+
 `users.age_band`는 `under14`(만 14세 미만)·`teen`(만 14~18세)·`adult`(만 19세 이상)·`null`(아직 고르지 않음)이다. 스스로 고르는 값이고 생일은 받지 않는다. 규칙은 `packages/shared/src/age.ts` 한곳, 판단은 서버가 한다(`requireUser` → `server/src/middleware/ageGate.ts`). 새 친구·파티·길드 길(`/friends`·`/invites`·`/parties`·`/party`·`/guilds`·`/social`)과 광장 길(`/plaza`·`/feed`)은 만들기만 해도 이 규칙에 걸린다.
 
 | | `null` | `under14` | `under14` + 보호자 동의 | `teen` | `adult` |
@@ -46,7 +48,26 @@
 - 고르기 전 계정이 `POST /adventures/:id/share`를 부르면 그 기록을 나만 보기로 저장하고 `age_required`로 답한다 — 이 거절을 받으면 쌓아 둔 기록을 버리는 옛 앱도 기록을 잃지 않는다.
 - 만 14세 미만이 전에 올린 광장 글·연락 방법·사진·공유 카드·댓글과 보낸 초대는 남에게 보이지 않는다(목록에서 빠지고 주소로 열면 404). 지우지는 않아서 구간을 올리면 다시 보인다.
 - 만 14세 미만의 기록은 보호자가 동의해도 OpenAI·Jev로 나가지 않는다. 이야기는 우리 서버의 번역 묶음과 키워드 엔진이, 능력치는 키워드 엔진이 만든다.
+- 과외 글은 만 14~18세에게도 감춘다. 전에 올린 과외 글은 구간을 고른 뒤 쓴 사람만 "내 글"과 글 화면에서 보고(`hiddenForAge: true`), 남에게는 목록·글·사진·연락 모두 없는 글(404)이다. 고칠 수는 없고(400 `adult_required`) 마감할 수는 있다. 지우지 않으므로 만 19세 이상으로 올리면 다시 보인다. 구간을 고르지 않은 사람의 과외 글은 그대로 보인다.
 - 보호자 동의 길은 아직 없다. `createApp`의 `hasGuardianConsent`가 그 자리이고, 기본은 늘 "동의 없음"이다. 기능 스위치 `guardian`을 켜는 것은 동의가 아니다.
+
+### 시행 전에는
+
+새 정보를 받거나 저장하지 않고, 앱과 API가 나이 구간이 생기기 전과 똑같이 동작한다(`server/tests/termsSwitch.test.ts`가 앞·순간·뒤를 고정한 시계로 본다).
+
+| 길 | 시행 전 | 시행 뒤 |
+| --- | --- | --- |
+| `POST /auth/anonymous`의 `ageBand` | 버린다(`under14`는 그때도 403) | 새 계정에 적는다 |
+| `PUT /me/age` | 404 `not_found` | 됨 |
+| `profile.ageBand`·`ageBandSetAt` | 칸이 없다 | 값 또는 `null` |
+| 구간을 고르지 않은 계정의 공유·광장 글·연락·댓글·초대 | 됨(과외는 전처럼 성인 확인만) | 403 `age_required` |
+| `/auth/link`·`/auth/signin`의 `verified_at` | 적지 않는다 | 적는다 |
+| `POST /auth/kakao/events` | 404 `not_found` | 됨 |
+| `POST /me/recovery-card` | 늘 `{ "show": false }`, 적지 않는다 | 됨 |
+
+- 앱은 `profile`에 `ageBand` 칸이 있을 때만 구간을 묻는다. 새 사용자에게 무엇을 물을지는 `GET /features`의 `newTerms.inForce`가 정한다. 휴대폰 시계는 서버 답을 기다릴지 어림하는 데만 쓴다.
+- 앱이 떠 있는 동안 시행되면 1분 안에 알아챈다. 첫 확인 화면에 있던 새 사용자는 구간 고르기로 바뀐다. 쓰던 사람은 하던 일을 막지 않고, 공유·광장 글처럼 구간이 필요한 것을 누를 때 묻는다(누르지 않으면 다음에 켤 때 한 번). 오프라인으로 켜면 마지막으로 들은 답(`haru.terms.last`)을 따른다.
+- 이미 구간을 고른 계정은 서버 설정으로 시행을 미루어도 고른 대로 지킨다.
 
 ## 소유권 규칙
 
@@ -193,13 +214,13 @@
 
 `profile.firstReward`는 첫 레벨업 선물 `{ openedAt: string | null, coatWorn: boolean, boost: { state: "held", heldAt } | { state: "active", startsAt, endsAt } | null }`, `profile.linkedProviders`는 이은 로그인(`["apple"]` 등, 없으면 빈 배열)이다 — 아래 "계정 지키기·첫 레벨업 선물·친구 초대".
 
-`profile.ageBand`·`profile.ageBandSetAt`은 고른 나이 구간과 고른 때다(위 "나이 구간", 고르기 전이면 둘 다 `null`). 본인에게만 준다.
+`profile.ageBand`·`profile.ageBandSetAt`은 고른 나이 구간과 고른 때다(위 "나이 구간", 고르기 전이면 둘 다 `null`, 바뀐 약관의 시행 전이고 고른 적이 없으면 칸이 없다). 본인에게만 준다.
 
 ### `PUT /me/age`
-인증: 필요. 나이 구간 고르기·올리기. body `{ "ageBand": "teen" }`. 응답 200 `{ "ageBand", "ageBandSetAt" }`. 같은 값이면 고른 때를 그대로 둔다. 아래로 바꾸면 403 `age_downgrade` — 지원 문의로만 고친다. 만 14세 미만 계정도 이 길은 열려 있다.
+인증: 필요. 나이 구간 고르기·올리기. body `{ "ageBand": "teen" }`. 응답 200 `{ "ageBand", "ageBandSetAt" }`. 같은 값이면 고른 때를 그대로 둔다. 아래로 바꾸면 403 `age_downgrade` — 지원 문의로만 고친다. 만 14세 미만 계정도 이 길은 열려 있다. 시행 전이고 고른 적이 없는 계정이면 404 `not_found`.
 
 ### `POST /me/recovery-card`
-인증: 필요. 계정 지키기 카드를 지금 띄울지. 응답 200 `{ "show": true }`는 친구가 있고 이은 로그인이 없을 때 계정마다 **한 번만** 온다(물어보는 것이 곧 본 것이다). 그 밖에는 늘 `{ "show": false }`.
+인증: 필요. 계정 지키기 카드를 지금 띄울지. 응답 200 `{ "show": true }`는 친구가 있고 이은 로그인이 없을 때 계정마다 **한 번만** 온다(물어보는 것이 곧 본 것이다). "연결이 끊겼어요" 알림(`profile.loginLost`)이 떠 있는 동안에는 오지 않는다 — 로그인을 두 번 권하지 않는다. 그 밖에는 늘 `{ "show": false }`.
 
 ### `DELETE /me`
 인증: 필요. 계정 전체 지우기 (2026-12-10, `server/src/game/accountDelete.ts`).
@@ -657,7 +678,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 `server/src/routes/account.ts`. 보상(경험치·능력치·별가루·가방)은 이 길에서 바뀌지 않는다 — 버프권은 그 뒤에 쓰는 기록의 경험치에만 붙는다(`docs/GAME_SYSTEM.md` 24절).
 
-**로그인 = 지금 익명 계정에 제공자 계정을 잇기.** 앱은 제공자 화면에서 받은 OIDC `id_token`만 보내고, 서버가 제공자 공개 키(JWKS, 1시간 보관·모르는 kid면 다시 받기)로 서명·`iss`·`aud`·`exp`를 확인해 `sub`만 남긴다(`server/src/accounts/identity.ts`). 이메일·이름·사진은 받지도 저장하지도 않는다. 이은 표는 `auth_identities`(제공자, sub, 계정) — 한 제공자 계정은 한 하루던전 계정에만, 한 계정은 제공자마다 하나만.
+**로그인 = 지금 익명 계정에 제공자 계정을 잇기.** 앱은 제공자 화면에서 받은 OIDC `id_token`만 보내고, 서버가 제공자 공개 키(JWKS)로 서명·`iss`·`aud`·`exp`를 확인해 `sub`만 남긴다(`server/src/accounts/identity.ts`). 이메일·이름·사진은 받지도 저장하지도 않는다. 공개 키는 1시간마다, 또 모르는 kid가 오면 다시 받는다. 받지 못하면 전에 받은 키를 계속 쓴다(제공자가 잠깐 아파도 로그인이 되게 — 그동안은 제공자가 거둔 키도 통한다). 이은 표는 `auth_identities`(제공자, sub, 계정) — 한 제공자 계정은 한 하루던전 계정에만, 한 계정은 제공자마다 하나만.
 
 | 제공자 | JWKS | `iss` | `aud` (환경변수, 쉼표로 여럿) |
 | --- | --- | --- | --- |
@@ -672,18 +693,20 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 **웹 로그인 (`src/api/webLogin.ts`·`src/state/login.ts`)**: 제공자 화면으로 넘어갔다가 `<웹 주소>/auth/callback`으로 돌아온다(세 콘솔에 등록한 주소). 범위는 `openid`뿐이고 Apple은 비운다. Google은 `response_type=id_token`(# 뒤), Apple은 `code id_token` + `response_mode=fragment`(# 뒤), 카카오는 인가 코드(? 뒤)를 `POST /auth/kakao/token`으로 바꾼다. 요청마다 state를 싣고 기기에 적어 둔 것(`haru.auth.pending`, 10분)과 맞춰 본다. 앱 맨 바깥이 계정을 올리기 전에 마저 하고, 결과 한 줄을 띄운 뒤 시작한 화면으로 돌아간다.
 
-**네이티브 앱의 로그인 (2026-12-25, `server/src/accounts/nativeLogin.ts`·`src/state/login.ts`)**: 앱이 시스템 브라우저로 우리 웹 서버의 로그인을 열고, 제공자 토큰 대신 표(ticket) 한 장을 들고 `pob://auth/callback`으로 돌아온다. 새 키·새 네이티브 모듈·새 리다이렉트 주소가 필요 없다(콘솔에 등록한 웹 `/auth/callback`을 그대로 쓴다).
+**네이티브 앱의 로그인 (2026-12-25, `server/src/accounts/nativeLogin.ts`·`src/state/login.ts`)**: 기본은 꺼짐이다. 서버에 `AUTH_NATIVE_LOGIN=true`와 `PUBLIC_WEB_URL`이 **둘 다** 있어야 켜진다. `PUBLIC_WEB_URL`은 초대 링크에도 쓰는 값이라 그것만으로는 켜지지 않는다. 꺼져 있으면 `native`가 빈 배열이라 앱에 단추가 나오지 않고, `start`는 404, 켜져 있을 때 받은 `state`도 `go`는 400, `finish`는 401이다. 아래 "남는 위험" 때문에 돌아오는 주소를 https 앱 링크로 바꾸기 전에는(POB-47) 켜지 않는다. 웹 로그인은 이 스위치와 상관없다.
+
+켜면 앱이 시스템 브라우저로 우리 웹 서버의 로그인을 열고, 제공자 토큰 대신 표(ticket) 한 장을 들고 `pob://auth/callback`으로 돌아온다. 새 키·새 네이티브 모듈·새 리다이렉트 주소가 필요 없다(콘솔에 등록한 웹 `/auth/callback`을 그대로 쓴다).
 1. 앱 `POST /auth/native/start` → `state`(브라우저로)와 `secret`(앱만).
 2. 브라우저 `GET /auth/native/go?state=…` → 제공자 화면 → 웹 `/auth/callback`.
 3. 웹 페이지는 앱을 올리지 않고(계정도 만들지 않고) `POST /auth/native/finish` → `ticket`. `pob://auth/callback?state=…&ticket=…`로 넘기고, 넘어가지 않을 때를 위해 "앱으로 돌아가기" 링크를 늘 보인다.
 4. 앱은 `/auth/link`·`/auth/signin`에 `{ ticket, secret }`을 낸다.
 
-표는 로그인한 브라우저만, `secret`은 시작한 앱만 가진다. 남에게 로그인 주소를 보내거나 하던 로그인의 `pob://`를 가로채도 하나만으로는 들어가지 못한다. `state`는 10분이고 저장하지 않는다(내용과 HMAC 서명을 싣고, 한 번만 마치는 것은 그 안의 nonce가 막는다). 표는 2분, 한 번이고 서버 메모리에 둔다.
+표는 로그인한 브라우저만, `secret`은 시작한 앱만 가진다. 남에게 로그인 주소를 보내거나 하던 로그인의 `pob://`를 가로채도 하나만으로는 들어가지 못한다. 취소하거나 실패해 돌아올 때는 서명을 뗀 `state`만 싣는다 — 가로채도 그 로그인을 이어서 할 수 없다. `state`는 10분이고 저장하지 않는다(내용과 HMAC 서명을 싣고, 한 번만 마치는 것은 그 안의 nonce가 막는다). 표는 2분, 한 번이고 서버 메모리에 둔다.
 
-남는 위험: 다른 앱이 이 로그인을 직접 시작하면 `state`·`secret`·표를 모두 가진다. `pob://`로는 부른 앱이 우리 앱인지 알 수 없다(RFC 8252 8.6). 그래서 제공자가 사용자에게 묻지 않고 넘기지 못하게 한다 — 카카오는 `prompt=login`(이미 로그인해 있어도 다시 로그인), Google은 `select_account`. 완전히 닫으려면 돌아오는 주소를 https 앱 링크(Universal Links·App Links)로 바꾼다. 앱 단추는 `GET /auth/providers`의 `native`에 있는 제공자만 나온다. Expo Go는 `pob://`를 받지 못하므로 개발 빌드로 본다.
+**남는 위험 (켜지 않는 까닭)**: 같은 기기의 다른 앱이 이 로그인을 직접 시작하면 `state`·`secret`·표를 모두 가져, 그 사람의 계정에 들어가는 세션을 얻는다. `pob://`로는 부른 앱이 우리 앱인지 알 수 없다(RFC 8252 8.6). 웹에서만 로그인을 이은 사람도 해당한다. `go`가 만드는 주소에는 다시 로그인하거나 계정을 고르게 하는 값(카카오 `prompt=login`, Google `select_account`)이 붙지만 **막아 주지 않는다**. 다른 앱은 `state`에서 nonce를 읽어 그 값이 없는 제공자 주소를 스스로 열 수 있고, 서버는 `go`를 지났는지 알지 못한다. 전에 동의한 사람의 브라우저에 카카오 로그인이 남아 있으면 화면 없이 넘어갈 수 있다. 닫는 길은 돌아오는 주소를 https 앱 링크(Universal Links·App Links)로 바꾸는 것이다(POB-47). 앱 단추는 `GET /auth/providers`의 `native`에 있는 제공자만 나온다. Expo Go는 `pob://`를 받지 못하므로 개발 빌드로 본다.
 
 #### `GET /auth/providers`
-인증: 없음. 응답 200 `{ "providers": ["apple", "google"], "webClientIds": { "apple": "<Services ID>", "google": "<웹 클라이언트 id>" } }` — 켜진 제공자만. `webClientIds`는 각 목록의 첫 id(웹 로그인이 제공자 화면에 싣는다, 비밀값 아님). 여기에 `"native": ["google", "kakao"]`(네이티브 앱에서 되는 것)가 함께 온다 — `PUBLIC_WEB_URL`이 없으면 빈 배열이고, 카카오는 서버가 코드를 바꿀 수 있을 때만 든다.
+인증: 없음. 응답 200 `{ "providers": ["apple", "google"], "webClientIds": { "apple": "<Services ID>", "google": "<웹 클라이언트 id>" } }` — 켜진 제공자만. `webClientIds`는 각 목록의 첫 id(웹 로그인이 제공자 화면에 싣는다, 비밀값 아님). 여기에 `"native": ["google", "kakao"]`(네이티브 앱에서 되는 것)가 함께 온다 — `AUTH_NATIVE_LOGIN=true`와 `PUBLIC_WEB_URL`이 둘 다 있지 않으면 빈 배열이고, 카카오는 서버가 코드를 바꿀 수 있을 때만 든다.
 
 #### `POST /auth/nonce`
 인증: 없음(로그인 잇기와 같은 레이트리밋). 응답 200 `{ "nonce", "expiresAt" }` — 10분, 한 번만 쓴다.
@@ -692,10 +715,10 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 인증: 없음. 카카오 웹 로그인이 돌아온 인가 코드를 id_token으로 바꾼다. body `{ "code", "redirectUri" }` — `redirectUri`는 https(개발은 localhost의 http)이고 길이 `/auth/callback`이어야 한다(아니면 400). 응답 200 `{ "idToken" }`. 카카오를 켜지 않았으면 404 `provider_off`, 카카오가 거절하면 401 `invalid_identity`.
 
 #### `POST /auth/native/start`
-인증: 없음. body `{ "provider": "kakao" }`. 응답 200 `{ "state": "native.…", "secret", "expiresAt" }`. 앱에서 안 되는 제공자면 404 `provider_off`.
+인증: 없음. body `{ "provider": "kakao" }`. 응답 200 `{ "state": "native.…", "secret", "expiresAt" }`. 네이티브 로그인이 꺼져 있거나 앱에서 안 되는 제공자면 404 `provider_off`.
 
 #### `GET /auth/native/go?state=…`
-인증: 없음. 앱이 연 브라우저를 제공자 화면으로 보낸다(302, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`). 모르거나 끝난 `state`면 400, 너무 잦으면 429와 짧은 글.
+인증: 없음. 앱이 연 브라우저를 제공자 화면으로 보낸다(302, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`). 모르거나 끝난 `state`, 꺼진 뒤의 `state`면 400, 너무 잦으면 429와 짧은 글.
 
 #### `POST /auth/native/finish`
 인증: 없음. 웹 `/auth/callback`이 부른다. body `{ "state", "idToken" }`(Google·Apple) 또는 `{ "state", "code" }`(카카오). nonce까지 확인하고 응답 200 `{ "ticket" }`. 틀리면 401 `invalid_identity`. 마친 `state`는 다시 쓸 수 없다.
@@ -715,7 +738,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 - 요청: `Content-Type: application/secevent+jwt`, 본문 전체가 카카오가 서명한 토큰(SET). 머리 `alg=RS256`·`typ=secevent+jwt`·`kid`, 내용 `iss=https://kauth.kakao.com`·`aud`(`KAKAO_CLIENT_IDS` 가운데 하나)·`sub`(회원번호)·`toe`(일어난 때, 초)·`events`. 서명은 로그인과 같은 카카오 공개 키로 본다.
 - 응답 202(빈 본문): 지웠음, 이미 지웠음(중복), 없는 회원번호, 다른 종류의 이벤트.
 - 응답 400 `{ "err", "description" }`: `invalid_request`(모양·16KB 넘음), `invalid_key`(서명), `invalid_issuer`, `invalid_audience`. 카카오가 정한 모양이라 다른 API의 오류 모양과 다르다.
-- 응답 429 `keys_unavailable`: 카카오 공개 키를 2초 안에 받지 못했거나, 처음 보는 키인데 1분 안에 이미 받아 와서 아직 다시 받지 않았다(카카오가 방금 키를 바꾼 때). 카카오는 202·400이 아닌 답이면 다시 보낸다(5분 2번, 30분 2번, 60분 1번). 응답 404 `provider_off`: 카카오를 켜지 않은 서버. 1분에 IP마다 300번.
+- 응답 429 `keys_unavailable`: 카카오 공개 키를 2초 안에 받지 못했거나, 처음 보는 키인데 1분 안에 이미 받아 와서 아직 다시 받지 않았다(카카오가 방금 키를 바꾼 때). 카카오는 202·400이 아닌 답이면 다시 보낸다(5분 2번, 30분 2번, 60분 1번). 응답 404: 카카오를 켜지 않은 서버(`provider_off`)이거나 바뀐 약관의 시행 전(`not_found`). 1분에 IP마다 300번.
 - 늦은 알림: `toe`(없으면 `iat`)보다 나중에 그 로그인을 확인했으면(`auth_identities.verified_at`, `/auth/link`·`/auth/signin`이 적는다) 지우지 않는다. 다시 이은 연결을 늦게 온 재전송이 끊지 않는다.
 - 지운 것이 그 계정의 하나뿐인 로그인이었으면 `profile.loginLost`가 `"kakao"`가 된다(아니면 `null`). 앱은 다음에 켤 때 한 번 알리고 다시 잇게 한다. 어떤 로그인이든 다시 이으면 `null`로 돌아간다.
 
