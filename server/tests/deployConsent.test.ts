@@ -322,9 +322,13 @@ describe.skipIf(!hasSqlite)('백업 되살리기 (restore.sh)', () => {
   it('백업 뒤에 거둔 동의가 되살아나지 않는다 — 지금 답이 남고, 그사이 계정을 지운 사람은 다시 묻는다', () => {
     const t = setup([['ann', true], ['bob', true]]);
     makeDb(t.current, ['ann', 'cat', 'dan'], [['ann', true], ['ann', false], ['cat', true], ['dan', true]]);
+    // 답의 번호도 그대로다 — 글에 적힌 번호(consent_id)와 앱이 들고 있는 번호가 그 답을 가리킨다
+    const answerIds = () => execFileSync('sqlite3', [t.current, "select answer_id from ai_consents where user_id <> 'dan' order by id;"], { encoding: 'utf8' });
+    const before = answerIds();
     const done = t.restore();
     expect(done.status, done.out).toBe(0);
     expect(t.restored()).toEqual({ people: ['ann', 'bob', 'cat'], rows: [['ann', true], ['ann', false], ['cat', true]] });
+    expect(answerIds()).toBe(before);
   });
 
   it('동의한 뒤 만 14세 미만을 고른 사람은 고르기 전의 백업을 되살려도 14세 미만이다. 고르지 않은 사람은 백업 그대로', () => {
