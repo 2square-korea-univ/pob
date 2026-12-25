@@ -11,7 +11,7 @@ import { useTutorial } from '@/state/Tutorial';
  */
 export function useSendRecord(): { busy: boolean; send: (line: string) => Promise<boolean> } {
   const router = useRouter();
-  const { generateAdventure, showToast } = useAppState();
+  const { generateAdventure, refreshCharacter, showToast } = useAppState();
   const tutorial = useTutorial();
   const [busy, setBusy] = useState(false);
   const firstRecord = !tutorial.state.steps.record;
@@ -29,6 +29,9 @@ export function useSendRecord(): { busy: boolean; send: (line: string) => Promis
       } catch (error) {
         if (error instanceof ApiError && error.code === 'rate_limited') {
           showToast(error.message); // 서버가 다정한 안내 문구를 내려준다
+        } else if (error instanceof ApiError && error.code === 'guardian_required') {
+          // 다른 기기에서 만 14세 미만을 골랐다 — 프로필을 다시 받으면 앱 맨 바깥이 멈춤 화면으로 바꾼다 (_layout.tsx AgeWatch)
+          await refreshCharacter();
         } else {
           showToast('한 줄을 보내지 못했어요. 잠시 뒤에 다시 보내 주세요');
         }
@@ -37,7 +40,7 @@ export function useSendRecord(): { busy: boolean; send: (line: string) => Promis
         setBusy(false);
       }
     },
-    [busy, firstRecord, generateAdventure, completeTutorial, router, showToast],
+    [busy, firstRecord, generateAdventure, completeTutorial, router, refreshCharacter, showToast],
   );
   return { busy, send };
 }

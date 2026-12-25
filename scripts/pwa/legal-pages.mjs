@@ -2,7 +2,8 @@
  * 처리방침·약관을 앱 밖에서 읽는 정적 페이지 (/privacy, /terms). 앱 화면(/legal/privacy)은 처음 온 사람에게 나이 확인을
  * 먼저 띄우고 HTML에 글이 없어, 스토어 심사와 앱을 지운 사람이 읽지 못한다. 글은 앱과 같은 원본 하나
  * (src/components/legal/legalDocs.ts)에서 뽑으므로 따로 고치지 않는다. 바뀐 약관의 시행일 전에는 두 페이지 맨 위에 바뀌는 내용을 넣고,
- * 바뀔 전문(legalNext.ts)을 /privacy/next·/terms/next로 낸다. 서버가 시행일을 미루면 날짜는 내보낼 때 바뀐다(server/src/web.ts). email_off는 Cloudflare가 문의 주소를 스크립트로 가리지 않게 한다.
+ * 바뀔 전문(legalNext.ts)을 /privacy/next·/terms/next로 낸다. 시행 뒤에 낼 두 페이지는 _inforce/에 두고 서버가 시계를 보고 바꿔 낸다
+ * (server/src/web.ts, 미룬 날짜도 거기서 바꾼다). email_off는 Cloudflare가 문의 주소를 스크립트로 가리지 않게 한다.
  *
  *     node scripts/pwa/legal-pages.mjs <expo export 폴더>      (Node 24 — .ts를 그대로 읽는다. Dockerfile이 부른다)
  */
@@ -29,10 +30,15 @@ const changes = `    <section class="notice">
     </section>
     <p><strong>지금 전문</strong></p>`;
 
-/** 'privacy' | 'terms' → HTML. next면 바뀔 전문 */
-export function legalPage(id, next = false) {
-  const doc = (next ? NEXT_LEGAL_DOCS : LEGAL_DOCS)[id];
-  const top = next
+/**
+ * 문서 하나의 HTML. now 지금 전문, next 바뀔 전문, inforce 시행 뒤의 전문
+ * @param {'privacy' | 'terms'} id
+ * @param {'now' | 'next' | 'inforce'} when
+ */
+export function legalPage(id, when = 'now') {
+  const next = when === 'next';
+  const doc = (when === 'now' ? LEGAL_DOCS : NEXT_LEGAL_DOCS)[id];
+  const top = when === 'inforce' ? '' : next
     ? `    <section class="notice">\n      <p><strong>${esc(legalNextNote(day))}</strong></p>\n      <p><a href="/${id}">지금 ${esc(doc.title)}</a></p>\n    </section>`
     : changes;
   const sections = doc.sections
@@ -59,7 +65,7 @@ ${top}
 ${sections}
 <!--/email_off-->
     <p>${esc(LEGAL_DRAFT_NOTE)}</p>
-    <p>${next ? `시행 ${day}` : `마지막 수정 ${esc(LEGAL_UPDATED)}`}</p>
+    <p>${when === 'now' ? `마지막 수정 ${esc(LEGAL_UPDATED)}` : `시행 ${day}`}</p>
     <footer>
       <a href="${other[id][0]}${next ? '/next' : ''}">${next ? '바뀔 ' : ''}${other[id][1]}</a>
       <a href="/delete-account">계정 삭제 요청</a>
@@ -80,7 +86,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   for (const id of Object.keys(LEGAL_DOCS)) {
     fs.writeFileSync(path.join(out, `${id}.html`), legalPage(id));
     fs.mkdirSync(path.join(out, id), { recursive: true });
-    fs.writeFileSync(path.join(out, id, 'next.html'), legalPage(id, true));
-    console.log(`${id}.html, ${id}/next.html`);
+    fs.writeFileSync(path.join(out, id, 'next.html'), legalPage(id, 'next'));
+    fs.mkdirSync(path.join(out, '_inforce'), { recursive: true });
+    fs.writeFileSync(path.join(out, '_inforce', `${id}.html`), legalPage(id, 'inforce'));
+    console.log(`${id}.html, ${id}/next.html, _inforce/${id}.html`);
   }
 }

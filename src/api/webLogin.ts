@@ -1,5 +1,9 @@
+import { LOGIN_CALLBACK_PATH, NATIVE_STATE_PREFIX, type WebLoginProvider } from '../../packages/shared/src';
+
+export { type AuthorizeArgs, authorizeUrl, LOGIN_CALLBACK_PATH, type WebLoginProvider } from '../../packages/shared/src';
+
 /**
- * 웹 로그인 (Apple·Google·카카오) — 제공자 로그인 화면 주소 만들기와, 돌아온 주소 읽기.
+ * 웹 로그인 (Apple·Google·카카오) — 제공자 화면에서 돌아온 주소 읽기. 화면 주소는 공용 규칙(packages/shared/src/webLogin.ts).
  * React Native에 기대지 않는다 (server/tests/webLogin.test.ts가 읽는다).
  *
  * 앱이 제공자 화면으로 넘어갔다가 `<웹 주소>/auth/callback`으로 돌아온다 (세 콘솔에 등록한 주소). 요청마다
@@ -12,10 +16,8 @@
  * - 카카오: 인가 코드 `response_type=code` → ? 뒤에 code. 서버가 id_token으로 바꾼다 (POST /auth/kakao/token)
  */
 
-export type WebLoginProvider = 'apple' | 'google' | 'kakao';
 export type LoginIntent = 'link' | 'signin';
 
-export const LOGIN_CALLBACK_PATH = '/auth/callback';
 /** 돌아온 주소(토큰·코드가 실린 것)를 앱이 뜨기 전에 옮겨 두는 자리 — 웹 sessionStorage (그 탭에서만, 읽으면 지운다) */
 export const LOGIN_RETURN_KEY = 'haru.auth.return';
 
@@ -29,47 +31,6 @@ export function loginReturnScript(): string {
 }
 /** 넘어가서 돌아오기까지 기다리는 시간 — 서버 nonce(10분)와 같다 */
 export const LOGIN_PENDING_TTL_MS = 10 * 60 * 1000;
-
-export interface AuthorizeArgs {
-  clientId: string;
-  redirectUri: string;
-  nonce: string;
-  state: string;
-}
-
-export function authorizeUrl(provider: WebLoginProvider, { clientId, redirectUri, nonce, state }: AuthorizeArgs): string {
-  const q = (params: Record<string, string>) => new URLSearchParams(params).toString();
-  switch (provider) {
-    case 'google':
-      return `https://accounts.google.com/o/oauth2/v2/auth?${q({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        response_type: 'id_token',
-        scope: 'openid',
-        nonce,
-        state,
-        prompt: 'select_account',
-      })}`;
-    case 'apple':
-      return `https://appleid.apple.com/auth/authorize?${q({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        response_type: 'code id_token',
-        response_mode: 'fragment',
-        nonce,
-        state,
-      })}`;
-    case 'kakao':
-      return `https://kauth.kakao.com/oauth/authorize?${q({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        response_type: 'code',
-        scope: 'openid',
-        nonce,
-        state,
-      })}`;
-  }
-}
 
 /** 로그인을 시작할 때 이 기기에 적어 두는 것 — 돌아와서 이어 간다 */
 export interface PendingLogin {
@@ -122,17 +83,120 @@ export function readLoginReturn(href: string, pending: PendingLogin | null, now:
   } catch {
     return { kind: 'error' };
   }
-  const params = pending.provider === 'kakao' ? url.searchParams : new URLSearchParams(url.hash.replace(/^#/, ''));
+  const kakao = pending.provider === 'kakao';
+  const params = kakao ? url.searchParams : hashParams(url);
   if (params.get('state') !== pending.state) return { kind: 'error' };
+  return readCarried(params, kakao);
+}
+
+const hashParams = (url: URL) => new URLSearchParams(url.hash.replace(/^#/, ''));
+
+/** 제공자가 실어 보낸 것 — ? 뒤의 code(카카오)나 # 뒤의 id_token(Google·Apple). state는 부르는 쪽이 본다 */
+function readCarried(params: URLSearchParams, wantsCode: boolean): LoginReturn {
   const error = params.get('error');
   if (error) {
     // 닫기·취소 (Google·카카오 access_denied, Apple user_cancelled_authorize)
     return error === 'access_denied' || error === 'user_cancelled_authorize' ? { kind: 'cancel' } : { kind: 'error' };
   }
-  if (pending.provider === 'kakao') {
+  if (wantsCode) {
     const code = params.get('code');
     return code ? { kind: 'code', code } : { kind: 'error' };
   }
   const idToken = params.get('id_token');
   return idToken ? { kind: 'idToken', idToken } : { kind: 'error' };
+}
+
+// ── 네이티브 앱이 시작한 로그인 ─────────────────────────────
+//
+// 앱이 시스템 브라우저로 우리 웹 서버의 로그인을 열고(GET /auth/native/go), 웹의 /auth/callback이 서버에서 받은 표만
+// `pob://`에 실어 앱으로 돌려보낸다. 제공자 토큰은 pob://에 싣지 않는다 — 안드로이드에서는 다른 앱도 그 주소를 받을 수 있다.
+
+/** 앱으로 돌아오는 주소 (app.json scheme + expo-router의 /auth/callback) */
+export const NATIVE_RETURN_URL = 'pob://auth/callback';
+
+/** 돌아온 주소가 네이티브 앱이 시작한 로그인이면 그 state와 실려 온 것. 웹이 시작한 로그인이면 null */
+export function readNativeHandoff(href: string): { state: string; back: LoginReturn } | null {
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  for (const [params, wantsCode] of [[hashParams(url), false], [url.searchParams, true]] as const) {
+    const state = params.get('state');
+    if (state?.startsWith(NATIVE_STATE_PREFIX)) return { state, back: readCarried(params, wantsCode) };
+  }
+  return null;
+}
+
+/** 웹 페이지가 앱에 돌려주는 것 */
+export type NativeReturn = { kind: 'ticket'; ticket: string } | { kind: 'cancel' } | { kind: 'error' };
+
+/** 서버 서명을 뗀 state — 어느 로그인인지는 알아보지만 서버에 다시 낼 수는 없다 */
+const unsigned = (state: string) => state.slice(0, state.lastIndexOf('.'));
+
+/** 마치지 못한 로그인의 state는 아직 쓸 수 있으므로 서명을 떼고 싣는다 — 다른 앱이 이 주소를 가로챌 수 있다 */
+export function nativeReturnUrl(state: string, back: NativeReturn): string {
+  const result: Record<string, string> =
+    back.kind === 'ticket' ? { state, ticket: back.ticket } : { state: unsigned(state), error: back.kind === 'cancel' ? 'cancel' : 'failed' };
+  return `${NATIVE_RETURN_URL}?${new URLSearchParams(result).toString()}`;
+}
+
+/** 앱으로 들어온 주소 — 이 앱이 지금 기다리는 state가 아니면 null (버린다) */
+export function readNativeReturn(url: string, state: string): NativeReturn | null {
+  if (!url.startsWith(NATIVE_RETURN_URL)) return null;
+  const params = new URLSearchParams(url.split('#')[0]!.split('?')[1] ?? '');
+  const ticket = params.get('ticket');
+  if (params.get('state') !== (ticket ? state : unsigned(state))) return null;
+  if (ticket) return { kind: 'ticket', ticket };
+  return { kind: params.get('error') === 'cancel' ? 'cancel' : 'error' };
+}
+
+/** 브라우저가 닫혔다는 소식 뒤에 돌아온 주소를 더 기다리는 시간 */
+export const NATIVE_RETURN_GRACE_MS = 1500;
+
+export interface NativeBrowser {
+  /** 로그인 창을 연다 (expo-web-browser openAuthSessionAsync) */
+  open(): Promise<{ type: string; url?: string }>;
+  /** 앱으로 들어오는 주소를 듣는다. 돌려준 것을 부르면 그만 듣는다 */
+  listen(onUrl: (url: string) => void): () => void;
+  /** 주소가 창 밖(다른 브라우저)으로 왔을 때 남은 창을 닫는다 */
+  close(): void;
+}
+
+/**
+ * 로그인 창을 열고 돌아온 것을 한 번만 준다. 돌아오는 길이 둘이다: 창이 돌려주는 것과, 앱으로 바로 들어온 주소.
+ * 안드로이드는 창이 닫히는 것을 앱이 앞으로 나온 것으로 짐작해서(expo-web-browser 57) 로그인을 마쳤어도 주소보다 먼저
+ * dismiss가 올 수 있다 — 그래서 dismiss면 조금 더 듣고 나서 취소로 본다.
+ */
+export async function awaitNativeReturn(
+  state: string,
+  browser: NativeBrowser,
+  graceMs: number = NATIVE_RETURN_GRACE_MS,
+): Promise<NativeReturn> {
+  let stop = () => {};
+  const arrived = new Promise<NativeReturn>((resolve) => {
+    stop = browser.listen((url) => {
+      const back = readNativeReturn(url, state);
+      if (!back) return;
+      resolve(back);
+      browser.close();
+    });
+  });
+  const closed = async (): Promise<NativeReturn> => {
+    try {
+      const result = await browser.open();
+      const back = result.url ? readNativeReturn(result.url, state) : null;
+      if (back) return back;
+      if (result.type !== 'cancel') await new Promise((resolve) => setTimeout(resolve, graceMs));
+      return { kind: 'cancel' };
+    } catch {
+      return { kind: 'error' };
+    }
+  };
+  try {
+    return await Promise.race([arrived, closed()]);
+  } finally {
+    stop();
+  }
 }

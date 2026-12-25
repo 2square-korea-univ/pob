@@ -38,6 +38,7 @@ export class StatDeciderChain implements StatDecider {
     const previous: StatDecisionRecord[] = [];
     const kinds: EntryKindAnswer[] = [];
     for (const [i, decider] of this.deciders.entries()) {
+      if (i > 0 && input.stillOverseas?.() === false) break;
       const result = await decider.decide(input);
       if (result.kind) kinds.push(result.kind);
       if (result.statDeltas || i === this.deciders.length - 1) {

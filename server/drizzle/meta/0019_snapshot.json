@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6bc7918f-4c6a-4bcd-8f14-16d35427f6b1",
-  "prevId": "a4830648-f1d3-48e9-9152-6bae8e046735",
+  "id": "0354acb9-ccd1-43dd-bf11-bb9a3eb3983d",
+  "prevId": "c60c3606-fac2-4f7f-809e-c61299467125",
   "tables": {
     "adventures": {
       "name": "adventures",
@@ -310,6 +310,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "verified_at": {
+          "name": "verified_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },
@@ -2073,6 +2080,34 @@
           "autoincrement": false,
           "default": "'anonymous'"
         },
+        "age_band": {
+          "name": "age_band",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "age_band_set_at": {
+          "name": "age_band_set_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "recovery_card_seen_at": {
+          "name": "recovery_card_seen_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "login_lost_provider": {
+          "name": "login_lost_provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -2151,109 +2186,6 @@
         }
       },
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "plaza_ad_reports": {
-      "name": "plaza_ad_reports",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "resolved_at": {
-          "name": "resolved_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "resolution": {
-          "name": "resolution",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reporter_id": {
-          "name": "reporter_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "ad_id": {
-          "name": "ad_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "plaza_ad_reports_open_idx": {
-          "name": "plaza_ad_reports_open_idx",
-          "columns": [
-            "ad_id",
-            "reporter_id"
-          ],
-          "isUnique": true,
-          "where": "\"plaza_ad_reports\".\"resolved_at\" is null"
-        },
-        "plaza_ad_reports_reporter_idx": {
-          "name": "plaza_ad_reports_reporter_idx",
-          "columns": [
-            "reporter_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "plaza_ad_reports_reporter_id_users_id_fk": {
-          "name": "plaza_ad_reports_reporter_id_users_id_fk",
-          "tableFrom": "plaza_ad_reports",
-          "tableTo": "users",
-          "columnsFrom": [
-            "reporter_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "plaza_ad_reports_ad_id_plaza_ads_id_fk": {
-          "name": "plaza_ad_reports_ad_id_plaza_ads_id_fk",
-          "tableFrom": "plaza_ad_reports",
-          "tableTo": "plaza_ads",
-          "columnsFrom": [
-            "ad_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
@@ -2508,219 +2440,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "plaza_moderation_log": {
-      "name": "plaza_moderation_log",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "target": {
-          "name": "target",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "target_id": {
-          "name": "target_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "action": {
-          "name": "action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reports": {
-          "name": "reports",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "plaza_moderation_log_time_idx": {
-          "name": "plaza_moderation_log_time_idx",
-          "columns": [
-            "created_at"
-          ],
-          "isUnique": false
-        },
-        "plaza_moderation_log_user_idx": {
-          "name": "plaza_moderation_log_user_idx",
-          "columns": [
-            "user_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "plaza_moderation_log_user_id_users_id_fk": {
-          "name": "plaza_moderation_log_user_id_users_id_fk",
-          "tableFrom": "plaza_moderation_log",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "plaza_person_reports": {
-      "name": "plaza_person_reports",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "resolved_at": {
-          "name": "resolved_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "resolution": {
-          "name": "resolution",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reporter_id": {
-          "name": "reporter_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "post_id": {
-          "name": "post_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "plaza_person_reports_open_idx": {
-          "name": "plaza_person_reports_open_idx",
-          "columns": [
-            "user_id",
-            "reporter_id",
-            "post_id"
-          ],
-          "isUnique": true,
-          "where": "\"plaza_person_reports\".\"resolved_at\" is null"
-        },
-        "plaza_person_reports_reporter_idx": {
-          "name": "plaza_person_reports_reporter_idx",
-          "columns": [
-            "reporter_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "plaza_person_reports_reporter_id_users_id_fk": {
-          "name": "plaza_person_reports_reporter_id_users_id_fk",
-          "tableFrom": "plaza_person_reports",
-          "tableTo": "users",
-          "columnsFrom": [
-            "reporter_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "plaza_person_reports_user_id_users_id_fk": {
-          "name": "plaza_person_reports_user_id_users_id_fk",
-          "tableFrom": "plaza_person_reports",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "plaza_person_reports_post_id_plaza_posts_id_fk": {
-          "name": "plaza_person_reports_post_id_plaza_posts_id_fk",
-          "tableFrom": "plaza_person_reports",
-          "tableTo": "plaza_posts",
-          "columnsFrom": [
-            "post_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "plaza_photos": {
       "name": "plaza_photos",
       "columns": {
@@ -2781,29 +2500,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "review": {
-          "name": "review",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'pending'"
-        },
-        "reviewed_at": {
-          "name": "reviewed_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "review_gate": {
-          "name": "review_gate",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -2824,14 +2520,6 @@
           "name": "plaza_photos_user_idx",
           "columns": [
             "user_id"
-          ],
-          "isUnique": false
-        },
-        "plaza_photos_review_idx": {
-          "name": "plaza_photos_review_idx",
-          "columns": [
-            "review",
-            "created_at"
           ],
           "isUnique": false
         }
@@ -2977,13 +2665,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "edited_at": {
-          "name": "edited_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -3036,20 +2717,13 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "plaza_rejected_photos": {
-      "name": "plaza_rejected_photos",
+    "plaza_reports": {
+      "name": "plaza_reports",
       "columns": {
         "id": {
           "name": "id",
           "type": "text",
           "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
@@ -3060,76 +2734,10 @@
           "notNull": true,
           "autoincrement": false
         },
-        "mime": {
-          "name": "mime",
+        "reporter_id": {
+          "name": "reporter_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "rejected_at": {
-          "name": "rejected_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "plaza_rejected_photos_post_idx": {
-          "name": "plaza_rejected_photos_post_idx",
-          "columns": [
-            "post_id"
-          ],
-          "isUnique": false
-        },
-        "plaza_rejected_photos_user_idx": {
-          "name": "plaza_rejected_photos_user_idx",
-          "columns": [
-            "user_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "plaza_rejected_photos_user_id_users_id_fk": {
-          "name": "plaza_rejected_photos_user_id_users_id_fk",
-          "tableFrom": "plaza_rejected_photos",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "plaza_rejected_photos_post_id_plaza_posts_id_fk": {
-          "name": "plaza_rejected_photos_post_id_plaza_posts_id_fk",
-          "tableFrom": "plaza_rejected_photos",
-          "tableTo": "plaza_posts",
-          "columnsFrom": [
-            "post_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "plaza_reports": {
-      "name": "plaza_reports",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
           "notNull": true,
           "autoincrement": false
         },
@@ -3147,29 +2755,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "resolution": {
-          "name": "resolution",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reporter_id": {
-          "name": "reporter_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "post_id": {
-          "name": "post_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -3177,30 +2764,22 @@
         }
       },
       "indexes": {
-        "plaza_reports_open_idx": {
-          "name": "plaza_reports_open_idx",
+        "plaza_reports_unique_idx": {
+          "name": "plaza_reports_unique_idx",
           "columns": [
             "post_id",
             "reporter_id"
           ],
-          "isUnique": true,
-          "where": "\"plaza_reports\".\"resolved_at\" is null"
-        },
-        "plaza_reports_reporter_idx": {
-          "name": "plaza_reports_reporter_idx",
-          "columns": [
-            "reporter_id"
-          ],
-          "isUnique": false
+          "isUnique": true
         }
       },
       "foreignKeys": {
-        "plaza_reports_reporter_id_users_id_fk": {
-          "name": "plaza_reports_reporter_id_users_id_fk",
+        "plaza_reports_post_id_plaza_posts_id_fk": {
+          "name": "plaza_reports_post_id_plaza_posts_id_fk",
           "tableFrom": "plaza_reports",
-          "tableTo": "users",
+          "tableTo": "plaza_posts",
           "columnsFrom": [
-            "reporter_id"
+            "post_id"
           ],
           "columnsTo": [
             "id"
@@ -3208,12 +2787,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "plaza_reports_post_id_plaza_posts_id_fk": {
-          "name": "plaza_reports_post_id_plaza_posts_id_fk",
+        "plaza_reports_reporter_id_users_id_fk": {
+          "name": "plaza_reports_reporter_id_users_id_fk",
           "tableFrom": "plaza_reports",
-          "tableTo": "plaza_posts",
+          "tableTo": "users",
           "columnsFrom": [
-            "post_id"
+            "reporter_id"
           ],
           "columnsTo": [
             "id"

@@ -1,4 +1,4 @@
-import { and, desc, eq, notLike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, isNull, ne, notLike, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import crypto from 'node:crypto';
@@ -6,7 +6,11 @@ import { z } from 'zod';
 
 import type { AdventurePart, AdventureResult, RecordPlanLink, StatDelta } from '../../packages/shared/src/index.js';
 import {
+  AGE_BANDS,
   boostBonusXp,
+  canReadPlaza,
+  canWritePlaza,
+  canUseOverseasAi,
   classNameFor,
   detectPrivacyWarnings,
   getThemeText,
@@ -33,7 +37,7 @@ import {
   withFirstRecordLoot,
   withRecoveryDrop,
 } from '../../packages/shared/src/index.js';
-import { AnonymousAuthProvider, currentUserId, issueToken, refreshSession, requireUser } from './auth.js';
+import { AnonymousAuthProvider, currentUserId, type GuardianConsentCheck, issueToken, refreshSession, requireUser } from './auth.js';
 import type { DB } from './db/index.js';
 import {
   adventures,
@@ -86,6 +90,7 @@ import { DisabledStatDecider, type StatDecider, type StatDecision, type StatDeci
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
 import { MockAdventureProvider } from './llm/mockProvider.js';
 import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_TITLE_LIMIT } from './llm/provider.js';
+import { AGE_DENIAL_MESSAGE, ageUnasked } from './middleware/ageGate.js';
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
 import { registerPlanRoutes } from './routes/plans.js';
@@ -110,7 +115,7 @@ const TITLE_EFFECTS: Record<string, string> = {
 
 type AppEnv = { Variables: { userId: string } };
 
-type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'link' | 'invite';
+type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'link' | 'native' | 'invite' | 'webhook';
 
 /** 기본 레이트리밋 규칙 — 셀프호스팅 규모에 맞춘 관대한 상한이다. */
 const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
@@ -119,7 +124,9 @@ const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
   generate: { windowMs: 60 * 1000, max: 8 }, // 1분당 유저 8회 — 모험 생성(LLM 호출) 남발 방지
   reaction: { windowMs: 60 * 1000, max: 60 }, // 1분당 유저 60회
   link: { windowMs: 5 * 60 * 1000, max: 20 }, // 5분당 IP 20회 — 로그인 잇기·들어가기
+  native: { windowMs: 5 * 60 * 1000, max: 60 }, // 5분당 IP 60회 — 앱 로그인 한 번이 세 번(시작·넘기기·마치기)이다
   invite: { windowMs: 10 * 60 * 1000, max: 20 }, // 10분당 유저 20회 — 초대 코드 보기·받기 (코드 맞혀 보기 막기)
+  webhook: { windowMs: 60 * 1000, max: 300 }, // 1분당 IP 300회 — 카카오가 몇 안 되는 주소에서 모아 보낸다. 넘쳐도 카카오가 다시 보낸다
 };
 
 const MAX_BODY_BYTES = 64 * 1024; // 64KB
@@ -182,6 +189,10 @@ export interface AppDeps {
   openAiBudget?: OpenAiBudget;
   /** 상한에 걸린 기록의 프로바이더 — OpenAI를 부르지 않는다 (llm/index.ts getBudgetCappedProvider) */
   cappedProvider?: AdventureGenerationProvider;
+  /** 해외 AI로 보내지 않는 기록(만 14세 미만)의 프로바이더 — 서버 안에서만 만든다. 생략하면 키워드 엔진 */
+  domesticProvider?: AdventureGenerationProvider;
+  /** 만 14세 미만의 보호자가 동의했는지. 생략하면 아무도 동의하지 않은 것으로 본다 (기능 스위치 guardian과 따로) */
+  hasGuardianConsent?: GuardianConsentCheck;
   /** 하루 사용량(사진 용량)을 세는 시계 (ms). 테스트가 자정을 넘길 때만 넘긴다 */
   clock?: () => number;
   /** 로그인(계정 지키기) 신원 확인 (accounts/identity.ts). 생략하면 아무 로그인도 켜지 않는다 */
@@ -190,6 +201,8 @@ export interface AppDeps {
   kakaoExchange?: KakaoExchange | null;
   /** 초대 링크 앞부분 (운영 웹 주소, 예: https://example.com). 생략하면 앱이 자기 주소로 만든다 */
   publicWebUrl?: string;
+  /** 네이티브 앱의 로그인 (AUTH_NATIVE_LOGIN). publicWebUrl만으로는 켜지지 않는다 */
+  nativeLogin?: boolean;
   /** 내 캐릭터 그림 폴더 (AVATAR_DIR) */
   avatarDir?: string;
   /** 내 캐릭터 꾸러미 폴더 (server/avatar-kit). 생략하면 작업 폴더의 avatar-kit */
@@ -200,7 +213,7 @@ export interface AppDeps {
   avatarDailyMicroUsd?: number;
   /** 운영 상태 (ops/operations.ts). 생략하면 이 앱의 5xx·AI 호출만 세는 것을 새로 만든다 */
   ops?: Operations;
-  /** 무엇인가 지운 요청(DELETE)이 끝날 때마다 — DB 파일에 남은 글자를 비우게 알린다 (db/residue.ts) */
+  /** 무엇인가 지운 요청(DELETE)이 끝날 때마다, 카카오 알림이 연결을 지웠을 때 — DB 파일에 남은 글자를 비우게 알린다 (db/residue.ts) */
   onDeleted?: () => void;
 }
 
@@ -223,10 +236,13 @@ export function createApp({
   plazaPhotoDailyBytes = PLAZA_PHOTO_DAILY_BYTES,
   openAiBudget,
   cappedProvider = baseProvider,
+  domesticProvider = new MockAdventureProvider(),
+  hasGuardianConsent,
   clock = Date.now,
   identity = NO_IDENTITY,
   kakaoExchange = null,
   publicWebUrl,
+  nativeLogin = false,
   avatarDir = './data/avatars',
   avatarKitDir,
   avatarGenerator = null,
@@ -249,6 +265,19 @@ export function createApp({
     rateLimits === false
       ? null
       : { ...DEFAULT_RATE_LIMITS, ...(rateLimits ?? {}) };
+
+  /** 바뀐 약관이 시행됐는지 — 그 전에는 나이 구간·로그인 확인 시각·카카오 알림을 받지도 저장하지도 않는다 */
+  const newTerms = () => newTermsAt(clock(), newTermsPostponedTo);
+  const termsOn = () => newTerms().inForce;
+  const profileOf = (userId: string) => loadUserProfile(db, userId, today(), termsOn());
+
+  const bandOf = (userId: string) => db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get()?.band ?? null;
+
+  /** 이 사람의 원문·그림을 해외 AI로 보내도 되는지. 그 사이 계정을 지웠으면 보내지 않는다 */
+  const mayGoOverseas = (userId: string) => {
+    const user = db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get();
+    return !!user && canUseOverseasAi(user.band);
+  };
 
   const byIp = keyByIp(trustProxy);
   const byUserOrIp = keyByUserOrIp(trustProxy);
@@ -306,7 +335,7 @@ export function createApp({
 
   app.get('/features', (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json({ ...features, newTerms: newTermsAt(clock(), newTermsPostponedTo) });
+    return c.json({ ...features, newTerms: newTerms() });
   });
   for (const path of ['/invites/*', '/friends/*', '/social/*']) app.use(path, requireFeature(features, 'social'));
   for (const path of ['/party/*', '/parties/*']) app.use(path, requireFeature(features, 'party'));
@@ -315,13 +344,16 @@ export function createApp({
   if (limits) app.use('/auth/anonymous', rateLimit('auth', limits.auth, byIp));
 
   app.post('/auth/anonymous', async (c) => {
-    const parsed = await parseBody(c, z.object({ deviceName: z.string().max(100).optional() }).default({}));
+    const parsed = await parseBody(c, z.object({ deviceName: z.string().max(100).optional(), ageBand: z.enum(AGE_BANDS).optional() }).default({}));
     if (!parsed.ok) return parsed.response;
-    const { userId } = await anonymousAuth.authenticate(db, parsed.data);
+    const { ageBand, deviceName } = parsed.data;
+    // 만 14세 미만은 보호자 동의 전에 계정도 기록도 만들지 않는다. 구간이 없는 가입은 고르기 전 계정이 된다 (옛 웹 묶음)
+    if (ageBand === 'under14') return errorResponse(c, 403, 'guardian_required', AGE_DENIAL_MESSAGE.guardian_required);
+    const { userId } = await anonymousAuth.authenticate(db, { ageBand: termsOn() ? ageBand : undefined, deviceName });
     await createStarterData(db, userId);
-    const token = await issueToken(db, jwtSecret, userId, parsed.data.deviceName);
+    const token = await issueToken(db, jwtSecret, userId, deviceName);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await profileOf(userId);
     return c.json({ token, user, profile }, 201);
   });
 
@@ -341,7 +373,7 @@ export function createApp({
 
   // ── 이하 전부 인증 필요 ─────────────────────────────────────
 
-  const auth = requireUser(db, jwtSecret);
+  const auth = requireUser(db, jwtSecret, { asksAge: termsOn, hasGuardianConsent });
   for (const path of ['/me', '/me/*', '/entries', '/entries/*', '/adventures', '/adventures/*', '/feed', '/feed/*', '/character', '/inventory', '/inventory/*', '/world']) {
     app.use(path, auth);
   }
@@ -366,6 +398,7 @@ export function createApp({
     photoDir: plazaPhotoDir,
     photoDailyBytes: plazaPhotoDailyBytes,
     clock,
+    asksAge: termsOn,
   });
   app.route('/plaza', plaza.user);
   app.route('/admin/plaza', plaza.admin);
@@ -378,6 +411,7 @@ export function createApp({
     generator: avatarGenerator,
     budget: openAiBudget,
     dailyMicroUsd: avatarDailyMicroUsd,
+    overseasOk: mayGoOverseas,
     rateLimited: limits !== null,
     byUserOrIp,
     clock,
@@ -397,10 +431,19 @@ export function createApp({
     kakaoExchange,
     auth,
     limit: limits
-      ? { link: rateLimit('link', limits.link, byIp), invite: rateLimit('invite', limits.invite, byUserOrIp) }
+      ? {
+          link: rateLimit('link', limits.link, byIp),
+          native: rateLimit('native', limits.native, byIp),
+          invite: rateLimit('invite', limits.invite, byUserOrIp),
+          webhook: rateLimit('webhook', limits.webhook, byIp),
+        }
       : null,
-    loadProfile: (userId) => loadUserProfile(db, userId, today()),
+    loadProfile: profileOf,
+    termsOn,
+    hasGuardianConsent,
     publicWebUrl,
+    nativeLogin,
+    onDeleted,
     // 겨울 코트를 받았거나 입으면 — 내 캐릭터의 코트 차림이 없으면 그리기 시작한다
     onCoat: avatar.coatFor,
   });
@@ -408,7 +451,7 @@ export function createApp({
   app.get('/me', async (c) => {
     const userId = currentUserId(c);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await profileOf(userId);
     return c.json({ user, profile });
   });
 
@@ -445,7 +488,7 @@ export function createApp({
       .update(users)
       .set({ ...parsed.data, updatedAt: new Date().toISOString() })
       .where(eq(users.id, userId));
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await profileOf(userId);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
     return c.json({ user, profile });
   });
@@ -473,7 +516,7 @@ export function createApp({
     const { themeId } = parsed.data;
     if (!isThemeReady(themeId)) return errorResponse(c, 404, 'theme_not_found', '아직 없는 테마예요.');
     const userId = currentUserId(c);
-    const before = await loadUserProfile(db, userId, today());
+    const before = await profileOf(userId);
     if (!before?.ownedThemeIds.includes(themeId)) {
       return THEME_ACCESS[themeId] === 'paid'
         ? errorResponse(c, 403, 'theme_locked', '아직 준비 중인 테마예요.')
@@ -483,7 +526,7 @@ export function createApp({
       .update(profiles)
       .set({ themeId, updatedAt: new Date().toISOString() })
       .where(eq(profiles.userId, userId));
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await profileOf(userId);
     return c.json({ profile });
   });
 
@@ -740,15 +783,17 @@ export function createApp({
   ): Promise<GenerateBody> {
     // 2) 생성 전 프라이버시 감지 (서버가 단일 진실 공급원)
     const privacyWarnings = detectPrivacyWarnings(entryRow.rawText);
-    // OpenAI 하루 상한 — 걸리면 이 기록은 OpenAI를 부르지 않는다 (번역 묶음·키워드 엔진, 화면은 평소 모양)
-    const capped = openAiBudget ? !openAiBudget.admit(userId).allowed : false;
-    const provider = capped ? cappedProvider : baseProvider;
-    const statDecider = capped ? cappedStatDecider : baseStatDecider;
+    const user = db.select().from(users).where(eq(users.id, userId)).get();
+    // 만 14세 미만의 기록은 해외 AI로 나가지 않는다. 나머지는 OpenAI 하루 상한에 걸리면 OpenAI를 부르지 않는다
+    // (어느 쪽이든 번역 묶음·키워드 엔진이고 화면은 평소 모양)
+    const overseas = canUseOverseasAi(user?.ageBand ?? null);
+    const capped = overseas && openAiBudget ? !openAiBudget.admit(userId).allowed : false;
+    const provider = !overseas ? domesticProvider : capped ? cappedProvider : baseProvider;
+    const statDecider = !overseas ? new DisabledStatDecider() : capped ? cappedStatDecider : baseStatDecider;
 
     // 3) 프로바이더(제목·서사·칭호·전리품)와 능력치 결정기를 함께 부른다.
     //    서로 기다리지 않게 동시에 돌리고, decide()는 던지지 않는다.
     const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
-    const user = await db.select().from(users).where(eq(users.id, userId)).get();
     // 같은 사용자의 최근 이야기 — 번역이 같은 장면을 되풀이하지 않게 (판타지 필드만, 원문은 넣지 않는다).
     // 프롬프트에는 앞의 RECENT_STORY_LIMIT개만, 번역 묶음은 제목 RECENT_TITLE_LIMIT개로 최근에 준 변주를 가린다.
     // 스타터 팩 예시 기록은 사용자가 쓴 이야기가 아니라서 뺀다.
@@ -839,6 +884,7 @@ export function createApp({
       theme: themeId,
       recentStories,
       recentTitles: recentRows.map((r) => r.title),
+      stillOverseas: () => mayGoOverseas(userId),
     };
     // 계획 (docs/GAME_SYSTEM.md 20절, game/planLink.ts). 계획 묻기("그대로 했어·바꿔서 했어")로 남긴 기록이면 그 계획을 끝낸
     // 기록이다 — 보너스를 바로 정한다. 아니면 열린 계획의 이름을 기록과 견주고(서버 안에서만, 결정기에는 넘기지 않는다),
@@ -1266,6 +1312,12 @@ export function createApp({
     const row = await settledAdventure(c);
     if (!row) return errorResponse(c, 404, 'not_found', '모험을 찾을 수 없어요.');
     const userId = currentUserId(c);
+    const band = bandOf(userId);
+    if (!canWritePlaza(band) && !ageUnasked(band, termsOn())) {
+      // 나이를 묻기 전의 옛 앱은 이 거절을 받으면 쌓아 둔 기록을 버린다 — 일지에는 남도록 나만 보기로 저장해 둔다
+      saveAdventureOnce(row);
+      return errorResponse(c, 403, 'age_required', AGE_DENIAL_MESSAGE.age_required);
+    }
     const now = new Date().toISOString();
     const adventure = adventureRowToResult({ ...row, isSaved: true, isShared: true });
 
@@ -1348,11 +1400,26 @@ export function createApp({
     return Object.fromEntries(rows.map((r) => [r.type, r.count]));
   }
 
+  /**
+   * 만 14세 미만이 전에 올린 카드와 댓글은 지우지 않고 남에게만 감춘다 (광장 글도 같다, plaza/routes.ts).
+   * 카드에 한 응원·댓글도 없는 글처럼 답한다. users를 함께 읽는 쿼리에 붙인다
+   */
+  const authorShown = or(isNull(users.ageBand), ne(users.ageBand, 'under14'));
+
+  const shownFeedPost = (postId: string) =>
+    db
+      .select(getTableColumns(feedPosts))
+      .from(feedPosts)
+      .innerJoin(users, eq(users.id, feedPosts.userId))
+      .where(and(eq(feedPosts.id, postId), authorShown))
+      .get();
+
   async function commentCountFor(postId: string): Promise<number> {
     const row = await db
       .select({ count: sql<number>`count(*)` })
       .from(comments)
-      .where(eq(comments.postId, postId))
+      .innerJoin(users, eq(users.id, comments.userId))
+      .where(and(eq(comments.postId, postId), authorShown))
       .get();
     return row?.count ?? 0;
   }
@@ -1360,9 +1427,10 @@ export function createApp({
   app.get('/feed', async (c) => {
     const userId = currentUserId(c);
     const rows = await db
-      .select()
+      .select(getTableColumns(feedPosts))
       .from(feedPosts)
-      .where(eq(feedPosts.visibility, 'public'))
+      .innerJoin(users, eq(users.id, feedPosts.userId))
+      .where(and(eq(feedPosts.visibility, 'public'), authorShown))
       .orderBy(desc(feedPosts.createdAt))
       .limit(50)
       .all();
@@ -1381,7 +1449,7 @@ export function createApp({
     const parsed = await parseBody(c, z.object({ type: reactionTypeSchema }));
     if (!parsed.ok) return parsed.response;
     const postId = c.req.param('postId');
-    const post = await db.select().from(feedPosts).where(eq(feedPosts.id, postId)).get();
+    const post = shownFeedPost(postId);
     if (!post) return errorResponse(c, 404, 'not_found', '게시물을 찾을 수 없어요.');
     await db
       .insert(reactions)
@@ -1402,30 +1470,27 @@ export function createApp({
     const type = reactionTypeSchema.safeParse(c.req.param('type'));
     if (!type.success) return errorResponse(c, 400, 'validation_error', '알 수 없는 리액션이에요.');
     const postId = c.req.param('postId');
-    const post = await db.select().from(feedPosts).where(eq(feedPosts.id, postId)).get();
-    if (!post) return errorResponse(c, 404, 'not_found', '게시물을 찾을 수 없어요.');
+    const userId = currentUserId(c);
     await db
       .delete(reactions)
-      .where(
-        and(
-          eq(reactions.postId, postId),
-          eq(reactions.userId, currentUserId(c)),
-          eq(reactions.type, type.data),
-        ),
-      );
+      .where(and(eq(reactions.postId, postId), eq(reactions.userId, userId), eq(reactions.type, type.data)));
+    // 거두기는 감춘 카드·광장이 닫힌 사람도 된다. 카드 내용은 볼 수 있는 사람에게만 준다
+    const post = canReadPlaza(bandOf(userId)) ? shownFeedPost(postId) : undefined;
+    if (!post) return errorResponse(c, 404, 'not_found', '게시물을 찾을 수 없어요.');
     return c.json({
-      post: feedPostRowToFeedPost(post, await reactionCountsFor(postId), await commentCountFor(postId), currentUserId(c)),
+      post: feedPostRowToFeedPost(post, await reactionCountsFor(postId), await commentCountFor(postId), userId),
     });
   });
 
   // 댓글은 읽기만 있다. 쓰기는 앱이 부른 적이 없고 거르기·신고가 없어 닫았다 (POB-50) — 다시 열려면 그 둘부터
   app.get('/feed/:postId/comments', async (c) => {
     const postId = c.req.param('postId');
+    if (!shownFeedPost(postId)) return c.json({ comments: [] });
     const rows = await db
       .select({ comment: comments, author: users })
       .from(comments)
       .innerJoin(users, eq(comments.userId, users.id))
-      .where(eq(comments.postId, postId))
+      .where(and(eq(comments.postId, postId), authorShown))
       .orderBy(desc(comments.createdAt))
       .all();
     return c.json({
@@ -1441,7 +1506,7 @@ export function createApp({
   // ── 캐릭터 / 인벤토리 / 월드 ────────────────────────────────
 
   app.get('/character', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c), today());
+    const profile = await profileOf(currentUserId(c));
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({
       profile,
@@ -1456,7 +1521,7 @@ export function createApp({
   });
 
   app.get('/inventory', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c), today());
+    const profile = await profileOf(currentUserId(c));
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({
       currency: { stardust: profile.stardust, memoryStones: profile.memoryStones },
@@ -1480,7 +1545,7 @@ export function createApp({
   });
 
   app.get('/world', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c), today());
+    const profile = await profileOf(currentUserId(c));
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({ areas: profile.worldAreas });
   });

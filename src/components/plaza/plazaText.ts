@@ -18,6 +18,9 @@ import {
   regionName,
 } from '../../../packages/shared/src';
 
+/** 내 과외 글이 나이 구간 때문에 남에게 감춰졌을 때 (PlazaPost.hiddenForAge) */
+const HIDDEN_FOR_AGE = '과외 글은 만 19세 이상만 올려요.\n지금은 나에게만 보여요.';
+
 /** 목록 상태 (개발 때 ?view=로 억지로 고를 수 있다) */
 export type PlazaView = 'full' | 'loading' | 'empty' | 'error';
 
@@ -164,10 +167,10 @@ export function photoPillLabel(post: PlazaPost): string | null {
  * 쓴 사람에게만 보이는 설명 줄 (글 화면·내 글 목록). 나만 볼 수 있는 글이면 "모두에게 보여요"를 말하지 않는다.
  */
 export function ownerNotes(post: PlazaPost): string[] {
-  const notes: string[] = [];
+  const notes: string[] = post.hiddenForAge ? [HIDDEN_FOR_AGE] : [];
   if (post.takenDown) notes.push('광장 규칙에 맞지 않아 운영자가 내렸어요. 나만 볼 수 있어요.');
   else if (post.state === 'reviewing') notes.push('신고가 쌓여 운영자가 살펴보는 중이에요. 그동안은 나만 볼 수 있어요.');
-  else if (post.photos.some((p) => photoStateLabel(post, p))) notes.push('사진은 운영자가 확인하면 모두에게 보여요.');
+  else if (!post.hiddenForAge && post.photos.some((p) => photoStateLabel(post, p))) notes.push('사진은 운영자가 확인하면 모두에게 보여요.');
   if (post.rejectedPhotos) notes.push(`광장에 맞지 않는 사진 ${post.rejectedPhotos}장을 내렸어요.`);
   return notes;
 }

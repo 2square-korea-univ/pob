@@ -11,6 +11,7 @@ import {
   withQueuedRecords,
   type RecordJob,
 } from '../../src/state/recordQueue.js';
+import { loadUnsentRecords, withoutUnsentRecord } from '../../src/state/unsentRecords.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { ensureCatalog } from '../src/game/starter.js';
@@ -34,6 +35,32 @@ const newJob = (n: number, action: 'save' | 'share' = 'save'): RecordJob => ({
   createdAt: `2026-12-09T0${n}:00:00.000Z`,
   action,
   adventure: adv(`local-${n}`, `e${n}`),
+});
+
+describe('앱이 내려가 있을 때 못 보낸 기록 (멈춤 화면·계정 지우기)', () => {
+  const store = (raw: string | null) => {
+    let value = raw;
+    return { getItem: async () => value, setItem: async (_: string, next: string) => void (value = next), removeItem: async () => void (value = null), read: () => value };
+  };
+  const queue = [
+    { account: 'me', job: newJob(1) },
+    { account: null, job: newJob(2, 'share') },
+    { account: 'other', job: newJob(3) },
+  ];
+
+  it('그 계정 것과 계정이 생기기 전 것만 최근 것부터 보이고, 하나씩 지운다', async () => {
+    const s = store(JSON.stringify(queue));
+    expect((await loadUnsentRecords(s, 'me')).map((j) => j.entryId)).toEqual(['e2', 'e1']);
+    await withoutUnsentRecord(s, 'e1');
+    expect((await loadUnsentRecords(s, 'me')).map((j) => j.entryId)).toEqual(['e2']);
+    expect((await loadUnsentRecords(s, 'other')).map((j) => j.entryId)).toEqual(['e3', 'e2']);
+  });
+
+  it('적힌 것이 없거나 깨졌거나 읽지 못하면 빈 목록', async () => {
+    for (const raw of [null, '{', '7']) expect(await loadUnsentRecords(store(raw), 'me')).toEqual([]);
+    const broken = { ...store(null), getItem: () => Promise.reject(new Error('저장소')) };
+    expect(await loadUnsentRecords(broken, 'me')).toEqual([]);
+  });
 });
 
 describe('대기열', () => {

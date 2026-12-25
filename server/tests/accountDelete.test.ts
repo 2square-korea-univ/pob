@@ -41,7 +41,7 @@ async function setup() {
     plazaPhotoDir: photoDir,
   });
   const signUp = async () => {
-    const res = await app.request('/auth/anonymous', { method: 'POST' });
+    const res = await app.request('/auth/anonymous', { method: 'POST', body: JSON.stringify({ ageBand: 'adult' }) });
     const { token, user } = (await res.json()) as { token: string; user: { id: string } };
     const call = async (method: string, url: string, body?: unknown): Promise<{ status: number; json: Json }> => {
       const r = await app.request(url, {
@@ -186,7 +186,8 @@ describe('이 기기에서 지우는 것 (src/state/localKeys.ts)', () => {
     expect(classified.filter((k) => !used.has(k)).sort()).toEqual([]);
   });
 
-  it('계정을 지워도 남기는 것은 나이 확인과 예전에 잃은 다른 계정의 토큰뿐', () => {
-    expect([...DEVICE_LOCAL_KEYS].sort()).toEqual(['haru.auth.previous', 'haru.consent']);
+  it('계정을 지워도 남기는 것은 예전에 잃은 다른 계정의 토큰뿐 — 나이 구간은 함께 지워 새 계정이 다시 고른다', () => {
+    expect([...DEVICE_LOCAL_KEYS]).toEqual(['haru.auth.previous']);
+    expect(ACCOUNT_LOCAL_KEYS).toContain('haru.consent');
   });
 });

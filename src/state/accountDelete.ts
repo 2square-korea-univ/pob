@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { api } from '@/api/client';
+import { CONSENT_KEY, isPlainConfirm } from './consent';
 import { ACCOUNT_LOCAL_KEYS } from './localKeys';
 
 /**
@@ -10,7 +11,9 @@ import { ACCOUNT_LOCAL_KEYS } from './localKeys';
  */
 export async function deleteAccountEverywhere(): Promise<void> {
   await api.deleteAccount();
-  await AsyncStorage.multiRemove([...ACCOUNT_LOCAL_KEYS]).catch(() => {});
+  // 시행 전의 만 14세 이상 확인은 계정이 아니라 기기의 것이라 남긴다
+  const keep = isPlainConfirm(await AsyncStorage.getItem(CONSENT_KEY).catch(() => null));
+  await AsyncStorage.multiRemove(ACCOUNT_LOCAL_KEYS.filter((key) => !(keep && key === CONSENT_KEY))).catch(() => {});
   listener?.();
 }
 

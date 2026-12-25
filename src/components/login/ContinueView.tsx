@@ -14,7 +14,7 @@ const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextSty
 /**
  * 다른 기기 기록 불러오기 — 이어 둔 로그인(버프권을 받을 때 이은 것)으로 그 계정에 들어간다 (POST /auth/signin).
  * 첫 실행 나이 확인(AgeGate)과 캐릭터 화면 맨 아래(/continue)가 띄운다. 웹은 제공자 화면으로 넘어갔다가 돌아오고
- * (돌아온 뒤는 앱 맨 바깥이 마저 한다), 개발용 로그인은 여기서 바로 들어가 onSignedIn을 부른다.
+ * (돌아온 뒤는 앱 맨 바깥이 마저 한다), 네이티브(시스템 브라우저)와 개발용 로그인은 여기서 들어가 onSignedIn을 부른다.
  *
  * replacing: 이미 이 기기에 계정이 있다 — 그 기록과 바꾼다는 한 줄을 더한다 (지금 세션은 지우지 않고 남긴다, session.ts adopt).
  */

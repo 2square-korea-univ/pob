@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/common/ScaledText';
+import { usePlazaOpen } from '@/components/plaza/PlazaDoor';
 import { fFonts, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 
@@ -22,12 +23,13 @@ export function BottomNav({ state, navigation }: BottomTabBarProps) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
   const insets = useSafeAreaInsets();
+  const plazaOpen = usePlazaOpen();
 
   return (
     <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, fSpace.xs) }]}>
       {state.routes.map((route, index) => {
         const def = TABS[route.name];
-        if (!def) return null; // 숨긴 경로 (feed)
+        if (!def || (route.name === 'plaza' && !plazaOpen)) return null; // 숨긴 경로 (feed), 광장이 닫힌 나이
         const focused = state.index === index;
         const color = focused ? fColors.ink : fColors.muted;
 

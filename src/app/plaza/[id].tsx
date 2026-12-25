@@ -11,7 +11,9 @@ import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon, type LineIconName } from '@/components/f/LineIcon';
 import { SceneBand, sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
+import { useRequireAge } from '@/components/legal/AgeSheet';
 import { KindTag, PhotoFrame, StatePill } from '@/components/plaza/parts';
+import { PlazaDoor } from '@/components/plaza/PlazaDoor';
 import { PlazaPhotoImage } from '@/components/plaza/PlazaPhotoImage';
 import { ConfirmSheet, ContactSheet, KEEP_WORDS, ReportSheet } from '@/components/plaza/PlazaSheets';
 import { isTooFast } from '@/components/plaza/plazaMessage';
@@ -45,9 +47,18 @@ const ASPECT_MAX = 16 / 9;
  * 내 글이면 연락하기 대신 고치기·마감(판매 완료).
  */
 export default function PlazaPostScreen() {
+  return (
+    <PlazaDoor>
+      <PlazaPostView />
+    </PlazaDoor>
+  );
+}
+
+function PlazaPostView() {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const { showToast } = useAppState();
+  const requireAge = useRequireAge();
   const { text: theme } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -84,6 +95,10 @@ export default function PlazaPostScreen() {
   const paddingTop = Math.max(insets.top, fSpace.sm);
   const bottom = Math.max(fSpace.lg, insets.bottom + fSpace.xs);
   const post = load.kind === 'ready' ? load.post : null;
+
+  const contact = async () => {
+    if (await requireAge()) setSheet('contact');
+  };
 
   const report = ({ target, reason, block: alsoBlock }: ReportForm) => {
     if (!post) return;
@@ -289,7 +304,7 @@ export default function PlazaPostScreen() {
 
         {mine ? (
           <View style={styles.ownerRow}>
-            {open ? (
+            {open && !post.hiddenForAge ? (
               <FButton
                 tone="line"
                 label="고치기"
@@ -311,7 +326,7 @@ export default function PlazaPostScreen() {
 
       {open && !mine ? (
         <View style={[styles.action, { paddingBottom: bottom }]}>
-          <FButton label="연락하기" onPress={() => setSheet('contact')} accessibilityHint="안전 안내를 본 뒤 연락 방법을 보여 줘요" />
+          <FButton label="연락하기" onPress={() => void contact()} accessibilityHint="안전 안내를 본 뒤 연락 방법을 보여 줘요" />
         </View>
       ) : null}
       <SceneStatusBar />

@@ -76,7 +76,18 @@ unzip -p android/app/build/outputs/apk/release/app-release.apk assets/index.andr
 - 넣은 뒤 앱 컨테이너를 다시 만든다(`docs/OPERATIONS.md` "번역 바꾸기"의 명령). 시작 로그의 "초대 링크로 앱 열기" 줄(켜졌는지, 지문 수)과 두 주소로 확인한다.
 - 아이폰은 앱을 깔거나 업데이트할 때 Apple을 거쳐 파일을 받아 간다. 값을 넣기 전에 깐 앱은 다시 깔아야 한다.
 - 앱 안에서는 `src/app/i/[code].tsx`가 받는다. `social` 스위치가 꺼져 있으면 "지금은 초대를 열 수 없어요"만 보인다. 친구 화면(POB-39)은 이 화면을 이어 쓴다.
-- 앱이 보내는 초대 글에 링크가 들어가려면 서버의 `PUBLIC_WEB_URL`이 있어야 한다. 비어 있으면 앱은 코드만 보낸다(`src/components/reward/InviteCard.tsx`).
+- 앱이 보내는 초대 글에 링크가 들어가려면 서버의 `PUBLIC_WEB_URL`이 있어야 한다. 비어 있으면 앱은 코드만 보낸다(`src/components/reward/InviteCard.tsx`). 이 값만 넣어서는 앱의 로그인이 켜지지 않는다.
+
+## 앱의 로그인은 꺼 둔다
+
+네이티브 로그인은 서버의 `AUTH_NATIVE_LOGIN=true`로 따로 켜고, 기본은 꺼짐이다. 지금은 켜지 않는다. 같은 기기의 다른 앱이 이 로그인을 시작해 남의 계정에 들어갈 수 있고, 웹에서만 로그인한 사람도 해당한다(`docs/API_SPEC.md` "남는 위험").
+
+켜기 전에 할 일:
+
+1. 돌아오는 주소를 `pob://`에서 https 앱 링크로 바꾼다(POB-47). 위의 두 확인 파일이 있어야 한다.
+2. 앱을 띄운 채 다른 계정으로 바꿀 때 못 보낸 기록이 섞이지 않게 한다(POB-46).
+3. 아이폰은 Apple 로그인을 함께 켠다(App Store 심사 지침 4.8).
+4. `/delete-account`와 `/support`의 글을 고친다(아래 "앱 밖 웹 페이지").
 
 ## 앱 밖 웹 페이지
 
@@ -87,9 +98,9 @@ unzip -p android/app/build/outputs/apk/release/app-release.apk assets/index.andr
 | `/delete-account` | 계정 지우는 순서 셋: 앱 안, 웹에서 로그인한 적이 있으면 웹, 둘 다 안 되면 메일 |
 | `/support` | 문의 메일 |
 | `/privacy`, `/terms` | 처리방침, 약관. 웹 빌드 때 `scripts/pwa/legal-pages.mjs`가 앱과 같은 글(`legalDocs.ts`)에서 뽑는다. 앱 화면 `/legal/privacy`는 처음 온 사람에게 나이 확인을 먼저 띄우므로 스토어에는 이 주소를 쓴다 |
-| `/privacy/next`, `/terms/next` | 바뀔 처리방침, 약관 전문(`legalNext.ts`). 시행일 전에는 `/privacy`, `/terms` 맨 위의 바뀌는 내용에서 연다 |
+| `/privacy/next`, `/terms/next` | 바뀔 처리방침, 약관 전문(`legalNext.ts`). 시행일 전에는 `/privacy`, `/terms` 맨 위의 바뀌는 내용에서 연다. 시행되면 서버가 `/privacy`, `/terms`에 바뀐 전문을 내고 이 주소는 그리로 보낸다(다시 빌드하지 않는다) |
 
-`/delete-account`의 단추 이름은 앱 화면의 이름을 그대로 적은 것이다. 이름을 바꾸면 같이 고친다(`server/tests/helpPages.test.ts`가 견준다). 아이폰·안드로이드 앱에는 아직 로그인이 없어, 앱만 쓴 사람이 앱을 지우면 웹으로는 지울 수 없고 메일이 길이다. 네이티브 로그인을 넣으면 두 페이지의 글을 고친다.
+`/delete-account`의 단추 이름은 앱 화면의 이름을 그대로 적은 것이다. 이름을 바꾸면 같이 고친다(`server/tests/helpPages.test.ts`가 견준다). 아이폰·안드로이드 앱에는 아직 로그인이 없어, 앱만 쓴 사람이 앱을 지우면 웹으로는 지울 수 없고 메일이 길이다. 네이티브 로그인을 켤 때 두 페이지의 글을 고친다.
 
 ### 메일로 온 계정 삭제 요청
 

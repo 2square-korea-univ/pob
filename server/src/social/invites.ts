@@ -2,6 +2,7 @@ import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
 import type { DB } from '../db/index.js';
+import type { AgeBand } from '../../../packages/shared/src/age.js';
 import type { Tx } from '../game/rewards.js';
 import { friendships, invites, users } from '../db/schema.js';
 
@@ -12,6 +13,7 @@ import { friendships, invites, users } from '../db/schema.js';
  * - 받으면 서로 친구가 된다(정렬한 짝 하나). 친구만으로는 서로의 상태·기록이 보이지 않는다 (상태는 파티에서만, 나중).
  * - 초대·친구는 보상을 바꾸지 않는다 — 경험치·능력치·별가루·가방은 그대로다 (원칙 3).
  * - 미리보기에는 초대한 사람 이름만. 레벨·기록·상태는 싣지 않는다.
+ * - 초대한 사람이 나이 구간을 고르지 않았거나 보호자 동의 전인 만 14세 미만이면 없는 코드와 같게 답한다.
  */
 
 export const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -80,23 +82,37 @@ export interface InvitePreview {
   already: boolean;
 }
 
-function liveInvite(db: DB | Tx, code: string, at: string): typeof invites.$inferSelect | InviteError {
+/** 초대한 사람과 친구를 맺을 수 있는지 — 나이 구간으로 본다 (middleware/ageGate.ts) */
+export type InviterCheck = (inviterId: string, band: AgeBand | null) => boolean;
+
+/** 쓸 수 있는 초대와 초대한 사람 이름. 친구를 맺을 수 없는 나이의 초대는 기한과 상관없이 없는 코드로 답한다 */
+function liveInvite(
+  db: DB | Tx,
+  code: string,
+  at: string,
+  joinable: InviterCheck,
+): (typeof invites.$inferSelect & { inviterName: string }) | InviteError {
   const row = db.select().from(invites).where(eq(invites.code, code)).get();
-  if (!row) return 'not_found';
+  const inviter = row && db.select({ name: users.displayName, band: users.ageBand }).from(users).where(eq(users.id, row.inviterId)).get();
+  if (!inviter || !joinable(row.inviterId, inviter.band)) return 'not_found';
   if (row.revokedAt || row.expiresAt <= at) return 'expired';
-  return row;
+  return { ...row, inviterName: inviter.name };
 }
 
 /** 초대 미리보기 (GET /invites/:code) */
-export function previewInvite(db: DB, userId: string, code: string, now = new Date()): InvitePreview | InviteError {
-  const row = liveInvite(db, code, now.toISOString());
+export function previewInvite(
+  db: DB,
+  userId: string,
+  code: string,
+  joinable: InviterCheck,
+  now = new Date(),
+): InvitePreview | InviteError {
+  const row = liveInvite(db, code, now.toISOString(), joinable);
   if (typeof row === 'string') return row;
   if (row.inviterId === userId) return 'own_invite';
-  const inviter = db.select({ name: users.displayName }).from(users).where(eq(users.id, row.inviterId)).get();
-  if (!inviter) return 'not_found';
   const already = areFriends(db, userId, row.inviterId);
   if (!already && row.uses >= row.maxUses) return 'full';
-  return { inviterName: inviter.name, expiresAt: row.expiresAt, already };
+  return { inviterName: row.inviterName, expiresAt: row.expiresAt, already };
 }
 
 /** 초대 받기 (POST /invites/:code/accept) — 서로 친구. 이미 친구면 그대로 (쓴 횟수도 늘지 않는다) */
@@ -104,26 +120,25 @@ export function acceptInvite(
   db: DB,
   userId: string,
   code: string,
+  joinable: InviterCheck,
   now = new Date(),
 ): { inviterName: string; already: boolean } | InviteError {
   const at = now.toISOString();
   return db.transaction((tx) => {
-    const row = liveInvite(tx, code, at);
+    const row = liveInvite(tx, code, at, joinable);
     if (typeof row === 'string') return row;
     if (row.inviterId === userId) return 'own_invite' as const;
-    const inviter = tx.select({ name: users.displayName }).from(users).where(eq(users.id, row.inviterId)).get();
-    if (!inviter) return 'not_found' as const;
     const pair = pairOf(userId, row.inviterId);
     const existing = tx
       .select({ a: friendships.userA })
       .from(friendships)
       .where(and(eq(friendships.userA, pair.userA), eq(friendships.userB, pair.userB)))
       .get();
-    if (existing) return { inviterName: inviter.name, already: true };
+    if (existing) return { inviterName: row.inviterName, already: true };
     if (row.uses >= row.maxUses) return 'full' as const;
     tx.insert(friendships).values({ ...pair, source: 'invite', inviteId: row.id, createdAt: at }).run();
     tx.update(invites).set({ uses: row.uses + 1 }).where(eq(invites.id, row.id)).run();
-    return { inviterName: inviter.name, already: false };
+    return { inviterName: row.inviterName, already: false };
   });
 }
 

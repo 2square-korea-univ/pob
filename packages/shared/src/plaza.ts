@@ -130,6 +130,8 @@ export interface PlazaPost {
   /** 운영자가 내린 사진 수. 쓴 사람에게만, 있을 때만 */
   rejectedPhotos?: number;
   author: { name: string; isMine: boolean };
+  /** 내 글인데 내 나이 구간으로는 올릴 수 없는 종류라 남에게 감췄다 (age.ts showsPlazaPost) */
+  hiddenForAge?: true;
   createdAt: string;
   updatedAt: string;
 }

@@ -21,6 +21,7 @@ import { LineIcon } from '@/components/f/LineIcon';
 import { sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
 import { KindChips } from '@/components/plaza/KindChips';
 import { AdCard, ListingPair, MeetupCard, RaceCard } from '@/components/plaza/PlazaCards';
+import { PlazaDoor } from '@/components/plaza/PlazaDoor';
 import { PlazaHeader } from '@/components/plaza/PlazaHeader';
 import { ConfirmSheet, HobbySheet, RegionSheet, ReportSheet } from '@/components/plaza/PlazaSheets';
 import { isTooFast } from '@/components/plaza/plazaMessage';
@@ -80,6 +81,14 @@ function isView(v: unknown): v is PlazaView {
  * 처음 열면 내 동네(시·구)를 한 번 고른다. 개발 때는 `/plaza?view=loading|empty|error`나 제목 길게 누르기로 목록 상태를 본다.
  */
 export default function PlazaScreen() {
+  return (
+    <PlazaDoor>
+      <Plaza />
+    </PlazaDoor>
+  );
+}
+
+function Plaza() {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
   const { heroMood, feedPosts, skills, showToast, unshareRecord } = useAppState();

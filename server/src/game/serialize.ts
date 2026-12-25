@@ -29,6 +29,7 @@ import {
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { linkedProviders } from '../accounts/link.js';
+import { ageUnasked } from '../middleware/ageGate.js';
 import { loadFatigue } from './fatigue.js';
 import { firstRewardOf } from './firstReward.js';
 import { loadSkills, skillGainsFromJson } from './skills.js';
@@ -163,8 +164,8 @@ export function feedPostRowToFeedPost(
   };
 }
 
-/** 유저의 전체 프로필(스탯/칭호/인벤토리/월드)을 shared UserProfile로 조립 */
-export async function loadUserProfile(db: DB, userId: string, today = todayIso()): Promise<UserProfile | null> {
+/** 유저의 전체 프로필(스탯/칭호/인벤토리/월드)을 shared UserProfile로 조립. asksAge는 나이 구간을 묻는 때인지 (middleware/ageGate.ts) */
+export async function loadUserProfile(db: DB, userId: string, today = todayIso(), asksAge = true): Promise<UserProfile | null> {
   const user = await db.select().from(users).where(eq(users.id, userId)).get();
   const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
   if (!user || !profile) return null;
@@ -208,6 +209,8 @@ export async function loadUserProfile(db: DB, userId: string, today = todayIso()
 
   return {
     id: user.id,
+    // 구간 칸이 없으면 앱은 나이를 묻지 않는다
+    ...(ageUnasked(user.ageBand, asksAge) ? {} : { ageBand: user.ageBand, ageBandSetAt: user.ageBandSetAt }),
     name: user.displayName,
     avatar: user.avatarKey,
     themeId: storedThemeId(profile.themeId),
@@ -229,5 +232,6 @@ export async function loadUserProfile(db: DB, userId: string, today = todayIso()
     skills: loadSkills(db, userId, today),
     firstReward: firstRewardOf(profile),
     linkedProviders: linkedProviders(db, userId),
+    loginLost: user.loginLostProvider,
   };
 }

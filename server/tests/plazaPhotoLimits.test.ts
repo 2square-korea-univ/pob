@@ -48,7 +48,7 @@ async function setup(photoDailyBytes?: number) {
     clock: () => clock.ms,
   });
   const signUp = async () => {
-    const res = await app.request('/auth/anonymous', { method: 'POST' });
+    const res = await app.request('/auth/anonymous', { method: 'POST', body: JSON.stringify({ ageBand: 'adult' }) });
     const { token, user } = (await res.json()) as { token: string; user: { id: string } };
     const call = async (method: string, url: string, body: unknown): Promise<{ status: number; json: Json }> => {
       const r = await app.request(url, {

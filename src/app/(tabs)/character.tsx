@@ -37,6 +37,7 @@ import { useTutorial } from '@/state/Tutorial';
 import { FirstDayLine } from '@/components/tutorial/FirstDayLine';
 import { AccountDeleteLink } from '@/components/legal/AccountDelete';
 import { LegalLinks } from '@/components/legal/LegalLinks';
+import { AccountSection, KeepAccountCard } from '@/components/login/AccountCard';
 import { ContinueLink } from '@/components/login/ContinueLink';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -186,6 +187,8 @@ export default function CharacterScreen() {
 
         <Ornament />
 
+        <KeepAccountCard />
+
         <LootShelf
           items={shelf}
           freshIds={freshLootIds}
@@ -222,6 +225,8 @@ export default function CharacterScreen() {
 
         {/* "나중에"로 접은 첫 하루를 여기서도 다시 연다 */}
         {tutorial.folded ? <FirstDayLine /> : null}
+
+        <AccountSection />
 
         <LegalLinks>
           <ContinueLink />

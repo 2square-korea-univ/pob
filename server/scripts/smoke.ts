@@ -100,7 +100,7 @@ async function main() {
       const { status, body } = await req('/auth/anonymous', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceName: 'smoke-device' }),
+        body: JSON.stringify({ deviceName: 'smoke-device', ageBand: 'adult' }),
       });
       assert('POST /auth/anonymous', status === 201 && !!body.token);
       token = body.token;

@@ -126,7 +126,7 @@ type App = Made['app'];
 async function newAccount(app: App) {
   const res = await app.request('/auth/anonymous', {
     method: 'POST',
-    body: '{}',
+    body: JSON.stringify({ ageBand: 'teen' }),
     headers: { 'Content-Type': 'application/json' },
   });
   const body = (await res.json()) as Json;
@@ -333,7 +333,7 @@ describe('계정 지키기 — ID 토큰 확인', () => {
     expect(((await me.json()) as Json).profile.id).toBe(a.userId);
     // 이메일·이름은 저장하지 않는다
     const rows = db.select().from(authIdentities).all();
-    expect(Object.keys(rows[0]).sort()).toEqual(['createdAt', 'id', 'provider', 'subject', 'userId']);
+    expect(Object.keys(rows[0]).sort()).toEqual(['createdAt', 'id', 'provider', 'subject', 'userId', 'verifiedAt']);
   });
 
   it('키가 없는 환경에서는 로그인 단추가 없고 토큰도 받지 않는다', async () => {
