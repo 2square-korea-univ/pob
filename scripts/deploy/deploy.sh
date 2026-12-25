@@ -113,7 +113,12 @@ main() {
     set_live "$target" "$tag"
     [ -z "$live" ] || [ "$live" = "$target" ] || echo "$live" > "$STATE/prev-commit"   # rollback.sh가 돌아갈 곳
     rm -f "$STATE/failed-commit"
-    install -m 755 "$REPO"/scripts/deploy/*.sh "$POB_HOME/bin/"
+    # 옆에 다 쓴 뒤 이름만 바꾼다 — 놓다가 끊겨도 반쪽 파일은 남지 않는다. 공개를 닫을 줄 모르는 앞 버전(git revert)의 것으로는 바꾸지
+    # 않는다. 닫힌 채 그렇게 되면 여는 명령이 없어지고, 사진 백업도 말없이 빠진다
+    if grep -q '^export POB_CAN_CLOSE=1$' "$REPO/scripts/deploy/lib.sh"; then
+      rm -rf "$POB_HOME/bin.new"; mkdir "$POB_HOME/bin.new" && install -m 755 "$REPO"/scripts/deploy/*.sh "$POB_HOME/bin.new/" \
+        && mv -f "$POB_HOME"/bin.new/*.sh "$POB_HOME/bin/" && rmdir "$POB_HOME/bin.new" || say "스크립트를 놓지 못함 — 앞의 것으로 계속"
+    else say "스크립트는 지금 것을 그대로 둠 — 이 버전의 것은 공개를 닫을 줄 모름"; fi
     step=done
     say "배포 끝 ${target:0:7}"
     attempt succeeded

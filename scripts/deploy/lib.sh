@@ -37,11 +37,15 @@ fi
 : "${COMPOSE_PROJECT:=pob}"
 : "${CLOUDFLARED_IMAGE:=cloudflare/cloudflared:2026.6.0}"
 export POB_HOME CLOUDFLARED_IMAGE
+# 실패하면 공개를 닫는 스크립트라는 표시. compose가 앱에 넘기고, 이것이 없으면 새 버전의 마이그레이션이 시작하지 않는다 (server/src/db/migrate.ts)
+export POB_CAN_CLOSE=1
 
 REPO="$POB_HOME/repo"
 DATA_DIR="$POB_HOME/data"
 DB_FILE="$DATA_DIR/haru-dungeon.sqlite"
 PHOTO_DIR="$DATA_DIR/plaza-photos-gated"   # plaza-photos는 막아 둔 자리다 (server/src/plaza/photoGate.ts)
+# 사진 확인이 든 버전을 아직 올리지 않은 서버면 사진은 막기 전의 자리에 있다 (docs/OPERATIONS.md "첫 전환")
+[ -d "$PHOTO_DIR" ] || [ ! -d "$DATA_DIR/plaza-photos" ] || PHOTO_DIR="$DATA_DIR/plaza-photos"
 STATE="$POB_HOME/state"
 LIVE_COMPOSE="$STATE/compose.yaml"
 CLOSED="$STATE/closed"
@@ -84,11 +88,11 @@ record_attempt() {
 # DB 파일의 표 — 앱이 켤 때 견주는 값 (server/src/plaza/photoGate.ts markOf)
 db_mark() { stat -c '%i-%W' "$1" 2>/dev/null || echo none; }
 
-# ── 바깥 공개 ── 밖에서 앱에 닿는 길은 터널 하나다. 복원을 시작하거나 배포가 스스로 되돌리지 못하면 닫고, 점검을 마친 운영자가
-# restore.sh --open으로만 다시 연다. 닫힌 동안 앱은 안에서만 닿는다(docker compose exec, status.sh).
+# ── 바깥 공개 ── 밖에서 앱에 닿는 길은 터널 하나다. 복원을 시작하거나 배포가 스스로 되돌리지 못하거나 운영자가 restore.sh --close를
+# 부르면 닫고, 점검을 마친 운영자가 restore.sh --open으로만 다시 연다. 닫힌 동안 앱은 안에서만 닿는다(docker compose exec, status.sh).
 # 터널을 멈추기만 하면 다시 켜는 길이 여럿이라(서버 재부팅, 타이머의 compose up, 손) 터널 설정도 옆으로 치운다 — 설정이 없으면
 # cloudflared는 어느 터널인지 몰라 끝난다.
-# state/closed는 한 줄씩: 단계(restoring·stopped·incomplete·done·failed), 때, 까닭, 그때의 DB 표, 지금 놓인 DB에 모자란 것(없으면 빈 줄)
+# state/closed는 한 줄씩: 단계(restoring·stopped·incomplete·done·failed·manual), 때, 까닭, 그때의 DB 표, 지금 놓인 DB에 모자란 것(없으면 빈 줄)
 is_closed() { [ -e "$CLOSED" ]; }
 closed_line() { sed -n "$1p" "$CLOSED" 2>/dev/null; }
 # mark_closed <단계> <까닭> [모자란 것]. 셋째를 안 주면 앞의 것을 잇는다 — 모자란 채 복원한 뒤 다시 하다가 멈춰도 모자란 것은 남는다

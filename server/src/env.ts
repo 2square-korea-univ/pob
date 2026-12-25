@@ -62,6 +62,8 @@ export const envSchema = z.object({
   WEB_DIR: z.preprocess(blankAsUnset, z.string().optional()),
   // 배포 상태 파일(배포 스크립트가 쓴다). 주면 WEB_DIR 주소의 /deploy-status.json으로 낸다
   DEPLOY_STATUS_FILE: z.preprocess(blankAsUnset, z.string().optional()),
+  // 실패하면 공개를 닫는 배포 스크립트가 넘기는 표시 (scripts/deploy/lib.sh, db/migrate.ts가 본다). 손으로 넣지 않는다
+  POB_CAN_CLOSE: z.preprocess(blankAsUnset, z.string().optional()),
   CORS_ORIGIN: z.string().default('*'),
   // TRUST_PROXY는 리버스 프록시(Cloudflare Tunnel 등) 뒤에서만 켤 것 —
   // 포트가 직접 노출된 환경에서 켜면 헤더 스푸핑으로 rate limit 우회 가능.

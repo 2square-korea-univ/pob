@@ -5,6 +5,7 @@
 #
 #   restore.sh [--incomplete] <backups/…/haru-….sqlite.gz> [사진 스냅샷 폴더 backups/photos/<때>]
 #   restore.sh --photos [사진 스냅샷 폴더]     DB는 두고 지금 DB의 사진 가운데 파일이 없는 것만 채운다
+#   restore.sh --close [까닭]                 DB는 두고 공개만 닫는다. 앱은 안에서 계속 돈다
 #   restore.sh --check                        공개를 다시 열어도 되는지 본다 (앱·DB·사진·지운 것·새 백업)
 #   restore.sh --open [--incomplete]          같은 것을 보고, 모두 맞을 때만 연다. 공개가 다시 열리는 길은 이것뿐이다
 #
@@ -423,15 +424,16 @@ LOOK
 # 마지막으로 성공한 매일 백업의 때 (파일 이름의 것)
 last_backup() { sed -n 's/.*"db":"[^"]*\/haru-\([0-9]*-[0-9]*\)\.sqlite\.gz".*/\1/p' "$STATE/last-backup.json" 2>/dev/null; }
 
-# 공개를 다시 열어도 되는지 하나씩 본다. 걸린 것이 있으면 1. 앱은 안에서만 다시 켜고, 닫은 뒤의 백업이 없으면 새로 뜬다
+# 공개를 다시 열어도 되는지 하나씩 본다. 걸린 것이 있으면 1. 앱은 안에서만 다시 켠다.
+# 백업은 부를 때마다 새로 뜬다 — 닫은 뒤에 올린 버전과 마이그레이션, 그 사이의 삭제와 사진 확인이 모두 든 것을 두고 연다
 ready() {
-  local accepted="$1" phase since gap out bad=""
+  local accepted="$1" phase at gap out bad=""
   ok() { printf '  맞음  %s\n' "$1"; }
   no() { printf '  걸림  %s\n' "$1"; bad=1; }
-  phase=$(closed_line 1); since=$(closed_line 2); gap=$(closed_line 5)
-  echo "공개가 닫혀 있어요 — $(closed_line 3) (${phase:-단계를 모름}, ${since:-때를 모름})"
+  phase=$(closed_line 1); at=$(closed_line 2); gap=$(closed_line 5)
+  echo "공개가 닫혀 있어요 — $(closed_line 3) (${phase:-단계를 모름}, ${at:-때를 모름})"
   case "$phase" in
-    done|incomplete|stopped|failed) ;;
+    done|incomplete|stopped|failed|manual) ;;
     restoring) [ "$(closed_line 4)" = "$(db_mark "$DB_FILE")" ] || { gap="복원이 DB를 바꾸다 끊겼어요 — 같은 복원 명령을 다시 하세요"; accepted=""; } ;;
     *) gap="어디까지 했는지 알 수 없어요 — 복원을 다시 하세요"; accepted="" ;;
   esac
@@ -442,18 +444,26 @@ ready() {
   [ -f "$DB_FILE" ] || { no "DB가 없어요"; return 1; }
   # 다시 켠다 — 지금 놓인 DB 파일을 열게 하고, 그 파일을 믿는지도 앱이 스스로 보게 (server/src/plaza/photoGate.ts)
   app_compose restart app
-  if healthy "$LIVE_COMPOSE" "$(live_commit)"; then ok "앱이 떴고 적어 둔 버전임"
+  if healthy "$LIVE_COMPOSE" "$(live_commit)"; then ok "앱이 떴고 적어 둔 버전임 ($(live_commit))"
   else no "앱이 안 떠요 — docker compose -p $COMPOSE_PROJECT logs app"; return 1; fi
   if intact "$DB_FILE"; then ok "DB 무결성"; else no "DB가 깨졌어요"; fi
   if out=$(fill_photos fill "$DB_FILE" "$PHOTO_DIR" "$APP_UID" ''); then ok "$out"
   else no "${out:-사진 파일을 보지 못했어요} — restore.sh --photos <폴더>로 채우거나 plaza photo-no <사진>으로 내리세요"; fi
-  since=$(printf '%s' "$since" | tr -d ':-' | tr T - | cut -c1-15)
-  if [[ ! "$(last_backup)" > "$since" ]]; then "$(dirname "$0")/backup.sh" 9>&- | sed 's/^/        /'; fi
-  if [[ -n "$since" && "$(last_backup)" > "$since" ]]; then ok "닫은 뒤에 뜬 백업이 DB와 사진까지 맞음 ($(last_backup))"
+  at=$(stamp)
+  "$(dirname "$0")/backup.sh" 9>&- | sed 's/^/        /'
+  if [[ ! "$(last_backup)" < "$at" ]]; then ok "지금 뜬 백업이 DB와 사진까지 맞음 ($(last_backup))"
   else no "새 백업이 되지 않아요 — 위의 까닭을 고치세요"; fi
   if out=$(look_over "$DB_FILE"); then ok "지운 계정·사진·글과 내린 사진이 남아 있지 않음"; printf '  사람이 볼 것: %s\n' "$out"
   else no "지우거나 내린 것이 남아 있어요: ${out:-DB를 읽지 못함}"; fi
   [ -z "$bad" ]
+}
+
+# --close. 이미 닫혀 있으면 앞의 단계와 까닭을 지우지 않고 마저 닫기만 한다 — 모자란 채 놓인 DB가 그냥 열리지 않게
+close_now() {
+  if is_closed; then shut_tunnel; else close_public manual "$1"; fi \
+    || { log "공개를 닫지 못했어요 — docker compose -p $COMPOSE_PROJECT ps로 터널을 보고 멈춘 뒤 다시 하세요"; write_status; return 1; }
+  write_status
+  log "공개를 닫았어요 — $(closed_line 3) ($(closed_line 1)). 앱은 안에서만 닿아요. 여는 것은 restore.sh --open" | tee -a "$POB_HOME/logs/deploy.log"
 }
 
 # --check, --open
@@ -486,13 +496,13 @@ main() {
   # shellcheck source=lib.sh
   . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
   local only_photos="" incomplete="" gate=""
-  case "$1" in --photos) only_photos=1; shift ;; --check|--open) gate="$1"; shift ;; esac
+  case "$1" in --photos) only_photos=1; shift ;; --check|--open|--close) gate="$1"; shift ;; esac
   case "$1" in --incomplete) incomplete=1; shift ;; esac
   local src="$1" photos="$2" tmp safety="" broken="" current="" ext compose_file="$LIVE_COMPOSE" why
   local trusted="$PHOTO_DIR.trusted-db" trust="" carried="" kept found rc doubt="" lacking="" hides
   local places=("$POB_HOME"/backups/photos/*/ "$POB_HOME"/backups/pre-restore/haru-*-photos/)
   [ -z "$only_photos" ] || { photos="$src"; src="$DB_FILE"; }
-  [ -n "$gate" ] || [ -f "$src" ] || { echo "사용: restore.sh [--incomplete] <백업 .sqlite.gz> [사진 스냅샷 폴더] | --photos [사진 스냅샷 폴더] | --check | --open [--incomplete]" >&2; return 2; }
+  [ -n "$gate" ] || [ -f "$src" ] || { echo "사용: restore.sh [--incomplete] <백업 .sqlite.gz> [사진 스냅샷 폴더] | --photos [사진 스냅샷 폴더] | --close [까닭] | --check | --open [--incomplete]" >&2; return 2; }
   [ -z "$photos" ] || [ -d "$photos" ] || { echo "사진 스냅샷 폴더가 없어요: $photos" >&2; return 2; }
   [ -f "$compose_file" ] || { echo "도는 배포가 없어요 ($compose_file)" >&2; return 2; }
 
@@ -503,6 +513,7 @@ main() {
   fi
   app_compose() { POB_TAG="$(live_tag)" compose "$compose_file" "$@"; }
 
+  [ "$gate" != --close ] || { src="${src:-운영자가 닫음}"; close_now "${src//$'\n'/ }"; return; }
   [ -z "$gate" ] || { public_gate "$gate" "$incomplete"; return; }
 
   if [ -n "$only_photos" ]; then
