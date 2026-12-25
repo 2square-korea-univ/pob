@@ -28,7 +28,7 @@ export interface LegalDoc {
   sections: readonly LegalSection[];
 }
 
-export const LEGAL_UPDATED = '2026년 12월 11일';
+export const LEGAL_UPDATED = '2026년 12월 25일';
 
 export const LEGAL_DRAFT_NOTE = '출시 전 초안. 법무 확인을 거쳐 정식 출시 전에 고칩니다.';
 
@@ -61,7 +61,7 @@ export const LEGAL_DOCS: Record<LegalDocId, LegalDoc> = {
           ['친구', '친구 초대 코드와 누가 누구와 언제 친구가 됐는지. 친구에게는 내 이름만 보입니다.'],
           [
             '기기에 두는 것',
-            '로그인 토큰, 테마, 튜토리얼 진행, 내 캐릭터 그림 주소, 만 14세 확인. 웹에서는 이 브라우저의 저장소(localStorage)에 둡니다.',
+            '로그인 토큰, 테마, 튜토리얼 진행, 내 캐릭터 그림 주소, 고른 겨울옷, 만 14세 확인. 웹에서는 이 브라우저의 저장소(localStorage)에 둡니다.',
           ],
           [
             '접속 정보',

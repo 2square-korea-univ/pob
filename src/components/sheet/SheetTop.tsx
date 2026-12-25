@@ -1,13 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { useAppWidth } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
 import { LineIcon } from '@/components/f/LineIcon';
 import { WardrobeProp } from '@/components/wardrobe/WardrobeProp';
 import { fFonts, fLayout, fRadius, fSpace } from '@/theme/f';
+import { FONT_SCALE_MAX } from '@/theme/fontScale';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
+
+/** 글자 크기 1배로 친 화면 폭이 이보다 좁으면 이름과 직업을 두 줄로 쌓는다. 한 줄이면 옷장 단추가 화면 밖으로 밀린다 */
+const STACK_BELOW = 375;
 
 /** 캐릭터 시트 맨 위 (시안 .sheet-top): 이름 + Lv·직업, 오른쪽에 옷장 버튼과 대표 칭호 칩. */
 export function SheetTop({
@@ -34,9 +39,10 @@ export function SheetTop({
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const { words } = useTheme().text;
+  const stacked = useAppWidth() / Math.min(useWindowDimensions().fontScale, FONT_SCALE_MAX) < STACK_BELOW;
   return (
     <View style={styles.top}>
-      <View style={[styles.who, onScene && styles.whoPill]} accessible accessibilityRole="header" accessibilityLabel={`${name}, 레벨 ${level} ${className}`}>
+      <View style={[styles.who, onScene && styles.whoPill, stacked && styles.whoStacked]} accessible accessibilityRole="header" accessibilityLabel={`${name}, 레벨 ${level} ${className}`}>
         <Text style={fType.name}>{name}</Text>
         <Text style={styles.cls}>
           <Text style={[fType.figure, styles.lv]}>Lv {level}</Text> {className}
@@ -46,7 +52,7 @@ export function SheetTop({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={wardrobeLocked ? '옷장, 튜토리얼을 마치면 열려요' : '옷장'}
-          accessibilityHint="테마를 미리 입어 보고 갈아입어요"
+          accessibilityHint="겨울옷과 테마를 미리 입어 보고 갈아입어요"
           onPress={onWardrobe}
           style={({ pressed }) => [styles.wardrobe, onScene && styles.glass, pressed && styles.pressed]}
         >
@@ -89,6 +95,12 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     alignItems: 'baseline',
     gap: fSpace.xs,
     flexShrink: 0,
+  },
+  whoStacked: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 0,
+    borderRadius: fRadius.card,
   },
   // 장면 위: 종이색 알약 (장면이 비쳐도 글이 읽히게)
   whoPill: {

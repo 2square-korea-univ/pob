@@ -1,0 +1,14 @@
+/* Hallmark · scope: app · genre: playful · theme: custom (시안 F) · signature: 겨울옷 자세 미리보기 */
+/* critique: 종이와 잉크가 뒤집히는 밤에도 키보드 초점을 두 겹으로 표시 */
+:root {
+  --wardrobe-focus: CanvasText;
+  --wardrobe-edge: Canvas;
+}
+:is([data-testid="wardrobe-sheet"], [data-testid="winter-poses"]) [tabindex]:focus-visible {
+  outline: 2px solid var(--wardrobe-focus);
+  outline-offset: 0;
+  box-shadow: 0 0 0 3px var(--wardrobe-edge);
+}
+:is([data-testid="wardrobe-sheet"], [data-testid="winter-poses"]) [tabindex]:active {
+  opacity: 0.7;
+}

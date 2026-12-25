@@ -14,6 +14,10 @@ import type { HeroMood, LootId, ScenePlace, SceneTime } from '../../../packages/
 import { HERO_MOOD_COPY, SCENE_ASPECT, SCENE_FOOT_LINE, scenePlaceFor } from '../../../packages/shared/src';
 import { useAppWidth } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
+import { feelingOfMood, feelingOnTap, type Cue, type Feeling } from '@/components/wardrobe/director';
+import { WinterFigure, type Trouble } from '@/components/wardrobe/WinterFigure';
+import type { Pose } from '@/components/wardrobe/rig';
+import { lookName, pieces, type WinterLook } from '@/components/wardrobe/winter';
 import { fFonts, mix, moodTheme, statColors } from '@/theme/f';
 import { F_DAY, nightHalo, type FPalette } from '@/theme/palette';
 import { useF } from '@/theme/surface';
@@ -82,6 +86,15 @@ interface Flick {
 
 export interface HeroProps {
   mood: HeroMood;
+  winter?: WinterLook | null;
+  pose?: Pose;
+  onRest?: (pose: 'base') => void;
+  /** 겨울옷이 늦거나 받지 못해 원래 그림이 대신 서 있는지. 이름과 자세 단추를 보이는 캐릭터에 맞출 때 쓴다 */
+  onStandIn?: (standing: boolean) => void;
+  /** 옷장처럼 위를 덮는 시트가 열려 있으면 겨울옷 동작을 그 자리에 멈춰 둔다 */
+  paused?: boolean;
+  /** 겨울옷 캐릭터가 key가 바뀔 때마다 한 번 연기할 감정 (기록을 남김, 레벨업). 누르면 하는 인사가 더 나중이면 그것을 따른다 */
+  cue?: Cue | null;
   /**
    * stage: 빛·바닥·말풍선이 있는 큰 윤슬 (오늘·결과·캐릭터·계획)
    * mini: 빛 없이 작게, 누르면 폴짝 (광장 제목 줄)
@@ -153,6 +166,12 @@ const SAY_MS = 1800;
  */
 export function Hero({
   mood,
+  winter,
+  pose = 'base',
+  onRest,
+  onStandIn,
+  paused,
+  cue,
   variant = 'stage',
   size,
   stageHeight = 412,
@@ -181,6 +200,14 @@ export function Hero({
   const u = uProp ?? (variant === 'stage' ? metrics.u : variant === 'mini' ? 0.3 : 0.5);
   const canTap = variant !== 'tile' && (interactive ?? true);
 
+  // ── 겨울옷 ──
+  // 겨울옷 캐릭터는 뼈마다 움직인다. 그림을 통째로 들썩이거나 옮기는 모습별 움직임은 한 장짜리 그림에만 쓴다
+  const [trouble, setTrouble] = useState<Trouble>(null);
+  const standing = !!winter && (trouble === 'standIn' || trouble === 'failed');
+  const jointed = !!winter && !standing;
+  useEffect(() => { onStandIn?.(standing); }, [standing, onStandIn]);
+  const [wasJointed, setWasJointed] = useState(jointed);
+
   // ── 모습 바뀜 ──
   // flick: 옛 모습(from)과 새 모습(to)이 통째로 깜박이다가, 만든 뒤 at(ms)에 새 모습으로 바뀐다.
   // 옷장에서 갈아입으면(테마가 바뀌면) 같은 깜박임으로 옛 옷에서 새 옷으로 바뀐다.
@@ -195,6 +222,11 @@ export function Hero({
   const [fxHidden, setFxHidden] = useState(false);
   const [burst, setBurst] = useState(0);
   const [hop, setHop] = useState(0);
+  // 겨울옷 차림에서 누른 횟수가 남아 있으면 벗는 순간 저절로 뛴다
+  if (jointed !== wasJointed) {
+    setWasJointed(jointed);
+    setHop(0);
+  }
   const onChangedRef = useRef(onChanged);
   useEffect(() => {
     onChangedRef.current = onChanged;
@@ -209,7 +241,8 @@ export function Hero({
   if (mood !== target || lookChanged) {
     setTarget(mood);
     setTargetLook(look);
-    if (moving && variant !== 'tile' && !hidden && !wasHidden && (lookChanged || flickOnChange)) {
+    // 겨울옷이 서 있던 자리에서 테마를 바꾸면 깜박이지 않는다. 보이지도 않던 옛 테마의 원래 그림이 튀어나온다
+    if (moving && variant !== 'tile' && !hidden && !wasHidden && (lookChanged ? !jointed && !wasJointed : flickOnChange)) {
       setFlick({ from: shown, to: mood, fromLook: shownLook, at: FLICK_LEAD_MS, id: (flick?.id ?? 0) + 1 });
     } else {
       setFlick(null);
@@ -266,9 +299,19 @@ export function Hero({
     if (sayTimer.current) clearTimeout(sayTimer.current);
   }, []);
 
+  // 겨울옷 캐릭터의 감정 신호: 밖에서 온 것과 누른 것 가운데 나중 것 하나
+  const [acting, setActing] = useState<Cue | null>(null);
+  const [seenCueKey, setSeenCueKey] = useState(cue?.key);
+  const act = (feeling: Feeling) => setActing((prev) => ({ feeling, key: (prev?.key ?? 0) + 1 }));
+  if (cue && cue.key !== seenCueKey) {
+    setSeenCueKey(cue.key);
+    act(cue.feeling);
+  }
+
   const greet = () => {
-    const line = text.mood[shown].hi;
+    const line = (jointed && shown === 'rest' ? text.restAwake : text.mood[shown]).hi;
     setHop((n) => n + 1);
+    if (jointed) act(feelingOnTap(pieces(winter.skin).face));
     if (variant === 'stage') {
       setSay(line);
       setSayKey((n) => n + 1);
@@ -284,11 +327,11 @@ export function Hero({
   const hopT = useMemo(() => hopTrack(u), [u]);
   const flickT = useMemo(() => (flick ? flickTracks(Math.max(0, flick.at - FLICK_LEAD_MS)) : null), [flick]);
 
-  const bodyStyle = useTrackStyle(motion.body ?? null, moving);
-  const floorStyle = useTrackStyle(motion.floor ?? null, moving);
-  const walkerStyle = useTrackStyle(variant === 'tile' ? null : (motion.walker ?? null), moving);
-  const turnStyle = useTrackStyle(motion.turn ?? null, moving);
-  const hopStyle = useTrackStyle(hop > 0 ? hopT : null, moving, hop);
+  const bodyStyle = useTrackStyle(jointed ? null : (motion.body ?? null), moving);
+  const floorStyle = useTrackStyle(jointed ? null : (motion.floor ?? null), moving);
+  const walkerStyle = useTrackStyle(jointed || variant === 'tile' ? null : (motion.walker ?? null), moving);
+  const turnStyle = useTrackStyle(jointed ? null : (motion.turn ?? null), moving);
+  const hopStyle = useTrackStyle(hop > 0 && !jointed ? hopT : null, moving, hop);
   const fromStyle = useTrackStyle(flickT?.from ?? null, moving, flick?.id);
   const toStyle = useTrackStyle(flickT?.to ?? null, moving, flick?.id);
 
@@ -303,7 +346,7 @@ export function Hero({
   // 밤 바탕에서는 빛을 바탕에 풀어 옅은 달빛처럼 (낮 빛 그대로면 어두운 바탕에 밝은 원이 뜬다)
   const halo = fColors.mode === 'night' ? nightHalo(dayHalo, fColors.paper) : dayHalo;
 
-  const art = flick ? (
+  const original = flick ? (
     <>
       <Animated.View style={[StyleSheet.absoluteFill, fromStyle]}>
         <HeroArt mood={flick.from} box={box} look={flick.fromLook} shade={shade} />
@@ -315,6 +358,21 @@ export function Hero({
   ) : (
     <HeroArt mood={shown} box={box} look={shownLook} shade={shade} />
   );
+
+  const art = winter ? (
+    <WinterFigure
+      look={winter}
+      pose={pose}
+      onRest={onRest}
+      size={box}
+      reduced={!moving}
+      paused={paused}
+      cue={acting}
+      habit={feelingOfMood(shown)}
+      fallback={original}
+      onTrouble={setTrouble}
+    />
+  ) : original;
 
   const body = (
     <Animated.View style={[StyleSheet.absoluteFill, turnStyle]}>
@@ -348,7 +406,7 @@ export function Hero({
             width: floorW,
             height: floorH,
             bottom: variant === 'mini' ? 2 : 4,
-            left: box / 2 - floorW / 2 + (shownLook.heroFootX[shown] / 100) * box,
+            left: box / 2 - floorW / 2 + (jointed ? 0 : (shownLook.heroFootX[shown] / 100) * box),
           },
           floorStyle,
         ]}
@@ -359,15 +417,16 @@ export function Hero({
         onPress={canTap ? greet : undefined}
         disabled={!canTap}
         accessibilityRole={canTap ? 'button' : 'image'}
-        accessibilityLabel={text.mood[shown].alt}
-        accessibilityHint={canTap ? '누르면 윤슬이 인사해요' : undefined}
+        accessibilityLabel={jointed ? lookName(winter) : text.mood[shown].alt}
+        accessibilityHint={canTap ? '누르면 인사해요' : undefined}
         style={StyleSheet.absoluteFill}
       >
         <Animated.View style={[StyleSheet.absoluteFill, hopStyle]}>
           {body}
           {fxHidden || !moving ? null : (
             <View style={[StyleSheet.absoluteFill, styles.passThrough]}>
-              {motion.fx.map((fx, i) => (
+              {/* 잠꼬대 z, 땀방울, 한숨은 원래 그림의 머리 자리에 맞춘 것이다. 겨울옷 캐릭터는 표정과 몸짓으로 보여 준다 */}
+              {motion.fx.filter((fx) => !jointed || fx.kind === 'spark').map((fx, i) => (
                 <Fx key={`${shown}-${i}`} spec={fx} box={box} scale={fxScale} />
               ))}
             </View>

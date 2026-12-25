@@ -36,7 +36,7 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 
 **바뀐 약관의 시행일** (2026-12-25): 바뀐 약관·처리방침(나이 구간, 만 14세 미만, 카카오 연결 해제, 닉네임)은 7일 먼저 알리고 `packages/shared/src/newTerms.ts`의 날(한국 시각 0시)에 시행한다. 그 전에는 새 정보를 받거나 저장하지 않는다 — 서버는 `newTermsAt(clock(), newTermsPostponedTo).inForce`, 앱은 `useNewTerms().inForce`(서버 시각)로 막는다. 안내는 오늘 탭 한 줄(`TermsNotice`)·처리방침과 약관 맨 위·`/privacy`·`/terms`, 바뀔 전문은 `src/components/legal/legalNext.ts`. `docs/PRIVACY_AND_SAFETY.md`.
 
-**옷장**: 캐릭터 화면 위 옷장 단추 → 옷장 시트(`src/components/wardrobe/`). 튜토리얼 전에는 잠긴 모습(미리 입어 보기만), 마치면 오늘 탭에서 한 번 해금 연출. 가진 테마(노말 + `theme_entitlements`, 프로필 `ownedThemeIds`)로만 `PUT /me/theme`. 갈아입어도 숫자·칸은 그대로, 이름·그림만 바뀌고, 지난 기록·광장 카드는 쓴 때 테마로 그린다(다르면 "○○ 테마로 쓴 기록" 한 줄). `docs/GAME_SYSTEM.md` 15절.
+**옷장**: 캐릭터 화면 위 옷장 단추 → 옷장 시트(`src/components/wardrobe/`). 튜토리얼 전에는 잠긴 모습(미리 입어 보기만), 마치면 오늘 탭에서 한 번 해금 연출. 가진 테마(노말 + `theme_entitlements`, 프로필 `ownedThemeIds`)로만 `PUT /me/theme`. 갈아입어도 숫자·칸은 그대로, 이름·그림만 바뀌고, 지난 기록·광장 카드는 쓴 때 테마로 그린다(다르면 "○○ 테마로 쓴 기록" 한 줄). `docs/GAME_SYSTEM.md` 15절. **겨울옷** 칸(POB-28)에서 고른 옷은 기기에만 저장하고 오늘·캐릭터의 큰 그림만 뼈로 움직이는 캐릭터로 바꾼다. 화면에서는 `WinterFigure`로만 쓴다(1MB 자료를 필요할 때 받는다). `docs/wardrobe.md`.
 
 **살아 있는 장면** (배경 C): 오늘·캐릭터 위쪽을 테마 장면 그림이 채운다. 장소는 윤슬 모습이(활기·회복·든든 → 바깥, 쉼·지침·찌뿌둥 → 안), 때는 기기 시각이 고른다(낮·밤 그림, 아침·저녁은 빛만 덧입힘). 장면은 `Hero`의 `scene`이 그려서 모습·옷과 같은 순간에 바뀌고, 최근 주운 전리품 셋이 소품으로 놓인다. 그림은 `assets/themes/<테마>/scenes/`(원본 → `scripts/scenes/prepare_scenes.py`), 규칙은 `docs/GAME_SYSTEM.md` 17절. 모습 큰 한 줄에는 장소·때를 쓰지 않는다.
 

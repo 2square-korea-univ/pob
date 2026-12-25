@@ -18,6 +18,7 @@ import { TodayTop } from '@/components/today/TodayTop';
 import { useSendRecord } from '@/components/today/useSendRecord';
 import { FirstDayLine } from '@/components/tutorial/FirstDayLine';
 import { TUTORIAL_SAY } from '@/components/tutorial/tutorialCopy';
+import { useProgressCue } from '@/components/wardrobe/useProgressCue';
 import { useWardrobeGate } from '@/components/wardrobe/useWardrobeGate';
 import { WardrobeProp } from '@/components/wardrobe/WardrobeProp';
 import { WardrobeSheet } from '@/components/wardrobe/WardrobeSheet';
@@ -25,6 +26,7 @@ import { formatDayLong } from '@/components/sheet/recordText';
 import { computeHeroMood, moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { useFirstReward } from '@/state/FirstReward';
+import { useWinter } from '@/state/Winter';
 import { useQuests } from '@/state/Quests';
 import { useTutorial } from '@/state/Tutorial';
 import { fSpace } from '@/theme/f';
@@ -52,7 +54,11 @@ export default function TodayScreen() {
     pendingAdventure,
     showToast,
   } = useAppState();
-  const waiting = heroRecordsStatus === 'loading';
+  const { worn, ready: closetReady } = useWinter();
+  /** 겨울옷이 늦거나 받지 못해 원래 모습이 서 있다 */
+  const [standIn, setStandIn] = useState(false);
+  // 옷장을 읽기 전에 그리면 겨울옷을 입은 사람에게 원래 모습이 잠깐 비친다
+  const waiting = heroRecordsStatus === 'loading' || !closetReady;
   const { busy, send } = useSendRecord();
 
   const today = todayIso();
@@ -79,6 +85,8 @@ export default function TodayScreen() {
   const say = tutorial.hint('record') ? { text: TUTORIAL_SAY.record, key: 1 } : null;
   // 튜토리얼을 마치면 한 번(4.3절): 윤슬 옆에 옷장이 툭 놓이고 말을 건다. 누르면 옷장이 열린다
   const wardrobe = useWardrobeGate();
+  // 기록 결과를 닫고 돌아오면 뿌듯해하고, 그 보상으로 레벨이 오르면 기뻐한다
+  const cue = useProgressCue(profile.id, sentEntryId, profile.level);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   // 첫 레벨업 선물을 아직 열지 않았으면 선물이 먼저 (옷장은 선물을 연 다음)
   const gift = useFirstReward();
@@ -163,6 +171,10 @@ export default function TodayScreen() {
               <View style={styles.stage}>
                 <Hero
                   mood={mood.mood}
+                  winter={worn}
+                  onStandIn={setStandIn}
+                  paused={wardrobeOpen}
+                  cue={cue}
                   stageHeight={stageHeight}
                   flickOnChange={false}
                   say={unlock ? UNLOCK_SAY : say}
@@ -198,7 +210,7 @@ export default function TodayScreen() {
             onLayout={(e) => setMoodHeight(e.nativeEvent.layout.height)}
           >
             <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
-              {copy.line}
+              {worn && !standIn && mood.mood === 'rest' ? text.restAwake.line : copy.line}
             </Text>
             <View style={styles.next}>
               <MoodTag mood={mood.mood} />
