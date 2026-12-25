@@ -2,16 +2,16 @@
  * 광장 카드가 같이 쓰는 작은 부품 — connect.css의 .kind, .photo, .post .btn.
  * 광장에서만 쓰는 것이라 공용(src/components/f)이 아니라 여기 둔다.
  */
-import { Image } from 'expo-image';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { plazaPhotoUrl } from '@/api/plaza';
 import { LootIcon } from '@/components/bag/LootIcon';
 import { Text } from '@/components/common/ScaledText';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';
 import type { LootSlot, PlazaPhoto } from '../../../packages/shared/src';
+
+import { PlazaPhotoImage } from './PlazaPhotoImage';
 
 // ── 분류 표 (.kind) ──
 
@@ -58,8 +58,8 @@ export function PhotoFrame({
   return (
     <View style={[styles.photo, { aspectRatio }]}>
       {photo ? (
-        <Image
-          source={{ uri: plazaPhotoUrl(photo) }}
+        <PlazaPhotoImage
+          photo={photo}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
           transition={120}

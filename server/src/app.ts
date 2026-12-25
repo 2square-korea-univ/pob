@@ -231,7 +231,7 @@ export function createApp({
   avatarKitDir,
   avatarGenerator = null,
   avatarDailyMicroUsd,
-  ops = new Operations({ db, budget: openAiBudget, clock, log: quiet ? () => {} : undefined }),
+  ops = new Operations({ db, budget: openAiBudget, plazaPhotoDir, clock, log: quiet ? () => {} : undefined }),
   onDeleted = () => {},
 }: AppDeps) {
   const app = new Hono<AppEnv>();
@@ -359,7 +359,6 @@ export function createApp({
   // 광장 사용자 글과 운영자 검수 — server/src/plaza/routes.ts
   const plaza = createPlazaRoutes({
     db,
-    secret: jwtSecret,
     auth,
     rateLimited: limits !== null,
     byUserOrIp,

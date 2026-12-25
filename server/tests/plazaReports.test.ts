@@ -14,7 +14,7 @@ import {
 import { plazaAds, plazaPersonReports, plazaPosts, plazaReports } from '../src/db/schema.js';
 import { Operations, OPS_LIMITS } from '../src/ops/operations.js';
 import { runPlazaAdmin } from '../src/plaza/adminCli.js';
-import { plazaApp, plazaDraft } from './helpers/plaza.js';
+import { JPEG, plazaApp, plazaDraft } from './helpers/plaza.js';
 
 /** 글·사람·광고 신고가 첫 건부터 운영자 목록에 나오고 처리되는지 (plaza/routes.ts, plaza/moderation.ts, plaza/adminCli.ts) */
 
@@ -380,10 +380,9 @@ describe('광장 이야기 댓글', () => {
 describe('운영자 명령과 상태 점검', () => {
   const run = (...argv: string[]) =>
     runPlazaAdmin(argv, {
-      link: (path) => `https://example.com/api${path}`,
       call: async (method, path, body) => {
-        const { status, json } = await t.admin(method, path, body);
-        return { status, data: json };
+        const { status, json, raw } = await t.admin(method, path, body);
+        return { status, data: json ?? new Uint8Array(raw) };
       },
     });
 
@@ -398,9 +397,14 @@ describe('운영자 명령과 상태 점검', () => {
 
     const { text } = await run('queue');
     expect(text).toContain('글 1 · 사람 1 · 광고 1');
-    for (const part of [post.id, author.id, 'ad-winter-gloves', photo, PLAZA_REPORT_LABEL.sexual, PLAZA_REPORT_LABEL.abuse, PLAZA_REPORT_LABEL.scam, 'https://example.com/api/plaza/photos/']) {
+    for (const part of [post.id, author.id, 'ad-winter-gloves', photo, PLAZA_REPORT_LABEL.sexual, PLAZA_REPORT_LABEL.abuse, PLAZA_REPORT_LABEL.scam]) {
       expect(text).toContain(part);
     }
+    expect(text, '누르면 열리는 사진 주소를 찍지 않는다').not.toContain('/plaza/photos/');
+    const seen = await run('photo', photo);
+    expect(seen).toMatchObject({ ok: true, text: '' });
+    expect(Buffer.from(seen.photo!).equals(JPEG)).toBe(true);
+    expect(await run('photo', 'nope')).toEqual({ ok: false, text: '404 사진을 찾을 수 없어요.' });
     expect(text, '남이 쓴 제어 문자로 터미널을 바꾸지 못한다').not.toContain('\u001b');
     expect(text).not.toContain(reader.id);
 
@@ -428,6 +432,9 @@ describe('운영자 명령과 상태 점검', () => {
     for (const argv of [['show', post.id], ['hide', post.id], ['restore', post.id], ['suspend', author.id, '3', '도배', '글'], ['unsuspend', author.id], ['delete', post.id]]) {
       expect(await run(...argv), argv.join(' ')).toMatchObject({ ok: true });
     }
+    const shown = (await run('show', post.id)).text;
+    expect(shown, '지운 글은 쓴 내용 없이 지운 것만 보인다').toContain('(지운 글)');
+    expect(shown).not.toContain('본문');
     expect(await run('hide', 'nope')).toMatchObject({ ok: false, text: expect.stringContaining('404') });
     expect((await run()).ok).toBe(false);
     expect((await run('hide')).ok).toBe(false);

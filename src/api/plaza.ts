@@ -2,6 +2,7 @@
  * 광장 사용자 글 API (서버 /plaza/*, docs/API_SPEC.md "광장").
  * 연락 방법은 contact()로만 받는다 — 목록·상세에는 없다.
  */
+import { isWebLink } from '../../packages/shared/src';
 import type {
   PlazaAd,
   PlazaMe,
@@ -14,7 +15,7 @@ import type {
   HobbyId,
   RegionKey,
 } from '../../packages/shared/src';
-import { BASE_URL, request } from './client';
+import { request } from './client';
 
 export interface PlazaFeedResponse {
   me: PlazaMe;
@@ -24,11 +25,6 @@ export interface PlazaFeedResponse {
 
 /** 사진 한 장(base64) 올리기는 일반 요청보다 오래 걸릴 수 있다 */
 const PHOTO_TIMEOUT_MS = 30_000;
-
-/** 서버 사진 경로 → 화면에서 여는 주소 */
-export function plazaPhotoUrl(photo: Pick<PlazaPhoto, 'path'>): string {
-  return `${BASE_URL}${photo.path}`;
-}
 
 /** 사람 신고도 글 id로 보낸다 — 앱은 쓴 사람의 계정 id를 모른다 */
 const REPORT_PATH: Record<PlazaReportTarget, (id: string) => string> = {
@@ -44,8 +40,10 @@ export const plazaApi = {
   setMe(body: { region?: RegionKey; hobbies?: HobbyId[] }) {
     return request<{ me: PlazaMe }>('/plaza/me', { method: 'PUT', body });
   },
-  feed() {
-    return request<PlazaFeedResponse>('/plaza/feed');
+  /** 앞 버전 서버(되돌렸을 때)는 연결할 주소가 없는 광고도 내려 준다 — 눌러도 갈 곳이 없으니 버린다 */
+  async feed(): Promise<PlazaFeedResponse> {
+    const feed = await request<PlazaFeedResponse>('/plaza/feed');
+    return isWebLink(feed.ad?.url) ? feed : { ...feed, ad: null };
   },
   mine() {
     return request<{ posts: PlazaPost[] }>('/plaza/posts/mine');

@@ -1,11 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
-import { plazaApi, plazaPhotoUrl } from '@/api/plaza';
+import { plazaApi } from '@/api/plaza';
 import { useAppWidth } from '@/components/common/AppColumn';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
@@ -13,6 +12,7 @@ import { FButton } from '@/components/f';
 import { LineIcon, type LineIconName } from '@/components/f/LineIcon';
 import { SceneBand, sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
 import { KindTag, PhotoFrame, StatePill } from '@/components/plaza/parts';
+import { PlazaPhotoImage } from '@/components/plaza/PlazaPhotoImage';
 import { ConfirmSheet, ContactSheet, KEEP_WORDS, ReportSheet } from '@/components/plaza/PlazaSheets';
 import { isTooFast } from '@/components/plaza/plazaMessage';
 import { PlazaLoading } from '@/components/plaza/PlazaStates';
@@ -224,8 +224,8 @@ export default function PlazaPostScreen() {
                   const pill = photoStateLabel(post, photo);
                   return (
                     <View key={photo.id}>
-                      <Image
-                        source={{ uri: plazaPhotoUrl(photo) }}
+                      <PlazaPhotoImage
+                        photo={photo}
                         style={{
                           width: photoW,
                           aspectRatio: Math.min(ASPECT_MAX, Math.max(ASPECT_MIN, photo.width / photo.height)),

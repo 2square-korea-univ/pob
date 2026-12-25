@@ -108,7 +108,7 @@ export interface PlazaPhoto {
   path: string;
   width: number;
   height: number;
-  /** 운영자가 확인하기 전 — 쓴 사람에게만 실리고, 남에게는 사진 자체가 가지 않는다 */
+  /** 운영자가 확인하기 전 — 쓴 사람에게만 실린다. 열 때도 쓴 사람의 로그인 토큰을 함께 보내야 한다 */
   pending?: true;
 }
 
@@ -132,6 +132,16 @@ export interface PlazaPost {
   author: { name: string; isMine: boolean };
   createdAt: string;
   updatedAt: string;
+}
+
+/** 누르면 열리는 웹 주소인지 */
+export function isWebLink(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  try {
+    return /^https?:$/.test(new URL(url).protocol);
+  } catch {
+    return false;
+  }
 }
 
 /** 광장 광고 칸 — 운영자가 넣는다. 누르거나 사도 보상은 그대로. 연결할 주소가 없는 광고는 서버가 내보내지 않는다 */

@@ -22,6 +22,7 @@ import {
   isHobbyId,
   isOnline,
   isRegionKey,
+  isWebLink,
   josa,
   plazaPrivacyWarnings,
   plazaProblemMessage,
@@ -45,13 +46,13 @@ import {
   users,
 } from '../db/schema.js';
 import { errorResponse, parseBody } from '../errors.js';
+import { errorKind } from '../ops/safeLog.js';
 import { loadSkills } from '../game/skills.js';
 import { type RateLimitRule, rateLimit } from '../middleware/rateLimit.js';
 import { addUsage, kstDay, usageOf } from '../usage.js';
 import { moderationLog, settle, waitingAds, waitingPeople, waitingPosts } from './moderation.js';
-import { createPhotoLinks } from './photoLink.js';
 import { stripImageMetadata } from './photos.js';
-import { photoFilePath, removePhotoFiles as removeFiles } from './sweep.js';
+import { findPhotoFile, showPhotoFile, stuckPhotoFiles, tryRemovePhotoFiles, writePhotoFile } from './sweep.js';
 
 /**
  * 광장 사용자 글 API (/plaza/*)와 운영자 검수 API (/admin/plaza/*) — docs/API_SPEC.md "광장".
@@ -61,6 +62,7 @@ import { photoFilePath, removePhotoFiles as removeFiles } from './sweep.js';
  * - 신고(글·쓴 사람·광고)는 첫 건부터 운영자 목록에 나온다. 글은 서로 다른 사람에게서 PLAZA_REPORT_HIDE_AT건 쌓이면 먼저 숨긴다.
  * - 신고한 사람이 누구인지는 어느 응답에도 없다 — 상대에게도, 운영자 목록에도.
  * - 사진은 운영자가 확인하기 전까지 쓴 사람에게만 보인다 (자동으로 거르지 않는 까닭: docs/PRIVACY_AND_SAFETY.md 7.1).
+ *   주소를 아는 것으로는 열리지 않는다 — 쓴 사람은 로그인 토큰, 운영자는 운영자 토큰을 요청마다 확인한다.
  * - 글·연락·신고는 보상과 무관하다 — 이 파일은 프로필·가방을 건드리지 않는다.
  */
 
@@ -103,8 +105,6 @@ const FEED_LIMIT = 100;
 
 export interface PlazaDeps {
   db: DB;
-  /** 확인 전 사진 주소에 서명하는 비밀값 (JWT 비밀에서 따로 뽑아 쓴다) */
-  secret: string;
   /** 로그인 확인 (app.ts의 requireUser) */
   auth: MiddlewareHandler;
   rateLimited: boolean;
@@ -185,11 +185,6 @@ function draftRuleError(draft: PlazaPostDraft): { code: string; message: string 
   return null;
 }
 
-/** 누르면 열리는 웹 주소인지. 비었거나 깨진 광고는 내보내지 않는다 — 눌러도 아무 데도 가지 않는 카드가 된다 */
-function isWebLink(url: string | null): url is string {
-  return !!url && URL.canParse(url) && /^https?:$/.test(new URL(url).protocol);
-}
-
 // ── 응답 모양 ──
 
 function postState(row: PostRow): PlazaPost['state'] {
@@ -199,7 +194,6 @@ function postState(row: PostRow): PlazaPost['state'] {
 
 export function createPlazaRoutes({
   db,
-  secret,
   auth,
   rateLimited,
   byUserOrIp,
@@ -210,9 +204,8 @@ export function createPlazaRoutes({
 }: PlazaDeps) {
   const user = new Hono<PlazaEnv>();
   const admin = new Hono<PlazaEnv>();
-  const photoLinks = createPhotoLinks(secret, clock);
 
-  // 사진 보기는 <Image>가 머리글을 못 보내서 로그인 없이 연다 — 보이는 글에 붙은 확인한 사진만 준다
+  // 사진 보기만 로그인 없이 받는다 — 확인한 사진은 <Image>가 머리글 없이 연다. 확인 전 사진은 라우트가 토큰을 본다
   user.use('*', async (c, next) => {
     if (c.req.method === 'GET' && /^\/plaza\/photos\/[^/]+$/.test(c.req.path)) return next();
     return auth(c, next);
@@ -286,7 +279,7 @@ export function createPlazaRoutes({
     return byPost;
   }
 
-  /** 남에게는 확인한 사진만, 쓴 사람에게는 확인 중인 것도 자기만 여는 주소로 */
+  /** 남에게는 확인한 사진만, 쓴 사람에게는 확인 중인 것도 (주소는 같고, 열 때 쓴 사람의 토큰이 있어야 한다) */
   function photoView(rows: PhotoRow[], isMine: boolean): PlazaPhoto[] {
     return rows
       .filter((r) => r.review === 'approved' || (isMine && r.review === 'pending'))
@@ -294,7 +287,7 @@ export function createPlazaRoutes({
         id: r.id,
         width: r.width,
         height: r.height,
-        path: r.review === 'approved' ? `/plaza/photos/${r.id}` : photoLinks.sign(r.id, 'author'),
+        path: `/plaza/photos/${r.id}`,
         ...(r.review === 'pending' ? { pending: true as const } : {}),
       }));
   }
@@ -368,6 +361,12 @@ export function createPlazaRoutes({
     return mine ? row : null;
   }
 
+  /** 글에 붙은 사진 */
+  function attachedPhoto(id: string) {
+    const photo = db.select().from(plazaPhotos).where(eq(plazaPhotos.id, id)).get();
+    return photo?.postId ? { ...photo, postId: photo.postId } : null;
+  }
+
   const notFound = (c: Context) => errorResponse(c, 404, 'not_found', '글을 찾을 수 없어요.');
   const noPhoto = (c: Context) => errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
 
@@ -399,8 +398,33 @@ export function createPlazaRoutes({
     );
   }
 
-  function removePhotoFiles(rows: (typeof plazaPhotos.$inferSelect)[]) {
-    removeFiles(photoDir, rows);
+  /**
+   * 파일을 지우고 못 지운 수를 돌려준다. 던지지 않는다 — 줄은 이미 닫혔거나 없어서 아무에게도 열리지 않고,
+   * 남은 파일은 청소가 한 시간마다 다시 지운다 (sweep.ts). 그때까지 운영자 목록과 상태 점검에 나온다.
+   */
+  function removePhotoFiles(rows: PhotoRow[]): number {
+    const { left, error } = tryRemovePhotoFiles(photoDir, rows);
+    if (left > 0) console.error(`[plaza] 사진 파일 ${left}개를 못 지움: ${errorKind(error)}`);
+    return left;
+  }
+
+  /** 사진 보내기. 저장해 두더라도 볼 때마다 다시 묻게 한다 — 내린 사진이 브라우저에 남아 보이지 않게 */
+  function sendPhoto(c: Context, photo: PhotoRow, cache: 'no-cache' | 'no-store') {
+    const file = findPhotoFile(photoDir, photo);
+    if (!file) return noPhoto(c);
+    const etag = `"${photo.id}"`;
+    const headers = { 'Cache-Control': `private, ${cache}`, 'X-Content-Type-Options': 'nosniff', ...(cache === 'no-cache' ? { ETag: etag } : {}) };
+    if (cache === 'no-cache' && c.req.header('If-None-Match') === etag) return c.body(null, 304, headers);
+    return c.body(fs.readFileSync(file), 200, { ...headers, 'Content-Type': photo.mime });
+  }
+
+  /** 이 요청을 보낸 사람. 토큰이 없거나 받지 않는 토큰이면 null */
+  async function signedInUser(c: Context): Promise<string | null> {
+    let known = false;
+    await auth(c, async () => {
+      known = true;
+    });
+    return known ? currentUserId(c) : null;
   }
 
   /** 사진을 이 글에 이 차례로 붙이고, 빠진 사진은 지운다 */
@@ -751,8 +775,7 @@ export function createPlazaRoutes({
       return errorResponse(c, 429, 'photo_daily_limit', '오늘은 사진을 더 올릴 수 없어요. 내일 다시 올려 주세요.');
     }
     const id = crypto.randomUUID();
-    fs.mkdirSync(photoDir, { recursive: true });
-    fs.writeFileSync(photoFilePath(photoDir, { id, mime: clean.mime }), clean.bytes);
+    writePhotoFile(photoDir, { id, mime: clean.mime }, clean.bytes);
     db.insert(plazaPhotos)
       .values({
         id,
@@ -769,21 +792,16 @@ export function createPlazaRoutes({
     return c.json({ photo: { id, path: `/plaza/photos/${id}`, width: clean.width, height: clean.height } }, 201);
   });
 
-  user.get('/photos/:id', (c) => {
-    const photo = db.select().from(plazaPhotos).where(eq(plazaPhotos.id, c.req.param('id'))).get();
-    const post = photo?.postId ? db.select().from(plazaPosts).where(eq(plazaPosts.id, photo.postId)).get() : undefined;
-    if (!photo || !post) return noPhoto(c);
-    const reader = photoLinks.readerOf(photo.id, c.req.query('key'));
-    const author = db.select().from(plazaMembers).where(eq(plazaMembers.userId, post.userId)).get();
-    const open = post.moderation === 'visible' && !isSuspended(author);
-    if (reader !== 'admin' && !(open && (photo.review === 'approved' || reader === 'author'))) return noPhoto(c);
-    const file = photoFilePath(photoDir, photo);
-    if (!fs.existsSync(file)) return noPhoto(c);
-    return c.body(fs.readFileSync(file), 200, {
-      'Content-Type': photo.mime,
-      'Cache-Control': reader ? 'private, no-store' : 'private, max-age=300',
-      'X-Content-Type-Options': 'nosniff',
-    });
+  /** 확인한 사진은 누구나, 확인 전 사진은 로그인한 쓴 사람만. 나머지는 까닭을 가리지 않고 없는 사진처럼 404 */
+  user.get('/photos/:id', async (c) => {
+    const photo = attachedPhoto(c.req.param('id'));
+    // 내린 사진은 파일을 아직 못 지웠어도 누구에게도 열지 않는다
+    if (!photo || photo.review === 'rejected') return noPhoto(c);
+    const post = db.select().from(plazaPosts).where(eq(plazaPosts.id, photo.postId)).get();
+    const author = db.select().from(plazaMembers).where(eq(plazaMembers.userId, photo.userId)).get();
+    if (post?.moderation !== 'visible' || isSuspended(author)) return noPhoto(c);
+    if (photo.review === 'approved') return sendPhoto(c, photo, 'no-cache');
+    return (await signedInUser(c)) === photo.userId ? sendPhoto(c, photo, 'no-store') : noPhoto(c);
   });
 
   // ── 운영자 검수 (/admin/plaza) ──
@@ -817,12 +835,8 @@ export function createPlazaRoutes({
     const member = db.select().from(plazaMembers).where(eq(plazaMembers.userId, row.userId)).get();
     return {
       ...serialize([row], '')[0],
-      // 확인 전이거나 숨긴 글의 사진도 운영자는 본다 — 1~2시간 열리는 주소
-      photos: (photosFor([row.id]).get(row.id) ?? []).map((r) => ({
-        id: r.id,
-        review: r.review,
-        path: r.review === 'rejected' ? null : photoLinks.sign(r.id, 'admin'),
-      })),
+      // 확인 전이거나 숨긴 글의 사진도 운영자는 본다 (운영자 토큰으로 GET /admin/plaza/photos/:id)
+      photos: (photosFor([row.id]).get(row.id) ?? []).map((r) => ({ id: r.id, review: r.review })),
       authorId: row.userId,
       authorSuspended: isSuspended(member),
       contact: row.contact,
@@ -900,6 +914,7 @@ export function createPlazaRoutes({
         ...adView(db.select().from(plazaAds).where(eq(plazaAds.id, id)).get()!),
         waitingSince,
       })),
+      filesLeft: stuckPhotoFiles(db, photoDir, clock()),
     }),
   );
 
@@ -960,19 +975,22 @@ export function createPlazaRoutes({
       tx.update(plazaPosts).set({ ...CLEARED_POST, moderation: 'removed', updatedAt: now }).where(eq(plazaPosts.id, row.id)).run();
       settle(tx, 'post', row.id, 'delete', now);
     });
-    removePhotoFiles(photos);
-    return c.json({ ok: true });
+    return c.json({ ok: true, filesLeft: removePhotoFiles(photos) });
+  });
+
+  /** 사진 보기 — 글을 내렸거나 쓴 사람이 정지 중이어도 운영자는 본다. 내린 사진은 운영자에게도 열리지 않는다 */
+  admin.get('/photos/:id', (c) => {
+    const photo = attachedPhoto(c.req.param('id'));
+    return photo && photo.review !== 'rejected' ? sendPhoto(c, photo, 'no-store') : noPhoto(c);
   });
 
   // 사진 확인 — 글 단위가 아니라 본 사진마다. 보는 사이 쓴 사람이 바꾼 사진이 함께 열리지 않게
-  const attachedPhoto = (id: string) => {
-    const photo = db.select().from(plazaPhotos).where(eq(plazaPhotos.id, id)).get();
-    return photo?.postId ? photo : null;
-  };
   admin.post('/photos/:id/approve', (c) => {
     const photo = attachedPhoto(c.req.param('id'));
     if (!photo) return noPhoto(c);
-    if (photo.review === 'rejected') return errorResponse(c, 409, 'rejected', '이미 내린 사진이에요. 파일이 없어요.');
+    if (photo.review === 'rejected') return errorResponse(c, 409, 'rejected', '이미 내린 사진이에요.');
+    // 파일을 먼저 옮긴다 — 옮기지 못하면 확인 전으로 남아 다시 할 수 있다
+    if (!showPhotoFile(photoDir, photo)) return errorResponse(c, 409, 'no_file', '사진 파일이 없어요.');
     const now = new Date().toISOString();
     db.transaction((tx) => {
       tx.update(plazaPhotos).set({ review: 'approved', reviewedAt: now }).where(eq(plazaPhotos.id, photo.id)).run();
@@ -981,17 +999,21 @@ export function createPlazaRoutes({
     return c.json({ photo: { id: photo.id, review: 'approved' } });
   });
 
-  /** 사진만 내리기 — 파일을 지우고, 쓴 사람에게는 내린 사진 수만 알린다. 글은 그대로 */
+  /**
+   * 사진만 내리기 — 먼저 닫고, 파일을 지운다. 쓴 사람에게는 내린 사진 수만 알린다. 글은 그대로.
+   * 파일을 못 지웠으면(fileLeft) 다시 불러 파일만 다시 지운다. 기록은 처음 한 번만 남는다.
+   */
   admin.post('/photos/:id/reject', (c) => {
     const photo = attachedPhoto(c.req.param('id'));
     if (!photo) return noPhoto(c);
-    const now = new Date().toISOString();
-    db.transaction((tx) => {
-      tx.update(plazaPhotos).set({ review: 'rejected', reviewedAt: now }).where(eq(plazaPhotos.id, photo.id)).run();
-      settle(tx, 'photo', photo.id, 'reject', now);
-    });
-    removePhotoFiles([photo]);
-    return c.json({ photo: { id: photo.id, review: 'rejected' } });
+    if (photo.review !== 'rejected') {
+      const now = new Date().toISOString();
+      db.transaction((tx) => {
+        tx.update(plazaPhotos).set({ review: 'rejected', reviewedAt: now }).where(eq(plazaPhotos.id, photo.id)).run();
+        settle(tx, 'photo', photo.id, 'reject', now);
+      });
+    }
+    return c.json({ photo: { id: photo.id, review: 'rejected', fileLeft: removePhotoFiles([photo]) > 0 } });
   });
 
   const knownUser = (id: string) => !!db.select({ id: users.id }).from(users).where(eq(users.id, id)).get();

@@ -14,7 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { userMessage } from '@/api/client';
-import { plazaApi, plazaPhotoUrl } from '@/api/plaza';
+import { plazaApi } from '@/api/plaza';
 import { Page } from '@/components/common/Page';
 import { Text, TextInput } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
@@ -23,7 +23,8 @@ import { SceneStatusBar } from '@/components/hero';
 import { MonthCalendar, TimeChips } from '@/components/plaza/DatePicker';
 import { revealScroll } from '@/components/plaza/keyboardReveal';
 import { plazaErrorMessage } from '@/components/plaza/plazaMessage';
-import { Choice, ChoiceWrap, RegionSheet } from '@/components/plaza/PlazaSheets';
+import { PlazaPhotoImage } from '@/components/plaza/PlazaPhotoImage';
+import { Choice, ChoiceGroup, RegionSheet } from '@/components/plaza/PlazaSheets';
 import { type LocalPhoto, pickPhotos } from '@/components/plaza/pickPhotos';
 import { sentToast } from '@/components/plaza/plazaText';
 import { type WriteForm, checkForm, emptyForm, formOf } from '@/components/plaza/writeForm';
@@ -202,20 +203,22 @@ export default function PlazaWriteScreen() {
             <>
               {editId ? null : (
                 <Section label="어떤 글인가요?">
-                  <ChoiceWrap>
-                    {PLAZA_KINDS.map((k) => (
-                      <Choice key={k} label={PLAZA_KIND_LABEL[k]} on={form.kind === k} onPress={() => patch({ kind: k, online: false, price: '', free: false })} />
-                    ))}
-                  </ChoiceWrap>
+                  <ChoiceGroup
+                    label="글 종류"
+                    options={PLAZA_KINDS.map((id) => ({ id, label: PLAZA_KIND_LABEL[id] }))}
+                    value={form.kind}
+                    onChange={(kind) => patch({ kind, online: false, price: '', free: false })}
+                  />
                 </Section>
               )}
 
               <Section label="취미">
-                <ChoiceWrap>
-                  {HOBBIES.map((h) => (
-                    <Choice key={h.id} label={h.name} on={form.hobbyId === h.id} onPress={() => patch({ hobbyId: h.id })} />
-                  ))}
-                </ChoiceWrap>
+                <ChoiceGroup
+                  label="취미"
+                  options={HOBBIES.map(({ id, name }) => ({ id, label: name }))}
+                  value={form.hobbyId}
+                  onChange={(hobbyId) => patch({ hobbyId })}
+                />
               </Section>
 
               <Section label="제목" count={`${form.title.length}/${PLAZA_LIMITS.title}`}>
@@ -278,10 +281,12 @@ export default function PlazaWriteScreen() {
 
               <Section label={form.kind === 'lesson' ? '방식과 동네' : '동네'}>
                 {canOnline ? (
-                  <ChoiceWrap>
-                    <Choice label="만나서" on={!form.online} onPress={() => patch({ online: false })} />
-                    <Choice label="온라인" on={form.online} onPress={() => patch({ online: true })} />
-                  </ChoiceWrap>
+                  <ChoiceGroup
+                    label="방식"
+                    options={MEET_WAYS}
+                    value={form.online ? 'online' : 'inPerson'}
+                    onChange={(way) => patch({ online: way === 'online' })}
+                  />
                 ) : null}
                 <View style={styles.inline}>
                   <LineIcon name="pin" size={18} color={fColors.muted} />
@@ -308,13 +313,11 @@ export default function PlazaWriteScreen() {
                 <View style={styles.photos}>
                   {photos.map((item, i) => (
                     <View key={item.key} style={styles.thumb}>
-                      <Image
-                        source={{ uri: item.kind === 'local' ? item.local.uri : plazaPhotoUrl(item.photo) }}
-                        style={StyleSheet.absoluteFill}
-                        contentFit="cover"
-                        accessible
-                        accessibilityLabel={`사진 ${i + 1}`}
-                      />
+                      {item.kind === 'local' ? (
+                        <Image source={{ uri: item.local.uri }} {...thumbProps(i)} />
+                      ) : (
+                        <PlazaPhotoImage photo={item.photo} {...thumbProps(i)} />
+                      )}
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`사진 ${i + 1} 빼기`}
@@ -425,6 +428,13 @@ export default function PlazaWriteScreen() {
     </Page>
   );
 }
+
+const MEET_WAYS = [
+  { id: 'inPerson', label: '만나서' },
+  { id: 'online', label: '온라인' },
+] as const;
+
+const thumbProps = (i: number) => ({ style: StyleSheet.absoluteFill, contentFit: 'cover', accessible: true, accessibilityLabel: `사진 ${i + 1}` }) as const;
 
 const PLACEHOLDER = {
   meetup: '예: 금요일 밤 한강 7km 천천히 달려요',

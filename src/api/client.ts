@@ -67,6 +67,11 @@ export function loadStoredAccount(): Promise<string | null> {
   return session.account();
 }
 
+/** 지금 토큰 — 요청 함수를 거치지 않는 것(확인 중인 내 광장 사진)에 실을 때만 */
+export function sessionToken(): Promise<string | null> {
+  return session.token();
+}
+
 export function request<T>(
   path: string,
   options: { method?: string; body?: unknown; auth?: boolean; timeoutMs?: number } = {},

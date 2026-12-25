@@ -87,5 +87,7 @@ export async function plazaApp() {
       },
     };
   };
-  return { db, app, clock, photoDir, call, admin, person };
+  /** 사진 폴더에 있는 파일 이름. 확인 전 사진은 `.pending`이 붙는다 */
+  const files = () => fs.readdirSync(photoDir).sort();
+  return { db, app, clock, photoDir, files, call, admin, person };
 }

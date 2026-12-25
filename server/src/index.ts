@@ -77,7 +77,7 @@ const avatarGenerator =
       })
     : null;
 
-// 글에 붙지 않은 광장 사진·지난 사용량 청소 — 지금 한 번, 그 뒤 한 시간마다
+// 글에 붙지 않은 광장 사진·남은 사진 파일·지난 사용량 청소 — 지금 한 번(요청을 받기 전에), 그 뒤 한 시간마다
 startPlazaSweep(db, env.PLAZA_PHOTO_DIR);
 
 // 지운 계정이 남긴 캐릭터 그림 폴더·사용량 줄 청소 — 지금 한 번, 그 뒤 한 시간마다 (아래 비우기보다 먼저)
@@ -95,6 +95,7 @@ const ops = new Operations({
   dataDir,
   deployStatusFile: env.DEPLOY_STATUS_FILE,
   incidentFile: path.join(dataDir, 'ops-incidents.jsonl'),
+  plazaPhotoDir: env.PLAZA_PHOTO_DIR,
   residueStuck: () => residue.stuck(),
 });
 ops.start();

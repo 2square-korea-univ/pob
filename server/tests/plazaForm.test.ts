@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { PLAZA_REPORT_CHOICES, type PlazaPhoto, type PlazaPost, type PlazaProblem } from '../../packages/shared/src/index.js';
+import { PLAZA_REPORT_CHOICES, isWebLink, type PlazaPhoto, type PlazaPost, type PlazaProblem } from '../../packages/shared/src/index.js';
+import { radioAfterKey } from '../../src/components/plaza/choiceKeys.js';
+import { photoSource } from '../../src/components/plaza/photoSource.js';
 import { ownerNotes, photoPillLabel, photoStateLabel, sentToast, stateLabel } from '../../src/components/plaza/plazaText.js';
 import {
   type ReportForm,
@@ -167,5 +169,43 @@ describe('신고 시트', () => {
   it('누가 신고했는지는 글과 사람 신고에서 모두 알려 준다', () => {
     expect(REPORT_NOTE.post).toContain('누가 신고했는지는 알리지 않아요.');
     expect(REPORT_NOTE.person).toContain('누가 신고했는지는 알리지 않아요.');
+  });
+});
+
+describe('광장 사진을 부르는 법', () => {
+  const API = 'https://example.com/api';
+
+  it('확인한 사진은 토큰 없이, 확인 중인 내 사진은 토큰을 주소가 아니라 머리글에 싣는다', () => {
+    expect(photoSource(API, photo(), 'my-token')).toEqual({ uri: `${API}/plaza/photos/p1` });
+    expect(photoSource(API, photo({ pending: true }), 'my-token')).toEqual({
+      uri: `${API}/plaza/photos/p1`,
+      headers: { Authorization: 'Bearer my-token' },
+    });
+  });
+
+  it('토큰을 아직 읽지 못했으면 확인 중인 사진은 부르지 않는다', () => {
+    expect(photoSource(API, photo({ pending: true }), null)).toBeNull();
+    expect(photoSource(API, photo(), null)).not.toBeNull();
+  });
+});
+
+describe('연결할 주소가 있는 광고인지', () => {
+  it('앞 버전 서버가 주는 빈 주소와 깨진 주소, 웹이 아닌 주소는 버린다', () => {
+    for (const url of [null, undefined, '', ' ', 'example.com', 'https://', 'javascript:alert(1)', 'tel:010', 'haru://x']) {
+      expect(isWebLink(url), String(url)).toBe(false);
+    }
+    for (const url of ['https://example.com', 'http://example.com/a?b=1#c', 'https://예시.한국/신발']) expect(isWebLink(url), url).toBe(true);
+  });
+});
+
+describe('하나만 고르는 알약의 웹 키보드', () => {
+  it('화살표는 옆으로 옮기고 끝에서 돌아온다. 스페이스는 그 자리를 고른다', () => {
+    expect(['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', ' '].map((k) => radioAfterKey(k, 0, 3))).toEqual([1, 1, 2, 2, 0]);
+    expect([radioAfterKey('ArrowDown', 2, 3), radioAfterKey('ArrowUp', 2, 3)]).toEqual([0, 1]);
+  });
+
+  it('다루지 않는 키와 묶음 밖에서 온 키는 그대로 둔다', () => {
+    for (const key of ['Tab', 'Enter', 'Escape', 'a']) expect(radioAfterKey(key, 1, 3), key).toBeNull();
+    expect(radioAfterKey('ArrowDown', -1, 3)).toBeNull();
   });
 });

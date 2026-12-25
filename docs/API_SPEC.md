@@ -591,7 +591,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 | 칸 | 뜻 |
 | --- | --- |
-| `photos[].pending: true` | 확인 전. `path`에 1~2시간 열리는 서명(`?key=…`)이 붙어 쓴 사람만 본다 |
+| `photos[].pending: true` | 확인 전. `path`를 열 때 쓴 사람의 `Authorization`이 있어야 한다. 이 값을 모르는 옛 앱에는 빈 그림으로 보인다 |
 | `rejectedPhotos: n` | 운영자가 내린 사진 수 |
 | `takenDown: true` | `reviewing` 가운데 운영자가 내린 글(살펴보기가 끝남) |
 
@@ -612,7 +612,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 | `POST /plaza/posts/:id/block` | 쓴 사람 차단(서로 안 보임). 나 자신 400 |
 | `GET /plaza/blocks` · `DELETE /plaza/blocks/:id` | 차단 목록(`{ blocks: [{ id, createdAt }] }`, 이름 없음) · 풀기 |
 | `POST /plaza/photos` | `{ data: base64 }` (JPEG·PNG, 3MB까지) → 201 `{ photo }`. 서버가 EXIF·GPS·주석을 지우고 저장. 413 `photo_too_large`, 400 `invalid_photo`, 429 `photo_daily_limit`(사람당 하루 30MB — `PLAZA_PHOTO_DAILY_MB`, 한국 시간 하루, 올린 양을 센다). 글에 붙지 않은 사진은 하루 뒤 청소가 지운다 |
-| `GET /plaza/photos/:id` | 사진 바이트 — 보이는 글에 붙은, 운영자가 확인한 것만(인증 없이, 추측할 수 없는 id로). 확인 전 사진은 쓴 사람이 받은 서명(`?key=`)이 있어야 열리고, 숨은 글이나 정지된 사람의 사진은 운영자의 서명으로만 열린다 |
+| `GET /plaza/photos/:id` | 사진 바이트. 보이는 글에 붙은 확인한 사진은 인증 없이(추측할 수 없는 id로) 열리고, `Cache-Control: private, no-cache`와 `ETag`라 볼 때마다 다시 묻는다(그대로면 304). 확인 전 사진은 쓴 사람의 `Authorization`이 있을 때만 열린다(`private, no-store`). 내린 사진, 숨은 글이나 정지된 사람의 사진, 남이나 로그인하지 않은 사람이 연 확인 전 사진은 모두 없는 사진과 같은 404다 |
 
 신고 이유(`PLAZA_REPORT_CHOICES`): 글은 `spam`·`scam`·`banned`·`sexual`·`violence`·`hate`·`abuse`·`minor`·`privacy`·`other` 모두, 사람은 `banned`를 뺀 것, 광고는 `scam`·`banned`·`sexual`·`violence`·`hate`·`minor`·`other`. 옛 앱이 보내는 일곱 이유는 그대로 받으므로 이름을 바꾸거나 빼지 않는다. 신고 셋은 시간당 20번을 같이 센다. 서로 차단한 사이에서도 신고는 받는다. 운영자가 이미 내린 글의 신고는 200이지만 저장하지 않는다. 신고한 사람이 누구인지는 어느 응답에도 없다(운영자 응답에도).
 
@@ -626,14 +626,16 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 | 메서드 · 경로 | 스크립트 | 하는 일 |
 | --- | --- | --- |
-| `GET /admin/plaza/queue` | `queue` | 처리할 것 `{ posts, people, ads }`, 오래 기다린 것부터(`waitingSince`). 글은 열린 신고가 하나라도 있거나, 신고로 숨었거나, 확인 전 사진이 붙은 것 |
+| `GET /admin/plaza/queue` | `queue` | 처리할 것 `{ posts, people, ads, filesLeft }`, 오래 기다린 것부터(`waitingSince`). `filesLeft`는 지웠어야 하는데 남은 사진 파일 이름(폴더를 못 읽으면 `null`). 글은 열린 신고가 하나라도 있거나, 신고로 숨었거나, 확인 전 사진이 붙은 것 |
 | `GET /admin/plaza/log?limit=50` | `log [몇 줄]` | 처리한 기록 `{ actions: [{ target, targetId, action, reports, createdAt }] }`, 최근 것부터 |
-| `GET /admin/plaza/posts/:id` | `show <글>` | 글 하나(지운 글도) — 연락 방법, 쓴 사람 id, 신고 이유·처리 시각·결과, 서명한 사진 주소, `editedAfterReport` |
+| `GET /admin/plaza/posts/:id` | `show <글>` | 글 하나(지운 글도) — 연락 방법, 쓴 사람 id, 신고 이유·처리 시각·결과, 사진 번호와 확인 상태, `editedAfterReport` |
 | `POST /admin/plaza/posts/:id/hide` | `hide <글>` | 내림 |
 | `POST /admin/plaza/posts/:id/restore` | `restore <글>` | 되돌림. 숨은 글이 아니면 409 `not_hidden` |
 | `POST /admin/plaza/posts/:id/clear` | `clear <글>` | 문제없음 — 보이는 글의 신고만 닫는다. 숨은 글이면 409 `hidden` |
-| `DELETE /admin/plaza/posts/:id` | `delete <글>` | 지움 — 사진과 쓴 내용(제목·글·연락처)을 지우고 신고 기록이 딸린 줄(쓴 사람 번호·취미·종류·때)만 남긴다 |
-| `POST /admin/plaza/photos/:id/approve` · `reject` | `photo-ok <사진…>` · `photo-no <사진…>` | 사진 확인 · 사진만 내림(파일을 지운다). 글이 아니라 사진마다 |
+| `DELETE /admin/plaza/posts/:id` | `delete <글>` | 지움 — 사진과 쓴 내용(제목·글·연락처)을 지우고 신고 기록이 딸린 줄(쓴 사람 번호·취미·종류·때)만 남긴다. 응답 `{ ok, filesLeft }`의 `filesLeft`는 못 지운 사진 파일 수 |
+| `GET /admin/plaza/photos/:id` | `photo <사진>` | 사진 바이트. 글이 숨었거나 쓴 사람이 정지 중이어도 열리고, 내린 사진은 404 |
+| `POST /admin/plaza/photos/:id/approve` | `photo-ok <사진…>` | 사진 확인. 글이 아니라 사진마다. 파일이 없으면 409 `no_file` |
+| `POST /admin/plaza/photos/:id/reject` | `photo-no <사진…>` | 사진만 내림. 먼저 닫고 파일을 지운다. `{ photo: { fileLeft } }`가 `true`면 파일이 남은 것이고, 다시 부르면 파일만 다시 지운다 |
 | `GET /admin/plaza/users/:userId` | `person <사용자>` | 이 사람이 받은 신고, 정지, 열린 신고를 한 사람 수(`reportedBy`) |
 | `POST /admin/plaza/users/:userId/suspend` | `suspend <사용자> [일수] [까닭]` | `{ days = 7, reason }` 정지 — 글쓰기·고치기 403, 그 사람 글은 남에게 안 보임 |
 | `POST /admin/plaza/users/:userId/unsuspend` | `unsuspend <사용자>` | 정지 풀기 |

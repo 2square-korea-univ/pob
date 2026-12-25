@@ -16,8 +16,9 @@ export const PLAZA_ADMIN_USAGE = `처리할 것 보기
   clear <글>                            문제없음 (보이는 글의 신고 닫기)
   delete <글>                           지움 (사진 파일까지, 되돌릴 수 없음)
 사진
+  photo <사진>                          사진 보기 (사진 그대로 나옴 — 파일이나 뷰어로 받는다)
   photo-ok <사진> [사진…]               남에게 보이게
-  photo-no <사진> [사진…]               사진만 내림 (파일을 지움, 되돌릴 수 없음)
+  photo-no <사진> [사진…]               사진만 내림 (파일을 지움, 되돌릴 수 없음). 파일이 남았으면 다시 지움
 사람
   person <사용자>                       이 사람이 받은 신고
   suspend <사용자> [일수] [까닭]        정지 (기본 7일)
@@ -27,11 +28,16 @@ export const PLAZA_ADMIN_USAGE = `처리할 것 보기
   ad-hide <광고> · ad-restore <광고> · ad-clear <광고>   내림 · 되돌림 · 문제없음`;
 
 export interface PlazaAdminDeps {
-  /** /admin/plaza 아래 경로를 부른다 */
+  /** /admin/plaza 아래 경로를 부른다. 사진이면 data가 바이트다 */
   call: (method: string, path: string, body?: unknown) => Promise<{ status: number; data: unknown }>;
-  /** 사진 주소를 브라우저에서 열 수 있게 앞을 붙인다 */
-  link: (path: string) => string;
   now?: () => number;
+}
+
+export interface PlazaAdminOutput {
+  ok: boolean;
+  text: string;
+  /** 사진 보기일 때만 — text 대신 이것을 내보낸다 */
+  photo?: Uint8Array;
 }
 
 interface Report {
@@ -51,7 +57,7 @@ interface AdminPost {
   moderation: string;
   hiddenReason: string | null;
   editedAfterReport: boolean;
-  photos: { id: string; review: string; path: string | null }[];
+  photos: { id: string; review: string }[];
   reports: Report[];
   waitingSince?: string;
 }
@@ -114,7 +120,16 @@ function reasons(reports: Report[], reportedBy?: number): string {
 const heading = (kind: string, id: string, title: string, since: string | undefined, now: number) =>
   `[${kind}] ${oneLine(title)}${since ? `  (${waited(since, now)}째 기다림)` : ''}\n  id ${id}`;
 
-function postText(post: AdminPost, { link, now }: Required<PlazaAdminDeps>, full = false): string {
+/** 지웠어야 하는데 남은 사진 파일. 이름은 `<사진>.jpg`나 `<사진>.jpg.pending`이라 앞의 사진 번호만 보인다 */
+function filesLeftText(files: string[] | null): string {
+  if (files === null) return '사진 폴더를 읽지 못해요. 지울 파일이 남았는지 알 수 없어요.';
+  return [
+    `못 지운 사진 파일 ${files.length}개 — 아무에게도 열리지 않아요. 한 시간마다 다시 지워요. 내린 사진은 photo-no로 지금 다시 지울 수 있어요.`,
+    ...files.map((name) => `  ${name.split('.')[0]}`),
+  ].join('\n');
+}
+
+function postText(post: AdminPost, now: number, full = false): string {
   const state =
     post.moderation === 'removed'
       ? '지움'
@@ -125,12 +140,12 @@ function postText(post: AdminPost, { link, now }: Required<PlazaAdminDeps>, full
           : '내림';
   const body = oneLine(post.body);
   return [
-    heading(`글·${PLAZA_KIND_LABEL[post.kind]}`, post.id, post.title, post.waitingSince, now()),
+    heading(`글·${PLAZA_KIND_LABEL[post.kind]}`, post.id, post.title || '(지운 글)', post.waitingSince, now),
     `  ${state} · ${reasons(post.reports)}${post.editedAfterReport ? ' · 신고한 뒤에 고친 글' : ''}`,
-    `  본문 ${full || body.length <= 160 ? body : `${body.slice(0, 160)}…`}`,
-    `  연락 ${oneLine(post.contact)}`,
+    // 지운 글은 쓴 내용이 비어 있다 (db/ownerless.ts)
+    ...(body ? [`  본문 ${full || body.length <= 160 ? body : `${body.slice(0, 160)}…`}`, `  연락 ${oneLine(post.contact)}`] : []),
     `  쓴 사람 ${post.authorId}${post.authorSuspended ? ' (정지 중)' : ''}`,
-    ...post.photos.map((p) => `  사진 ${REVIEW[p.review] ?? p.review} ${p.id}${p.path ? `\n    ${link(p.path)}` : ''}`),
+    ...post.photos.map((p) => `  사진 ${REVIEW[p.review] ?? p.review} ${p.id}`),
     ...(full ? doneReports(post.reports) : []),
   ].join('\n');
 }
@@ -146,7 +161,7 @@ function personText(person: AdminPerson, now: number, full = false): string {
   return [
     heading('사람', person.userId, '광장 글을 쓴 사람', person.waitingSince, now),
     `  ${person.suspendedUntil ? `${kst(person.suspendedUntil)}까지 정지` : '정지 아님'} · ${reasons(person.reports, person.reportedBy)}`,
-    ...[...posts].map(([id, title]) => `  신고한 자리 ${oneLine(title)}  (글 ${id})`),
+    ...[...posts].map(([id, title]) => `  신고한 자리 ${oneLine(title) || '(지운 글)'}  (글 ${id})`),
     ...(full ? doneReports(person.reports) : []),
   ].join('\n');
 }
@@ -159,7 +174,7 @@ const adText = (ad: AdminAd, now: number) =>
   ].join('\n');
 
 /** 명령 하나를 하고 찍을 글을 돌려준다. ok가 false면 실패 */
-export async function runPlazaAdmin(argv: readonly string[], deps: PlazaAdminDeps): Promise<{ ok: boolean; text: string }> {
+export async function runPlazaAdmin(argv: readonly string[], deps: PlazaAdminDeps): Promise<PlazaAdminOutput> {
   const env = { now: Date.now, ...deps };
   const [command, id, ...rest] = argv;
 
@@ -172,16 +187,19 @@ export async function runPlazaAdmin(argv: readonly string[], deps: PlazaAdminDep
     return { ok: true, text: show(data as never) };
   };
   const post = (method: string, path: string) =>
-    send(method, path, ({ post }: { post: AdminPost }) => postText(post, env, true));
+    send(method, path, ({ post }: { post: AdminPost }) => postText(post, env.now(), true));
   const person = (method: string, path: string) =>
     send(method, path, ({ person }: { person: AdminPerson }) => personText(person, env.now(), true));
 
   if (command === 'queue') {
-    return send('GET', '/queue', ({ posts, people, ads }: { posts: AdminPost[]; people: AdminPerson[]; ads: AdminAd[] }) => {
-      if (posts.length + people.length + ads.length === 0) return '처리할 것이 없어요.';
+    type Queue = { posts: AdminPost[]; people: AdminPerson[]; ads: AdminAd[]; filesLeft: string[] | null };
+    return send('GET', '/queue', ({ posts, people, ads, filesLeft }: Queue) => {
+      const left = filesLeft?.length === 0 ? [] : [filesLeftText(filesLeft)];
+      if (posts.length + people.length + ads.length === 0) return ['처리할 것이 없어요.', ...left].join('\n\n');
       return [
         `글 ${posts.length} · 사람 ${people.length} · 광고 ${ads.length}`,
-        ...posts.map((p) => postText(p, env)),
+        ...left,
+        ...posts.map((p) => postText(p, env.now())),
         ...people.map((p) => personText(p, env.now())),
         ...ads.map((a) => adText(a, env.now())),
       ].join('\n\n');
@@ -207,20 +225,29 @@ export async function runPlazaAdmin(argv: readonly string[], deps: PlazaAdminDep
     case 'clear':
       return post('POST', `/posts/${target}/${command}`);
     case 'delete':
-      return send('DELETE', `/posts/${target}`, () => `지웠어요. ${id}`);
+      return send('DELETE', `/posts/${target}`, ({ filesLeft }: { filesLeft: number }) =>
+        filesLeft > 0 ? `지웠어요. 사진 파일 ${filesLeft}개는 아직 못 지웠어요(열리지는 않아요). 청소가 다시 지워요. ${id}` : `지웠어요. ${id}`,
+      );
+    case 'photo': {
+      const { status, data } = await env.call('GET', `/photos/${target}`);
+      if (data instanceof Uint8Array) return { ok: true, text: '', photo: data };
+      return { ok: false, text: `${status} ${(data as { error?: { message?: string } } | null)?.error?.message ?? '사진이 아니에요.'}` };
+    }
     case 'photo-ok':
     case 'photo-no': {
       const action = command === 'photo-ok' ? 'approve' : 'reject';
-      const results = [];
+      let ok = true;
+      const lines: string[] = [];
       for (const photo of [id, ...rest]) {
-        results.push(
-          await send('POST', `/photos/${encodeURIComponent(photo)}/${action}`, () => `사진 ${ACTION[action]}`).then((r) => ({
-            ok: r.ok,
-            text: `${r.text}  ${photo}`,
-          })),
-        );
+        const done = await send('POST', `/photos/${encodeURIComponent(photo)}/${action}`, ({ photo: p }: { photo: { fileLeft?: boolean } }) => {
+          if (!p.fileLeft) return `사진 ${ACTION[action]}`;
+          ok = false;
+          return '사진 내림 — 이제 열리지 않아요. 파일은 아직 못 지웠어요. photo-no를 다시 하면 파일만 다시 지워요.';
+        });
+        ok &&= done.ok;
+        lines.push(`${done.text}  ${photo}`);
       }
-      return { ok: results.every((r) => r.ok), text: results.map((r) => r.text).join('\n') };
+      return { ok, text: lines.join('\n') };
     }
     case 'person':
       return person('GET', `/users/${target}`);
