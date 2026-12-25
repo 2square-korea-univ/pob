@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   PLAZA_REPORT_HIDE_AT,
@@ -479,12 +479,38 @@ describe('광장 API', () => {
     expect(feed.posts.map((p: any) => p.id)).not.toContain(hereCook);
     // 인기·인원 비교 칸이 없다
     expect(JSON.stringify(feed)).not.toMatch(/views|likes|popular|rank|count/i);
-    // 광고는 취미 수준으로만 이유를 말하고 보상과 무관하다고 적는다
-    expect(feed.ad).toMatchObject({ advertiser: '바람결 스포츠' });
-    if (feed.ad) {
-      expect(feed.ad.why).toBe('러닝 기록이 있어서 보여요');
-      expect(feed.ad.whyDetail).toContain('경험치와 능력치는 그대로');
-    }
+  });
+
+  describe('겨울 장갑 광고', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ['2026-11-30', false],
+      ['2026-12-01', true],
+      ['2026-12-08', true],
+      ['2026-12-15', true],
+      ['2026-12-16', false],
+    ] as const)('%s 피드 노출 여부는 %s', async (date, visible) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${date}T12:00:00`));
+      const viewer = await t.signUp();
+      const run = await t.call(viewer.token, 'POST', '/adventures/generate', { rawText: '한강에서 5km 뛰었다', date });
+      await t.call(viewer.token, 'POST', `/adventures/${run.json.adventure.id}/save`);
+      const feed = (await t.call(viewer.token, 'GET', '/plaza/feed')).json;
+      expect(feed.me.recordHobbies).toEqual(['running']);
+      if (visible) {
+        expect(feed.ad).toMatchObject({
+          id: 'ad-winter-gloves',
+          advertiser: '바람결 스포츠',
+          why: '러닝 기록이 있어서 보여요',
+          whyDetail: expect.stringContaining('경험치와 능력치는 그대로'),
+        });
+      } else {
+        expect(feed.ad).toBeNull();
+      }
+    });
   });
 
   it('광고 칸: 운영자가 넣은 광고 중 기간 안의 것만, 취미가 맞는 것을 먼저', async () => {
