@@ -1,3 +1,5 @@
+import { errorKind } from '../ops/safeLog.js';
+
 /**
  * 셀카 → 내 캐릭터 시트 한 장 (OpenAI 이미지 편집 /v1/images/edits).
  *
@@ -176,7 +178,7 @@ export class OpenAiImageGenerator implements AvatarImageGenerator {
         this.onCost(IMAGE_TIMEOUT_COST_MICRO);
         throw new ImageCallError('timeout', `이미지 생성 시간 초과 (${IMAGE_TIMEOUT_MS}ms)`);
       }
-      throw new ImageCallError('network', `이미지 생성 연결 실패: ${(error as Error).message}`);
+      throw new ImageCallError('network', `이미지 생성 연결 실패: ${errorKind(error)}`);
     }
     let json: RawImageResponse;
     try {

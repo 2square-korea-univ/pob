@@ -278,7 +278,7 @@ describe('JevStatDecider', () => {
     const network = await decider(
       fakeClient(() => Promise.reject(new TypeError('fetch failed'))),
     ).d.decide(input('출근함'));
-    expect(network.record).toMatchObject({ fallbackReason: 'call_failed', error: 'fetch failed' });
+    expect(network.record).toMatchObject({ fallbackReason: 'call_failed', failureKind: 'network' });
   });
 
   const invalidCases: [string, Partial<JevHttpResult>][] = [

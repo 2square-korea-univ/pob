@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import type { DB } from '../db/index.js';
 import { plazaPhotos } from '../db/schema.js';
+import { errorKind } from '../ops/safeLog.js';
 import { kstDay, pruneUsage } from '../usage.js';
 import { photoExtension } from './photos.js';
 
@@ -86,7 +87,7 @@ export function startPlazaSweep(db: DB, photoDir: string, log: (message: string)
         log(`[sweep] 글에 붙지 않은 사진 ${r.orphans}, 줄 없는 파일 ${r.strays}, 지난 사용량 ${r.usageRows}줄 지움`);
       }
     } catch (error) {
-      log(`[sweep] 청소 실패: ${error instanceof Error ? error.message : String(error)}`);
+      log(`[sweep] 청소 실패: ${errorKind(error)}`);
     }
   };
   run();

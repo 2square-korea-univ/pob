@@ -16,6 +16,7 @@ import {
   type StatFallbackReason,
 } from '../jev/decider.js';
 import { buildJevRequest, JEV_KIND_KEY, JEV_PLAN_KEY, JEV_QUESTIONS_VERSION, JEV_STAT_KEYS } from '../jev/questions.js';
+import { errorKind } from '../../ops/safeLog.js';
 import type { AdventureGenerationInput } from '../provider.js';
 import { OpenAiCallError, type OutputTokenLogprob, type OpenAiResponsesClient } from './client.js';
 import { supportsNoReasoning } from './pricing.js';
@@ -308,7 +309,8 @@ export class OpenAiStatDecider implements StatDecider {
       return this.fallback(reason, {
         ...base,
         latencyMs: Math.round(performance.now() - started),
-        error: `${kind}: ${err instanceof Error ? err.message : String(err)}`,
+        failureKind: kind,
+        error: `${kind}: ${err instanceof OpenAiCallError ? err.message : errorKind(err)}`,
       }, null);
     }
 
@@ -330,6 +332,7 @@ export class OpenAiStatDecider implements StatDecider {
     } catch (err) {
       return this.fallback('invalid_response', {
         ...record,
+        failureKind: 'invalid',
         error: err instanceof SyntaxError ? '응답이 JSON이 아님' : 'stage/confidence 검증 실패',
       }, null);
     }
@@ -381,7 +384,7 @@ export class OpenAiStatDecider implements StatDecider {
     kind: EntryKindAnswer | null,
     plan: PlanAnswer | null = null,
   ): StatDecision {
-    this.log(`[openai] 능력치 결정 넘김: ${reason}${record.error ? ` (${record.error})` : ''}`);
+    this.log(`[openai] 능력치 결정 넘김: ${reason}${record.failureKind ? ` (${record.failureKind})` : ''}`);
     return { statDeltas: null, record: { ...record, decidedBy: 'fallback', fallbackReason: reason }, kind, plan };
   }
 }

@@ -1,4 +1,4 @@
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, sql } from 'drizzle-orm';
 
 import type { DB } from './db/index.js';
 import { dailyUsage } from './db/schema.js';
@@ -39,6 +39,16 @@ export function addUsage(db: DB, day: string, subject: string, kind: UsageKind, 
       set: { amount: sql`${dailyUsage.amount} + ${amount}`, updatedAt: now },
     })
     .run();
+}
+
+/** 이 날짜부터 오늘까지 서비스 전체 합 (이번 달 비용) */
+export function usageSince(db: DB, fromDay: string, kind: UsageKind): number {
+  const row = db
+    .select({ total: sql<number | null>`sum(${dailyUsage.amount})` })
+    .from(dailyUsage)
+    .where(and(gte(dailyUsage.day, fromDay), eq(dailyUsage.subject, SERVICE), eq(dailyUsage.kind, kind)))
+    .get();
+  return row?.total ?? 0;
 }
 
 /** 이 날짜보다 오래된 행을 지운다 (상한은 오늘만 본다) */

@@ -47,6 +47,7 @@ export function pickStoryLoot(keys: readonly string[]): LootSlot[] {
 export const TRANSLATION_TEMPERATURE = 1;
 
 export class TranslationRejectedError extends Error {
+  readonly kind = 'rejected';
   constructor(message: string) {
     super(message);
     this.name = 'TranslationRejectedError';

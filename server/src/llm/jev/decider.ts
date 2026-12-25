@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { ENTRY_KINDS, type EntryKind, type StatKey } from '../../../../packages/shared/src/index.js';
+import { errorKind } from '../../ops/safeLog.js';
+import type { OpenAiFailureKind } from '../openai/client.js';
 import type { AdventureGenerationInput, AdventureGenerationOutput } from '../provider.js';
 import type { JevClient, JevRoute } from './client.js';
 import { buildJevRequest, JEV_KIND_KEY, JEV_PLAN_KEY, JEV_QUESTIONS_VERSION, JEV_STAT_KEYS, PLAN_NONE } from './questions.js';
@@ -86,6 +88,8 @@ export interface StatDecisionRecord {
   scores?: Record<StatKey, JevStatScore>;
   /** low_confidence일 때 문턱에 걸린 능력치 */
   lowConfidence?: StatKey[];
+  /** 호출이 실패했으면 그 종류 (llm/openai/client.ts OpenAiFailureKind와 같은 말). 답을 받고 넘긴 것(낮은 확신)에는 없다 */
+  failureKind?: OpenAiFailureKind;
   /** 짧은 원인. 응답 본문은 기록 원문을 되울릴 수 있어 넣지 않는다 */
   error?: string;
   /** OpenAI: 점수를 단계 숫자 토큰의 logprobs로 셌는지, 모델이 스스로 말한 단계·확신도로 셌는지 */
@@ -282,6 +286,13 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** 402는 Treg 잔액이 끝난 것이다 */
+function httpFailureKind(status: number): OpenAiFailureKind {
+  if (status === 401 || status === 403) return 'auth';
+  if (status === 402) return 'quota';
+  return status === 429 ? 'rate_limit' : 'http';
+}
+
 export interface JevStatDeciderOptions {
   client: JevClient;
   model: string;
@@ -320,7 +331,12 @@ export class JevStatDecider implements StatDecider {
       http = await withTimeout(this.timeoutMs, (signal) => this.client.call(body, signal));
     } catch (err) {
       const reason = err instanceof JevTimeoutError ? 'timeout' : 'call_failed';
-      return this.fallback(reason, { ...base, latencyMs: elapsed(), error: errorMessage(err) });
+      return this.fallback(reason, {
+        ...base,
+        latencyMs: elapsed(),
+        failureKind: reason === 'timeout' ? 'timeout' : 'network',
+        error: errorKind(err),
+      });
     }
     const latencyMs = elapsed();
     if (http.status < 200 || http.status >= 300) {
@@ -328,6 +344,7 @@ export class JevStatDecider implements StatDecider {
         ...base,
         latencyMs,
         costMicro: http.costMicro,
+        failureKind: httpFailureKind(http.status),
         error: `HTTP ${http.status}`,
       });
     }
@@ -340,6 +357,7 @@ export class JevStatDecider implements StatDecider {
         ...base,
         latencyMs,
         costMicro: http.costMicro,
+        failureKind: 'invalid',
         error: err instanceof SyntaxError ? '응답이 JSON이 아님' : errorMessage(err),
       });
     }
@@ -373,7 +391,7 @@ export class JevStatDecider implements StatDecider {
     plan: PlanAnswer | null = null,
   ): StatDecision {
     this.log(
-      `[jev] 능력치 결정 넘김 → 프로바이더 statDeltas: ${reason}${record.error ? ` (${record.error})` : ''}`,
+      `[jev] 능력치 결정 넘김 → 프로바이더 statDeltas: ${reason}${record.failureKind ? ` (${record.failureKind})` : ''}`,
     );
     return { statDeltas: null, record: { ...record, decidedBy: 'fallback', fallbackReason: reason }, kind, plan };
   }

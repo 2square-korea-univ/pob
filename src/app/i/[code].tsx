@@ -1,4 +1,4 @@
-import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { Hero } from '@/components/hero';
 import { useAppState } from '@/state/AppState';
-import { useFeature, useFeaturesReady } from '@/state/Features';
+import { useFeature, useFeaturesStatus } from '@/state/Features';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { josa } from '../../../packages/shared/src';
@@ -22,16 +22,11 @@ type View_ =
 
 /**
  * 친구 초대 링크 (/i/ABC234) — 초대한 사람 이름을 보이고, "친구 맺기"를 누르면 서로 친구가 된다.
- * 로그인하지 않아도 받는다. 친구가 되어도 보상은 그대로다.
+ * 로그인하지 않아도 받는다. 친구가 되어도 보상은 그대로다. 친구 기능이 닫혀 있으면 한 줄로 알린다.
  */
 export default function InviteScreen() {
   const social = useFeature('social');
-  const ready = useFeaturesReady();
-  if (!ready) return null;
-  return social ? <OpenInvite /> : <Redirect href="/" />;
-}
-
-function OpenInvite() {
+  const status = useFeaturesStatus();
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   const insets = useSafeAreaInsets();
@@ -42,13 +37,15 @@ function OpenInvite() {
   const [loaded, setView] = useState<View_>({ state: 'loading' });
   // 서버에 닿지 못하는 세션이면 초대를 열 수 없다
   const view: View_ =
-    mode === 'offline' && loaded.state === 'loading'
+    status === 'unreachable' || (mode === 'offline' && loaded.state === 'loading')
       ? { state: 'error', message: '서버에 닿지 못했어요. 잠시 뒤에 다시 열어 주세요' }
-      : loaded;
+      : status === 'known' && !social
+        ? { state: 'error', message: '지금은 초대를 열 수 없어요' }
+        : loaded;
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (mode !== 'online') return;
+    if (mode !== 'online' || !social) return;
     let alive = true;
     api.previewInvite(code).then(
       (res) => alive && setView({ state: 'ready', inviterName: res.inviterName, already: res.already }),
@@ -57,7 +54,7 @@ function OpenInvite() {
     return () => {
       alive = false;
     };
-  }, [code, mode]);
+  }, [code, mode, social]);
 
   const accept = async () => {
     setBusy(true);

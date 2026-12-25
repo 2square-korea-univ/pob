@@ -5,10 +5,15 @@
 write_status
 cat "$STATE/status.json"
 echo "── 컨테이너 (pob)"
-docker compose -p pob ps --format 'table {{.Name}}\t{{.Image}}\t{{.Status}}'
+docker compose -p "$COMPOSE_PROJECT" ps --format 'table {{.Name}}\t{{.Image}}\t{{.Status}}'
 echo "── 타이머"
 systemctl list-timers --all --no-pager 'pob-*' | head -n 4
 [ -f "$LIVE_COMPOSE" ] && { printf '── /version.json → '; app_get "$LIVE_COMPOSE" /version.json || echo "응답 없음"; }
 [ -n "$PUBLIC_URL" ] && { printf '── 공개 주소 %s/api/health → ' "$PUBLIC_URL"; curl -fsS -m 10 "$PUBLIC_URL/api/health" || echo "응답 없음"; echo; }
+if [ -f "$LIVE_COMPOSE" ]; then
+  echo "── 앱 상태 (issues가 비어야 정상, 뜻은 docs/OPERATIONS.md \"상태 점검\")"
+  compose "$LIVE_COMPOSE" exec -T app node -e \
+    "fetch('http://127.0.0.1:'+process.env.PORT+'/api/admin/status',{headers:{Authorization:'Bearer '+process.env.ADMIN_TOKEN}}).then(r=>r.json()).then(j=>console.log(JSON.stringify(j,null,2)),()=>console.log('응답 없음'))"
+fi
 echo "── 최근 배포"
 tail -n 5 "$POB_HOME/logs/deploy.log" 2>/dev/null

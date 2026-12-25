@@ -240,7 +240,7 @@ describe('OpenAI 키·크레딧 문제 (401, 429 insufficient_quota)', () => {
     await expect(c.create(body, 1000)).rejects.toMatchObject({ kind: 'quota', status: 429 });
     expect(logs).toHaveLength(1);
     expect(logs[0]).toContain('insufficient_quota');
-    expect(logs[0]).toContain('2026-12-14');
+    expect(logs[0]).toContain('월 한도');
 
     await expect(c.create(body, 1000)).rejects.toMatchObject({ kind: 'blocked' });
     expect(f.calls).toHaveLength(1);

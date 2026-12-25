@@ -29,7 +29,8 @@ import { rateLimit } from '../middleware/rateLimit.js';
 import { stripImageMetadata } from '../plaza/photos.js';
 import { loadFirstReward } from '../game/firstReward.js';
 import { addUsage, kstDay, SERVICE, usageOf } from '../usage.js';
-import { IMAGE_TIMEOUT_COST_MICRO, ImageCallError, type AvatarImageGenerator } from './imageClient.js';
+import { errorKind } from '../ops/safeLog.js';
+import { IMAGE_TIMEOUT_COST_MICRO, ImageCallError, type AvatarImageGenerator, type ImageResult } from './imageClient.js';
 import { DEFAULT_KIT_DIR, loadAvatarKit } from './kit.js';
 import { decodePng, encodePng, scaleNearest, type Raster } from './raster.js';
 import { recolorAll, recolorMood } from './recolor.js';
@@ -85,6 +86,8 @@ export interface AvatarDeps {
   byUserOrIp: (c: Context) => string;
   clock?: () => number;
   log?: (message: string) => void;
+  /** 그림 생성 호출 하나의 결과 — 실패 종류, 성공이면 null (운영 상태가 센다) */
+  onImageCall?: (failure: string | null) => void;
 }
 
 type AvatarRow = typeof avatars.$inferSelect;
@@ -112,6 +115,7 @@ export function createAvatarRoutes({
   byUserOrIp,
   clock = Date.now,
   log = (m) => console.warn(m),
+  onImageCall = () => {},
 }: AvatarDeps) {
   const user = new Hono<AvatarEnv>();
   const files = new Hono();
@@ -185,6 +189,17 @@ export function createAvatarRoutes({
   function spent(userId: string, micro: number) {
     patch(userId, { costMicroUsd: (rowOf(userId)?.costMicroUsd ?? 0) + micro });
     addUsage(db, kstDay(clock()), SERVICE, 'avatar_micro_usd', micro);
+  }
+
+  async function counted(call: Promise<ImageResult>): Promise<ImageResult> {
+    try {
+      const result = await call;
+      onImageCall(null);
+      return result;
+    } catch (error) {
+      onImageCall(error instanceof ImageCallError ? error.kind : 'failed');
+      throw error;
+    }
   }
 
   function removeKey(key: string | null | undefined) {
@@ -264,7 +279,7 @@ export function createAvatarRoutes({
         const avatarSheet = encodePng(layoutSheet(readSet(forKey)));
         await tick();
         coatReference ??= encodePng(layoutSheet(kit.coat));
-        const result = await generator!.generateCoat(avatarSheet, coatReference);
+        const result = await counted(generator!.generateCoat(avatarSheet, coatReference));
         spent(userId, result.costMicro);
         await tick();
         const sheet = decodePng(result.png);
@@ -283,7 +298,7 @@ export function createAvatarRoutes({
       } else if (error instanceof SheetError) {
         log(`[avatar] 코트 차림 시트가 맞지 않음: ${error.message}`);
       } else {
-        log(`[avatar] 코트 차림 실패: ${(error as Error).message}`);
+        log(`[avatar] 코트 차림 실패: ${errorKind(error)}`);
       }
       // 닫혀서 못 그린 것(크레딧·키)은 다시 열리면 그린다. 나머지는 그날은 지금 모습 그대로
       if (!closed && rowOf(userId)?.imageKey === forKey) patch(userId, { coatFailedAt: now() });
@@ -303,7 +318,7 @@ export function createAvatarRoutes({
     let reason: AvatarFailure = 'failed';
     try {
       const kit = loadAvatarKit(kitDir);
-      const result = await generator!.generateSheet(selfie, kit.styleSheet);
+      const result = await counted(generator!.generateSheet(selfie, kit.styleSheet));
       // 셀카는 여기서 더 쓰지 않는다 — 이 함수의 selfie가 사라지면 서버 어디에도 없다
       spent(userId, result.costMicro);
       await tick();
@@ -339,7 +354,7 @@ export function createAvatarRoutes({
       } else if (error instanceof SheetError) {
         log(`[avatar] 셀카 캐릭터 시트가 맞지 않음: ${error.message}`);
       } else {
-        log(`[avatar] 셀카 캐릭터 실패: ${(error as Error).message}`);
+        log(`[avatar] 셀카 캐릭터 실패: ${errorKind(error)}`);
       }
     }
     patch(userId, { jobState: 'failed', jobReason: reason, jobAt: now() });

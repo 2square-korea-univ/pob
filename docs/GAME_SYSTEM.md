@@ -181,11 +181,11 @@
 - 판단 내역(모델, 점수·확신도·단계 확률, 토큰, 비용, 넘김 이유, 앞에서 넘긴 결정기)은 `adventures.stat_decision_json`에 남는다.
 - **Jev는 꺼 두었다**(2026-12-04, `JEV_PROVIDER` 기본 `off`). 코드는 그대로다. 다시 켜려면 `STAT_DECIDER=jev`와 `JEV_PROVIDER=treg`(+`TREG_TOKEN`), 또는 OpenAI의 다음 결정기로만 쓰려면 `JEV_PROVIDER=treg`만.
 
-## 13. OpenAI 크레딧이 끝난 뒤
+## 13. OpenAI를 못 쓸 때
 
-ChatGPT Pro 구독의 OpenAI API 크레딧($200)은 **2026-12-14에 만료**된다. 서버용 키도 만든 지 30일 뒤(2027-01-03쯤) 만료된다.
+ChatGPT Pro 구독의 OpenAI API 크레딧($200)은 2026-12-14에 끝났고 그날부터 카드로 결제한다(월 한도는 OpenAI 대시보드). 서버용 키는 만든 지 30일 뒤(2027-01-03쯤) 만료된다.
 
-- 크레딧이 끝나면 OpenAI가 `429 insufficient_quota`를 돌려준다(키가 만료되면 `401`). 서버는 그 순간 로그에 경고를 **한 번** 크게 남기고, 10분 동안은 OpenAI를 부르지 않고 바로 넘긴다. 10분마다 한 번 다시 시도하므로 크레딧을 채우면 저절로 되살아난다.
+- 잔액이나 월 한도가 다하면 OpenAI가 `429 insufficient_quota`를 돌려준다(키가 만료되면 `401`). 서버는 그 순간 로그에 경고를 **한 번** 크게 남기고, 10분 동안은 OpenAI를 부르지 않고 바로 넘긴다. 10분마다 한 번 다시 시도하므로 크레딧을 채우면 저절로 되살아난다.
 - 그동안 앱은 멈추지 않는다: 번역은 미리 만든 번역 묶음(14절, 맞는 씨앗이 없으면 키워드 엔진), 능력치는 Jev(켜 두었다면) 또는 키워드 엔진 값으로 저장된다. 사용자 화면은 그대로이고 보상(경험치·별가루)도 같다.
 - 계속 무료로 돌리려면 `LLM_PROVIDER=library`(묶음 → mock, 또는 `mock`·`local`), `STAT_DECIDER=keyword`로 바꾸고 서버를 다시 시작한다. `LLM_PROVIDER=openai`에 키가 없어도 묶음으로 간다.
 - **하루 상한**(2026-12-10, `server/src/llm/budget.ts`): 크레딧이 남아 있어도 사람당 하루 30건, 서비스 전체 하루 $5(토큰 수 × 모델 단가)를 넘으면 그날 끝(한국 시간 자정)까지 같은 길(번역 묶음·키워드 엔진)로 간다. OpenAI를 아예 부르지 않는다. 화면은 평소 모양이고 보상도 같다. 숫자는 `OPENAI_DAILY_RECORDS_PER_USER`·`OPENAI_DAILY_BUDGET_USD`(`docs/OPERATIONS.md` "비용 상한").

@@ -78,7 +78,7 @@ npm run db:migrate / db:seed / db:backup / skills:backfill
 
 `server/.env`의 `LLM_PROVIDER`로 전환한다. 기본은 `mock`(shared 엔진, API 키 불필요, 과금 없음). `LLM_PROVIDER=claude` + `ANTHROPIC_API_KEY` 둘 다 설정해야 실제 Claude 호출이 활성화되며(`server/src/env.ts`의 `isClaudeEnabled()`), 그렇지 않으면 자동으로 mock으로 동작한다. LLM 호출이 실패해도 `FallbackProvider`(`server/src/llm/index.ts`)가 mock으로 폴백해 서비스가 죽지 않는다. 실제 호출에 쓰이는 모델은 `ANTHROPIC_MODEL` env(기본 `claude-opus-4-8`)로 재빌드 없이 바꿀 수 있다.
 
-`LLM_PROVIDER=openai`(2026-12-04부터 쓰는 경로)는 OpenAI Responses API로 **판타지 번역**(제목·서사·칭호·전리품)을 한다 — `LLM_PROVIDER=openai` + `OPENAI_API_KEY` 둘 다 있어야 켜진다. 경험치·별가루는 키워드 엔진 값 그대로다. 번역은 제품의 핵심이라 원칙(뼈대 번역, 매번 새로, 화면 길이)이 `docs/GAME_SYSTEM.md` 11절에 있고 프롬프트는 `server/src/llm/openai/translationPrompt.ts`다. 프롬프트나 모델(`OPENAI_TRANSLATION_MODEL`, 기본 `gpt-6.2-sol`)을 바꾸면 `scripts/experiments/openai-eval/`로 다시 평가할 것(실제 호출·과금, 결과는 git 밖 폴더에). OpenAI 크레딧은 2026-12-14에 끝난다 — 그 뒤 `429 insufficient_quota`가 오면 로그 경고 한 번 + **번역 묶음**·키워드 엔진으로 넘긴다(13절). **하루 상한**(`server/src/llm/budget.ts`, 2026-12-10): 사람당 하루 30건·서비스 전체 하루 $5(토큰 × 단가)를 넘으면 그날 한국 시간 자정까지 OpenAI를 부르지 않고 같은 길로 간다 — 숫자는 `OPENAI_DAILY_RECORDS_PER_USER`·`OPENAI_DAILY_BUDGET_USD`, 화면에 금액·"상한"을 보이지 않는다.
+`LLM_PROVIDER=openai`(2026-12-04부터 쓰는 경로)는 OpenAI Responses API로 **판타지 번역**(제목·서사·칭호·전리품)을 한다 — `LLM_PROVIDER=openai` + `OPENAI_API_KEY` 둘 다 있어야 켜진다. 경험치·별가루는 키워드 엔진 값 그대로다. 번역은 제품의 핵심이라 원칙(뼈대 번역, 매번 새로, 화면 길이)이 `docs/GAME_SYSTEM.md` 11절에 있고 프롬프트는 `server/src/llm/openai/translationPrompt.ts`다. 프롬프트나 모델(`OPENAI_TRANSLATION_MODEL`, 기본 `gpt-6.2-sol`)을 바꾸면 `scripts/experiments/openai-eval/`로 다시 평가할 것(실제 호출·과금, 결과는 git 밖 폴더에). 2026-12-14부터 카드 결제(월 한도는 OpenAI 대시보드) — 잔액·한도가 다해 `429 insufficient_quota`가 오면 로그 경고 한 번 + **번역 묶음**·키워드 엔진으로 넘긴다(13절). **하루 상한**(`server/src/llm/budget.ts`, 2026-12-10): 사람당 하루 30건·서비스 전체 하루 $5(토큰 × 단가)를 넘으면 그날 한국 시간 자정까지 OpenAI를 부르지 않고 같은 길로 간다 — 숫자는 `OPENAI_DAILY_RECORDS_PER_USER`·`OPENAI_DAILY_BUDGET_USD`, 화면에 금액·"상한"을 보이지 않는다.
 
 **번역 묶음**(`server/translations/<테마>/library.jsonl[.gz]`, `server/src/llm/library/`): 남은 크레딧으로 미리 만든 판타지 번역(씨앗 일상 기록 × 변주, 2026-12-07, `docs/GAME_SYSTEM.md` 14절). OpenAI가 안 되면(키 없음·401·429·시간 초과·검증 실패) 사용자 테마의 묶음에서만 사용자 기록에 가장 가까운 씨앗(핵심 낱말·키워드 엔진 활동)의 변주 중 그 사용자가 최근에 받지 않은 것을 쓰고(`generatedBy: library`), 그 테마 묶음이 없거나 맞는 씨앗이 없으면 그 테마 문장표의 mock(노말 묶음으로 넘기지 않는다 — 기록은 쓴 테마를 지니므로 세계가 섞이지 않게). 이야기만 묶음에서 오고 보상·전리품·칭호는 키워드 엔진이다. `LLM_PROVIDER=library`면 처음부터 묶음. 만들고 거르는 스크립트는 `scripts/translation-library/`(실제 호출·과금은 seeds·batch만).
 
@@ -132,7 +132,8 @@ npm run lint               # 린트
 - `docs/GAME_SYSTEM.md` — 스탯/XP/재화/루트/칭호/월드 시스템
 - `docs/PRIVACY_AND_SAFETY.md` — 프라이버시 경계, sanitize 규칙, 경고 카피, 감정 안전 규칙, 서버 강제 섹션
 - `docs/API_SPEC.md` — 서버 API 전체 계약 (엔드포인트, 인증 흐름, 인증 확장 계획)
-- `docs/OPERATIONS.md` — 운영 서버(VPS, Docker compose `pob`, Cloudflare 터널, main 머지마다 자동 배포·되돌리기, 매일 백업, PWA). 웹과 API는 한 주소(`/`, `/api`), 배포 상태는 운영 주소 `/deploy-status.json`
+- `docs/OPERATIONS.md` — 운영 서버(VPS, Docker compose `pob`, Cloudflare 터널, main 머지마다 자동 배포·되돌리기, 매일 백업, PWA). 웹과 API는 한 주소(`/`, `/api`), 배포 상태는 운영 주소 `/deploy-status.json`. 상태 점검 `/api/status`, 장애 대응 순서와 되돌리기 `rollback.sh`도 여기. 로그에는 오류 message·요청 주소를 찍지 않는다(`server/src/ops/safeLog.ts`)
+- `docs/FEATURES.md` — 기능 스위치(친구·파티·보호자 동의, 운영 기본 꺼짐): 서버 `requireFeature`, 앱 `useFeature`, 시험 `createApp({ features })`
 - `docs/SELF_HOSTING_MAC_MINI.md` — 맥미니 셀프호스팅(설치/env/백업/Cloudflare Tunnel/launchd)
 - `docs/IMPLEMENTATION_NOTES.md` — 단계별 구현 기록 및 설계 결정, 검증 결과
 - `docs/design/F-port-plan.md` — 시안 F 옮기기 계획·결정, `docs/design/f-port/` — 레인 보고와 시안 비교 이미지

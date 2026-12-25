@@ -1,10 +1,12 @@
 import { serve } from '@hono/node-server';
+import path from 'node:path';
 
 import { createApp } from './app.js';
 import { createDb, runMigrations } from './db/index.js';
 import { seedDemoFeed } from './db/seed.js';
 import { backfillThemeKeys } from './db/themeBackfill.js';
 import { env, isDevLoginEnabled } from './env.js';
+import { featuresFromEnv } from './features.js';
 import { createIdentityVerifier, splitIds } from './accounts/identity.js';
 import { createKakaoExchange } from './accounts/kakao.js';
 import { backfillSkills } from './game/skills.js';
@@ -14,11 +16,19 @@ import { OpenAiBudget } from './llm/budget.js';
 import { getAdventureProvider, getBudgetCappedProvider } from './llm/index.js';
 import { getOpenAiClient, setOpenAiCostListener } from './llm/openai/index.js';
 import { getStatDecider } from './llm/stats.js';
+import { Operations } from './ops/operations.js';
+import { errorTrace } from './ops/safeLog.js';
 import { startPlazaSweep } from './plaza/sweep.js';
 import { OpenAiImageGenerator } from './avatar/imageClient.js';
 import { createSite, loadWebBuild } from './web.js';
 
-const { db, dbPath } = createDb(env.DATABASE_URL);
+// Node가 죽으며 찍는 오류에는 message가 그대로 나온다 (SQL 값·머리글). 종류와 위치만 남기고 끝낸다 — Docker가 다시 띄운다
+process.on('uncaughtException', (error) => {
+  console.error(`[process] ${errorTrace(error)}`);
+  process.exit(1);
+});
+
+const { db, sqlite, dbPath } = createDb(env.DATABASE_URL);
 runMigrations(db);
 const backfilled = backfillThemeKeys(db); // 칸이 생기기 전 데이터를 키·칸으로 (멱등)
 if (backfilled.profiles + backfilled.adventures + backfilled.feedPosts > 0) {
@@ -62,14 +72,23 @@ const avatarGenerator =
 // 글에 붙지 않은 광장 사진·지난 사용량 청소 — 지금 한 번, 그 뒤 한 시간마다
 startPlazaSweep(db, env.PLAZA_PHOTO_DIR);
 
+// 운영 상태 (docs/OPERATIONS.md "상태 점검") — 1분마다 살피고, 바뀐 순간을 DB 옆 파일에도 남긴다
+const dataDir = path.dirname(dbPath);
+const ops = new Operations({
+  db,
+  budget: openAiBudget,
+  dataDir,
+  deployStatusFile: env.DEPLOY_STATUS_FILE,
+  incidentFile: path.join(dataDir, 'ops-incidents.jsonl'),
+});
+ops.start();
+
 const kakaoIds = splitIds(env.KAKAO_CLIENT_IDS);
 
+const features = featuresFromEnv(env);
+
 const app = createApp({
-  features: {
-    social: env.FEATURE_SOCIAL === 'on',
-    party: env.FEATURE_PARTY === 'on',
-    guardian: env.FEATURE_GUARDIAN === 'on',
-  },
+  features,
   db,
   jwtSecret: env.JWT_SECRET,
   corsOrigin: env.CORS_ORIGIN,
@@ -98,15 +117,17 @@ const app = createApp({
   avatarKitDir: env.AVATAR_KIT_DIR,
   avatarGenerator,
   avatarDailyMicroUsd: Math.round(env.AVATAR_DAILY_BUDGET_USD * 1e6),
+  ops,
 });
 
 const web = env.WEB_DIR ? loadWebBuild(env.WEB_DIR) : null;
 const site = web ? createSite(app, web, env.DEPLOY_STATUS_FILE) : app;
 
-serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST }, (info) => {
+const server = serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST }, (info) => {
   console.log(`🏰 하루던전 ${web ? `웹 + API(/api)` : 'API'} — http://${env.HOST ?? 'localhost'}:${info.port}`);
   if (web) console.log(`   웹: ${web.root} (화면 ${web.pages.length}, version.json ${web.version ? '있음' : '없음'})`);
   console.log(`   DB: ${dbPath}`);
+  console.log(`   기능 스위치: ${Object.entries(features).map(([key, on]) => `${key} ${on ? 'on' : 'off'}`).join(', ')}`);
   console.log(`   판타지 번역: ${getAdventureProvider().name}`);
   console.log(`   능력치 결정: ${getStatDecider().summary}`);
   console.log(
@@ -118,3 +139,21 @@ serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST }, (info) => {
     );
   }
 });
+
+/**
+ * 끄라는 신호 (배포·되돌리기·복원) — 컨테이너의 첫 프로세스라 받지 않으면 Docker가 10초 뒤 강제로 죽인다.
+ * 채우던 이야기가 있으면 요청을 계속 받으며 잠깐 기다린다. 그 안에 못 끝난 것은 다음 서버가 키워드 엔진 값으로 끝낸다.
+ */
+const DRAIN_MS = 8_000;
+let stopping = false;
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    if (stopping) return;
+    stopping = true;
+    void ops.drain(DRAIN_MS).then(() => {
+      server.close();
+      sqlite.close();
+      process.exit(0);
+    });
+  });
+}

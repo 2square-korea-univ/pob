@@ -3,6 +3,7 @@ import { ClaudeAdventureProvider } from './claudeProvider.js';
 import { cachedLibraryLoader, LibraryAdventureProvider } from './library/provider.js';
 import { LocalAdventureProvider } from './localProvider.js';
 import { MockAdventureProvider } from './mockProvider.js';
+import { errorKind } from '../ops/safeLog.js';
 import { getOpenAiClient } from './openai/index.js';
 import { OpenAiAdventureProvider } from './openai/translator.js';
 import {
@@ -38,10 +39,12 @@ export class FallbackProvider implements AdventureGenerationProvider {
     try {
       return await generateAdventure(this.primary, input);
     } catch (error) {
-      // 에러 객체 전체를 남기지 않는다 — 요청 메타/헤더가 섞일 수 있어 메시지만 기록
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(`[llm] ${this.primary.name} 프로바이더 실패 → ${this.fallback.name} 폴백: ${message}`);
-      return generateAdventure(this.fallback, input);
+      console.error(`[llm] ${this.primary.name} 프로바이더 실패 → ${this.fallback.name} 폴백: ${errorKind(error)}`);
+      const next = await generateAdventure(this.fallback, input);
+      // 묶음에 맞는 씨앗이 없는 것은 실패가 아니다 — 문장표로 넘기는 보통 길이다
+      if (this.primary.name === 'library') return next;
+      const kind = (error as { kind?: unknown }).kind;
+      return { ...next, failures: [{ provider: this.primary.name, kind: typeof kind === 'string' ? kind : 'failed' }, ...(next.failures ?? [])] };
     }
   }
 }

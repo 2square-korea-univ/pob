@@ -1,3 +1,4 @@
+import { errorKind } from '../../ops/safeLog.js';
 import { costMicro, estimateCostMicro, type OpenAiUsage } from './pricing.js';
 
 /**
@@ -133,7 +134,7 @@ export class OpenAiResponsesClient {
         this.onCost(estimateCostMicro(body));
         throw new OpenAiCallError('timeout', `OpenAI 응답이 ${timeoutMs}ms 안에 오지 않음`);
       }
-      throw new OpenAiCallError('network', err instanceof Error ? err.message : String(err));
+      throw new OpenAiCallError('network', errorKind(err));
     } finally {
       clearTimeout(timer);
     }
@@ -205,7 +206,7 @@ export class OpenAiResponsesClient {
     const why =
       reason === 'quota'
         ? 'OpenAI 크레딧이 끝났거나 월 사용 한도를 넘었습니다 (429 insufficient_quota). ' +
-          'ChatGPT Pro 크레딧은 2026-12-14에 만료됩니다.'
+          'OpenAI 대시보드의 잔액과 월 한도를 확인하세요.'
         : 'OpenAI 키가 거절됐습니다 (401/403). 키가 만료됐거나 지워졌을 수 있습니다.';
     this.log(
       [

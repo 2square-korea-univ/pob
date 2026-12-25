@@ -31,6 +31,8 @@ fi
 : "${KEEP_DAILY:=14}"
 : "${KEEP_PRE_DEPLOY:=10}"
 : "${HEALTH_TIMEOUT:=60}"
+# 연습용 운영 폴더는 다른 이름을 준다 (docs/OPERATIONS.md "연습") — 도는 서비스와 섞이지 않게
+: "${COMPOSE_PROJECT:=pob}"
 : "${CLOUDFLARED_IMAGE:=cloudflare/cloudflared:2026.6.0}"
 export POB_HOME CLOUDFLARED_IMAGE
 
@@ -56,11 +58,24 @@ as_app() { HOME=/tmp setpriv --reuid="$APP_UID" --regid="$APP_UID" --clear-group
 # 실패 알림: NOTIFY_CMD(글 한 줄을 인자로 받는 명령, 예: 메신저 웹훅 스크립트)가 있으면 부른다
 notify() { [ -n "$NOTIFY_CMD" ] && "$NOTIFY_CMD" "하루던전 운영: $1" >/dev/null 2>&1; return 0; }
 
-# docker compose (프로젝트 pob). 첫 인자는 compose 파일, POB_TAG는 부르는 쪽이 넘긴다
-compose() { local file="$1"; shift; docker compose -p pob -f "$file" "$@"; }
+# docker compose. 첫 인자는 compose 파일, POB_TAG는 부르는 쪽이 넘긴다
+compose() { local file="$1"; shift; docker compose -p "$COMPOSE_PROJECT" -f "$file" "$@"; }
 
 live_commit() { cat "$STATE/live-commit" 2>/dev/null || true; }
 live_tag() { cat "$STATE/live-tag" 2>/dev/null || true; }
+
+# 지금 도는 버전을 적는다 (커밋, 태그). live 태그는 손으로 부르는 compose가 쓴다
+set_live() {
+  echo "$1" > "$STATE/live-commit"; echo "$2" > "$STATE/live-tag"; now > "$STATE/live-at"
+  [ "$COMPOSE_PROJECT" != pob ] || docker tag "pob-app:$2" pob-app:live   # 연습이 진짜 live 태그를 옮기지 않게
+}
+
+# 마지막 배포 시도를 적는다: 커밋, 태그, 결과, 실패 단계(JSON 값), 로그 → status.json
+record_attempt() {
+  printf '{"at":"%s","commit":"%s","image":"pob-app:%s","result":"%s","failedStep":%s,"log":"%s"}\n' \
+    "$(now)" "$1" "$2" "$3" "$4" "$5" > "$STATE/last-attempt.json"
+  write_status
+}
 
 # 앱 컨테이너 안에서 주소 하나를 읽는다 (바깥에 연 포트가 없다)
 app_get() {

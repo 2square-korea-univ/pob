@@ -1,0 +1,50 @@
+#!/bin/bash
+# 하루던전 되돌리기 (docs/OPERATIONS.md "되돌리기") — 새 버전이 뜨긴 했는데 쓸 수 없을 때, 서버에 남은 앞 이미지로 바꾼다.
+# 빌드하지 않는다. DB도 건드리지 않는다 — 마이그레이션은 더하기만 하므로 앞 버전이 새 DB를 연다(칸을 지우는 마이그레이션은 예외).
+#
+#   rollback.sh            직전에 돌던 버전으로
+#   rollback.sh <커밋>      그 커밋의 이미지로 (남은 것: docker image ls pob-app)
+#
+# 되돌린 뒤 자동 배포는 main이 움직일 때까지 지금 main을 다시 올리지 않는다. 고친 커밋(또는 revert)을 머지하면 배포된다.
+# 앞 버전이 안 뜨면 원래 버전을 다시 띄운다.
+
+main() {
+  # shellcheck source=lib.sh
+  . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
+  local want commit tag bad bad_tag next="$STATE/compose.next.yaml" started
+
+  exec 9> "$STATE/deploy.lock"
+  flock -w 60 9 || { echo "배포가 도는 중이에요 — 끝난 뒤 다시 ($POB_HOME/logs/deploy.log)" >&2; return 1; }
+
+  bad=$(live_commit); bad_tag=$(live_tag)
+  want="${1:-$(cat "$STATE/prev-commit" 2>/dev/null)}"
+  [ -n "$want" ] || { echo "직전 버전을 몰라요 — 커밋을 주세요:" >&2; docker image ls pob-app >&2; return 2; }
+  commit=$(git -C "$REPO" rev-parse --verify --quiet "$want^{commit}") || { echo "없는 커밋: $want" >&2; return 2; }
+  tag="${commit:0:12}"
+  [ "$commit" != "$bad" ] || { echo "이미 그 버전이에요: $tag" >&2; return 2; }
+  docker image inspect "pob-app:$tag" >/dev/null 2>&1 || { echo "이미지가 없어요: pob-app:$tag" >&2; docker image ls pob-app >&2; return 2; }
+  git -C "$REPO" show "$commit:deploy/compose.yaml" > "$next" || return 1
+
+  started=$(date +%s)
+  log "되돌리기 ${bad:0:7} → ${commit:0:7}" | tee -a "$POB_HOME/logs/deploy.log"
+  # 터널은 그대로 둔다 — 앱만 바꾼다
+  POB_TAG="$tag" compose "$next" up -d --no-deps app
+  if ! healthy "$next" "$commit"; then
+    log "앞 버전이 안 떠요 — 원래 버전(${bad:0:7})을 다시 띄움" | tee -a "$POB_HOME/logs/deploy.log"
+    rm -f "$next"
+    POB_TAG="$bad_tag" compose "$LIVE_COMPOSE" up -d --no-deps app
+    healthy "$LIVE_COMPOSE" "$bad" || log "원래 버전도 안 떠요 — restore.sh로 배포 전 DB를 되돌려 보세요"
+    return 1
+  fi
+  mv "$next" "$LIVE_COMPOSE"
+  set_live "$commit" "$tag"
+  # 직전으로 되돌린 뒤 한 번 더 부르면 나쁜 버전으로 돌아가지 않게
+  rm -f "$STATE/prev-commit"
+  git -C "$REPO" fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null
+  git -C "$REPO" rev-parse "origin/$BRANCH" > "$STATE/failed-commit"
+  record_attempt "$bad" "$bad_tag" rolled-back '"manual"' "$POB_HOME/logs/deploy.log"
+  log "되돌림 끝 ${commit:0:7} ($(( $(date +%s) - started ))초)" | tee -a "$POB_HOME/logs/deploy.log"
+}
+
+main "$@"
+exit $?

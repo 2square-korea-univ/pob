@@ -4,6 +4,8 @@ import { secureHeaders } from 'hono/secure-headers';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { errorTrace } from './ops/safeLog.js';
+
 /**
  * 운영 한 주소 (WEB_DIR을 줄 때만, docs/OPERATIONS.md): 웹 정적 빌드(`npx expo export --platform web`)는 `/`, API는 `/api`.
  * 같은 주소라 CORS가 필요 없고, 웹 로그인 토큰(localStorage)도 그 주소 하나에 묶인다.
@@ -121,6 +123,10 @@ type FetchHandler = (request: Request, env?: unknown) => Response | Promise<Resp
 export function createSite(api: { fetch: FetchHandler }, build: WebBuild, deployStatusFile?: string) {
   const site = new Hono();
   site.use('*', secureHeaders());
+  site.onError((error, c) => {
+    console.error(`[web] ${errorTrace(error)}`);
+    return c.text('Internal Server Error', 500);
+  });
 
   site.use('/api/admin/*', async (c, next) => {
     if (PROXY_HEADERS.some((h) => c.req.header(h) !== undefined)) {

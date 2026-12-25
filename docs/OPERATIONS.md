@@ -22,7 +22,7 @@
 | `Dockerfile` | 웹(`expo export`) + 서버 번들(서버·`migrate.js`·`plaza-admin.js`) → node 24 이미지. 잠금 파일이 그대로면 `npm ci` 층을 다시 쓴다 |
 | `deploy/compose.yaml` | `app`(이미지 `pob-app:<태그>`, `restart: unless-stopped`, 로그 10MB×3)과 `tunnel`(cloudflared). 열린 포트 없음 |
 | `deploy/tunnel.example.yml` | 터널 설정 틀 |
-| `scripts/deploy/` | `install.sh`(처음 한 번), `deploy.sh`(자동 배포), `backup.sh`, `restore.sh`, `status.sh`, `lib.sh` |
+| `scripts/deploy/` | `install.sh`(처음 한 번), `deploy.sh`(자동 배포), `rollback.sh`(앞 버전으로), `backup.sh`, `restore.sh`, `status.sh`, `lib.sh` |
 
 그 기계에만 맞는 값과 비밀값은 운영 폴더에만 있고 커밋하지 않는다.
 
@@ -85,7 +85,7 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 
 - 운영 주소 `/deploy-status.json` — 지금 도는 커밋과 때, 마지막 배포 시도(커밋·결과·실패 단계), 마지막 백업 때. 결과는 `succeeded`·`failed`(빌드까지 실패, 도는 버전 그대로)·`rolled-back`·`rolled-back-with-db`·`failed-down`(앱이 안 뜸)
 - 운영 주소 `/version.json` — 지금 앱이 켤 때 읽은 빌드의 커밋
-- 서버에서 `/opt/pob/bin/status.sh` — 위 내용 + 컨테이너·타이머 + 최근 배포 로그. 그 배포의 전체 로그는 `logs/deploy/<배포>.log`
+- 서버에서 `/opt/pob/bin/status.sh` — 위 내용 + 컨테이너·타이머 + 앱의 자세한 상태(아래 "상태 점검") + 최근 배포 로그. 그 배포의 전체 로그는 `logs/deploy/<배포>.log`
 - `deploy.env`의 `NOTIFY_CMD`에 명령을 넣으면 실패 때 글 한 줄로 부른다(지금은 비어 있다)
 
 ## 백업과 복원
@@ -106,6 +106,83 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 rsync -a --delete root@<VPS>:/opt/pob/backups/daily/ ~/<보관 폴더>/pob-backups/daily/
 ```
 
+## 상태 점검
+
+앱이 1분마다 스스로 살핀다(`server/src/ops/operations.ts`). 바깥으로 알리지는 않는다.
+
+| 어디서 | 무엇을 | 누구에게 |
+| --- | --- | --- |
+| `<공개 주소>/api/health` | 앱이 떴는지만. 배포의 상태 확인이 쓴다 | 모두 |
+| `<공개 주소>/api/status` | 손볼 것이 있는지만. 없으면 200, 있으면 503 `{ ok, checkedAt }` | 모두 |
+| 서버에서 `/opt/pob/bin/status.sh` | 배포·컨테이너·타이머 + 앱의 자세한 상태(`/api/admin/status`) | 운영자. 터널을 거친 요청은 404 |
+
+자세한 상태의 `issues`가 비어 있어야 정상이다.
+
+| `issues` | 걸리는 때 |
+| --- | --- |
+| `server_errors` | 10분 동안 5xx가 3건 이상이면서 요청의 5% 이상. 응답 뒤에 이어서 채우는 일의 실패도 센다 |
+| `ai_openai_story` · `ai_jev_stats` · `ai_openai_stats` · `ai_openai_image` | 잔액 소진·키 거절은 한 번에. 그 밖의 실패는 내리 3번, 또는 한 시간에 5번이면서 네 번에 한 번 이상. 다음 호출이 성공하면 풀린다 |
+| `budget` | 오늘 OpenAI 비용이 하루 상한에 닿음. 자정에 풀린다 |
+| `disk` | 여유가 5GiB 아래 |
+| `backup` | 마지막 백업이 30시간보다 오래됨 |
+| `deploy` | 마지막 배포가 실패했거나 되돌렸음 |
+| `deploy_check` · `deploy_status` | 배포 확인이 한 시간 넘게 멈췄거나 저장소를 못 받음 · 상태 파일을 못 읽음 |
+| `database` | DB가 답하지 않음 |
+
+- 바뀐 순간은 앱 로그에 `[ops] 상태 실패: …`·`[ops] 상태 회복`으로, 그리고 `data/ops-incidents.jsonl`에 최근 200건이 남는다. 앱 로그는 배포마다 컨테이너와 함께 사라지지만 이 파일은 남는다.
+- 5xx와 AI 호출은 앱을 다시 켜면 0부터 센다. 비용·디스크·백업·배포는 다시 켜도 이어진다.
+- `ai`는 부른 곳마다 지난 한 시간 호출 수와 실패 종류, `records24h`는 지난 하루 기록이 어느 길로 만들어졌는지(`openai`·`library`·`mock`)의 개수다.
+- 상태와 로그에는 기록 원문·닉네임·토큰·사용자 id가 없다. 오류는 종류와 코드 위치만, 요청은 라우트 모양(`/adventures/:id`)만 찍는다(`server/src/ops/safeLog.ts`, 시험 `operations.test.ts`). 새 로그를 넣을 때 오류의 `message`를 찍지 않는다 — DB 오류에는 기록 원문이 그대로 들어 있다.
+
+## 장애 대응 순서
+
+**1. 본다.** `<공개 주소>/api/status`와 `/deploy-status.json`을 열고, 서버에서 `/opt/pob/bin/status.sh`를 돌려 `issues`를 읽는다. 로그는 `docker logs --since 1h pob-app-1`.
+
+**2. 언제부터인지 본다.** `status.sh`의 `incidents`(최근 20건)와 최근 배포 시각을 견준다. 배포 직후부터면 3번, 아니면 4번.
+
+**3. 방금 배포가 원인이면 되돌린다.** `/opt/pob/bin/rollback.sh`(아래 "되돌리기"). 앱이 아예 안 뜨면 배포가 스스로 되돌린다.
+
+**4. 아니면 그것만 끈다.** `/opt/pob/app.env`를 고치고 앱 컨테이너를 다시 만든다(`번역 바꾸기`의 명령). 기록·일지·계획·캐릭터는 그대로 된다.
+
+| 보이는 것 | 끄거나 할 일 |
+| --- | --- |
+| 친구·파티·보호자 화면이 말썽 | `FEATURE_SOCIAL`·`FEATURE_PARTY`·`FEATURE_GUARDIAN`을 `off`로 (`docs/FEATURES.md`) |
+| `ai_openai_*`, `budget` | 그대로 둬도 된다. 기록은 번역 묶음·키워드 엔진으로 저장된다. `last.failure`가 `quota`면 OpenAI 대시보드에서 잔액과 월 한도를, `auth`면 키를 본다. 느린 것이 문제면 `LLM_PROVIDER=library` |
+| `ai_jev_stats` | 그대로 둬도 OpenAI가 능력치를 정한다. `quota`면 Treg 잔액. 끄려면 `STAT_DECIDER` 줄을 지운다 |
+| 셀카 캐릭터가 말썽 | `AVATAR_SELFIE=off`. 색 고르기는 남는다 |
+| `disk` | `du -xsh /opt/pob/* /var/lib/docker`로 큰 곳을 찾는다. `docker system prune`은 쓰지 않는다 — 같은 기계의 다른 서비스 것까지 지운다 |
+| `backup` | `/opt/pob/logs/backup.log`를 보고 `/opt/pob/bin/backup.sh`를 손으로 한 번 |
+| `deploy` | `failedStep`과 `logs/deploy/<배포>.log`. 도는 버전은 그대로이니 고친 커밋을 머지한다 |
+| `database`, 기록이 사라짐·깨짐 | 5번 |
+
+**5. 데이터가 잘못됐을 때만 복원한다.** 백업 뒤의 기록은 사라지므로 마지막 수단이다. 먼저 `sqlite3`로 무엇이 잘못됐는지 보고, 배포 직후면 `backups/pre-deploy/`, 아니면 `backups/daily/`에서 고른다(위 "백업과 복원").
+
+**6. 확인한다.** `<공개 주소>/api/status`가 200이고, 새 익명 계정으로 기록 하나가 저장되는지 본 뒤 그 계정을 지운다.
+
+## 되돌리기
+
+배포가 실패하면 스스로 되돌린다(위 "자동 배포"). 새 버전이 뜨긴 했는데 쓸 수 없을 때는 손으로 한다. 서버에 남은 앞 이미지로 바꾸므로 빌드하지 않는다.
+
+```bash
+/opt/pob/bin/rollback.sh            # 직전에 돌던 버전으로
+/opt/pob/bin/rollback.sh <커밋>      # 그 커밋으로 (남은 것: docker image ls pob-app)
+```
+
+- DB는 건드리지 않는다. 마이그레이션은 칸과 표를 더하기만 해서 앞 버전이 새 DB를 연다(아래 연습). 칸을 지우거나 이름을 바꾸는 마이그레이션을 넣는 배포는 이 길로 못 되돌린다 — 그때는 `backups/pre-deploy/`로 복원까지 한다.
+- 앞 버전이 안 뜨면 원래 버전을 다시 띄운다.
+- 되돌린 뒤 자동 배포는 지금 main을 다시 올리지 않는다. **main이 움직이면 다시 배포하므로**, 다른 일이 머지되기 전에 원인 커밋을 `git revert`해서 main에 넣는다. 그때까지 아예 멈추려면 `systemctl stop pob-deploy.timer`, 끝나면 `start`.
+- 고친 버전이 배포될 때까지 `/api/status`는 `deploy` 때문에 503이다.
+
+## 연습 (2026-12-25)
+
+운영은 읽기만 하고, 같은 VPS의 임시 폴더와 다른 compose 이름(`deploy.env`의 `COMPOSE_PROJECT`)으로 실제 스크립트를 돌렸다. AI는 끄고(`LLM_PROVIDER=mock`), 끝난 뒤 만든 것만 지웠다.
+
+@@DRILL@@
+
+동시 접속은 맥에서 가짜 AI로 쟀다(`cd server && npm run load -- --users 200`). 운영 주소에는 부하를 걸지 않는다.
+
+@@LOAD@@
+
 ## 번역 바꾸기
 
 `/opt/pob/app.env` 아래쪽 "번역·능력치" 블록만 고치고 앱 컨테이너를 다시 만든다.
@@ -121,7 +198,7 @@ docker compose -p pob -f /opt/pob/state/compose.yaml up -d --force-recreate app
 
 능력치·기록 종류는 2026-12-10부터 Jev가 먼저 정한다(오너 결정): `app.env`의 `STAT_DECIDER=jev`, `JEV_PROVIDER=treg`, `TREG_TOKEN=`(pob 전용 Treg 키, 값은 `app.env`에만). Jev가 넘기면 OpenAI 결정기 → 키워드 엔진 순이다. 끄려면 `STAT_DECIDER` 줄을 지우고(그러면 OpenAI가 먼저), 키를 바꾸려면 `TREG_TOKEN`만 고친 뒤 위 명령으로 다시 만든다. 시작 로그 "능력치 결정:" 줄이 지금 순서를 보여 준다. Treg 잔액은 다른 프로젝트와 같이 쓰고, 충전은 오너가 한다.
 
-OpenAI 크레딧이 끝나면(429) 손대지 않아도 번역 묶음·키워드 엔진으로 넘어간다(`docs/GAME_SYSTEM.md` 13절). 앱 로그에 경고가 한 번 남는다.
+OpenAI는 2026-12-14부터 카드 결제이고 월 한도는 OpenAI 대시보드에서 정한다. 잔액이나 월 한도가 다하면(429 `insufficient_quota`) 손대지 않아도 번역 묶음·키워드 엔진으로 넘어간다(`docs/GAME_SYSTEM.md` 13절). 앱 로그에 경고가 한 번 남고 상태의 `ai_openai_story`가 켜진다.
 
 ## 보안 점검 (공개 주소, 2026-12-10)
 
@@ -174,7 +251,7 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 | `AVATAR_DAILY_BUDGET_USD` | 2 | 셀카 하루 몫 |
 | `AVATAR_DIR` | 컨테이너 `/data/avatars` | 그린 그림(사람마다 열두 장, 코트 차림까지 스물네 장 — 약 1MB) |
 
-- **크레딧**: OpenAI 크레딧이 2026-12-14에 끝나면 429 `insufficient_quota`가 와서 10분씩 쉬며 셀카가 닫힌다 — 앱은 색 고르기로 간다(돈이 들지 않는다). 다시 열려면 크레딧을 채우거나 다른 이미지 API를 붙인다.
+- **잔액·월 한도**: 다하면 429 `insufficient_quota`가 와서 10분씩 쉬며 셀카가 닫힌다 — 앱은 색 고르기로 간다(돈이 들지 않는다). 대시보드에서 풀리면 저절로 다시 열린다.
 - **백업하지 않는다**: 그림은 다시 그리거나 색을 다시 고르면 되는 것이라 `backup.sh`에 넣지 않았다. 그림이 사라지면 앱은 받지 못한 그림 대신 윤슬을 그린다.
 - 셀카 사진은 어디에도 쓰지 않는다(메모리에서만). 앱 로그에는 실패할 때 `[avatar] 셀카 캐릭터 실패: <종류>` 한 줄만. 코트 차림은 `[avatar] 코트 차림 완성 (…초, $…)`·`[avatar] 코트 차림 실패: <종류>` — 안 되면 그 사람은 그날 코트 없이 지금 모습이다.
 

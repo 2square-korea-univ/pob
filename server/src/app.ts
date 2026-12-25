@@ -1,7 +1,6 @@
 import { and, desc, eq, notLike, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
-import { logger } from 'hono/logger';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 
@@ -46,6 +45,9 @@ import {
 import { errorResponse, parseBody } from './errors.js';
 import { readFeatures, type Features } from '../../packages/shared/src/features.js';
 import { requireFeature } from './features.js';
+import { Operations } from './ops/operations.js';
+import { createOpsRoutes } from './ops/routes.js';
+import { errorKind, errorTrace, requestLog } from './ops/safeLog.js';
 import {
   ReactionCounts,
   adventureRowToResult,
@@ -190,6 +192,8 @@ export interface AppDeps {
   avatarGenerator?: AvatarImageGenerator | null;
   /** 셀카 캐릭터 하루 비용 상한 (µ$). 생략하면 셀카 몫이 따로 없다 (전체 상한 openAiBudget만) */
   avatarDailyMicroUsd?: number;
+  /** 운영 상태 (ops/operations.ts). 생략하면 이 앱의 5xx·AI 호출만 세는 것을 새로 만든다 */
+  ops?: Operations;
 }
 
 export function createApp({
@@ -218,6 +222,7 @@ export function createApp({
   avatarKitDir,
   avatarGenerator = null,
   avatarDailyMicroUsd,
+  ops = new Operations({ db, budget: openAiBudget, clock, log: quiet ? () => {} : undefined }),
 }: AppDeps) {
   const app = new Hono<AppEnv>();
   const features = readFeatures(configuredFeatures);
@@ -238,7 +243,7 @@ export function createApp({
   const byIp = keyByIp(trustProxy);
   const byUserOrIp = keyByUserOrIp(trustProxy);
 
-  if (!quiet) app.use(logger());
+  app.use(requestLog((status) => ops.request(status), quiet ? null : console.log));
   app.use(
     cors({
       origin: corsOrigin === '*' ? '*' : corsOrigin.split(',').map((s) => s.trim()),
@@ -272,7 +277,7 @@ export function createApp({
   });
 
   app.onError((err, c) => {
-    console.error('[api] unhandled error:', err);
+    console.error(`[api] ${c.req.method} 처리 안 된 오류: ${errorTrace(err)}`);
     return errorResponse(c, 500, 'internal_error', '서버에서 문제가 발생했어요. 잠시 후 다시 시도해 주세요.');
   });
   app.notFound((c) => errorResponse(c, 404, 'not_found', '요청한 경로를 찾을 수 없어요.'));
@@ -282,6 +287,7 @@ export function createApp({
   app.get('/health', (c) =>
     c.json({ ok: true, service: 'haru-dungeon-api', version: SERVICE_VERSION }),
   );
+  app.route('/', createOpsRoutes(ops, adminToken));
 
   app.get('/features', (c) => {
     c.header('Cache-Control', 'no-store');
@@ -324,6 +330,8 @@ export function createApp({
   for (const path of ['/me', '/me/*', '/entries', '/entries/*', '/adventures', '/adventures/*', '/feed', '/feed/*', '/character', '/inventory', '/inventory/*', '/world']) {
     app.use(path, auth);
   }
+  // 친구·파티는 새 라우트가 로그인을 빠뜨려도 열리지 않게 앞에서 건다. 보호자는 로그인 없이 여는 화면이 있어 그 라우트가 정한다
+  for (const path of ['/friends/*', '/social/*', '/party/*', '/parties/*']) app.use(path, auth);
 
   // 인증(userId 확정) 이후에만 유저 단위 레이트리밋을 걸 수 있다 — 라우트별로 메서드를 좁혀 등록한다.
   if (limits) {
@@ -360,6 +368,7 @@ export function createApp({
     byUserOrIp,
     clock,
     log: quiet ? () => {} : undefined,
+    onImageCall: (failure) => ops.aiCall('openai_image', failure),
   });
   app.route('/me/avatar', avatar.user);
   app.route('/avatars', avatar.files);
@@ -630,8 +639,8 @@ export function createApp({
   ): Promise<void> {
     return run()
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        console.error(`[late] ${part} 실패 → 키워드 엔진 값으로 끝냄: ${message}`);
+        ops.fault();
+        console.error(`[late] ${part} 실패 → 키워드 엔진 값으로 끝냄: ${errorTrace(error)}`);
         return {};
       })
       .then((values) => {
@@ -645,7 +654,8 @@ export function createApp({
           .run();
       })
       .catch((error: unknown) => {
-        console.error(`[late] ${part} 저장 실패: ${error instanceof Error ? error.message : String(error)}`);
+        ops.fault();
+        console.error(`[late] ${part} 저장 실패: ${errorTrace(error)}`);
       });
   }
 
@@ -689,7 +699,7 @@ export function createApp({
       const planned = questIdsOfTags(tags);
       return progressQuests(db, userId, { adventureId, date: entryRow.date, signals, planned }, today());
     } catch (error) {
-      console.error(`[quests] 세기 실패: ${error instanceof Error ? error.message : String(error)}`);
+      console.error(`[quests] 세기 실패: ${errorTrace(error)}`);
       return [];
     }
   };
@@ -832,12 +842,20 @@ export function createApp({
       .decide(generationInput)
       .catch((error: unknown): StatDecision => ({
         statDeltas: null,
-        record: { decidedBy: 'fallback', fallbackReason: 'call_failed', error: String(error) },
+        record: { decidedBy: 'fallback', fallbackReason: 'call_failed', error: errorKind(error) },
         kind: null,
       }))
-      .then((decision) => ({ decision, kind: settleEntryKind(decision.kind, entryRow.rawText, tags) }));
+      .then((decision) => {
+        ops.statsDecided(decision.record);
+        return { decision, kind: settleEntryKind(decision.kind, entryRow.rawText, tags) };
+      });
     // 키워드 엔진·번역 묶음은 종류가 정해질 때까지 기다린다 (OpenAI 번역은 기다리지 않고 함께 부른다)
     const storyInput: AdventureGenerationInput = { ...generationInput, entryKind: decided.then((d) => d.kind.value) };
+    const makeStory = async () => {
+      const made = await generateAdventure(provider, storyInput);
+      ops.storyMade(made);
+      return made;
+    };
     const rememberKind = (kind: SettledKind) =>
       db
         .update(entries)
@@ -919,7 +937,7 @@ export function createApp({
           };
         }),
         story: finishPart(adventureId, 'story', async () => {
-          const { output, generatedBy } = await generateAdventure(provider, storyInput);
+          const { output, generatedBy } = await makeStory();
           const story = toResult(output, (await decided).kind);
           return {
             title: story.title,
@@ -936,13 +954,14 @@ export function createApp({
       const allDone = Promise.all(Object.values(work));
       lateWork.set(adventureId, work);
       void allDone.then(() => lateWork.delete(adventureId));
+      ops.track(allDone);
 
       await Promise.race([allDone, delay(EARLY_GRACE_MS)]);
       const row = await db.select().from(adventures).where(eq(adventures.id, adventureId)).get();
       return generateResponse(row!);
     }
 
-    const [{ output, generatedBy }, d] = await Promise.all([generateAdventure(provider, storyInput), decided]);
+    const [{ output, generatedBy }, d] = await Promise.all([makeStory(), decided]);
 
     // 4) 검증된 출력 → 도메인 타입 → 저장 (아직 미저장 상태: isSaved=false)
     //    결정기가 정하지 못했으면 프로바이더의 statDeltas를 쓴다 (mock·openai면 키워드 엔진 값)

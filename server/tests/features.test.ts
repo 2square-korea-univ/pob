@@ -1,7 +1,12 @@
+import { sql } from 'drizzle-orm';
 import { expect, it } from 'vitest';
 import { readFeatures } from '../../packages/shared/src/features.js';
+import { FEATURES_LOADING, settleFeatures } from '../../src/state/featureFlags.js';
 import { createApp } from '../src/app.js';
-import { createDb } from '../src/db/index.js';
+import { createDb, runMigrations } from '../src/db/index.js';
+import { friendships } from '../src/db/schema.js';
+import { featuresFromEnv } from '../src/features.js';
+import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 
 const deps = { db: createDb(':memory:').db, provider: new MockAdventureProvider(), jwtSecret: 'feature-test', corsOrigin: '*', quiet: true };
@@ -23,4 +28,70 @@ it('앱은 명시적인 true만 받고 파티만 열어도 친구와 보호자�
   expect(await (await app.request('/features')).json()).toEqual({ social: false, party: true, guardian: false });
   expect(readFeatures({ social: 'true', party: true, guardian: 1 })).toEqual({ social: false, party: true, guardian: false });
   expect(readFeatures(null)).toEqual({ social: false, party: false, guardian: false });
+});
+
+it('환경변수는 on만 켠다 — 다른 말은 끈 채로 알린다', () => {
+  const warnings: string[] = [];
+  const read = (value?: string) => featuresFromEnv({ FEATURE_SOCIAL: value }, (m) => warnings.push(m)).social;
+  expect([undefined, '', 'off', 'on', ' ON '].map(read)).toEqual([false, false, false, true, true]);
+  expect(warnings).toEqual([]);
+  expect(['true', '1', 'yes'].map(read)).toEqual([false, false, false]);
+  expect(warnings).toHaveLength(3);
+  expect(warnings.join()).not.toContain('yes');
+});
+
+it('앱: 첫 답을 못 받거나 두 번 내리 못 받으면 꺼지고, 한 번 놓친 것으로는 열어 둔 화면을 닫지 않는다', () => {
+  expect(settleFeatures(FEATURES_LOADING, null)).toMatchObject({ status: 'unreachable', features: { social: false } });
+  const on = settleFeatures(FEATURES_LOADING, { social: true });
+  expect(on).toMatchObject({ status: 'known', features: { social: true, party: false } });
+  const missedOnce = settleFeatures(on, null);
+  expect(missedOnce).toMatchObject({ status: 'known', features: { social: true } });
+  expect(settleFeatures(missedOnce, null)).toMatchObject({ status: 'unreachable', features: { social: false } });
+  expect(settleFeatures(settleFeatures(missedOnce, { social: true }), null).features.social, '받으면 다시 센다').toBe(true);
+  expect(settleFeatures(on, { social: false }), '서버가 끄면 바로').toMatchObject({ status: 'known', features: { social: false } });
+});
+
+it('열린 친구·파티 길은 라우트가 없어도 로그인부터 묻는다', async () => {
+  const app = createApp({ ...deps, features: { social: true, party: true, guardian: true } });
+  for (const path of ['/friends', '/friends/abc', '/social/x', '/party', '/party/x', '/parties/x']) {
+    expect((await app.request(path)).status, path).toBe(401);
+  }
+});
+
+it('켰다 끄고 다시 켜도 친구는 그대로고, 끈 동안 기록·일지·계획·캐릭터는 된다', async () => {
+  const { db } = createDb(':memory:');
+  runMigrations(db);
+  await ensureCatalog(db);
+  const at = (social: boolean) => {
+    const app = createApp({ ...deps, db, rateLimits: false, features: { social } });
+    return async (method: string, path: string, token?: string, body?: unknown) => {
+      const res = await app.request(path, {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: res.status, json: (await res.json()) as Record<string, unknown> };
+    };
+  };
+  const on = at(true);
+  const signUp = async () => (await on('POST', '/auth/anonymous')).json as { token: string; user: { id: string } };
+  const [a, b] = [await signUp(), await signUp()];
+  const [low, high] = [a.user.id, b.user.id].sort();
+  db.insert(friendships).values({ userA: low, userB: high, source: 'invite', createdAt: new Date().toISOString() }).run();
+  const friends = async () => (await on('GET', '/friends', a.token)).json.friends as unknown[];
+  const rows = () => JSON.stringify(db.all(sql`select * from friendships`));
+  const before = rows();
+  expect(await friends()).toHaveLength(1);
+
+  const off = at(false);
+  expect(await off('GET', '/friends', a.token)).toMatchObject({ status: 404, json: { error: { code: 'feature_disabled' } } });
+  const made = await off('POST', '/adventures/generate', a.token, { rawText: '저녁에 한강 5km 뛰었다' });
+  expect(made.status).toBe(201);
+  const { id } = made.json.adventure as { id: string };
+  expect((await off('POST', `/adventures/${id}/save`, a.token)).status).toBe(200);
+  for (const path of ['/adventures', '/entries', '/me/plans?from=2026-12-01&to=2026-12-31', '/character', '/me', '/feed']) {
+    expect((await off('GET', path, a.token)).status, path).toBe(200);
+  }
+  expect(rows()).toBe(before);
+  expect(await friends()).toHaveLength(1);
 });

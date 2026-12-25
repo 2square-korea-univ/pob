@@ -82,9 +82,7 @@ main() {
   attempt() { # 결과 → last-attempt.json → status.json
     local failed_step="\"$step\""
     [ "$1" = succeeded ] && failed_step=null
-    printf '{"at":"%s","commit":"%s","image":"pob-app:%s","result":"%s","failedStep":%s,"log":"%s"}\n' \
-      "$(now)" "$target" "$tag" "$1" "$failed_step" "$dlog" > "$STATE/last-attempt.json"
-    write_status
+    record_attempt "$target" "$tag" "$1" "$failed_step" "$dlog"
   }
 
   say "배포 시작 ${target:0:7} (지금 ${short_live:-없음})"
@@ -101,8 +99,8 @@ main() {
   POB_TAG="$tag" compose "$STATE/compose.next.yaml" up -d --remove-orphans >> "$dlog" 2>&1
   if healthy "$STATE/compose.next.yaml" "$target"; then
     mv "$STATE/compose.next.yaml" "$LIVE_COMPOSE"
-    echo "$target" > "$STATE/live-commit"; echo "$tag" > "$STATE/live-tag"; now > "$STATE/live-at"
-    docker tag "pob-app:$tag" pob-app:live
+    set_live "$target" "$tag"
+    [ -z "$live" ] || [ "$live" = "$target" ] || echo "$live" > "$STATE/prev-commit"   # rollback.sh가 돌아갈 곳
     rm -f "$STATE/failed-commit"
     install -m 755 "$REPO"/scripts/deploy/*.sh "$POB_HOME/bin/"
     step=done

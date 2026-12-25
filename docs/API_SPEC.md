@@ -103,6 +103,16 @@
 ```json
 { "ok": true, "service": "haru-dungeon-api", "version": "0.1.0" }
 ```
+앱이 떴는지만 본다. 배포의 상태 확인과 컨테이너가 쓴다.
+
+### `GET /status` · `GET /admin/status`
+운영 상태 (`docs/OPERATIONS.md` "상태 점검"). `Cache-Control: no-store`.
+
+- `GET /status` — 인증 없음. `{ "ok": true, "checkedAt": "…" }`. 손볼 것이 있으면 503 `{ "ok": false, … }`이고, 무엇인지는 말하지 않는다.
+- `GET /admin/status` — `Authorization: Bearer $ADMIN_TOKEN`. 늘 200, 자세한 내용은 본문의 `ok`·`issues`. 토큰이 없는 서버와 터널을 거친 요청은 404, 틀린 토큰은 401.
+
+### `GET /features`
+인증: 불필요. `{ "social": false, "party": false, "guardian": false }` (`docs/FEATURES.md`). 닫힌 기능의 길(`/friends/*`·`/invites/*`·`/party/*`…)은 로그인과 상관없이 404 `feature_disabled`.
 
 ### `POST /auth/anonymous`
 인증: 불필요.

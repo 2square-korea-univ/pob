@@ -133,6 +133,8 @@ export interface AdventureGeneration {
   output: AdventureGenerationOutput;
   /** 실제로 이 출력을 만든 프로바이더. 폴백했으면 감싼 프로바이더가 아니라 폴백한 쪽이다 */
   generatedBy: ProviderName;
+  /** 앞에서 실패한 AI 프로바이더와 실패 종류 (운영 상태가 센다) */
+  failures?: { provider: ProviderName; kind: string }[];
 }
 
 export interface AdventureGenerationProvider {
