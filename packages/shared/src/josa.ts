@@ -11,7 +11,8 @@ function endingJong(word: string): 'none' | 'rieul' | 'other' {
     const jong = DIGIT_JONG[Number(last)];
     return jong === ' ' ? 'none' : jong === 'ㄹ' ? 'rieul' : 'other';
   }
-  if (/\d\s*[kcm]?m$/.test(read)) return 'none'; // 5km, 100m — 미터
+  if (/\d\s*(?:[kcm]?m|[md]?l|k?cal)$/.test(read)) return 'none'; // 5km, 2L, 300kcal — 미터, 리터, 칼로리
+  if (/\d\s*[km]?g$/.test(read)) return 'other'; // 60kg — 킬로그램
   if (last === 'l') return 'rieul';
   return /(?:m|n|ng)$/.test(read) ? 'other' : 'none';
 }

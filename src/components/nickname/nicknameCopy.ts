@@ -13,7 +13,9 @@ export const NICKNAME_COPY = {
   pickAgain: '닉네임을 새로 골라 주세요',
   pickAction: '고르기',
   /** 친구 초대 앞 */
-  pickForFriends: '친구에게 보일 닉네임',
+  pickForFriends: '닉네임 먼저 정하기',
+  /** 입력 칸 위 */
+  shownTo: '광장 글과 초대에 보여요. 실명은 빼 주세요',
   changeNote: `바꾸면 ${PERIOD_DAYS}일 동안 그대로 써요`,
   /** 못 바꿨을 때 (서버가 까닭을 준 것은 그 말 그대로) */
   offline: '서버에 닿으면 바꿀 수 있어요',

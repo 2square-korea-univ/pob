@@ -25,6 +25,7 @@ import type {
 
 import { askFreshStart } from './freshStart';
 import { NetworkError, createSend, userMessage } from './http';
+import { createNicknameGuard } from './nicknameGuard';
 import { ApiError, createSession } from './session';
 import { sessionStore } from './tokenStore';
 
@@ -66,11 +67,16 @@ export function loadStoredAccount(): Promise<string | null> {
   return session.account();
 }
 
-export function request<T>(
+const nicknames = createNicknameGuard();
+/** 서버에서 받은 프로필을 화면 상태에 올리기 직전에 — 닉네임을 정하기 전에 보낸 요청의 것이면 닉네임만 지금 것으로 */
+export const withLatestNickname = nicknames.latest;
+
+export async function request<T>(
   path: string,
   options: { method?: string; body?: unknown; auth?: boolean; timeoutMs?: number } = {},
 ): Promise<T> {
-  return session.call<T>(path, options);
+  const sent = nicknames.send();
+  return nicknames.receive(await session.call<T>(path, options), sent);
 }
 
 // ── 응답 타입 (서버 계약 — docs/API_SPEC.md) ───────────────────
@@ -169,8 +175,9 @@ export const api = {
    * 기기의 토큰으로 이어 가고(묵었으면 미리 새로 받는다), 토큰이 없거나 서버가 다시 받지 않는다고 할 때만 익명 계정을 만든다.
    * 단일 비행(single-flight): 동시 호출이 겹쳐도 익명 계정은 하나만 만들어진다.
    */
-  ensureSession(deviceName?: string): Promise<UserProfile> {
-    return session.ensure(deviceName);
+  async ensureSession(deviceName?: string): Promise<UserProfile> {
+    const sent = nicknames.send();
+    return nicknames.receive({ profile: await session.ensure(deviceName) }, sent).profile;
   },
 
   me() {
@@ -182,9 +189,21 @@ export const api = {
     return request<{ profile: UserProfile }>('/me/theme', { method: 'PUT', body: { themeId } });
   },
 
-  /** 닉네임 정하기·바꾸기·되돌리기. 임시 닉네임을 그대로 보내면 "그대로 쓰기"다. 거절의 message는 화면에 그대로 쓴다 */
-  setNickname(nickname: string) {
-    return request<{ profile: UserProfile }>('/me/nickname', { method: 'PUT', body: { nickname } });
+  /**
+   * 닉네임 정하기·바꾸기·되돌리기. 임시 닉네임을 그대로 보내면 "그대로 쓰기"다. 거절의 message는 화면에 그대로 쓴다.
+   * from은 고르기 화면이 보여 주던 닉네임 — 이미 고른 뒤에 다시 온 것이면 서버가 바꾸기로 세지 않는다
+   */
+  async setNickname(nickname: string, from?: string): Promise<UserProfile> {
+    const { profile } = await request<{ profile: UserProfile }>('/me/nickname', { method: 'PUT', body: { nickname, from } });
+    nicknames.learn(profile);
+    return profile;
+  },
+
+  /** 서버의 지금 닉네임 — 정하기의 답을 못 받았을 때 됐는지 본다 */
+  async currentNickname(): Promise<UserProfile> {
+    const { profile } = await request<{ profile: UserProfile }>('/me', { timeoutMs: 3000 });
+    nicknames.learn(profile);
+    return profile;
   },
 
   /** 지금 쓸 수 있는 닉네임인지 (1분에 10번) */
@@ -365,10 +384,12 @@ export const api = {
   },
 
   /** 이어 둔 로그인으로 그 계정에 들어간다 (다른 기기) — 그 계정의 새 토큰. 이어 둔 적 없으면 404 not_linked */
-  signInIdentity(provider: AuthProvider, idToken: string, nonce?: string, deviceName?: string) {
+  async signInIdentity(provider: AuthProvider, idToken: string, nonce?: string, deviceName?: string) {
+    // 두고 가는 계정이 비었으면 서버가 그 닉네임을 놓아 준다
+    const leaving = (await session.token().catch(() => null)) ?? undefined;
     return request<SignInResponse>('/auth/signin', {
       method: 'POST',
-      body: { provider, idToken, nonce, deviceName },
+      body: { provider, idToken, nonce, deviceName, leaving },
       auth: false,
     });
   },

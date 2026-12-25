@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { AppState as RNAppState, Platform } from 'react-native';
 
-import { api, ApiError, EntryResponse, loadStoredAccount, request, userMessage } from '@/api/client';
+import { api, ApiError, EntryResponse, loadStoredAccount, request, userMessage, withLatestNickname } from '@/api/client';
 import { NICKNAME_COPY } from '@/components/nickname/nicknameCopy';
 import { minuteNow } from '@/components/plan/model';
 import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
@@ -176,7 +176,7 @@ interface AppState {
    * 닉네임 정하기·바꾸기·되돌리기. 겹치는지는 서버만 알아서 서버에 닿아야 한다.
    * 됐으면 프로필과 내 광장 카드의 이름을 바꾸고 null, 아니면 화면에 보일 한 줄
    */
-  changeNickname: (nickname: string) => Promise<string | null>;
+  changeNickname: (nickname: string, shown?: string) => Promise<string | null>;
   showToast: (message: string) => void;
   dismissToast: () => void;
 }
@@ -267,7 +267,7 @@ export function AppStateProvider({
   const pendingTheme = useRef<ThemeId | null>(restored?.pendingTheme ?? null);
   const setProfile = useCallback((next: UserProfile | ((prev: UserProfile) => UserProfile)) => {
     setProfileState((prev) => {
-      const p = typeof next === 'function' ? next(prev) : next;
+      const p = withLatestNickname(typeof next === 'function' ? next(prev) : next);
       const keep = pendingTheme.current;
       return keep && p.themeId !== keep ? { ...p, themeId: keep } : p;
     });
@@ -1152,20 +1152,24 @@ export function AppStateProvider({
   );
 
   const changeNickname = useCallback(
-    async (nickname: string): Promise<string | null> => {
+    async (nickname: string, shown = profile.nicknameState?.pick ? profile.name : undefined): Promise<string | null> => {
       if (mode !== 'online') return NICKNAME_COPY.offline;
+      const show = ({ name, nicknameState }: UserProfile) => {
+        setProfile((prev) => ({ ...prev, name, nicknameState }));
+        setFeedPosts((prev) => prev.map((p) => (p.isMine ? { ...p, author: { ...p.author, name } } : p)));
+      };
       try {
-        const res = await api.setNickname(nickname);
-        setProfile(res.profile);
-        setFeedPosts((prev) =>
-          prev.map((p) => (p.isMine ? { ...p, author: { ...p.author, name: res.profile.name } } : p)),
-        );
+        show(await api.setNickname(nickname, shown));
         return null;
       } catch (error) {
+        // 답만 끊겼거나 다른 기기에서 먼저 골랐을 수 있다 — 서버에 이 닉네임으로 되어 있으면 된 것이다
+        const current = await api.currentNickname().catch(() => null);
+        if (current) show(current);
+        if (current?.name === nickname && !current.nicknameState?.pick) return null;
         return userMessage(error, NICKNAME_COPY.failed);
       }
     },
-    [mode, setProfile],
+    [mode, profile.name, profile.nicknameState, setProfile],
   );
 
   /** 서버 인벤토리를 새로고침해 profile.inventory에 반영 — 오프라인이면 안전한 no-op */

@@ -76,7 +76,7 @@ export function NicknameEditor({ onDone }: { onDone?: () => void }) {
     if (sending) return;
     setSending(from);
     setRefused(null);
-    const message = await changeNickname(nickname);
+    const message = await changeNickname(nickname, picking ? start.name : undefined);
     // 됐으면 잠근 채로 둔다 — 곧 이 칸이 사라진다
     if (message === null) return onDone?.();
     // 그사이 남이 가져갔을 수 있다 — 앞서 받은 답은 버리고 다시 묻는다
@@ -113,6 +113,7 @@ export function NicknameEditor({ onDone }: { onDone?: () => void }) {
   return (
     <View style={styles.form}>
       <View style={styles.entry}>
+        <Text style={styles.status}>{NICKNAME_COPY.shownTo}</Text>
         <TextInput
           value={input}
           onChangeText={(value) => {

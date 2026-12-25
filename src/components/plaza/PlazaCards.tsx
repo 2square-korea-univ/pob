@@ -208,11 +208,12 @@ export function ListingTile({ post, onOpen }: { post: PlazaPost; onOpen: () => v
   const price = priceLabel(post.detail);
   const sub = post.detail.kind === 'lesson' ? post.detail.subject : null;
   const state = stateLabel(post);
-  const who = [post.author.isMine ? '내 글' : authorLabel(post), placeLabel(post)].filter(Boolean).join(' · ');
+  const who = post.author.isMine ? '내 글' : authorLabel(post);
+  const place = placeLabel(post);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[`${kind}, ${post.title}`, sub, price ? `${price.figure}${price.unit}` : null, who, state].filter(Boolean).join(', ')}
+      accessibilityLabel={[`${kind}, ${post.title}`, sub, price ? `${price.figure}${price.unit}` : null, who, place, state].filter(Boolean).join(', ')}
       onPress={onOpen}
       style={({ pressed }) => [styles.post, styles.tile, pressed && styles.pressed]}
     >
@@ -236,9 +237,12 @@ export function ListingTile({ post, onOpen }: { post: PlazaPost; onOpen: () => v
             {price.unit ? <Text style={styles.priceUnit}>{price.unit}</Text> : null}
           </Text>
         ) : null}
-        <Text style={styles.whoText} numberOfLines={1}>
-          {who}
-        </Text>
+        <View style={styles.whoRow}>
+          <Text style={[styles.whoText, styles.whoName]} numberOfLines={1}>
+            {who}
+          </Text>
+          {place ? <Text style={styles.whoText}>· {place}</Text> : null}
+        </View>
       </View>
     </Pressable>
   );
@@ -496,9 +500,17 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   priceUnit: {
     fontFamily: fFonts.bold,
   },
+  // 닉네임이 길면 닉네임을 줄이고 동네는 다 보인다
+  whoRow: {
+    flexDirection: 'row',
+    gap: fSpace['3xs'],
+    marginTop: fSpace['2xs'],
+  },
   whoText: {
     ...fType.micro,
     color: fColors.ink2,
-    marginTop: fSpace['2xs'],
+  },
+  whoName: {
+    flexShrink: 1,
   },
 });
