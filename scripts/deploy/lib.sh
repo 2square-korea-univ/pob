@@ -122,11 +122,13 @@ snapshot_db() {
 
 # 보관 기간(KEEP_DAILY일)이 찬 백업을 지운다. 배포 타이머(몇 분마다)와 매일 백업이 부른다.
 # 나이는 이름의 때로 잰다 — 사진 폴더와 broken-*의 mtime은 원본 파일의 것이다. 이름에 때가 없는 파일(손으로 뜬 것)만 mtime으로. 기간보다 한 시간 일찍 지워 다음 확인까지 넘기지 않는다.
-# 배포·복원 직전 백업은 하루 더 일찍 — 배포 타이머를 멈춰 두어 하루 한 번만 치울 때도 기간을 넘지 않게.
+# 배포 타이머를 멈춰 두면 하루 한 번(매일 백업)만 치우므로, 그동안은 배포·복원 직전 백업을 하루 더 일찍 지운다.
 # 가장 새 DB 백업과 사진은 나이와 상관없이 남긴다 — 백업이 내리 실패할 때 마지막 하나까지 지우지 않게
 drop_old_backups() {
   local b="$POB_HOME/backups" minutes=$(( KEEP_DAILY * 1440 - 60 )) cut cut_pre newest_db newest_photos path at limit
-  cut=$(date -u -d "-$minutes minutes" '+%Y%m%d-%H%M%S') && cut_pre=$(date -u -d "-$(( minutes - 1440 )) minutes" '+%Y%m%d-%H%M%S') || return 1
+  cut=$(date -u -d "-$minutes minutes" '+%Y%m%d-%H%M%S') || return 1
+  cut_pre="$cut"
+  systemctl is-active --quiet pob-deploy.timer || cut_pre=$(date -u -d "-$(( minutes - 1440 )) minutes" '+%Y%m%d-%H%M%S') || return 1
   newest_db=$(find "$b/daily" "$b/pre-deploy" -name 'haru-[0-9]*.sqlite.gz' -printf '%f %p\n' | sort | tail -n 1 | cut -d' ' -f2-)
   newest_photos=$(find "$b/photos" -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
   find "$b/daily" "$b/photos" "$b/pre-deploy" "$b/pre-restore" -mindepth 1 -maxdepth 1 | while read -r path; do
