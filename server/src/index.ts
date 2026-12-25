@@ -17,7 +17,7 @@ import { ensureCatalog } from './game/starter.js';
 import { backfillTutorial } from './game/tutorial.js';
 import { OpenAiBudget } from './llm/budget.js';
 import { cutAiWaits } from './llm/deadline.js';
-import { getAdventureProvider, getBudgetCappedProvider } from './llm/index.js';
+import { getAdventureProvider, getBudgetCappedProvider, libraryThenMock } from './llm/index.js';
 import { getOpenAiClient, setOpenAiCostListener } from './llm/openai/index.js';
 import { getStatDecider } from './llm/stats.js';
 import { Operations } from './ops/operations.js';
@@ -109,6 +109,7 @@ const app = createApp({
   plazaPhotoDailyBytes: Math.round(env.PLAZA_PHOTO_DAILY_MB * 1024 * 1024),
   openAiBudget,
   cappedProvider: getBudgetCappedProvider(),
+  domesticProvider: libraryThenMock(),
   // 로그인 — 클라이언트 id가 있는 제공자만 켠다 (docs/API_SPEC.md "계정 지키기")
   identity: createIdentityVerifier({
     audiences: {

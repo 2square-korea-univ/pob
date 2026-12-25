@@ -1,4 +1,4 @@
-import { and, desc, eq, notLike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, isNull, ne, notLike, or, sql } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import crypto from 'node:crypto';
@@ -6,7 +6,11 @@ import { z } from 'zod';
 
 import type { AdventurePart, AdventureResult, RecordPlanLink, StatDelta } from '../../packages/shared/src/index.js';
 import {
+  AGE_BANDS,
   boostBonusXp,
+  canReadPlaza,
+  canWritePlaza,
+  canUseOverseasAi,
   classNameFor,
   detectPrivacyWarnings,
   getThemeText,
@@ -33,7 +37,7 @@ import {
   withFirstRecordLoot,
   withRecoveryDrop,
 } from '../../packages/shared/src/index.js';
-import { AnonymousAuthProvider, currentUserId, issueToken, refreshSession, requireUser } from './auth.js';
+import { AnonymousAuthProvider, currentUserId, type GuardianConsentCheck, issueToken, refreshSession, requireUser } from './auth.js';
 import type { DB } from './db/index.js';
 import {
   adventures,
@@ -87,6 +91,7 @@ import { DisabledStatDecider, type StatDecider, type StatDecision, type StatDeci
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
 import { MockAdventureProvider } from './llm/mockProvider.js';
 import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_TITLE_LIMIT } from './llm/provider.js';
+import { AGE_DENIAL_MESSAGE } from './middleware/ageGate.js';
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
 import { registerPlanRoutes } from './routes/plans.js';
@@ -111,7 +116,7 @@ const TITLE_EFFECTS: Record<string, string> = {
 
 type AppEnv = { Variables: { userId: string } };
 
-type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'comment' | 'link' | 'invite';
+type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'comment' | 'link' | 'native' | 'invite';
 
 /** 기본 레이트리밋 규칙 — 셀프호스팅 규모에 맞춘 관대한 상한이다. */
 const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
@@ -121,6 +126,7 @@ const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
   reaction: { windowMs: 60 * 1000, max: 60 }, // 1분당 유저 60회
   comment: { windowMs: 60 * 1000, max: 20 }, // 1분당 유저 20회
   link: { windowMs: 5 * 60 * 1000, max: 20 }, // 5분당 IP 20회 — 로그인 잇기·들어가기
+  native: { windowMs: 5 * 60 * 1000, max: 60 }, // 5분당 IP 60회 — 앱 로그인 한 번이 세 번(시작·넘기기·마치기)이다
   invite: { windowMs: 10 * 60 * 1000, max: 20 }, // 10분당 유저 20회 — 초대 코드 보기·받기 (코드 맞혀 보기 막기)
 };
 
@@ -184,6 +190,10 @@ export interface AppDeps {
   openAiBudget?: OpenAiBudget;
   /** 상한에 걸린 기록의 프로바이더 — OpenAI를 부르지 않는다 (llm/index.ts getBudgetCappedProvider) */
   cappedProvider?: AdventureGenerationProvider;
+  /** 해외 AI로 보내지 않는 기록(만 14세 미만)의 프로바이더 — 서버 안에서만 만든다. 생략하면 키워드 엔진 */
+  domesticProvider?: AdventureGenerationProvider;
+  /** 만 14세 미만의 보호자가 동의했는지. 생략하면 아무도 동의하지 않은 것으로 본다 (기능 스위치 guardian과 따로) */
+  hasGuardianConsent?: GuardianConsentCheck;
   /** 하루 사용량(사진 용량)을 세는 시계 (ms). 테스트가 자정을 넘길 때만 넘긴다 */
   clock?: () => number;
   /** 로그인(계정 지키기) 신원 확인 (accounts/identity.ts). 생략하면 아무 로그인도 켜지 않는다 */
@@ -223,6 +233,8 @@ export function createApp({
   plazaPhotoDailyBytes = PLAZA_PHOTO_DAILY_BYTES,
   openAiBudget,
   cappedProvider = baseProvider,
+  domesticProvider = new MockAdventureProvider(),
+  hasGuardianConsent,
   clock = Date.now,
   identity = NO_IDENTITY,
   kakaoExchange = null,
@@ -248,6 +260,8 @@ export function createApp({
     rateLimits === false
       ? null
       : { ...DEFAULT_RATE_LIMITS, ...(rateLimits ?? {}) };
+
+  const bandOf = (userId: string) => db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get()?.band ?? null;
 
   const byIp = keyByIp(trustProxy);
   const byUserOrIp = keyByUserOrIp(trustProxy);
@@ -309,11 +323,14 @@ export function createApp({
   if (limits) app.use('/auth/anonymous', rateLimit('auth', limits.auth, byIp));
 
   app.post('/auth/anonymous', async (c) => {
-    const parsed = await parseBody(c, z.object({ deviceName: z.string().max(100).optional() }).default({}));
+    const parsed = await parseBody(c, z.object({ deviceName: z.string().max(100).optional(), ageBand: z.enum(AGE_BANDS).optional() }).default({}));
     if (!parsed.ok) return parsed.response;
-    const { userId } = await anonymousAuth.authenticate(db, parsed.data);
+    const { ageBand, deviceName } = parsed.data;
+    // 만 14세 미만은 보호자 동의 전에 계정도 기록도 만들지 않는다. 구간이 없는 가입은 고르기 전 계정이 된다 (옛 웹 묶음)
+    if (ageBand === 'under14') return errorResponse(c, 403, 'guardian_required', AGE_DENIAL_MESSAGE.guardian_required);
+    const { userId } = await anonymousAuth.authenticate(db, { ageBand, deviceName });
     await createStarterData(db, userId);
-    const token = await issueToken(db, jwtSecret, userId, parsed.data.deviceName);
+    const token = await issueToken(db, jwtSecret, userId, deviceName);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
     const profile = await loadUserProfile(db, userId, today());
     return c.json({ token, user, profile }, 201);
@@ -335,7 +352,7 @@ export function createApp({
 
   // ── 이하 전부 인증 필요 ─────────────────────────────────────
 
-  const auth = requireUser(db, jwtSecret);
+  const auth = requireUser(db, jwtSecret, hasGuardianConsent);
   for (const path of ['/me', '/me/*', '/entries', '/entries/*', '/adventures', '/adventures/*', '/feed', '/feed/*', '/character', '/inventory', '/inventory/*', '/world']) {
     app.use(path, auth);
   }
@@ -373,6 +390,7 @@ export function createApp({
     generator: avatarGenerator,
     budget: openAiBudget,
     dailyMicroUsd: avatarDailyMicroUsd,
+    overseasOk: (userId) => canUseOverseasAi(bandOf(userId)),
     rateLimited: limits !== null,
     byUserOrIp,
     clock,
@@ -392,9 +410,14 @@ export function createApp({
     kakaoExchange,
     auth,
     limit: limits
-      ? { link: rateLimit('link', limits.link, byIp), invite: rateLimit('invite', limits.invite, byUserOrIp) }
+      ? {
+          link: rateLimit('link', limits.link, byIp),
+          native: rateLimit('native', limits.native, byIp),
+          invite: rateLimit('invite', limits.invite, byUserOrIp),
+        }
       : null,
     loadProfile: (userId) => loadUserProfile(db, userId, today()),
+    hasGuardianConsent,
     publicWebUrl,
     // 겨울 코트를 받았거나 입으면 — 내 캐릭터의 코트 차림이 없으면 그리기 시작한다
     onCoat: avatar.coatFor,
@@ -730,15 +753,17 @@ export function createApp({
   ): Promise<GenerateBody> {
     // 2) 생성 전 프라이버시 감지 (서버가 단일 진실 공급원)
     const privacyWarnings = detectPrivacyWarnings(entryRow.rawText);
-    // OpenAI 하루 상한 — 걸리면 이 기록은 OpenAI를 부르지 않는다 (번역 묶음·키워드 엔진, 화면은 평소 모양)
-    const capped = openAiBudget ? !openAiBudget.admit(userId).allowed : false;
-    const provider = capped ? cappedProvider : baseProvider;
-    const statDecider = capped ? cappedStatDecider : baseStatDecider;
+    const user = db.select().from(users).where(eq(users.id, userId)).get();
+    // 만 14세 미만의 기록은 해외 AI로 나가지 않는다. 나머지는 OpenAI 하루 상한에 걸리면 OpenAI를 부르지 않는다
+    // (어느 쪽이든 번역 묶음·키워드 엔진이고 화면은 평소 모양)
+    const overseas = canUseOverseasAi(user?.ageBand ?? null);
+    const capped = overseas && openAiBudget ? !openAiBudget.admit(userId).allowed : false;
+    const provider = !overseas ? domesticProvider : capped ? cappedProvider : baseProvider;
+    const statDecider = !overseas ? new DisabledStatDecider() : capped ? cappedStatDecider : baseStatDecider;
 
     // 3) 프로바이더(제목·서사·칭호·전리품)와 능력치 결정기를 함께 부른다.
     //    서로 기다리지 않게 동시에 돌리고, decide()는 던지지 않는다.
     const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
-    const user = await db.select().from(users).where(eq(users.id, userId)).get();
     // 같은 사용자의 최근 이야기 — 번역이 같은 장면을 되풀이하지 않게 (판타지 필드만, 원문은 넣지 않는다).
     // 프롬프트에는 앞의 RECENT_STORY_LIMIT개만, 번역 묶음은 제목 RECENT_TITLE_LIMIT개로 최근에 준 변주를 가린다.
     // 스타터 팩 예시 기록은 사용자가 쓴 이야기가 아니라서 뺀다.
@@ -829,6 +854,7 @@ export function createApp({
       theme: themeId,
       recentStories,
       recentTitles: recentRows.map((r) => r.title),
+      stillOverseas: () => canUseOverseasAi(bandOf(userId)),
     };
     // 계획 (docs/GAME_SYSTEM.md 20절, game/planLink.ts). 계획 묻기("그대로 했어·바꿔서 했어")로 남긴 기록이면 그 계획을 끝낸
     // 기록이다 — 보너스를 바로 정한다. 아니면 이 기록이 끝냈을 수 있는 열린 계획을 결정기에 보기로 묻고(같은 요청),
@@ -1255,6 +1281,11 @@ export function createApp({
     const row = await settledAdventure(c);
     if (!row) return errorResponse(c, 404, 'not_found', '모험을 찾을 수 없어요.');
     const userId = currentUserId(c);
+    if (!canWritePlaza(bandOf(userId))) {
+      // 나이를 묻기 전의 옛 앱은 이 거절을 받으면 쌓아 둔 기록을 버린다 — 일지에는 남도록 나만 보기로 저장해 둔다
+      saveAdventureOnce(row);
+      return errorResponse(c, 403, 'age_required', AGE_DENIAL_MESSAGE.age_required);
+    }
     const now = new Date().toISOString();
     const adventure = adventureRowToResult({ ...row, isSaved: true, isShared: true });
 
@@ -1337,11 +1368,26 @@ export function createApp({
     return Object.fromEntries(rows.map((r) => [r.type, r.count]));
   }
 
+  /**
+   * 만 14세 미만이 전에 올린 카드와 댓글은 지우지 않고 남에게만 감춘다 (광장 글도 같다, plaza/routes.ts).
+   * 카드에 한 응원·댓글도 없는 글처럼 답한다. users를 함께 읽는 쿼리에 붙인다
+   */
+  const authorShown = or(isNull(users.ageBand), ne(users.ageBand, 'under14'));
+
+  const shownFeedPost = (postId: string) =>
+    db
+      .select(getTableColumns(feedPosts))
+      .from(feedPosts)
+      .innerJoin(users, eq(users.id, feedPosts.userId))
+      .where(and(eq(feedPosts.id, postId), authorShown))
+      .get();
+
   async function commentCountFor(postId: string): Promise<number> {
     const row = await db
       .select({ count: sql<number>`count(*)` })
       .from(comments)
-      .where(eq(comments.postId, postId))
+      .innerJoin(users, eq(users.id, comments.userId))
+      .where(and(eq(comments.postId, postId), authorShown))
       .get();
     return row?.count ?? 0;
   }
@@ -1349,9 +1395,10 @@ export function createApp({
   app.get('/feed', async (c) => {
     const userId = currentUserId(c);
     const rows = await db
-      .select()
+      .select(getTableColumns(feedPosts))
       .from(feedPosts)
-      .where(eq(feedPosts.visibility, 'public'))
+      .innerJoin(users, eq(users.id, feedPosts.userId))
+      .where(and(eq(feedPosts.visibility, 'public'), authorShown))
       .orderBy(desc(feedPosts.createdAt))
       .limit(50)
       .all();
@@ -1370,7 +1417,7 @@ export function createApp({
     const parsed = await parseBody(c, z.object({ type: reactionTypeSchema }));
     if (!parsed.ok) return parsed.response;
     const postId = c.req.param('postId');
-    const post = await db.select().from(feedPosts).where(eq(feedPosts.id, postId)).get();
+    const post = shownFeedPost(postId);
     if (!post) return errorResponse(c, 404, 'not_found', '게시물을 찾을 수 없어요.');
     await db
       .insert(reactions)
@@ -1391,29 +1438,26 @@ export function createApp({
     const type = reactionTypeSchema.safeParse(c.req.param('type'));
     if (!type.success) return errorResponse(c, 400, 'validation_error', '알 수 없는 리액션이에요.');
     const postId = c.req.param('postId');
-    const post = await db.select().from(feedPosts).where(eq(feedPosts.id, postId)).get();
-    if (!post) return errorResponse(c, 404, 'not_found', '게시물을 찾을 수 없어요.');
+    const userId = currentUserId(c);
     await db
       .delete(reactions)
-      .where(
-        and(
-          eq(reactions.postId, postId),
-          eq(reactions.userId, currentUserId(c)),
-          eq(reactions.type, type.data),
-        ),
-      );
+      .where(and(eq(reactions.postId, postId), eq(reactions.userId, userId), eq(reactions.type, type.data)));
+    // 거두기는 감춘 카드·광장이 닫힌 사람도 된다. 카드 내용은 볼 수 있는 사람에게만 준다
+    const post = canReadPlaza(bandOf(userId)) ? shownFeedPost(postId) : undefined;
+    if (!post) return errorResponse(c, 404, 'not_found', '게시물을 찾을 수 없어요.');
     return c.json({
-      post: feedPostRowToFeedPost(post, await reactionCountsFor(postId), await commentCountFor(postId), currentUserId(c)),
+      post: feedPostRowToFeedPost(post, await reactionCountsFor(postId), await commentCountFor(postId), userId),
     });
   });
 
   app.get('/feed/:postId/comments', async (c) => {
     const postId = c.req.param('postId');
+    if (!shownFeedPost(postId)) return c.json({ comments: [] });
     const rows = await db
       .select({ comment: comments, author: users })
       .from(comments)
       .innerJoin(users, eq(comments.userId, users.id))
-      .where(eq(comments.postId, postId))
+      .where(and(eq(comments.postId, postId), authorShown))
       .orderBy(desc(comments.createdAt))
       .all();
     return c.json({
@@ -1430,7 +1474,7 @@ export function createApp({
     const parsed = await parseBody(c, z.object({ body: z.string().min(1).max(300) }));
     if (!parsed.ok) return parsed.response;
     const postId = c.req.param('postId');
-    const post = await db.select().from(feedPosts).where(eq(feedPosts.id, postId)).get();
+    const post = shownFeedPost(postId);
     if (!post) return errorResponse(c, 404, 'not_found', '게시물을 찾을 수 없어요.');
     const id = crypto.randomUUID();
     await db.insert(comments).values({

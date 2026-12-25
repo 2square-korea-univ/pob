@@ -84,7 +84,7 @@ it('켰다 끄고 다시 켜도 친구는 그대로고, 끈 동안 기록·일�
     };
   };
   const on = at(true);
-  const signUp = async () => (await on('POST', '/auth/anonymous')).json as { token: string; user: { id: string } };
+  const signUp = async () => (await on('POST', '/auth/anonymous', undefined, { ageBand: 'adult' })).json as { token: string; user: { id: string } };
   const [a, b] = [await signUp(), await signUp()];
   const [low, high] = [a.user.id, b.user.id].sort();
   db.insert(friendships).values({ userA: low, userB: high, source: 'invite', createdAt: new Date().toISOString() }).run();

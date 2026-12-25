@@ -10,7 +10,7 @@ import { authorizeUrl, type AuthorizeArgs, type WebLoginProvider } from './webLo
  *
  * 로그인 단추는 서버가 켠 제공자(/auth/providers)이면서 이 빌드가 띄울 수 있는 것만 보인다.
  * - 웹: Apple·Google·카카오 — 제공자 화면으로 넘어갔다가 /auth/callback으로 돌아온다 (webLogin.ts, src/state/login.ts)
- * - iOS·Android: 아직 없다 — 네이티브 로그인(expo-apple-authentication·Google·카카오 SDK)은 개발 빌드가 필요하다
+ * - iOS·Android: 서버가 네이티브로 된다고 한 것(native) — 시스템 브라우저로 우리 웹의 로그인에 다녀온다 (src/state/login.ts)
  * - 개발용: 개발 서버(AUTH_DEV_LOGIN)만 — 이 기기에 적어 둔 열쇠가 곧 계정이다
  */
 export interface IdentityAdapter {
@@ -21,6 +21,8 @@ export interface IdentityAdapter {
   signIn?: (nonce: string | null) => Promise<string | null>;
   /** 웹: 제공자 로그인 화면 주소 — 그리로 넘어가고, 돌아오면 /auth/callback이 마저 한다 */
   authorizeUrl?: (args: Omit<AuthorizeArgs, 'clientId'>) => string;
+  /** iOS·Android: 시스템 브라우저로 다녀온다 */
+  viaBrowser?: true;
 }
 
 const DEV_KEY = 'haru.devLogin';
@@ -38,7 +40,7 @@ const devAdapter: IdentityAdapter = {
 };
 
 /** 단추 글 — Apple·Google 표기는 각 회사 안내대로, 카카오는 한글 */
-const WEB_LABELS: Record<WebLoginProvider, string> = {
+const LABELS: Record<WebLoginProvider, string> = {
   apple: 'Apple로 로그인',
   google: 'Google로 로그인',
   kakao: '카카오로 로그인',
@@ -47,7 +49,7 @@ const WEB_LABELS: Record<WebLoginProvider, string> = {
 function webAdapter(provider: WebLoginProvider, clientId: string): IdentityAdapter {
   return {
     provider,
-    label: WEB_LABELS[provider],
+    label: LABELS[provider],
     authorizeUrl: (args) => authorizeUrl(provider, { ...args, clientId }),
   };
 }
@@ -56,7 +58,8 @@ function webAdapter(provider: WebLoginProvider, clientId: string): IdentityAdapt
 export function identityAdapters(res: AuthProvidersResponse): IdentityAdapter[] {
   return res.providers.flatMap((p): IdentityAdapter[] => {
     if (p === 'dev') return [devAdapter];
+    if (Platform.OS !== 'web') return res.native?.includes(p) ? [{ provider: p, label: LABELS[p], viaBrowser: true }] : [];
     const clientId = res.webClientIds?.[p];
-    return Platform.OS === 'web' && clientId ? [webAdapter(p, clientId)] : [];
+    return clientId ? [webAdapter(p, clientId)] : [];
   });
 }

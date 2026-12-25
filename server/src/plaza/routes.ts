@@ -5,6 +5,9 @@ import fs from 'node:fs';
 import { z } from 'zod';
 
 import {
+  type AgeBand,
+  canOfferLesson,
+  canReadPlaza,
   type HobbyId,
   LOCAL_DATE_TIME,
   PLAZA_LIMITS,
@@ -150,11 +153,11 @@ function validLocalDateTime(value: string): boolean {
 }
 
 /** 칸 모양 다음의 규칙. 어기면 화면에 그대로 쓸 수 있는 말을 돌려준다 */
-function draftRuleError(draft: PlazaPostDraft): { code: string; message: string } | null {
+function draftRuleError(draft: PlazaPostDraft, band: AgeBand | null): { code: string; message: string } | null {
   if (!draft.region && !isOnline(draft.detail)) {
     return { code: 'region_required', message: '만나는 글은 동네(시·구)를 골라 주세요. 온라인이면 동네 없이도 돼요.' };
   }
-  if (draft.detail.kind === 'lesson' && !draft.adultConfirmed) {
+  if (draft.detail.kind === 'lesson' && !(canOfferLesson(band) && draft.adultConfirmed)) {
     return { code: 'adult_required', message: '과외 글은 쓰는 분이 성인이라는 확인이 필요해요.' };
   }
   const startsAt = startsAtOf(draft.detail);
@@ -246,6 +249,11 @@ export function createPlazaRoutes({
     return new Set(rows.map((r) => (r.blockerId === userId ? r.blockedId : r.blockerId)));
   }
 
+  /** 만 14세 미만 — 전에 올린 글을 지우지 않고 남에게만 감춘다 */
+  function under14Authors(): Set<string> {
+    return new Set(db.select({ id: users.id }).from(users).where(eq(users.ageBand, 'under14')).all().map((r) => r.id));
+  }
+
   function suspendedAuthors(): Set<string> {
     const now = new Date().toISOString();
     const rows = db
@@ -305,8 +313,8 @@ export function createPlazaRoutes({
   }
 
   /**
-   * 이 사람에게 보이는 글: 내 글은 지운 것만 빼고 다, 남의 글은 운영이 숨기지 않았고, 쓴 사람이 정지 중이 아니며,
-   * 서로 막히지 않은 것. 보이지 않으면 없는 글처럼 404.
+   * 이 사람에게 보이는 글: 내 글은 지운 것만 빼고 다, 남의 글은 운영이 숨기지 않았고, 쓴 사람이 정지 중이거나
+   * 만 14세 미만이 아니며, 서로 막히지 않은 것. 보이지 않으면 없는 글처럼 404.
    */
   function visiblePost(id: string, viewerId: string): PostRow | null {
     const row = db.select().from(plazaPosts).where(eq(plazaPosts.id, id)).get();
@@ -314,11 +322,14 @@ export function createPlazaRoutes({
     if (row.userId === viewerId) return row;
     if (row.moderation !== 'visible') return null;
     if (isSuspended(db.select().from(plazaMembers).where(eq(plazaMembers.userId, row.userId)).get())) return null;
+    if (!canReadPlaza(bandOf(row.userId))) return null;
     if (blockedWith(viewerId).has(row.userId)) return null;
     return row;
   }
 
   const notFound = (c: Context) => errorResponse(c, 404, 'not_found', '글을 찾을 수 없어요.');
+
+  const bandOf = (userId: string) => db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get()?.band ?? null;
 
   function postsToday(userId: string): number {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -452,7 +463,7 @@ export function createPlazaRoutes({
     const userId = currentUserId(c);
     const me = plazaMe(userId);
     const viewer: PlazaViewer = { region: me.region, hobbies: [...new Set([...me.recordHobbies, ...me.hobbies])] };
-    const hidden = new Set([...blockedWith(userId), ...suspendedAuthors()]);
+    const hidden = new Set([...blockedWith(userId), ...suspendedAuthors(), ...under14Authors()]);
     const reported = new Set(
       db
         .select({ postId: plazaReports.postId })
@@ -506,7 +517,7 @@ export function createPlazaRoutes({
     if (isSuspended(memberRow(userId))) {
       return errorResponse(c, 403, 'suspended', '운영 정책에 따라 지금은 광장에 글을 올릴 수 없어요.');
     }
-    const rule = draftRuleError(draft);
+    const rule = draftRuleError(draft, bandOf(userId));
     if (rule) return errorResponse(c, 400, rule.code, rule.message);
     if (postsToday(userId) >= dailyLimit(userId)) {
       return errorResponse(c, 429, 'daily_limit', '오늘은 광장에 올릴 수 있는 글을 다 썼어요. 내일 다시 올려 주세요.');
@@ -541,7 +552,7 @@ export function createPlazaRoutes({
     // 운영자가 신고된 그대로를 보도록, 검토가 끝날 때까지는 고치지 못한다
     if (row.moderation === 'hidden') return errorResponse(c, 409, 'reviewing', '운영자가 살펴보는 동안은 고칠 수 없어요.');
     if (draft.detail.kind !== row.kind) return errorResponse(c, 400, 'kind_changed', '글 종류는 바꿀 수 없어요.');
-    const rule = draftRuleError(draft);
+    const rule = draftRuleError(draft, bandOf(userId));
     if (rule) return errorResponse(c, 400, rule.code, rule.message);
     if (!claimablePhotos(userId, draft.photoIds, row.id)) {
       return errorResponse(c, 400, 'invalid_photos', '사진을 다시 올려 주세요.');
@@ -677,7 +688,7 @@ export function createPlazaRoutes({
     const photo = db.select().from(plazaPhotos).where(eq(plazaPhotos.id, c.req.param('id'))).get();
     const post = photo?.postId ? db.select().from(plazaPosts).where(eq(plazaPosts.id, photo.postId)).get() : undefined;
     const author = post ? db.select().from(plazaMembers).where(eq(plazaMembers.userId, post.userId)).get() : undefined;
-    if (!photo || !post || post.moderation !== 'visible' || isSuspended(author)) {
+    if (!photo || !post || post.moderation !== 'visible' || isSuspended(author) || !canReadPlaza(bandOf(post.userId))) {
       return errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
     }
     const file = photoFilePath(photoDir, photo);

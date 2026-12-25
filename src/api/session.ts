@@ -1,4 +1,4 @@
-import type { UserProfile } from '../../packages/shared/src';
+import type { AgeBand, UserProfile } from '../../packages/shared/src';
 
 /**
  * 익명 세션 지키기. 익명 계정은 토큰이 곧 계정 열쇠라서, 토큰이 끝나거나(30일) 갱신으로 바뀌어도 같은 계정으로
@@ -93,7 +93,8 @@ export function createSession({ store, send, now = () => Date.now(), confirmFres
 
   /** fresh면 저장소에서 다시 읽는다 — 웹의 다른 탭이 그새 새 토큰을 받아 적었을 수 있다 */
   async function load(fresh = false): Promise<StoredSession | null> {
-    if (fresh || cached === undefined) cached = await store.load();
+    // 없다고 읽은 것은 붙잡지 않는다 — 나이 카드를 띄워 둔 사이 다른 탭이 계정을 만들었을 수 있다
+    if (fresh || !cached) cached = await store.load();
     return cached;
   }
 
@@ -156,7 +157,7 @@ export function createSession({ store, send, now = () => Date.now(), confirmFres
    * 앱을 열 때 — 기기의 토큰으로 이어 가고(하루 넘게 묵었으면 미리 새로 받는다), 토큰이 없거나 서버가 다시 받지
    * 않는다고 할 때만 새 익명 계정을 만든다. 한 번에 하나(동시에 불러도 계정은 하나).
    */
-  function ensure(deviceName?: string): Promise<UserProfile> {
+  function ensure(deviceName?: string, ageBand?: Exclude<AgeBand, 'under14'>): Promise<UserProfile> {
     if (!ensuring) {
       ensuring = (async () => {
         const stored = await load();
@@ -185,7 +186,7 @@ export function createSession({ store, send, now = () => Date.now(), confirmFres
           if (refusal === 'token_replaced') await confirmFreshStart?.();
           await forget();
         }
-        const created = (await send('/auth/anonymous', { method: 'POST', body: { deviceName } })) as {
+        const created = (await send('/auth/anonymous', { method: 'POST', body: { deviceName, ageBand } })) as {
           token: string;
           profile: UserProfile;
         };

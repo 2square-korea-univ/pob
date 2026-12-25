@@ -3,12 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { createSession, type StoredSession } from '../../src/api/session.js';
 import {
   authorizeUrl,
+  awaitNativeReturn,
   LOGIN_PENDING_TTL_MS,
   LOGIN_RETURN_KEY,
   loginReturnScript,
+  type NativeBrowser,
+  type NativeReturn,
+  nativeReturnUrl,
   parsePending,
   type PendingLogin,
   readLoginReturn,
+  readNativeHandoff,
+  readNativeReturn,
   safeReturnTo,
 } from '../../src/api/webLogin.js';
 
@@ -135,6 +141,114 @@ describe('페이지 머리 스크립트 — 돌아온 주소의 토큰을 앱보
   it('다른 화면·빈 주소는 건드리지 않는다', () => {
     expect(run('https://haru.example/character#x=1').replaced).toEqual([]);
     expect(run(REDIRECT).replaced).toEqual([]);
+  });
+});
+
+describe('네이티브 앱이 연 브라우저 — 웹이 받아 앱에 넘긴다', () => {
+  it('state가 native.로 시작하면 앱에 넘길 로그인 — 토큰은 # 뒤, 코드는 ? 뒤에서', () => {
+    expect(readNativeHandoff(`${REDIRECT}#state=native.a&id_token=g.t.k`)).toEqual({ state: 'native.a', back: { kind: 'idToken', idToken: 'g.t.k' } });
+    expect(readNativeHandoff(`${REDIRECT}?code=k-code&state=native.a`)).toEqual({ state: 'native.a', back: { kind: 'code', code: 'k-code' } });
+    expect(readNativeHandoff(`${REDIRECT}?error=access_denied&state=native.a`)).toEqual({ state: 'native.a', back: { kind: 'cancel' } });
+    expect(readNativeHandoff(`${REDIRECT}#error=server_error&state=native.a`)).toEqual({ state: 'native.a', back: { kind: 'error' } });
+    expect(readNativeHandoff(`${REDIRECT}#state=native.a`)).toEqual({ state: 'native.a', back: { kind: 'error' } });
+  });
+
+  it('웹이 시작한 로그인·빈 주소는 아니다', () => {
+    for (const href of [`${REDIRECT}#state=state-1&id_token=g.t.k`, `${REDIRECT}?code=c&state=x.native.`, REDIRECT, 'not a url']) {
+      expect(readNativeHandoff(href)).toBeNull();
+    }
+  });
+
+  it('앱 주소에는 state와 표(또는 까닭)만 싣고, 앱은 제 state일 때만 읽는다', () => {
+    const backs: NativeReturn[] = [{ kind: 'ticket', ticket: 'a+b/c=' }, { kind: 'cancel' }, { kind: 'error' }];
+    for (const back of backs) {
+      const url = nativeReturnUrl('native.a', back);
+      expect(url.startsWith('pob://auth/callback?state=native.a&')).toBe(true);
+      expect(readNativeReturn(url, 'native.a')).toEqual(back);
+      expect(readNativeReturn(url, 'native.b')).toBeNull();
+    }
+    expect(readNativeReturn('https://evil.example/auth/callback?state=native.a&ticket=t', 'native.a')).toBeNull();
+    expect(readNativeReturn('pob://plan', 'native.a')).toBeNull();
+  });
+});
+
+describe('앱이 브라우저에서 돌아온 것을 한 번만 받는다', () => {
+  const done = nativeReturnUrl('native.a', { kind: 'ticket', ticket: 't-1' });
+  const ticket = { kind: 'ticket', ticket: 't-1' };
+
+  /** 창이 닫히는 때와 앱으로 주소가 들어오는 때를 시험이 정한다 */
+  function browser() {
+    let settle: { resolve: (r: { type: string; url?: string }) => void; reject: (e: Error) => void };
+    const listeners = new Set<(url: string) => void>();
+    let closed = 0;
+    const fake: NativeBrowser = {
+      open: () => new Promise((resolve, reject) => (settle = { resolve, reject })),
+      listen: (onUrl) => {
+        listeners.add(onUrl);
+        return () => listeners.delete(onUrl);
+      },
+      close: () => closed++,
+    };
+    return {
+      fake,
+      ends: (type: string, url?: string) => settle.resolve({ type, url }),
+      fails: () => settle.reject(new Error('already open')),
+      arrives: (url: string) => listeners.forEach((l) => l(url)),
+      listening: () => listeners.size,
+      closed: () => closed,
+    };
+  }
+
+  it('창이 주소를 돌려주면 그것으로 (iOS)', async () => {
+    const b = browser();
+    const back = awaitNativeReturn('native.a', b.fake, 10_000);
+    b.ends('success', done);
+    expect(await back).toEqual(ticket);
+    expect(b.listening()).toBe(0);
+    expect(b.closed()).toBe(0);
+  });
+
+  it('안드로이드에서 dismiss가 먼저 와도 뒤따라온 주소로 마친다', async () => {
+    const b = browser();
+    const back = awaitNativeReturn('native.a', b.fake, 10_000);
+    b.ends('dismiss');
+    await Promise.resolve();
+    b.arrives(done);
+    expect(await back).toEqual(ticket);
+    expect(b.listening()).toBe(0);
+  });
+
+  it('다른 브라우저에서 앱으로 바로 들어오면 남은 창을 닫는다', async () => {
+    const b = browser();
+    const back = awaitNativeReturn('native.a', b.fake, 10_000);
+    b.arrives(done);
+    expect(await back).toEqual(ticket);
+    expect(b.closed()).toBe(1);
+  });
+
+  it('사용자가 닫으면 cancel — dismiss는 잠깐 더 듣고 나서', async () => {
+    const closed = browser();
+    const cancel = awaitNativeReturn('native.a', closed.fake, 10_000);
+    closed.ends('cancel');
+    expect(await cancel).toEqual({ kind: 'cancel' });
+    const dismissed = browser();
+    const later = awaitNativeReturn('native.a', dismissed.fake, 5);
+    dismissed.ends('dismiss');
+    expect(await later).toEqual({ kind: 'cancel' });
+    expect(dismissed.listening()).toBe(0);
+  });
+
+  it('모르는 state는 버리고, 창을 열지 못하면 error', async () => {
+    const b = browser();
+    const back = awaitNativeReturn('native.a', b.fake, 5);
+    b.arrives(nativeReturnUrl('native.other', { kind: 'ticket', ticket: 'evil' }));
+    b.ends('success', nativeReturnUrl('native.other', { kind: 'ticket', ticket: 'evil' }));
+    expect(await back).toEqual({ kind: 'cancel' });
+    expect(b.closed()).toBe(0);
+    const broken = browser();
+    const failed = awaitNativeReturn('native.a', broken.fake, 5);
+    broken.fails();
+    expect(await failed).toEqual({ kind: 'error' });
   });
 });
 

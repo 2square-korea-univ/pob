@@ -4,9 +4,11 @@ import { sign, verify } from 'hono/jwt';
 import { JwtTokenExpired } from 'hono/utils/jwt/types';
 import crypto from 'node:crypto';
 
+import type { AgeBand } from '../../packages/shared/src/age.js';
 import type { DB } from './db/index.js';
 import { sessions, users } from './db/schema.js';
 import { errorResponse } from './errors.js';
+import { AGE_DENIAL_MESSAGE, ageDenial } from './middleware/ageGate.js';
 
 /**
  * MVP 인증: 기기 익명 계정 + JWT.
@@ -29,14 +31,14 @@ export const ROTATION_GRACE_MS = 60_000;
 export interface AuthProvider {
   readonly kind: string;
   /** 인증을 수행하고 userId를 반환한다 (없으면 계정 생성). */
-  authenticate(db: DB, input: { deviceName?: string }): Promise<{ userId: string; isNew: boolean }>;
+  authenticate(db: DB, input: { deviceName?: string; ageBand?: Exclude<AgeBand, 'under14'> }): Promise<{ userId: string; isNew: boolean }>;
 }
 
 /** 익명 프로바이더 — 호출할 때마다 새 익명 계정을 만든다 (토큰이 곧 계정 열쇠). */
 export class AnonymousAuthProvider implements AuthProvider {
   readonly kind = 'anonymous';
 
-  async authenticate(db: DB, input: { deviceName?: string }) {
+  async authenticate(db: DB, input: { deviceName?: string; ageBand?: Exclude<AgeBand, 'under14'> }) {
     const now = new Date().toISOString();
     const userId = crypto.randomUUID();
     await db.insert(users).values({
@@ -44,6 +46,8 @@ export class AnonymousAuthProvider implements AuthProvider {
       displayName: '모험가',
       avatarKey: '🧑‍🎓',
       authProvider: this.kind,
+      ageBand: input.ageBand,
+      ageBandSetAt: input.ageBand ? now : null,
       createdAt: now,
       updatedAt: now,
     });
@@ -172,11 +176,14 @@ export interface AuthContext {
   userId: string;
 }
 
+/** 보호자가 동의한 만 14세 미만 계정인지. 동의 절차가 생기기 전까지는 아무도 아니다 */
+export type GuardianConsentCheck = (userId: string) => boolean;
+
 /**
  * Bearer 토큰 검증 미들웨어.
- * 성공 시 c.set('userId', ...) — 이후 모든 소유권 검사는 이 값 기준.
+ * 성공 시 c.set('userId', ...) — 이후 모든 소유권 검사는 이 값 기준. 나이 구간으로 막는 길도 여기서 본다 (middleware/ageGate.ts).
  */
-export function requireUser(db: DB, jwtSecret: string): MiddlewareHandler {
+export function requireUser(db: DB, jwtSecret: string, hasGuardianConsent: GuardianConsentCheck = () => false): MiddlewareHandler {
   return async (c, next) => {
     const header = c.req.header('Authorization');
     if (!header?.startsWith('Bearer ')) {
@@ -198,13 +205,20 @@ export function requireUser(db: DB, jwtSecret: string): MiddlewareHandler {
     if (session.rotatedAt && Date.now() - Date.parse(session.rotatedAt) > ROTATION_GRACE_MS) {
       return errorResponse(c, 401, 'token_rotated', '새 토큰으로 다시 접속해 주세요.');
     }
-    const user = await db.select({ id: users.id }).from(users).where(eq(users.id, claims.sub)).get();
+    const user = await db.select({ id: users.id, ageBand: users.ageBand }).from(users).where(eq(users.id, claims.sub)).get();
     if (!user) {
       return errorResponse(c, 401, 'invalid_token', '계정을 찾을 수 없어요.');
     }
     if (!session.usedAt) {
       await db.update(sessions).set({ usedAt: new Date().toISOString() }).where(eq(sessions.id, session.id));
     }
+    const denial = ageDenial({
+      method: c.req.method,
+      path: c.req.path,
+      band: user.ageBand,
+      consented: hasGuardianConsent(claims.sub),
+    });
+    if (denial) return errorResponse(c, 403, denial, AGE_DENIAL_MESSAGE[denial]);
     c.set('userId', claims.sub);
     await next();
   };

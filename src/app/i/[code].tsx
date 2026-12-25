@@ -8,6 +8,7 @@ import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { Hero } from '@/components/hero';
+import { useRequireAge } from '@/components/legal/AgeSheet';
 import { useAppState } from '@/state/AppState';
 import { useFeature, useFeaturesStatus } from '@/state/Features';
 import { fSpace } from '@/theme/f';
@@ -16,6 +17,8 @@ import { josa } from '../../../packages/shared/src';
 
 type View_ =
   | { state: 'loading' }
+  /** 나이 구간을 고르지 않고 닫았다 */
+  | { state: 'age' }
   | { state: 'ready'; inviterName: string; already: boolean }
   | { state: 'done'; inviterName: string }
   | { state: 'error'; message: string };
@@ -34,6 +37,7 @@ export default function InviteScreen() {
   const { code: raw } = useLocalSearchParams<{ code: string }>();
   const code = String(raw ?? '').toUpperCase();
   const { mode, heroMood } = useAppState();
+  const requireAge = useRequireAge();
   const [loaded, setView] = useState<View_>({ state: 'loading' });
   const view: View_ =
     status === 'known' && !social
@@ -42,18 +46,27 @@ export default function InviteScreen() {
         ? { state: 'error', message: '서버에 닿지 못했어요.\n잠시 뒤에 다시 열어 주세요' }
         : loaded;
   const [busy, setBusy] = useState(false);
+  /** 닫은 나이 시트를 다시 연다 */
+  const [asks, setAsks] = useState(0);
 
   useEffect(() => {
     if (mode !== 'online' || !social) return;
     let alive = true;
-    api.previewInvite(code).then(
-      (res) => alive && setView({ state: 'ready', inviterName: res.inviterName, already: res.already }),
-      (error) => alive && setView({ state: 'error', message: userMessage(error, '초대를 열지 못했어요') }),
-    );
+    void (async () => {
+      if (!(await requireAge())) {
+        if (alive) setView({ state: 'age' });
+        return;
+      }
+      if (!alive) return;
+      api.previewInvite(code).then(
+        (res) => alive && setView({ state: 'ready', inviterName: res.inviterName, already: res.already }),
+        (error) => alive && setView({ state: 'error', message: userMessage(error, '초대를 열지 못했어요') }),
+      );
+    })();
     return () => {
       alive = false;
     };
-  }, [code, mode, social]);
+  }, [code, mode, social, requireAge, asks]);
 
   const accept = async () => {
     setBusy(true);
@@ -78,7 +91,10 @@ export default function InviteScreen() {
         ? `${josa(view.inviterName, '과', '와')} 친구가 됐어요`
         : view.state === 'error'
           ? view.message
-          : '초대를 여는 중';
+          : view.state === 'age'
+            ? '나이 구간을 고르면 초대가 열려요'
+            : '초대를 여는 중';
+  const inviting = view.state === 'ready' && !view.already;
 
   return (
     <Page>
@@ -93,10 +109,9 @@ export default function InviteScreen() {
           {line}
         </Text>
         <View style={styles.actions}>
-          {view.state === 'ready' && !view.already ? (
-            <FButton label="친구 맺기" disabled={busy} onPress={() => void accept()} />
-          ) : null}
-          <FButton label="오늘 탭으로" tone={view.state === 'ready' && !view.already ? 'line' : 'ink'} onPress={home} />
+          {inviting ? <FButton label="친구 맺기" disabled={busy} onPress={() => void accept()} /> : null}
+          {view.state === 'age' ? <FButton label="나이 구간 고르기" onPress={() => setAsks((n) => n + 1)} /> : null}
+          <FButton label="오늘 탭으로" tone={inviting || view.state === 'age' ? 'line' : 'ink'} onPress={home} />
         </View>
       </ScrollView>
     </Page>

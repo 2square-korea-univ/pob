@@ -20,8 +20,10 @@ import { Text, TextInput } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { SceneStatusBar } from '@/components/hero';
+import { useRequireAge } from '@/components/legal/AgeSheet';
 import { MonthCalendar, TimeChips } from '@/components/plaza/DatePicker';
 import { revealScroll } from '@/components/plaza/keyboardReveal';
+import { PlazaDoor } from '@/components/plaza/PlazaDoor';
 import { plazaErrorMessage } from '@/components/plaza/plazaMessage';
 import { Choice, ChoiceWrap, RegionSheet } from '@/components/plaza/PlazaSheets';
 import { type LocalPhoto, pickPhotos } from '@/components/plaza/pickPhotos';
@@ -32,6 +34,8 @@ import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
 import {
+  canOfferLesson,
+  canWritePlaza,
   HOBBIES,
   PLAZA_KINDS,
   PLAZA_KIND_LABEL,
@@ -46,15 +50,40 @@ type PhotoItem = { kind: 'local'; key: string; local: LocalPhoto } | { kind: 're
 
 type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready' };
 
+/** 글쓰기 화면 — 나이 구간을 고른 사람에게만 칸을 연다. 단추로 와도 주소로 바로 와도 여기서 묻고, 닫으면 돌아간다 */
+export default function PlazaWriteScreen() {
+  const { mode, profile } = useAppState();
+  const requireAge = useRequireAge();
+  const router = useRouter();
+  // 연결 중에는 아직 나이를 모른다
+  const allowed = mode === 'offline' || canWritePlaza(profile.ageBand ?? null);
+  // 한 번 연 칸은 묻는 동안에도 그대로 둔다 — 쓰던 글이 사라지지 않게
+  const [open, setOpen] = useState(allowed);
+  if (allowed && !open) setOpen(true);
+  useEffect(() => {
+    if (mode !== 'online' || allowed) return;
+    let alive = true;
+    void requireAge().then((ok) => {
+      if (!alive || ok) return;
+      if (router.canGoBack()) router.back();
+      else router.replace('/plaza');
+    });
+    return () => {
+      alive = false;
+    };
+  }, [mode, allowed, requireAge, router]);
+  return <PlazaDoor>{open ? <PlazaWrite /> : <Page />}</PlazaDoor>;
+}
+
 /**
  * 광장에 글 올리기·고치기 — 종류(모임·대회·중고·과외), 취미, 제목, 언제·가격·과목, 동네(시·구), 본문, 사진 3장, 연락 방법.
  * 쓰는 동안 같은 규칙(packages/shared plaza.ts)으로 막힐 것·한 번 더 볼 것을 알려 준다. 서버가 다시 검사한다.
  * 글을 올려도 경험치·능력치·전리품은 그대로다.
  */
-export default function PlazaWriteScreen() {
+function PlazaWrite() {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
-  const { showToast } = useAppState();
+  const { showToast, profile } = useAppState();
   const { text } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -117,6 +146,7 @@ export default function PlazaWriteScreen() {
   const canSend = !!check.draft && check.problems.length === 0 && !sending && preparing === 0;
   const timed = form.kind === 'meetup' || form.kind === 'race';
   const canOnline = form.kind !== 'used';
+  const kinds = PLAZA_KINDS.filter((k) => k !== 'lesson' || canOfferLesson(profile.ageBand ?? null));
 
   const back = () => {
     if (router.canGoBack()) router.back();
@@ -202,7 +232,7 @@ export default function PlazaWriteScreen() {
               {editId ? null : (
                 <Section label="어떤 글인가요?">
                   <ChoiceWrap>
-                    {PLAZA_KINDS.map((k) => (
+                    {kinds.map((k) => (
                       <Choice key={k} label={PLAZA_KIND_LABEL[k]} on={form.kind === k} onPress={() => patch({ kind: k, online: false, price: '', free: false })} />
                     ))}
                   </ChoiceWrap>
