@@ -152,6 +152,16 @@ async function run(args: string[], env: Record<string, string>) {
   return { code, out };
 }
 
+/** 색인이 표와 어긋난 DB — VACUUM은 색인을 다시 만들어 깨졌던 흔적을 지운다 */
+function broken(): string {
+  const file = path.join(dir, 'broken.sqlite');
+  const { sqlite } = createDb(`file:${file}`);
+  sqlite.exec("create table t (aa text, bb text); create index i on t (aa); insert into t values ('가', '나')");
+  sqlite.close();
+  fs.writeFileSync(file, fs.readFileSync(file, 'latin1').replace('on t (aa)', 'on t (bb)'), 'latin1');
+  return file;
+}
+
 describe('계정을 지운 뒤 파일에 남는 글자', () => {
   it('DB 파일·WAL·새 백업에 하나도 없고, 남의 자료는 그대로다', async () => {
     const w = await world({ fixed: true });
@@ -262,7 +272,7 @@ describe('비우기', () => {
     expect(cleanResidue(sqlite)).toBe(true);
     expect(found(dbPath, gone)).toEqual([]);
     sqlite.close();
-  });
+  }, 20_000);
 
   it('앞 버전이 남긴 글자를 서버가 켜질 때 비운다 — 줄·외래 키·무결성은 그대로', async () => {
     const w = await world({ fixed: false });
@@ -302,16 +312,6 @@ describe('비우기', () => {
     copy.close();
     w.sqlite.close();
   }, 20_000);
-
-  /** 색인이 표와 어긋난 DB — VACUUM은 색인을 다시 만들어 깨졌던 흔적을 지운다 */
-  function broken(): string {
-    const file = path.join(dir, 'broken.sqlite');
-    const { sqlite } = createDb(`file:${file}`);
-    sqlite.exec("create table t (aa text, bb text); create index i on t (aa); insert into t values ('가', '나')");
-    sqlite.close();
-    fs.writeFileSync(file, fs.readFileSync(file, 'latin1').replace('on t (aa)', 'on t (bb)'), 'latin1');
-    return file;
-  }
 
   it('백업 스크립트는 깨진 DB의 사본을 남기지 않는다', async () => {
     const { code } = await run(['src/db/backup.ts'], { DATABASE_URL: `file:${broken()}` });
@@ -456,6 +456,46 @@ describe('언제 비우나', () => {
 });
 
 describe('진짜 서버 프로세스', () => {
+  const ADMIN_TOKEN = 'residue-test-admin-token';
+  /** src/index.ts를 띄우고 답할 때까지 기다린다. 끄는 것은 부른 쪽이 (server.kill) */
+  async function serve(dbPath: string) {
+    const spare = http.createServer();
+    await new Promise<void>((resolve) => spare.listen(0, '127.0.0.1', resolve));
+    const { port } = spare.address() as AddressInfo;
+    await new Promise((resolve) => spare.close(resolve));
+    const base = `http://127.0.0.1:${port}`;
+    const server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+      cwd: SERVER_DIR,
+      stdio: 'ignore',
+      env: {
+        PATH: process.env.PATH,
+        NODE_ENV: 'test',
+        DOTENV_CONFIG_PATH: path.join(dir, 'no.env'),
+        DATABASE_URL: `file:${dbPath}`,
+        PLAZA_PHOTO_DIR: path.join(dir, 'photos'),
+        AVATAR_DIR: path.join(dir, 'avatars'),
+        JWT_SECRET: 'residue-test-secret',
+        ADMIN_TOKEN,
+        HOST: '127.0.0.1',
+        PORT: String(port),
+        LLM_PROVIDER: 'mock',
+      },
+    });
+    const ready = vi.waitFor(async () => expect((await fetch(`${base}/health`)).ok).toBe(true), { timeout: 20_000, interval: 50 });
+    return { base, server, ready };
+  }
+
+  it('비우지 못하면 운영 상태(/admin/status)에 residue가 뜬다', async () => {
+    const { base, server, ready } = await serve(broken());
+    try {
+      await ready;
+      const status = await fetch(`${base}/admin/status`, { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } });
+      expect(((await status.json()) as Json).issues).toContain('residue');
+    } finally {
+      server.kill('SIGKILL');
+    }
+  }, 40_000);
+
   it('켜질 때, 계정을 지웠을 때, 꺼질 때 비운다', async () => {
     const w = await world({ fixed: false });
     const [gone, a, b] = [await w.signUp(), await w.signUp(), await w.signUp()];
@@ -473,29 +513,9 @@ describe('진짜 서버 프로세스', () => {
     expect(found(w.dbPath, removed)).toEqual(removed);
     expect(found(w.dbPath, old).length).toBeGreaterThan(0);
 
-    const spare = http.createServer();
-    await new Promise<void>((resolve) => spare.listen(0, '127.0.0.1', resolve));
-    const { port } = spare.address() as AddressInfo;
-    await new Promise((resolve) => spare.close(resolve));
-    const base = `http://127.0.0.1:${port}`;
-    const server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
-      cwd: SERVER_DIR,
-      stdio: 'ignore',
-      env: {
-        PATH: process.env.PATH,
-        NODE_ENV: 'test',
-        DOTENV_CONFIG_PATH: path.join(dir, 'no.env'),
-        DATABASE_URL: `file:${w.dbPath}`,
-        PLAZA_PHOTO_DIR: path.join(dir, 'photos'),
-        AVATAR_DIR: path.join(dir, 'avatars'),
-        JWT_SECRET: 'residue-test-secret',
-        HOST: '127.0.0.1',
-        PORT: String(port),
-        LLM_PROVIDER: 'mock',
-      },
-    });
+    const { base, server, ready } = await serve(w.dbPath);
     try {
-      await vi.waitFor(async () => expect((await fetch(`${base}/health`)).ok).toBe(true), { timeout: 20_000, interval: 50 });
+      await ready;
       expect(found(w.dbPath, [...old, ...removed])).toEqual([]);
       expect(fs.readdirSync(path.dirname(stray))).toEqual([`${path.basename(stray)}.gone`]);
 
