@@ -32,6 +32,8 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 
 **내 캐릭터** (2026-12-11): 첫 하루 맨 앞에서 셀카를 찍으면 서버가 OpenAI 이미지(`gpt-image-2`, 한 번 $0.064·30초)로 윤슬 그림체의 여섯 모습을 한 장에 그려 잘라 두고(`server/src/avatar/`, 견본 `server/avatar-kit/`), 앱은 여섯 장을 다 받은 뒤 노말 테마의 윤슬 그림만 바꿔 끼운다(`src/state/Avatar.tsx` → `ThemeProvider`의 `hero`). 거절·시늉·실패·상한이면 머리·옷 색 고르기. 첫 레벨업 코트를 입으면 코트 차림 여섯 모습(`coatKey`)으로 그린다 — 셀카 캐릭터는 셀카 뒤에 이어 한 번 더 그리고(같은 하루 몫, 안 되면 지금 모습), 고르기 캐릭터는 코트 차림 윤슬의 색을 바꾼다. 사진은 메모리에서만 쓰고 버린다, 셀카로 세 번까지, 셀카 몫 하루 $2(전체 $5 안). 자리 `src/components/avatar/`·`slots/selfie.tsx`, `docs/GAME_SYSTEM.md` 25절·`docs/PRIVACY_AND_SAFETY.md` 9절.
 
+**닉네임** (2026-12-25): 앱 전체에서 겹치지 않는 이름(2~12자, 한글·영문·숫자·밑줄·마침표)이고 친구·초대·광장에는 늘 지금 닉네임이 보인다. 새 계정은 임시 닉네임("모험가384920")으로 시작하고, 고르지 않아도 기록은 그대로 쓴다 — 친구·파티 앞에서만 먼저 묻는다(서버 `requireNickname`, 409 `nickname_required`). 옮기면서 이름이 바뀐 계정은 오늘 탭에 고르기 카드. 바꾸기는 30일에 한 번, 앞 닉네임은 30일 묶여 본인만 되돌리고, 지운 계정의 닉네임은 HMAC 비교값만 30일. 화면에는 `users.nickname`(프로필 `name`·`nicknameState`)을 쓰고 `display_name`은 앞 버전으로 되돌릴 때를 위한 칸이다. 보상과 무관하다. 규칙 `packages/shared/src/nickname.ts`, 서버 `server/src/social/nicknames.ts`, 앱 `src/components/nickname/`, 문서 `docs/GAME_SYSTEM.md` 26절·`docs/API_SPEC.md` "닉네임"·`docs/OPERATIONS.md` "닉네임 옮기기와 되돌리기".
+
 **옷장**: 캐릭터 화면 위 옷장 단추 → 옷장 시트(`src/components/wardrobe/`). 튜토리얼 전에는 잠긴 모습(미리 입어 보기만), 마치면 오늘 탭에서 한 번 해금 연출. 가진 테마(노말 + `theme_entitlements`, 프로필 `ownedThemeIds`)로만 `PUT /me/theme`. 갈아입어도 숫자·칸은 그대로, 이름·그림만 바뀌고, 지난 기록·광장 카드는 쓴 때 테마로 그린다(다르면 "○○ 테마로 쓴 기록" 한 줄). `docs/GAME_SYSTEM.md` 15절.
 
 **살아 있는 장면** (배경 C): 오늘·캐릭터 위쪽을 테마 장면 그림이 채운다. 장소는 윤슬 모습이(활기·회복·든든 → 바깥, 쉼·지침·찌뿌둥 → 안), 때는 기기 시각이 고른다(낮·밤 그림, 아침·저녁은 빛만 덧입힘). 장면은 `Hero`의 `scene`이 그려서 모습·옷과 같은 순간에 바뀌고, 최근 주운 전리품 셋이 소품으로 놓인다. 그림은 `assets/themes/<테마>/scenes/`(원본 → `scripts/scenes/prepare_scenes.py`), 규칙은 `docs/GAME_SYSTEM.md` 17절. 모습 큰 한 줄에는 장소·때를 쓰지 않는다.
@@ -99,7 +101,7 @@ npm run db:migrate / db:seed / db:backup / skills:backfill
 - TypeScript strict 모드 유지, `any` 지양
 - 함수형 컴포넌트만 사용 (클래스 컴포넌트 금지)
 - 스타일은 파일 하단에 `StyleSheet.create(...)`로 배치
-- 컴포넌트 분류: `src/components/{common,f,hero,today,result,plan,plaza,sheet,journal,bag,legal}` (`legal`은 처리방침·약관·첫 실행 만 14세 확인·계정 지우기) — `f`는 시안 F 공용 부품(FButton·GainChip·LevelRing·LineIcon), `hero`는 윤슬 픽셀 캐릭터
+- 컴포넌트 분류: `src/components/{common,f,hero,today,result,plan,plaza,sheet,journal,bag,legal,nickname}` (`legal`은 처리방침·약관·첫 실행 만 14세 확인·계정 지우기) — `f`는 시안 F 공용 부품(FButton·GainChip·LevelRing·LineIcon), `hero`는 윤슬 픽셀 캐릭터
 - path alias `@/*` → `src/*`
 - 글은 react-native가 아니라 `@/components/common/ScaledText`의 `Text`·`TextInput`으로 쓴다 — 기기 글자 크기를 1.35배까지만 따른다(`src/theme/fontScale.ts`, 린트가 막는다)
 - 넓은 화면의 웹은 앱 전체가 가운데 폰 폭 한 줄(최대 440pt) 안이다 — 폭은 `useWindowDimensions` 대신 `useAppWidth()`, 새 모달 시트는 `MODAL_COLUMN`을 단다(`src/components/common/AppColumn.tsx`, 시험이 센다)

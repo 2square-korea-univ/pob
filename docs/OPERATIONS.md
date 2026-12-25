@@ -197,9 +197,58 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 - 카카오 연결 끊기 웹훅(앱 > 웹훅)은 아직 없다. 사용자가 카카오 계정 설정에서 하루던전 연결을 끊어도 `auth_identities`의 회원번호 줄은 남는다 — 받는 곳을 만들면 그 줄을 지운다.
 - 운영 확인은 새 익명 계정으로 첫 하루 → 버프권 "카카오로 로그인"(또는 Google) → 버프권 받기, 저장소를 비우고 "다른 기기 기록 불러오기". 끝나면 `DELETE /api/me`로 지운다(연결 줄도 함께 지워진다).
 
+## 닉네임 옮기기와 되돌리기 (2026-12-25)
+
+마이그레이션 `0018_nicknames.sql`이 `users`에 칸 넷(`nickname`·`nickname_key`·`nickname_changed_at`·`nickname_pick`)과 표 `nickname_holds`를 더하고, `backfillNicknames`(`server/src/social/nicknames.ts`)가 닉네임이 빈 계정을 채운다. 자동 배포가 아래 차례로 하고, 손으로 할 일은 없다.
+
+1. DB 백업 — `backups/pre-deploy/haru-<때>-<새 커밋 12자리>.sqlite.gz`
+2. 새 이미지로 `node dist/migrate.js` — 0018과 닉네임 채우기. 이때까지는 앞 버전이 돌고 있다
+3. 교체 — 새 서버가 켜질 때 한 번 더 채운다. 2와 3 사이에 앞 버전이 만든 계정이 여기서 닉네임을 받는다. 이미 닉네임이 있는 계정은 건드리지 않아 몇 번 돌아도 같다
+
+| 옮기기 전 이름 | 닉네임 | `nickname_pick` |
+| --- | --- | --- |
+| 규칙에 맞고 혼자 쓴다 (광장 NPC 셋도) | 그대로 | 빈 값 |
+| 띄어쓰기를 빼면 규칙에 맞고 혼자 쓴다 | 띄어쓰기를 뺀 이름 | `moved` |
+| 다른 계정과 겹친다 (영문 대소문자만 달라도, 앞서 겹쳐서 임시 닉네임을 받고 아직 안 고른 계정의 옛 이름과도) | 겹친 계정 모두 임시 닉네임("모험가" + 숫자 여섯 자리) | `moved` |
+| "모험가"이거나 규칙에 안 맞는다 | 임시 닉네임 | `moved` |
+
+**확인**: 로그 한 줄 `[db] 닉네임 채움 — 사용자 n (겹친 사람 n, 임시 닉네임 n)`. 2의 것은 `logs/deploy/<배포>.log`에 늘 있고, 3의 것은 앱 로그에 채운 계정이 있을 때만 있다. 이름은 찍지 않는다. DB는 개수만 본다:
+
+```bash
+docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=require('better-sqlite3');const d=new D(process.env.DATABASE_URL.replace(/^file:/,''),{readonly:true});const q=(s)=>d.prepare(s).all();console.log(q('select count(*) as users, count(*)-count(nickname) as empty from users'), q('select nickname_pick as pick, count(*) as n from users group by nickname_pick'), q('select count(*) as same from (select nickname_key from users where nickname_key is not null group by nickname_key having count(*)>1)'))"
+```
+
+`empty`(닉네임이 빈 계정)와 `same`(겹친 `nickname_key`)은 0이어야 한다. `pick`은 `null`이 고른 계정, `moved`가 이름이 바뀌고 아직 안 고른 계정, `first`가 아직 안 고른 새 계정이다. `users`에는 광장 NPC 셋이 들어 있다.
+
+**되돌리기**: 상태 확인이 실패한 배포는 저절로 되돌아간다(위 "자동 배포"). 배포가 끝난 뒤에 되돌릴 때는 먼저 타이머를 멈춘다 — 그대로 두면 다음 확인에서 main을 다시 배포한다. 앞 커밋은 `logs/deploy.log`의 "배포 시작 … (지금 …)" 줄에 있다.
+
+(1) **앞 버전 이미지로만** — 먼저 이것. DB는 그대로 둔다.
+
+```bash
+systemctl stop pob-deploy.timer
+/opt/pob/bin/deploy.sh --ref <앞 커밋>
+```
+
+- 새 칸은 모두 비어도 되는 칸이라 앞 버전이 모른 채로 돈다. 옮기기는 `display_name`을 고치지 않아 이름이 옮기기 전 그대로 보이고, 새로 고른 닉네임은 `display_name`에도 들어 있어 고른 대로 보인다. 새 버전에서 생기고 아직 고르지 않은 계정은 "모험가"로 보인다.
+- 앞 버전은 공유 카드에 `author_name`을 보인다. 옮긴 뒤 닉네임을 고르거나 바꾼 사람의 카드는 그 닉네임이고, 나머지는 올린 때 이름이다.
+- 고친 커밋을 머지하고 `systemctl start pob-deploy.timer`로 다시 올린다. 그사이 앞 버전에서 생긴 계정은 켜질 때 닉네임을 받는다. 앞 버전에서 바꾼 이름은 닉네임에 옮겨지지 않는다.
+- 앞 버전으로 도는 동안 지운 계정의 닉네임은 묶이지 않아 다시 올리면 누구나 쓸 수 있다. 기한이 지난 묶음은 다시 올릴 때 지워진다.
+
+(2) **옮기기 직전 DB까지** — DB가 잘못됐을 때만. (1)을 먼저 한다. 새 버전인 채로 복원하면 앱이 켜지면서 다시 옮긴다.
+
+```bash
+/opt/pob/bin/restore.sh /opt/pob/backups/pre-deploy/haru-<때>-<닉네임을 넣은 커밋 12자리>.sqlite.gz
+```
+
+- 그 백업 뒤에 쓴 기록·계획·광장 글과 새 계정을 모두 잃는다. 그 뒤 토큰을 갱신한 사람(앱은 하루 넘게 묵은 토큰을 열 때 갱신한다)도 세션 줄이 없어져 새 익명 계정으로 시작한다. 백업 전에 로그인을 이어 둔 사람만 "다른 기기 기록 불러오기"로 돌아온다. 그사이 지운 계정은 되살아난다.
+- (1)도 백업을 하나 만드는데(이름에 앞 커밋), 이미 옮긴 뒤의 DB라 그것을 고르지 않는다.
+- `pre-deploy/`는 최근 10개, 14일까지만 남는다. 그 뒤에는 (1)만 된다. 복원하기 전의 DB는 `backups/pre-restore/`에 남는다.
+
+지운 계정의 닉네임은 `JWT_SECRET`으로 만든 비교값으로 30일 묶는다. `JWT_SECRET`을 바꾸면 그 묶음이 일찍 풀린다(`docs/PRIVACY_AND_SAFETY.md` 10절).
+
 ## 광장 사진 청소
 
-서버가 켜질 때 한 번, 그 뒤 **한 시간마다** `server/src/plaza/sweep.ts`가 돈다: 글에 붙지 않고 **하루(24시간)** 지난 사진(글을 쓰다 그만둔 것)의 줄과 파일, 한 시간 넘은 줄 없는 사진 파일, 30일 지난 하루 사용량 줄을 지운다. 지운 것이 있으면 앱 로그에 `[sweep]` 한 줄.
+서버가 켜질 때 한 번, 그 뒤 **한 시간마다** `server/src/plaza/sweep.ts`가 돈다: 글에 붙지 않고 **하루(24시간)** 지난 사진(글을 쓰다 그만둔 것)의 줄과 파일, 한 시간 넘은 줄 없는 사진 파일, 30일 지난 하루 사용량 줄, 기한이 지난 닉네임 묶음 줄(`nickname_holds`)을 지운다. 지운 것이 있으면 앱 로그에 `[sweep]` 한 줄.
 
 ## 운영자 (광장 검수)
 

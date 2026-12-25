@@ -80,6 +80,10 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({ ... }); //
 | `LootIcon`, `LootShelf`, `BagSheet` | `src/components/bag` | 전리품 그림, 캐릭터 화면 선반, 가방 시트 |
 | `LootDrop` | `src/components/result` | 기록 결과의 떨어진 전리품 줍기 |
 | `QuestCard`, `QuestToken`, `QuestReward`, `QuestStamp` | `src/components/quest` | 퀘스트 의뢰서 종이(바탕 테마마다 양피지·상태창 창·두루마리)와 그 조각 — 표식, 보상 그림 줄, 계획 도장. 글은 `ThemeText.quests`에서만 |
+| `NicknameSheet` | `src/components/nickname` | 닉네임 고르기·바꾸기·되돌리기 시트. `NicknameEditor`를 담는다 |
+| `NicknameEditor` | 〃 | 닉네임 입력 칸 — 쓰는 동안 규칙과 쓸 수 있는지를 알려 주고 저장한다. 시트, 친구 초대 카드, 초대 링크 화면이 같이 쓴다 |
+| `NicknameCard` | 〃 | 오늘 탭의 고르기 카드 — 닉네임으로 옮기면서 이름이 바뀐 계정에만 |
+| `NicknameLine` | 〃 | 캐릭터 화면의 내 닉네임 한 줄 — 누르면 `NicknameSheet` |
 | `StoryScene` | `src/components/result` | 기록 결과의 번역 장면: 쓴 한 줄(캡션) → 뒤섞인 픽셀 글자에서 풀려 나오는 판타지 제목(갈무리11 22) → 서사(15, 네 줄 넘으면 접음) → 새 칭호 알약. 번역이 아직이면 픽셀 점 셋 |
 
 새 색·글자 크기·간격을 만들지 않는다. 시안에만 있는 치수(시간표 칸 높이 등)는 화면 파일 하단 `StyleSheet.create`에 상수로 둔다.

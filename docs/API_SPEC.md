@@ -52,6 +52,8 @@
 | `plaza-contact` | `POST /plaza/posts/:id/contact` | 1분당 30회 | userId |
 | `link` | `POST /auth/link`, `POST /auth/signin` (같은 버킷) | 5분당 20회 | 클라이언트 IP |
 | `invite` | `GET /invites/:code`, `POST /invites/:code/accept` (같은 버킷) | 10분당 20회 | userId — 코드 맞혀 보기를 막는다 |
+| `nicknameCheck` | `GET /nicknames/:nickname/available` | 1분당 10회 | userId — 누가 있는지 떠보기를 막는다 |
+| `nickname` | `PUT /me/nickname`, `PUT /me/profile` (같은 버킷) | 1분당 10회 | userId — 거절 응답도 쓰는 사람이 있다는 뜻이라 막는다 |
 
 광장 글은 이와 별개로 하루 개수 제한이 있다(가입 7일 안 3개, 그 뒤 10개 — 429 `daily_limit`, DB 기준이라 재시작해도 그대로).
 
@@ -60,7 +62,7 @@
 { "error": { "code": "rate_limited", "message": "모험이 너무 빨라요! 잠시 숨을 고르고 다시 시도해 주세요 🌙" } }
 ```
 
-광장 버킷(`plaza-*`)의 429는 같은 `rate_limited`이지만 안내가 광장 말이다 — 서버는 노말 테마 말("광장이 붐비는 중 · 잠시 뒤 다시")을 싣고, 앱은 지금 테마의 `ThemeText.plaza.tooFast`로 바꿔 보인다(2026-12-10, `src/components/plaza/plazaMessage.ts`). 신고·연락 중에 "모험"이라는 말이 나오지 않게.
+광장 버킷(`plaza-*`)의 429는 같은 `rate_limited`이지만 안내가 광장 말이다 — 서버는 노말 테마 말("광장이 붐비는 중 · 잠시 뒤 다시")을 싣고, 앱은 지금 테마의 `ThemeText.plaza.tooFast`로 바꿔 보인다(2026-12-10, `src/components/plaza/plazaMessage.ts`). 신고·연락 중에 "모험"이라는 말이 나오지 않게. 닉네임 버킷(`nicknameCheck`·`nickname`)의 안내는 "잠시 뒤에 다시 해 주세요"다.
 
 요청 본문 크기 제한: `Content-Length`가 64KB(65536바이트)를 초과하면 라우트 진입 전에 413으로 즉시 거부한다. 사진 올리기(`POST /plaza/photos`)만 base64로 3MB 사진이 들어갈 만큼(약 4MB)까지 받는다.
 ```json
@@ -117,8 +119,8 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 ```json
 {
   "token": "eyJhbGciOi...",
-  "user": { "id": "uuid", "displayName": "모험가", "avatarKey": "🧑‍🎓", "authProvider": "anonymous", "createdAt": "...", "updatedAt": "..." },
-  "profile": { "id": "uuid", "name": "모험가", "level": 1, "stats": [ /* Stat[] */ ], "inventory": [], "worldAreas": [ /* WorldArea[] */ ], "tutorial": { "steps": {}, "completedAt": null, "unlockSeenAt": null }, "...": "UserProfile 전체" }
+  "user": { "id": "uuid", "displayName": "모험가", "nickname": "모험가384920", "nicknameKey": "모험가384920", "nicknameChangedAt": null, "nicknamePick": "first", "avatarKey": "🧑‍🎓", "authProvider": "anonymous", "createdAt": "...", "updatedAt": "..." },
+  "profile": { "id": "uuid", "name": "모험가384920", "nicknameState": { "pick": "first", "changedAt": null, "previous": null }, "level": 1, "stats": [ /* Stat[] */ ], "inventory": [], "worldAreas": [ /* WorldArea[] */ ], "tutorial": { "steps": {}, "completedAt": null, "unlockSeenAt": null }, "...": "UserProfile 전체" }
 }
 ```
 
@@ -143,6 +145,8 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 
 응답 200: `{ "user": {...}, "profile": UserProfile }` (구조는 `/auth/anonymous`의 `profile`과 동일).
 
+`profile.name`은 지금 닉네임이다. 새 계정은 "모험가" 뒤에 숫자 여섯 자리를 붙인 임시 닉네임으로 시작한다. `profile.nicknameState`는 내 닉네임 상태 `{ pick, changedAt, previous }`이고 본인 프로필에만 실린다(아래 "닉네임").
+
 `profile.themeId`는 지금 테마(`normal`·`hunter`·`murim`, 기본 `normal`)다. `profile.titleKeys`는 모은 칭호 키(칭호 칸 id, 칸에 맞추지 못한 옛 칭호는 문장 그대로)이고, `profile.titles`는 그 키를 프로필 테마 문구로 바꾼 것(옛 앱 호환)이다. `profile.ownedThemeIds`는 갈아입을 수 있는 테마(노말 + `theme_entitlements`)다.
 
 `profile.fatigue`는 피로도 0~100 정수다. 저장하지 않고, 요청 때마다 최근 10일 기록(스타터 예시 기록 제외)과 지금 시각으로 계산한다(`packages/shared/src/fatigue.ts`, `docs/GAME_SYSTEM.md` 19절). 능력치(`profile.stats`, 일곱 개)와 따로이고 보상에 들어가지 않는다. 앱은 같은 함수로 기기에서 다시 계산한다.
@@ -163,7 +167,7 @@ zod: `z.object({ deviceName: z.string().max(100).optional() }).default({})` — 
 ### `DELETE /me`
 인증: 필요. 계정 전체 지우기 (2026-12-10, `server/src/game/accountDelete.ts`).
 
-응답 200: `{ "deleted": true }`. 그 계정의 모든 줄을 한 트랜잭션으로 지운다 — 기록 원문·결과·지운 기록 표시, 계획, 가방, 퀘스트, 테마, 세계 진행, 공유 카드와 거기 달린 남의 응원·댓글, 내가 남긴 응원·댓글, 광장 글·사진(파일까지)·광장 이름·신고(내가 한 것, 내 글에 온 것)·차단(양쪽), 하루 사용량, 세션(토큰). 이은 로그인(`auth_identities`), 내가 만든 초대 코드, 친구 사이(양쪽)도 지운다. 남는 것은 서비스 전체 사용량 줄(`*`, 사람 정보 없음)뿐이다. 지운 뒤 그 토큰은 401이라 다시 불러도 401이다. 앱은 세션과 그 계정의 기기 데이터를 지우고, "새로 시작"하면 `POST /auth/anonymous`로 새 계정을 만든다.
+응답 200: `{ "deleted": true }`. 그 계정의 모든 줄을 한 트랜잭션으로 지운다 — 기록 원문·결과·지운 기록 표시, 계획, 가방, 퀘스트, 테마, 세계 진행, 공유 카드와 거기 달린 남의 응원·댓글, 내가 남긴 응원·댓글, 광장 글·사진(파일까지)·광장 이름·신고(내가 한 것, 내 글에 온 것)·차단(양쪽), 하루 사용량, 세션(토큰). 이은 로그인(`auth_identities`), 내가 만든 초대 코드, 친구 사이(양쪽)도 지운다. 남는 것은 서비스 전체 사용량 줄(`*`, 사람 정보 없음)과, 쓰던 닉네임을 30일 묶어 두는 비교값(HMAC)·기한뿐이다. 닉네임 글자와 계정 id는 남지 않는다(`docs/PRIVACY_AND_SAFETY.md` 10절). 지운 뒤 그 토큰은 401이라 다시 불러도 401이다. 앱은 세션과 그 계정의 기기 데이터를 지우고, "새로 시작"하면 `POST /auth/anonymous`로 새 계정을 만든다.
 
 ### `POST /me/tutorial`
 인증: 필요.
@@ -186,9 +190,59 @@ zod: `z.union([z.object({ step: z.enum(TUTORIAL_STEPS) }), z.object({ unlockSeen
 ```json
 { "displayName": "새이름", "avatarKey": "🧙" }
 ```
-zod: `z.object({ displayName: z.string().min(1).max(30).optional(), avatarKey: z.string().max(20).optional() })`
+zod: `z.object({ displayName: z.string().min(1).max(48).optional(), avatarKey: z.string().max(20).optional() })`
+
+`displayName`은 닉네임이다. `PUT /me/nickname`과 같은 규칙·오류·횟수 제한을 따르고, 거절되면 `avatarKey`도 바꾸지 않는다. 레이트리밋 버킷이 같아서 `avatarKey`만 보내도 한 번으로 센다.
 
 응답 200: `{ "user": {...}, "profile": UserProfile }`
+
+### 닉네임 (`/me/nickname`, `/nicknames/*`)
+
+닉네임은 앱 전체에서 겹치지 않는다(2026-12-25, `docs/GAME_SYSTEM.md` 26절). 규칙은 서버와 앱이 `packages/shared/src/nickname.ts`를 같이 쓰고, 옮기기·바꾸기·묶어 두기는 `server/src/social/nicknames.ts`다. 두 경로 모두 인증이 필요하다.
+
+겹침은 한글을 NFC로 합치고 영문을 소문자로 바꾼 값(`users.nickname_key`, 유니크)으로 본다. `Jimin`과 `jimin`은 같은 닉네임이다.
+
+| 규칙 (위에서부터 본다) | 거절 말 (`message`) |
+| --- | --- |
+| 띄어쓰기가 없다 | 띄어쓰기는 빼 주세요 |
+| `@`가 없고, 숫자는 다 합쳐 여섯 자리까지 | 전화번호, 계좌, 이메일은 빼 주세요 |
+| 한글(자모 포함)·영문·숫자·밑줄(`_`)·마침표(`.`)만 | 한글, 영문, 숫자, 밑줄(_), 마침표(.)만 써 주세요 |
+| 2~12자 | 2~12자로 적어 주세요 |
+| 마침표로 시작하거나 끝나지 않고, 잇달아 쓰지 않는다 | 마침표는 글자 사이에 하나씩만 써 주세요 |
+| 한글이나 영문이 들어 있다 | 한글이나 영문을 섞어 주세요 |
+| 운영 이름·광장 NPC 이름·광장 금지 낱말이 아니다 | 쓸 수 없는 닉네임이에요 |
+
+마지막 줄은 밑줄과 마침표를 뺀 글자로도 본다. 하루던전·운영자·관리자·admin·official·support·윤슬·모험가·민지·현우·소희는 그대로 쓸 수 없다. 하루던전·HaruDungeon·노바프로토콜·NobaProtocol·운영자·운영팀·운영진·관리자·관리팀·고객센터가 들어 있거나 영문 낱말이 admin·official로 시작하거나 끝나는 것, support로 끝나는 것도 막는다. 영문은 i·l·1과 o·0을 같은 글자로 본다(`officiaI`, `adm1n`). 금지 낱말은 광장 글과 같은 목록이다(`hasBannedWord`).
+
+`profile.nicknameState`:
+
+| 칸 | 값 |
+| --- | --- |
+| `pick` | 골라야 하면 그 까닭 — `first`(새 계정), `moved`(닉네임으로 옮기면서 이름이 바뀐 계정). 골랐으면 `null` |
+| `changedAt` | 마지막으로 바꾼 때. 처음 고른 것과 옮긴 뒤 한 번은 세지 않아 `null`이다. 다음에 바꿀 수 있는 때는 30일 뒤(`nextNicknameChange`) |
+| `previous` | 되돌릴 수 있는 바로 앞 닉네임 `{ name, until }`, 없으면 `null`. 임시 닉네임, 되돌리면서 놓은 닉네임, 기한이 지난 닉네임은 싣지 않는다 |
+
+#### `PUT /me/nickname`
+정하기·바꾸기·되돌리기. body `{ "nickname": "별빛" }` — zod: `z.object({ nickname: z.string().max(48) })`.
+
+응답 200: `{ "profile": UserProfile }`.
+
+- **처음 고르기**: `pick`이 남아 있으면 30일을 기다리지 않고, 바꾼 것으로 세지도 않는다. 지금 닉네임을 그대로 보내면 "그대로 쓰기"다. 어느 쪽이든 `pick`이 `null`이 된다.
+- **바꾸기**: 30일에 한 번. 영문 대소문자만 바꿔도 센다. 이미 고른 닉네임과 똑같은 값이면 아무것도 바꾸지 않고 200이다.
+- **되돌리기**: 바꾸기 전 닉네임은 30일 묶여(`nickname_holds`) 다른 사람이 쓰지 못하고, 그 사람만 되돌린다. 30일을 기다리지 않고 `changedAt`도 그대로다. 한 번 바꾼 것을 한 번만 되돌린다 — 되돌리면서 놓은 닉네임도 30일 묶이지만, 다시 가지려면 바꾸기로 센다.
+- 확인과 쓰기는 한 트랜잭션이라 같은 닉네임을 동시에 골라도 한 사람만 갖는다.
+
+오류의 `message`는 화면에 그대로 쓴다. 30일을 먼저 보고 그다음 겹침을 본다.
+
+| 상태 · 코드 | 때 |
+| --- | --- |
+| 400 `invalid_nickname` | 규칙에 맞지 않는다. `message`는 위 표의 거절 말 |
+| 409 `nickname_cooldown` | 바꾼 지 30일이 지나지 않았다 — "닉네임은 30일에 한 번 바꿀 수 있어요" |
+| 409 `nickname_taken` | 다른 사람이 쓰거나 묶여 있다. 둘을 가르지 않는다 — "지금은 쓸 수 없는 닉네임이에요" |
+| 429 `rate_limited` | 1분에 열 번을 넘었다 |
+
+#### `GET /nicknames/:nickname/available`
+내가 이 닉네임을 쓸 수 있는지. 응답 200 `{ "available": true }`, `Cache-Control: no-store`. 규칙에 안 맞는 것, 다른 사람이 쓰는 것, 묶인 것은 모두 `false`이고 까닭은 싣지 않는다. 내 닉네임과 내가 되돌릴 수 있는 닉네임은 `true`다. 30일이 지났는지는 보지 않는다 — 앱은 `nicknameState`로 안다. 닉네임이 주소에 들어 있어 이 경로는 요청 로그에 남기지 않는다.
 
 ### `PUT /me/theme`
 인증: 필요. 옷장에서 갈아입기 (테마 3단계).
@@ -478,7 +532,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 ```json
 {
   "adventure": AdventureResult,
-  "post": { "id": "uuid", "author": { "name": "모험가", "avatar": "🧑‍🎓", "colorRole": "will" }, "timeAgo": "방금 전", "adventureTitle": "...", "summary": ["...", "...", "..."], "themeId": "normal", "statTags": [{ "key": "will", "delta": 3, "label": "의지 +3", "colorRole": "will" }], "lootTags": [{ "slot": "rain", "label": "젖은 망토", "icon": "🧥" }], "reactions": [{ "type": "blessing", "label": "축복", "count": 1 }, ...], "commentsCount": 0, "imageVariant": "rain", "isMine": true },
+  "post": { "id": "uuid", "author": { "name": "별빛", "avatar": "🧑‍🎓", "colorRole": "will" }, "timeAgo": "방금 전", "adventureTitle": "...", "summary": ["...", "...", "..."], "themeId": "normal", "statTags": [{ "key": "will", "delta": 3, "label": "의지 +3", "colorRole": "will" }], "lootTags": [{ "slot": "rain", "label": "젖은 망토", "icon": "🧥" }], "reactions": [{ "type": "blessing", "label": "축복", "count": 1 }, ...], "commentsCount": 0, "imageVariant": "rain", "isMine": true },
   "profileDelta": { "...": "ProfileDelta 또는 null" },
   "inventoryDelta": [ "..." ]
 }
@@ -493,6 +547,8 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 인증: 필요(피드 자체는 공개 콘텐츠지만 라우트는 보호됨). `visibility=public`만, 최신순 50개.
 
 응답 200: `{ "posts": [FeedPost, ...] }` — `summary`/`statTags`/`lootTags`는 항상 sanitize된 판타지 필드만. rawText는 절대 포함되지 않는다(`server/tests/api.test.ts`의 공유 테스트로 검증됨).
+
+`author.name`은 글쓴이의 지금 닉네임이다. 공유·응원 응답의 `post`도 같다. 카드 줄의 `author_name`은 응답에 쓰지 않는다 — 앞 버전이 읽는 칸이고, 닉네임을 바꾸면 같이 고친다.
 
 카드는 키로 저장된다: `statTags`는 `{key, delta}`, `lootTags`는 `{slot}`, 그리고 카드의 `themeId`. `label`은 카드 테마로 채운 호환 필드다. 칸이 생기기 전 카드의 `{label: '체력 +2'}`·`{label: '젖은 망토'}`는 서버가 시작할 때 키로 옮기고(`server/src/db/themeBackfill.ts`), 노말 이름표로 키를 찾지 못한 태그('인내 +2' 같은 옛 데모 태그)는 보이지 않는다.
 
@@ -517,6 +573,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 ```json
 { "comments": [{ "id": "uuid", "body": "...", "author": { "name": "민지", "avatar": "🧙‍♀️" }, "createdAt": "..." }] }
 ```
+`author.name`은 쓴 사람의 지금 닉네임이다.
 
 ### `POST /feed/:postId/comments`
 인증: 필요. 요청 body: `{ "body": "1~300자" }`. 응답 201: `{ "id": "uuid" }`.
@@ -569,11 +626,11 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
   "title": "토요일 아침 한강 러닝", "body": "…",
   "photos": [{ "id": "…", "path": "/plaza/photos/…", "width": 960, "height": 630 }],
   "detail": { "kind": "meetup", "startsAt": "2026-12-19T07:30", "online": false },
-  "state": "open", "author": { "name": "모험가", "isMine": false },
+  "state": "open", "author": { "name": "별빛", "isMine": false },
   "createdAt": "…", "updatedAt": "…"
 }
 ```
-`detail`은 종류마다 다르다: 모임·대회 `{ startsAt, online }`(그 동네 시각 `YYYY-MM-DDTHH:mm`), 중고 `{ price }`(0이면 나눔), 과외 `{ subject, online, price | null }`. `state`는 `open`·`closed`(마감·판매 완료)·`reviewing`(신고로 숨겨져 운영자 검토 중, 쓴 사람에게만 보임).
+`detail`은 종류마다 다르다: 모임·대회 `{ startsAt, online }`(그 동네 시각 `YYYY-MM-DDTHH:mm`), 중고 `{ price }`(0이면 나눔), 과외 `{ subject, online, price | null }`. `state`는 `open`·`closed`(마감·판매 완료)·`reviewing`(신고로 숨겨져 운영자 검토 중, 쓴 사람에게만 보임). `author.name`은 쓴 사람의 지금 닉네임이다.
 
 | 메서드 · 경로 | 하는 일 |
 | --- | --- |
@@ -660,18 +717,20 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 #### `PUT /me/first-reward/coat`
 인증: 필요. body `{ "worn": true }`. 응답 200 `{ "firstReward" }`. 안 열었으면 409 `not_opened`.
 
+`/invites`·`/friends` 네 경로는 닉네임을 고르기 전(`nicknameState.pick`이 남아 있음)이면 409 `nickname_required`("먼저 닉네임을 골라 주세요")다. 기록·광장·로그인은 막지 않는다.
+
 #### `POST /invites`
 인증: 필요. 내 친구 초대 코드 — 쓸 수 있는 것이 있으면 그것, 없으면 새로(6자, 헷갈리는 글자 0·O·1·I 없음, 7일, 20명).
 응답 200 `{ "code": "K7M2QX", "expiresAt": "...", "url": "https://<PUBLIC_WEB_URL>/i/K7M2QX" | null }`.
 
 #### `GET /invites/:code`
-인증: 필요. 초대 미리보기 — 응답 200 `{ "inviterName", "expiresAt", "already" }`(초대한 사람 이름만). 오류 404 `not_found`, 410 `invite_expired`, 409 `invite_full`, 409 `own_invite`. 코드는 대소문자·띄어쓰기를 가리지 않는다.
+인증: 필요. 초대 미리보기 — 응답 200 `{ "inviterName", "expiresAt", "already" }`(초대한 사람의 닉네임만). 오류 404 `not_found`, 410 `invite_expired`, 409 `invite_full`, 409 `own_invite`. 코드는 대소문자·띄어쓰기를 가리지 않는다.
 
 #### `POST /invites/:code/accept`
 인증: 필요(로그인하지 않은 익명 계정도 받는다). 서로 친구가 된다 — 응답 200 `{ "inviterName", "already" }`. 이미 친구면 `already: true`이고 쓴 횟수가 늘지 않는다. 오류는 미리보기와 같다.
 
 #### `GET /friends`
-인증: 필요. 응답 200 `{ "friends": [{ "name", "since" }] }` — 이름과 맺은 때만(최근 먼저). 친구의 기록·상태·순위는 싣지 않는다. 파티는 아직 없다.
+인증: 필요. 응답 200 `{ "friends": [{ "name", "since" }] }` — 닉네임과 맺은 때만(최근 먼저). 친구의 기록·상태·순위는 싣지 않는다. 파티는 아직 없다.
 
 ### 내 캐릭터 (`/me/avatar`, `/avatars/*`)
 
