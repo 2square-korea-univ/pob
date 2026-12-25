@@ -221,6 +221,8 @@ export const api = {
     writtenAt?: string;
     /** 쓴 때의 기기 시각 (그날 0시부터 분) — 할 일 기록이 넣는 계획의 시각 */
     localMin?: number;
+    /** 외부 AI로 보내기를 거절하고 쓴 글 — 서버에 동의가 남아 있어도 외부로 보내지 않는다 */
+    stayHome: boolean;
   }) {
     // early: 경험치·모습에 필요한 것부터 바로 받고, 능력치·판타지 번역은 waitAdventure로 이어 받는다
     return request<GenerateResponse>('/adventures/generate', {
@@ -334,7 +336,8 @@ export const api = {
 
   /** 새 계획 — id는 앱이 정한다 (다시 보내도 한 칸) */
   createPlan(plan: NewPlan) {
-    return request<{ plan: Plan }>('/me/plans', { method: 'POST', body: plan });
+    // 표시가 없으면 없다고 말한다 — 말하지 않으면 서버는 표시를 모르는 옛 앱으로 보고 이름으로 찾는다
+    return request<{ plan: Plan }>('/me/plans', { method: 'POST', body: { ...plan, stayHome: plan.stayHome === true } });
   },
 
   updatePlan(id: string, patch: PlanPatch) {
@@ -347,9 +350,9 @@ export const api = {
 
   /**
    * 끝난 계획 묻기 답. 그대로 했어·바꿔서 했어는 기록을 만든다(보통 기록 흐름).
-   * early: 결과 화면을 띄울 때, autoSave: 대기열에서 다시 보낼 때 (바로 나만 보기로 저장)
+   * early: 결과 화면을 띄울 때, autoSave: 대기열에서 다시 보낼 때 (바로 나만 보기로 저장), stayHome은 generateAdventure와 같다
    */
-  checkPlan(id: string, body: { result: PlanCheckResult; text?: string; early?: boolean; autoSave?: boolean }) {
+  checkPlan(id: string, body: { result: PlanCheckResult; text?: string; early?: boolean; autoSave?: boolean; stayHome: boolean }) {
     return request<PlanCheckResponse>(`/me/plans/${id}/check`, {
       method: 'POST',
       body,

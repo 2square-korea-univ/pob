@@ -8,6 +8,8 @@
 export const ACCOUNT_LOCAL_KEYS = [
   'haru.consent',
   'haru.record.outbox',
+  // 외부 AI로 보내기를 거절한 계정 (src/state/aiConsentKeeper.ts)
+  'haru.ai.refused',
   'haru.result.unsaved',
   'haru.quests.last',
   'haru.plan.outbox',

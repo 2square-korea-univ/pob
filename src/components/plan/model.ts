@@ -14,6 +14,7 @@ import { shiftIsoDate } from '@/utils/date';
 import {
   isPlanEnded,
   josa,
+  movedPlan,
   planActsOfText,
   planHeroRecord,
   plansToAsk,
@@ -503,18 +504,9 @@ export function makeToday(base: Base): TodayModel {
   const carry: CarryOffer | null = skipped
     ? (() => {
         const when = skipped.part === 'evening' ? '저녁' : clockLabel(skipped.startMin);
-        const target = {
-          date: base.tomorrow,
-          startMin: skipped.startMin,
-          endMin: skipped.endMin,
-          part: skipped.part,
-          act: skipped.act,
-          title: skipped.title,
-          questId: skipped.questId, // 퀘스트로 넣은 계획이면 내일 것도 그 퀘스트 계획 (판에 없으면 표시만 빠진다)
-        };
         return {
           plan: skipped,
-          target,
+          target: movedPlan(skipped, base.tomorrow),
           label: `${josa(planName(base, skipped), '을', '를')} 내일 ${euro(when)} 옮기기`,
           doneLabel: `내일 ${when}에 넣어 뒀어요`,
           done: base.plans.some((p) => p.date === base.tomorrow && p.title === skipped.title && p.startMin === skipped.startMin),

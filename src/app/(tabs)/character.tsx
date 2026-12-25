@@ -3,6 +3,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AiSettingsLink } from '@/components/ai/AiSettingsLink';
 import { recentLoot } from '@/components/bag/bagData';
 import { BagSheet } from '@/components/bag/BagSheet';
 import { LootShelf } from '@/components/bag/LootShelf';
@@ -236,6 +237,7 @@ export default function CharacterScreen() {
         <AccountSection />
 
         <LegalLinks>
+          <AiSettingsLink />
           <ContinueLink />
           <AccountDeleteLink />
         </LegalLinks>

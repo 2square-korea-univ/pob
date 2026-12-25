@@ -8,6 +8,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@/components/common/ScaledText';
 import { FButton, GainChip } from '@/components/f';
 import { Page } from '@/components/common/Page';
+import { ReportLink } from '@/components/ai/ReportLink';
+import { storyReportTarget } from '@/components/ai/reportTarget';
 import { Hero, PixelBubble, SceneBand, sceneBandHeight, SceneStatusBar, useBanded } from '@/components/hero';
 import { FLICK_LEAD_MS } from '@/components/hero/motion';
 import { GrowingLevelPill } from '@/components/result/GrowingLevelPill';
@@ -368,6 +370,7 @@ export default function AdventureResultScreen() {
   const badge = adventureBadge(adventure, recordTheme.text);
   const badgeKey = titleKeyOf(adventure);
   const newBadge = scene.fresh && !storyPending && !!badgeKey && !profile.titleKeys.includes(badgeKey);
+  const reportTarget = storyReportTarget(adventure, example);
 
   return (
     <RecordTheme themeId={adventure.themeId}>
@@ -472,6 +475,21 @@ export default function AdventureResultScreen() {
             revealAt={decodeAt}
             newBadge={newBadge}
           />
+
+          {/* 이야기를 기다리는 동안에도 자리는 잡아 둔다 (아래 글이 나중에 툭 밀리지 않게) */}
+          {storyPending || reportTarget ? (
+            <View style={styles.report}>
+              {reportTarget ? (
+                <Arrived openedAt={openedAt} run={scene.run} plan={(elapsed) => decodeAt(elapsed) + STORY.done}>
+                  {(delay) => (
+                    <Rise delay={delay} run={scene.run}>
+                      <ReportLink target={reportTarget} />
+                    </Rise>
+                  )}
+                </Arrived>
+              ) : null}
+            </View>
+          ) : null}
 
           {scene.playChange && statsPending ? (
             // 능력치가 올 때까지 옛 모습 칩·한 줄 (윤슬 그림도 옛 모습)
@@ -706,6 +724,12 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     alignItems: 'center',
     zIndex: 10,
     pointerEvents: 'none',
+  },
+  // 누르는 높이 44를 이야기 아래 여백에 겹쳐, 모습·얻은 것이 많이 내려가지 않게
+  report: {
+    minHeight: 44,
+    marginTop: -fSpace.md,
+    marginBottom: -fSpace['2xs'],
   },
   gains: {
     marginTop: fSpace.md,

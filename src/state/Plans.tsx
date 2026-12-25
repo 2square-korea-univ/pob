@@ -3,6 +3,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState as RNAppState } from 'react-native';
 
 import { api, type ApiError, loadStoredAccount } from '@/api/client';
+import { useAiConsent } from '@/state/AiConsent';
+import { refusalUnsaved } from '@/state/aiConsentKeeper';
 import { useAppState } from '@/state/AppState';
 import { isRejected } from '@/state/consent';
 import type { AdventureResult } from '@/types';
@@ -50,6 +52,8 @@ export type CheckOutcome =
   | { kind: 'skipped' }
   | { kind: 'queued' }
   | { kind: 'already' }
+  /** 외부 AI로 보내도 되는지 묻는 시트를 답 없이 닫았다 — 아무것도 보내지 않았고 계획은 묻기 전 그대로 */
+  | { kind: 'cancelled' }
   | { kind: 'failed'; message: string };
 
 interface Plans {
@@ -90,6 +94,7 @@ function opPlanId(op: PlanOp): string {
 
 export function PlansProvider({ children }: { children: React.ReactNode }) {
   const { mode, profile, openServerResult, refresh } = useAppState();
+  const { askBefore } = useAiConsent();
   /** 기기에 적힌 계정 (서버에 닿기 전·오프라인) */
   const [storedAccount, setStoredAccount] = useState<string | null>(null);
   /** 지금 화면의 계정 — 서버에 닿은 프로필, 아직 모르면 기기에 적힌 계정 */
@@ -149,7 +154,7 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
     [saveCache],
   );
 
-  const send = useCallback(async (op: PlanOp): Promise<{ plan: Plan | null; recorded: boolean }> => {
+  const send = useCallback(async (op: PlanOp, owner: string): Promise<{ plan: Plan | null; recorded: boolean }> => {
     switch (op.kind) {
       case 'create':
         return { plan: (await api.createPlan(op.plan)).plan, recorded: false };
@@ -159,7 +164,8 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
         await api.deletePlan(op.id);
         return { plan: null, recorded: false };
       case 'check': {
-        const res = await api.checkPlan(op.id, { result: op.result, text: op.text, autoSave: true });
+        const stayHome = op.stayHome === true || (await refusalUnsaved(AsyncStorage, owner));
+        const res = await api.checkPlan(op.id, { result: op.result, text: op.text, autoSave: true, stayHome });
         return { plan: res.plan, recorded: !!res.generated };
       }
     }
@@ -175,7 +181,7 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
         const next = pendingPlanOpsFor(outbox.current, signedIn)[0];
         if (!next) return;
         try {
-          const sent = await send(next.op);
+          const sent = await send(next.op, signedIn);
           applySent(signedIn, next.op, sent.plan);
           setUnreached(false);
           recorded ||= sent.recorded;
@@ -304,8 +310,12 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
     async (id: string, result: PlanCheckResult, text?: string): Promise<CheckOutcome> => {
       const plan = plans.find((p) => p.id === id);
       if (!plan) return { kind: 'failed', message: '계획을 찾을 수 없어요.' };
+      // 못 했어는 기록을 만들지 않는다. 대기열(sendAll)이 나중에 보낼 때도 묻지 않는다 — 막는 것은 서버다
+      const answer = result === 'skipped' ? 'send' : await askBefore('record');
+      if (answer === 'cancel') return { kind: 'cancelled' };
+      const stayHome = answer === 'home';
       const queueIt = (): CheckOutcome => {
-        enqueue({ kind: 'check', id, result, ...(text ? { text } : {}) });
+        enqueue({ kind: 'check', id, result, ...(text ? { text } : {}), ...(stayHome ? { stayHome } : {}) });
         return result === 'skipped' ? { kind: 'skipped' } : { kind: 'queued' };
       };
       if (mode === 'offline') return queueIt();
@@ -313,7 +323,7 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
       await flush();
       if (pendingPlanOpsFor(outbox.current, accountRef.current).some((p) => opPlanId(p.op) === id)) return queueIt();
       try {
-        const res = await api.checkPlan(id, { result, text, early: true });
+        const res = await api.checkPlan(id, { result, text, early: true, stayHome });
         applySent(accountRef.current, { kind: 'check', id, result }, res.plan);
         if (res.alreadyChecked) return { kind: 'already' };
         if (res.linked) return { kind: 'linked', quests: res.quests ?? [], bonusXp: res.plan.bonusXp ?? 0 };
@@ -329,7 +339,7 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
         return queueIt();
       }
     },
-    [plans, mode, flush, enqueue, applySent, openServerResult],
+    [plans, mode, askBefore, flush, enqueue, applySent, openServerResult],
   );
 
   const value = useMemo<Plans>(

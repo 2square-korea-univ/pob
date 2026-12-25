@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { FlatList, ListRenderItem, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ReportSheet } from '@/components/ai/ReportSheet';
+import type { AiReportTarget } from '@/components/ai/reportTarget';
 import { Text } from '@/components/common/ScaledText';
 import { FButton, FCard } from '@/components/f';
 import { Ornament } from '@/components/common/Ornament';
@@ -18,7 +20,8 @@ import { todayIso } from '@/utils/date';
 
 /**
  * 일지 (시안 F journal.html): 하루 한 줄씩 남긴 기록을 주 단위로, 그 한 줄이 남긴 윤슬의 모습·경험치와 함께.
- * 쓴 문장(원문)은 소유자 화면인 여기서만 보인다. 오늘 줄을 누르면 기록 결과를 다시 연다.
+ * 쓴 문장(원문)은 소유자 화면인 여기서만 보인다. 오늘 줄을 누르면 기록 결과를 다시 열고,
+ * 지난 줄은 줄 끝 점 셋으로 이상한 이야기를 알린다.
  */
 export default function JournalScreen() {
   const styles = useFStyles(makeStyles);
@@ -35,6 +38,7 @@ export default function JournalScreen() {
   );
 
   const open = useCallback((id: string) => router.push(`/adventure/${id}`), [router]);
+  const [report, setReport] = useState<AiReportTarget | null>(null);
 
   const renderWeek: ListRenderItem<JournalWeek> = useCallback(
     ({ item }) => (
@@ -50,7 +54,7 @@ export default function JournalScreen() {
         </View>
         <FCard style={styles.days}>
           {item.rows.map((row, i) => (
-            <JournalDayRow key={row.record.id} row={row} today={today} first={i === 0} onOpen={open} />
+            <JournalDayRow key={row.record.id} row={row} today={today} first={i === 0} onOpen={open} onReport={setReport} />
           ))}
         </FCard>
       </View>
@@ -123,6 +127,7 @@ export default function JournalScreen() {
         windowSize={5}
       />
       <SceneStatusBar />
+      <ReportSheet target={report} onClose={() => setReport(null)} />
     </Page>
   );
 }

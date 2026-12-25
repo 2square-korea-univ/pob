@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { NO_OUTLINE } from '@/components/ai/useTitleFocus';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { LineIcon } from '@/components/f/LineIcon';
@@ -52,12 +53,15 @@ export function LegalDocView({
   onOpen,
   onClose,
   closeLabel,
+  titleRef,
   children,
 }: {
   page: LegalPageId;
   onOpen: (page: LegalPageId) => void;
   onClose: () => void;
   closeLabel: string;
+  /** 시트 안에서 열 때 — 제목으로 초점을 옮긴다 (ai/useTitleFocus) */
+  titleRef?: React.Ref<React.ComponentRef<typeof Text>>;
   children?: React.ReactNode;
 }) {
   const styles = useFStyles(makeStyles);
@@ -88,7 +92,7 @@ export function LegalDocView({
             </Pressable>
           </View>
 
-          <Text style={[fType.screenTitle, KEEP_WORDS]} accessibilityRole="header">
+          <Text ref={titleRef} tabIndex={titleRef ? -1 : undefined} style={[fType.screenTitle, KEEP_WORDS, titleRef ? NO_OUTLINE : null]} accessibilityRole="header">
             {content.title}
           </Text>
           <Text style={styles.lead} lineBreakStrategyIOS="hangul-word">

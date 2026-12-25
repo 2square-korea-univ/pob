@@ -3,20 +3,24 @@ import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { recordXpOf } from '../../../packages/shared/src';
+import { REPORT_COPY, storyReportTarget, type AiReportTarget } from '@/components/ai/reportTarget';
 import { Text } from '@/components/common/ScaledText';
 import { Hero, MoodBadge } from '@/components/hero';
 import { formatRecordWhen, quote } from '@/components/sheet/recordText';
 import { HERO_MOOD_COPY } from '@/services/heroMood';
-import { fFonts, fSpace } from '@/theme/f';
+import { fFonts, fLayout, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 
 import type { JournalRow } from './journalWeeks';
 
 const MINI = 64;
+/** 줄 끝 그림(오늘은 화살, 지난 줄은 점 셋) */
+const TAIL = 20;
 
 /**
  * 일지 한 줄 (시안 journal.html .day): 그날의 윤슬 타일, 시각, 쓴 한 줄, 그 한 줄이 번역된 판타지 제목(작게),
  * 그 한 줄이 남긴 모습·경험치·공개 범위. 오늘 줄은 줄 전체가 기록 결과로 가는 버튼이고, 모습 이름표만 연두다.
+ * 지난 줄은 눌러도 열리지 않고, 줄 끝 점 셋으로 그 이야기를 알린다 (오늘 줄은 기록 결과에서 알린다).
  * 쓴 한 줄은 나만 보는 일지에만 있다 — 광장에는 판타지 요약만 나간다.
  */
 export function JournalDayRow({
@@ -24,11 +28,13 @@ export function JournalDayRow({
   today,
   first,
   onOpen,
+  onReport,
 }: {
   row: JournalRow;
   today: string;
   first: boolean;
   onOpen: (adventureId: string) => void;
+  onReport: (target: AiReportTarget) => void;
 }) {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
@@ -84,7 +90,7 @@ export function JournalDayRow({
             {body}
             <Ionicons
               name="chevron-forward"
-              size={20}
+              size={TAIL}
               color={pressed ? fColors.ink : fColors.muted}
               style={pressed ? styles.goPressed : undefined}
             />
@@ -94,9 +100,24 @@ export function JournalDayRow({
     );
   }
 
+  const report = storyReportTarget(adventure, example);
   return (
-    <View style={[styles.day, !first && styles.rule]} accessible accessibilityLabel={a11y}>
-      {body}
+    <View style={[styles.day, !first && styles.rule]}>
+      <View style={styles.past} accessible accessibilityLabel={a11y}>
+        {body}
+      </View>
+      {report ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${when} 기록, ${REPORT_COPY.link}`}
+          onPress={() => onReport(report)}
+          style={styles.report}
+        >
+          {({ pressed }) => (
+            <Ionicons name="ellipsis-horizontal" size={TAIL} color={pressed ? fColors.ink : fColors.muted} />
+          )}
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -117,6 +138,21 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   goPressed: {
     transform: [{ translateX: 2 }],
+  },
+  past: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.sm,
+  },
+  // 누르는 넓이는 44, 차지하는 폭은 오늘 줄의 화살과 같게
+  report: {
+    width: fLayout.hit,
+    height: fLayout.hit,
+    marginHorizontal: -(fLayout.hit - TAIL) / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   entry: {
     flex: 1,

@@ -9,7 +9,7 @@ import type { AgeBand } from '../../../packages/shared/src';
 import { AGE_ASK, AGE_LABELS, AGE_SPOKEN } from './ageLabels';
 
 /** 웹의 라디오는 스페이스로도 골라야 한다 — react-native-web은 단추 역할일 때만 스페이스를 누름으로 본다 */
-const spacePicks = (pick: () => void) =>
+export const spacePicks = (pick: () => void) =>
   Platform.OS === 'web'
     ? {
         onKeyDown: (e: { key: string; preventDefault: () => void }) => {
