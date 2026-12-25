@@ -81,6 +81,8 @@ export interface ThemeText {
    * 한 줄은 장면(바깥·안 × 아침·낮·저녁·밤) 위에 뜨므로 장소와 때를 말하지 않는다 (GAME_SYSTEM 17절)
    */
   mood: Record<HeroMood, { line: string; hi: string; alt: string }>;
+  /** 눈을 뜨고 쉬는 겨울옷 캐릭터가 rest에서 쓰는 한 줄과 인사. mood.rest는 잠든 그림에 맞춘 말(담요, 잠꼬대)이다 */
+  restAwake: { line: string; hi: string };
   /**
    * 퀘스트 (GAME_SYSTEM 19절). 결 이름·까닭 한 줄·숫자는 모든 테마가 같고, 부르는 말과 칸 글만 테마다.
    * 한 줄(line)은 현실에서 무엇을 하면 되는지 알아보게 쓴다 — 퀘스트는 권유라 "꼭"·"실패" 같은 말은 쓰지 않는다
