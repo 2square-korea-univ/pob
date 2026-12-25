@@ -10,6 +10,7 @@ import { createDb, runMigrations } from '../src/db/index.js';
 import { seedDemoFeed } from '../src/db/seed.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { ensureNicknames } from '../src/social/nicknames.js';
 import { TERMS_START } from './helpers/terms.js';
 
 /**
@@ -54,7 +55,7 @@ async function server(now: number, over: Partial<AppDeps> = {}) {
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    return { status: res.status, body: (await res.json().catch(() => null)) as Json };
+    return { status: res.status, body: (await res.json().catch(() => null)) as Json, retryAfter: res.headers.get('Retry-After') };
   };
   /** name을 주면 앞 버전 길로 이름을 정한다 (시행 전) */
   const signUp = async (name?: string) => {
@@ -319,6 +320,87 @@ describe('다시 켜기와 되돌리기', () => {
       expect(errors).toHaveBeenCalledTimes(1);
     } finally {
       errors.mockRestore();
+    }
+  });
+});
+
+describe('닉네임을 다 채우기 전에 고르면', () => {
+  /** 채우기가 한 번 실패한 서버. 막은 것은 바로 풀지만 다시 채우는 것은 10초 뒤다 */
+  async function halfway() {
+    const s = await server(TERMS_START - 1);
+    const [plain, sole] = [await s.signUp(), await s.signUp('별빛')];
+    s.sqlite.exec("create trigger stuck before insert on nickname_holds begin select raise(abort, 'stuck'); end");
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    s.clock.now = TERMS_START;
+    await s.call(null, 'GET', '/features');
+    expect(errors).toHaveBeenCalledTimes(1);
+    errors.mockRestore();
+    s.sqlite.exec('drop trigger stuck');
+    return { s, plain, sole, saved: () => ['users', 'nickname_holds', 'feed_posts'].map((table) => s.all(`select * from ${table} order by rowid`)) };
+  }
+  const NOT_READY = { status: 503, retryAfter: '10', body: { error: { code: 'nickname_not_ready', message: '닉네임을 준비하고 있어요. 잠시 뒤에 다시 해 주세요' } } };
+
+  it('503으로 다시 하라고 하고 아무것도 바꾸지 않는다 — 채워지면 같은 요청이 첫 고르기로 된다', async () => {
+    const { s, plain, saved } = await halfway();
+    const before = saved();
+    s.clock.now = TERMS_START + 9_999;
+    expect(await plain.call('PUT', '/me/nickname', { nickname: '새벽길' })).toEqual(NOT_READY);
+    expect(await plain.call('PUT', '/me/profile', { displayName: '새벽길', avatarKey: 'moon' })).toEqual(NOT_READY);
+    // 규칙에 안 맞는 닉네임은 그대로 그 까닭을 듣는다
+    expect((await plain.call('PUT', '/me/nickname', { nickname: '운영자' })).body.error.code).toBe('invalid_nickname');
+    expect(saved()).toEqual(before);
+
+    s.clock.now = TERMS_START + 10_000;
+    const picked = await plain.call('PUT', '/me/nickname', { nickname: '새벽길' });
+    expect(picked).toMatchObject({ status: 200, body: { profile: { name: '새벽길', nicknameState: { pick: null, changedAt: null, previous: null } } } });
+    // 첫 바꾸기는 바로 되고, 그때부터 30일을 센다
+    const at = new Date(s.clock.now).toISOString();
+    expect(await plain.call('PUT', '/me/nickname', { nickname: '저녁길' })).toMatchObject({ status: 200, body: { profile: { nicknameState: { changedAt: at } } } });
+    expect((await plain.call('PUT', '/me/nickname', { nickname: '아침길' })).body.error.code).toBe('nickname_cooldown');
+  });
+
+  it('새로 온 사람이 아직 못 옮긴 이름을 먼저 가져가지 못한다', async () => {
+    const { s, sole } = await halfway();
+    const fresh = await s.signUp();
+    expect(fresh.profile.nicknameState).toMatchObject({ pick: 'first' });
+    expect(await fresh.call('PUT', '/me/nickname', { nickname: '별빛' })).toEqual(NOT_READY);
+    s.clock.now = TERMS_START + 10_000;
+    expect((await fresh.call('PUT', '/me/nickname', { nickname: '별빛' })).body.error.code).toBe('nickname_taken');
+    expect(await sole.me()).toMatchObject({ name: '별빛', nicknameState: { pick: null, changedAt: null } });
+    expect((await fresh.call('PUT', '/me/nickname', { nickname: '달빛' })).body.profile.nicknameState).toMatchObject({ pick: null, changedAt: null });
+  });
+});
+
+describe('채움 로그', () => {
+  const fills = (log: { mock: { calls: unknown[][] } }) => log.mock.calls.map(String).filter((line) => line.includes('닉네임'));
+
+  it('옮긴 사람이 있으면 한 줄이고, 다른 서버가 먼저 옮겨 0명이면 찍지 않는다', async () => {
+    const s = await server(TERMS_START - 1, { quiet: false });
+    await s.signUp('하늘');
+    await s.signUp('하늘');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      s.clock.now = TERMS_START;
+      await s.call(null, 'GET', '/features');
+      await s.call(null, 'GET', '/features');
+      // 예시 글의 NPC 셋도 센다
+      expect(fills(log)).toEqual(['[db] 닉네임 채움 — 사용자 5 (겹친 사람 2, 임시 닉네임 2)']);
+
+      // 빈 사람이 있는 것을 보고 잠그려는 사이 다른 서버가 먼저 옮긴다
+      s.sqlite.prepare("insert into users (id, display_name, created_at, updated_at) values ('late', '바람개비', '2027-01-03', '2027-01-03')").run();
+      const other = createDb(`file:${(s.sqlite as Json).name}`);
+      const transaction = s.db.transaction.bind(s.db);
+      const spy = vi.spyOn(s.db, 'transaction').mockImplementationOnce(((...args: Parameters<typeof transaction>) => {
+        expect(ensureNicknames(other.db, SECRET, s.clock.now)).toMatchObject({ users: 1 });
+        return transaction(...args);
+      }) as typeof transaction);
+      await s.call(null, 'GET', '/features');
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(s.nameOf({ id: 'late' })).toMatchObject({ nickname: '바람개비', pick: null });
+      expect(fills(log)).toHaveLength(1);
+      other.sqlite.close();
+    } finally {
+      log.mockRestore();
     }
   });
 });

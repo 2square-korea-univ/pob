@@ -362,7 +362,8 @@ export function createApp({
     if (termsOn() && clock() >= nicknamesAt) {
       try {
         const made = ensureNicknames(db, jwtSecret, clock());
-        if (made && !quiet) console.log(`[db] 닉네임 채움 — 사용자 ${made.users} (겹친 사람 ${made.shared}, 임시 닉네임 ${made.temporary})`);
+        // 서버 둘이 겹치면 늦은 쪽은 옮길 사람이 없다 (0명)
+        if (made?.users && !quiet) console.log(`[db] 닉네임 채움 — 사용자 ${made.users} (겹친 사람 ${made.shared}, 임시 닉네임 ${made.temporary})`);
       } catch (error) {
         nicknamesAt = clock() + NICKNAME_RETRY_MS;
         console.error(`[db] 닉네임을 못 채움: ${errorTrace(error)}`);
@@ -548,6 +549,7 @@ export function createApp({
   /** 거절이면 그 응답, 됐으면 null */
   const rename = (c: Context, nickname: string, from?: string) => {
     const error = changeNickname(db, currentUserId(c), nickname, clock(), jwtSecret, from);
+    if (error?.status === 503) c.header('Retry-After', String(NICKNAME_RETRY_MS / 1000));
     return error && errorResponse(c, error.status, error.code, error.message);
   };
 

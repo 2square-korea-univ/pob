@@ -158,14 +158,16 @@ export function backfillNicknames(db: DB, secret: string, now: number): Nickname
   }, IMMEDIATE);
 }
 
+const someoneMissing = (db: DB | Tx) =>
+  !!db.select({ id: users.id }).from(users).where(isNull(users.nicknameKey)).limit(1).get();
+
 /**
  * 닉네임이 없는 사람이 한 명이라도 있으면 모두에게 준다. 시행 뒤 요청마다 부르고, 없으면 인덱스 한 번 보고 끝난다.
  * 마쳤다고 적어 두지 않는다 — 켜 둔 서버가 시행일을 넘겨도, 앞 버전으로 되돌리거나 백업을 푼 사이 생긴 사람이 있어도 맞는다.
  * 겹치는지는 모두를 함께 봐야 알 수 있어서 한 사람씩 만들지 않는다.
  */
 export function ensureNicknames(db: DB, secret: string, now: number): NicknameBackfill | null {
-  const missing = db.select({ id: users.id }).from(users).where(isNull(users.nicknameKey)).limit(1).get();
-  return missing ? backfillNicknames(db, secret, now) : null;
+  return someoneMissing(db) ? backfillNicknames(db, secret, now) : null;
 }
 
 /** 이 사람이 지금 이 닉네임을 쓸 수 있나 — 내 닉네임과 내가 되돌릴 수 있는 옛 닉네임도 "쓸 수 있음" */
@@ -177,7 +179,7 @@ export function canUseNickname(db: DB, userId: string, input: string, now: numbe
   return (!owner || owner === userId) && (!hold || hold.userId === userId);
 }
 
-type NicknameError = { status: 400 | 404 | 409; code: string; message: string };
+type NicknameError = { status: 400 | 404 | 409 | 503; code: string; message: string };
 
 /**
  * 정하기·바꾸기·되돌리기. 됐으면 null.
@@ -202,6 +204,11 @@ export function changeNickname(
   return db.transaction((tx): NicknameError | null => {
     const user = tx.select().from(users).where(eq(users.id, userId)).get();
     if (!user) return { status: 404, code: 'not_found', message: '계정을 찾지 못했어요' };
+    // 채우기가 실패해 닉네임이 없는 사람이 남아 있으면 아무도 정하지 않는다. 그 사람의 첫 고르기가 바꾸기로 세이고,
+    // 다른 사람이 고르면 아직 못 옮긴 이름을 먼저 가져간다. 채우기는 앞 미들웨어가 다시 한다
+    if (someoneMissing(tx)) {
+      return { status: 503, code: 'nickname_not_ready', message: '닉네임을 준비하고 있어요. 잠시 뒤에 다시 해 주세요' };
+    }
     const again = from !== undefined && !user.nicknamePick;
     if (!user.nicknamePick && (user.nickname === nickname || (again && nickname === from.normalize('NFC')))) return null;
     const uncounted = !!user.nicknamePick || (again && !!user.nicknameRepick);
