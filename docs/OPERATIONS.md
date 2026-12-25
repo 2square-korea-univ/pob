@@ -128,10 +128,12 @@ rsync -a --delete root@<VPS>:/opt/pob/backups/daily/ ~/<보관 폴더>/pob-backu
 | `deploy` | 마지막 배포가 실패했거나 되돌렸음 |
 | `deploy_check` · `deploy_status` | 배포 확인이 한 시간 넘게 멈췄거나 저장소를 못 받음 · 상태 파일을 못 읽음 |
 | `database` | DB가 답하지 않음 |
+| `plaza_waiting` | 광장 신고나 확인 전 사진이 24시간 넘게 처리를 기다림 |
 
 - `ai_*`는 다음 호출이 성공하면 풀린다. 한 시간에 여러 번 실패해서 걸린 것은 한 시간이 지나거나 실패 비율이 내려가야 풀린다. 하루 지난 호출은 보지 않는다. AI가 그 글이나 사진을 거절한 것(`refused`·`rejected`)은 개수만 센다.
 - 바뀐 순간은 앱 로그에 `[ops] 상태 실패: …`·`[ops] 상태 회복`으로, 그리고 `data/ops-incidents.jsonl`에 최근 200건이 남는다. 앱 로그는 배포마다 컨테이너와 함께 사라지지만 이 파일은 남는다.
 - 5xx와 AI 호출은 앱을 다시 켜면 0부터 센다. 그래서 앱이 돌다가 오류로 죽으면 사건 파일에 `crash`를 남긴다(켜지다 죽거나 메모리가 모자라 죽은 것은 남지 않는다. `docker ps`의 Up 시각을 본다). 비용·디스크·백업·배포는 다시 켜도 이어진다.
+- `plaza`는 처리를 기다리는 글·사람·광고의 수와 가장 오래된 시각이다.
 - `ai`는 부른 곳마다 지난 한 시간 호출 수와 실패 종류, `records24h`는 지난 하루 기록이 어느 길로 만들어졌는지(`openai`·`library`·`mock`)의 개수다.
 - 상태와 로그에는 기록 원문·닉네임·토큰·사용자 id가 없다. 오류는 종류와 코드 위치만, 요청은 라우트 모양(`/adventures/:id`)만 찍는다(`server/src/ops/safeLog.ts`, 시험 `operations.test.ts`). 새 로그를 넣을 때 오류의 `message`를 찍지 않는다 — DB 오류에는 기록 원문이 그대로 들어 있다.
 
@@ -167,6 +169,7 @@ docker compose -p pob -f /opt/pob/state/compose.yaml restart app               #
 | `deploy_check` | `systemctl status pob-deploy.timer`와 `logs/deploy.log`. GitHub에 못 닿았거나 타이머가 멈췄다. 앱은 그대로 돈다 |
 | `deploy_status` | `/opt/pob/state/public/status.json`이 없거나 깨졌다. `status.sh`가 다시 쓴다 |
 | `database` | 디스크 여유를 보고 앱을 다시 켠다(1번의 명령). 그대로면 5번 |
+| `plaza_waiting` | 고장이 아니다. `plaza queue`로 보고 처리한다(아래 "운영자 (광장 검수)") |
 
 **5. 데이터가 잘못됐을 때만 복원한다.** 백업 뒤의 기록은 사라지므로 마지막 수단이다. 먼저 정말 깨졌는지 본다. `ok`가 아니면 깨진 것이다.
 
@@ -334,9 +337,41 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 
 운영자 API(`/api/admin/*`)는 터널을 거친 요청이면 없는 것처럼 404다(`server/src/web.ts`). 서버 안에서만 부른다.
 
+서버에 들어가 이 함수를 한 번 붙여 넣으면 아래 명령을 `plaza queue`처럼 쓴다.
+
 ```bash
-docker compose -p pob exec app sh -c 'PLAZA_API_URL=http://127.0.0.1:$PORT/api node dist/plaza-admin.js queue'
+plaza() { docker compose -p pob exec -T app sh -c 'PLAZA_API_URL=http://127.0.0.1:$PORT/api exec node dist/plaza-admin.js "$@"' plaza "$@"; }
 ```
+
+**하루에 한 번 `plaza queue`를 본다.** 신고와 새 사진은 따로 알림이 오지 않는다. 하루 넘게 기다린 것이 있으면 상태 점검에 `plaza_waiting`이 켜진다(위 "상태 점검").
+
+1. `plaza queue` — 신고가 한 건이라도 들어온 글·사람·광고, 신고가 쌓여 숨은 글, 확인 전 사진이 오래 기다린 것부터 나온다. 신고한 사람이 누구인지는 나오지 않는다.
+2. 사진은 같이 나온 주소를 브라우저에서 연다. 1~2시간만 열리므로 닫혔으면 `queue`를 다시 부른다. 주소를 남에게 보내지 않는다.
+3. 아래에서 하나를 골라 처리한다. 처리한 것은 목록에서 빠진다.
+4. `plaza log` — 무엇을 언제 했는지 최근 것부터 나온다.
+
+| 대상 | 명령 | 하는 일 |
+| --- | --- | --- |
+| 글 | `hide <글>` | 내림. 남에게 안 보이고 쓴 사람에게는 "내린 글". 사진 파일은 남는다 |
+| | `restore <글>` | 되돌림. 숨었거나 내린 글을 다시 보이게 |
+| | `clear <글>` | 문제없음. 보이는 글은 그대로 두고 신고만 닫는다 |
+| | `delete <글>` | 지움. 사진 파일까지 지우고 되돌릴 수 없다 |
+| | `show <글>` | 글 전체와 지난 신고 |
+| 사진 | `photo-ok <사진> [사진…]` | 남에게 보이게 |
+| | `photo-no <사진> [사진…]` | 그 사진만 내림. 파일을 지우고 되돌릴 수 없다. 글은 그대로 |
+| 사람 | `suspend <사용자> [일수] [까닭]` | 정지(기본 7일). 글을 못 쓰고, 올린 글이 남에게 안 보인다 |
+| | `unsuspend <사용자>` | 정지 풀기 |
+| | `person-clear <사용자>` | 문제없음. 신고만 닫는다 |
+| | `person <사용자>` | 받은 신고와 정지 |
+| 광고 | `ad-hide <광고>` / `ad-restore <광고>` | 내림(끄기) / 되돌림(켜기) |
+| | `ad-clear <광고>` | 문제없음. 신고한 사람에게는 그대로 안 보인다 |
+
+- **글과 사람은 따로 처리한다.** 글을 내려도 그 사람을 향한 신고는 목록에 남는다. 사람을 정지해도 글 신고는 남는다.
+- "신고한 뒤에 고친 글"이 붙어 있으면 지금 내용이 신고한 내용이 아닐 수 있다.
+- **사진에서 볼 것**: 성적인 것, 잔인한 것, 다른 사람 얼굴이나 신분증·전화번호·주소, 사고팔 수 없는 물건, 미성년자가 위험해 보이는 것. 하나라도 있으면 `photo-no`.
+- **아동·청소년 성착취물이나 불법 촬영물로 보이면** `photo-no`와 `delete`를 쓰지 않는다(파일이 지워진다). `hide <글>`로 내리고 `suspend`로 막은 뒤, 파일을 내려받거나 옮기거나 보내지 않는다. 어디에 신고하고 얼마나 보존할지는 법무 확인을 먼저 받는다(아직 정하지 않았다).
+- 광고는 DB 표 `plaza_ads`에 넣는다. `url`에 `https://…` 주소가 없으면 나오지 않는다.
+- 사진 확인이 생기기 전(2026-12-25 전)에 올라온 사진도 모두 확인 전으로 바뀐다. 이 버전을 배포한 날 `plaza queue`로 한 번 확인한다. 그 전까지 `/api/status`는 `plaza_waiting` 때문에 503일 수 있다.
 
 ## 웹 앱 (PWA)
 

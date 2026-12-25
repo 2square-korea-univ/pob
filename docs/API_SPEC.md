@@ -44,7 +44,6 @@
 | `refresh` | `POST /auth/refresh` | 5분당 60회 | 클라이언트 IP |
 | `generate` | `POST /adventures/generate`, `POST /me/plans/:id/check` (같은 버킷) | 1분당 8회 | userId(인증 후) |
 | `reaction` | `POST /feed/:postId/reactions` | 1분당 60회 | userId |
-| `comment` | `POST /feed/:postId/comments` | 1분당 20회 | userId |
 | `plaza-post` | `POST /plaza/posts` | 10분당 5회 | userId |
 | `plaza-photo` | `POST /plaza/photos` | 10분당 20회 | userId |
 | `plaza-report` | `POST /plaza/posts/:id/report` | 1시간당 20회 | userId |
@@ -532,8 +531,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 { "comments": [{ "id": "uuid", "body": "...", "author": { "name": "민지", "avatar": "🧙‍♀️" }, "createdAt": "..." }] }
 ```
 
-### `POST /feed/:postId/comments`
-인증: 필요. 요청 body: `{ "body": "1~300자" }`. 응답 201: `{ "id": "uuid" }`.
+새 댓글은 받지 않는다. `POST /feed/:postId/comments`는 앱이 부른 적이 없고 거르기·신고가 없어 닫았다(2026-12-25, 404). 전에 쓴 줄은 카드·기록·계정을 지울 때 함께 지운다.
 
 ### `GET /character`
 인증: 필요.
@@ -587,7 +585,15 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
   "createdAt": "…", "updatedAt": "…"
 }
 ```
-`detail`은 종류마다 다르다: 모임·대회 `{ startsAt, online }`(그 동네 시각 `YYYY-MM-DDTHH:mm`), 중고 `{ price }`(0이면 나눔), 과외 `{ subject, online, price | null }`. `state`는 `open`·`closed`(마감·판매 완료)·`reviewing`(신고로 숨겨져 운영자 검토 중, 쓴 사람에게만 보임).
+`detail`은 종류마다 다르다: 모임·대회 `{ startsAt, online }`(그 동네 시각 `YYYY-MM-DDTHH:mm`), 중고 `{ price }`(0이면 나눔), 과외 `{ subject, online, price | null }`. `state`는 `open`·`closed`(마감·판매 완료)·`reviewing`(신고가 쌓여 숨었거나 운영자가 내린 글, 쓴 사람에게만 보임).
+
+사진은 운영자가 확인해야 남에게 보인다. 남이 받는 `photos`에는 확인한 것만 있다. 내 글에는 이런 칸이 더 붙는다(없을 때는 칸 자체가 없다).
+
+| 칸 | 뜻 |
+| --- | --- |
+| `photos[].pending: true` | 확인 전. `path`에 1~2시간 열리는 서명(`?key=…`)이 붙어 쓴 사람만 본다 |
+| `rejectedPhotos: n` | 운영자가 내린 사진 수 |
+| `takenDown: true` | `reviewing` 가운데 운영자가 내린 글(살펴보기가 끝남) |
 
 | 메서드 · 경로 | 하는 일 |
 | --- | --- |
@@ -600,29 +606,41 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 | `PUT /plaza/posts/:id` | 같은 몸체로 고치기(내 글만). 닫힌 글 409 `closed`, 검토 중 409 `reviewing`, 종류 바꾸기 400 `kind_changed` |
 | `POST /plaza/posts/:id/close` | 마감·판매 완료(되풀이해도 같음) |
 | `POST /plaza/posts/:id/contact` | `{ contact }` — 보이는 글만, 닫힌 글 409. 내 글도 받을 수 있다(고치기용) |
-| `POST /plaza/posts/:id/report` | `{ reason: spam\|scam\|banned\|abuse\|minor\|privacy\|other }` — 내 글 400 `own_post`. 서로 다른 3명이면 숨김 |
+| `POST /plaza/posts/:id/report` | 글 신고 `{ reason }` → `{ ok: true }`. 내 글 400 `own_post`. 첫 건부터 운영자 목록에 나오고, 처음 신고하는 서로 다른 3명이면 숨김 |
+| `POST /plaza/posts/:id/report-author` | 이 글을 쓴 사람 신고 `{ reason }` → `{ ok: true }`. 차단과 따로이고 아무것도 숨기지 않는다. 나 자신 400 `own_post` |
+| `POST /plaza/ads/:id/report` | 광고 신고 `{ reason }` → `{ ok: true }`. 신고한 사람에게는 그 광고가 더 나오지 않는다. 없는 광고 404 |
 | `POST /plaza/posts/:id/block` | 쓴 사람 차단(서로 안 보임). 나 자신 400 |
 | `GET /plaza/blocks` · `DELETE /plaza/blocks/:id` | 차단 목록(`{ blocks: [{ id, createdAt }] }`, 이름 없음) · 풀기 |
 | `POST /plaza/photos` | `{ data: base64 }` (JPEG·PNG, 3MB까지) → 201 `{ photo }`. 서버가 EXIF·GPS·주석을 지우고 저장. 413 `photo_too_large`, 400 `invalid_photo`, 429 `photo_daily_limit`(사람당 하루 30MB — `PLAZA_PHOTO_DAILY_MB`, 한국 시간 하루, 올린 양을 센다). 글에 붙지 않은 사진은 하루 뒤 청소가 지운다 |
-| `GET /plaza/photos/:id` | 사진 바이트 — 보이는 글에 붙은 것만(인증 없이, 추측할 수 없는 id로) |
+| `GET /plaza/photos/:id` | 사진 바이트 — 보이는 글에 붙은, 운영자가 확인한 것만(인증 없이, 추측할 수 없는 id로). 그 밖의 사진은 서명(`?key=`)이 있어야 열린다 |
 
-글쓰기 오류 코드(400): `region_required`(만나서 하는 글에 동네 없음), `adult_required`(과외 성인 확인), `invalid_time`·`past_time`, `contact_in_text`(본문에 전화번호·계좌·오픈채팅 — 연락 칸으로), `banned_item`, `banned_word`, `invalid_photos`. 403 `suspended`(정지된 사람), 429 `daily_limit`.
+신고 이유(`PLAZA_REPORT_CHOICES`): 글은 `spam`·`scam`·`banned`·`sexual`·`violence`·`hate`·`abuse`·`minor`·`privacy`·`other` 모두, 사람은 `banned`를 뺀 것, 광고는 `scam`·`banned`·`sexual`·`violence`·`hate`·`minor`·`other`. 옛 앱이 보내는 일곱 이유는 그대로 받으므로 이름을 바꾸거나 빼지 않는다. 신고 셋은 시간당 20번을 같이 센다. 신고한 사람이 누구인지는 어느 응답에도 없다(운영자 응답에도).
 
-`PlazaAd`(운영자가 넣는 광고 칸 `plaza_ads`): `{ id, advertiser, brandMark, title, meta, why, whyDetail, cta, url }`. 기간 안의 켜진 광고 가운데 내 취미와 맞는 것을 먼저 고른다. 광고를 누르거나 사도 보상은 그대로다.
+글쓰기 오류 코드(400): `region_required`(만나서 하는 글에 동네 없음), `adult_required`(과외 성인 확인), `invalid_time`·`past_time`, `contact_in_text`(제목·본문·과목에 전화번호·계좌·오픈채팅 — 연락 칸으로), `banned_item`·`banned_word`(연락 칸까지 본다), `invalid_photos`. 403 `suspended`(정지된 사람), 429 `daily_limit`.
+
+`PlazaAd`(운영자가 넣는 광고 칸 `plaza_ads`): `{ id, advertiser, brandMark, title, meta, why, whyDetail, cta, url }`. 기간 안의 켜진 광고 가운데 내 취미와 맞는 것을 먼저 고른다. `url`이 `http(s)` 주소가 아니거나 비어 있는 광고, 내가 신고한 광고는 나오지 않는다. 광고를 누르거나 사도 보상은 그대로다.
 
 ### 운영자 검수 (`/admin/plaza/*`)
 
-`Authorization: Bearer $ADMIN_TOKEN`(24자 이상). `ADMIN_TOKEN`이 없으면 경로 전체가 404, 틀리면 401. 화면은 아직 없고 `cd server && npm run plaza:admin -- <명령>`으로 쓴다(`PLAZA_API_URL`, 기본 `http://localhost:$PORT`).
+`Authorization: Bearer $ADMIN_TOKEN`(24자 이상). `ADMIN_TOKEN`이 없으면 경로 전체가 404, 틀리면 401. 화면은 아직 없고 `cd server && npm run plaza:admin -- <명령>`으로 쓴다(`PLAZA_API_URL`, 기본 `http://localhost:$PORT`). 운영 서버에서 처리하는 순서는 `docs/OPERATIONS.md` "운영자 (광장 검수)".
 
 | 메서드 · 경로 | 스크립트 | 하는 일 |
 | --- | --- | --- |
-| `GET /admin/plaza/queue` | `queue` | 숨겨진 글(신고·운영자) — 연락 방법·쓴 사람 id·신고 내역 포함 |
-| `GET /admin/plaza/posts/:id` | `show <id>` | 글 하나(지운 글도) |
-| `POST /admin/plaza/posts/:id/hide` | `hide <id>` | 숨기기 |
-| `POST /admin/plaza/posts/:id/restore` | `restore <id>` | 되살리기 — 쌓인 신고를 풀어 같은 신고로 다시 숨겨지지 않게 |
-| `DELETE /admin/plaza/posts/:id` | `delete <id>` | 지우기(사진 파일도) |
-| `POST /admin/plaza/users/:userId/suspend` | `suspend <userId> [일수] [이유]` | `{ days = 7, reason }` 정지 — 글쓰기·고치기 403, 그 사람 글은 남에게 안 보임 |
-| `POST /admin/plaza/users/:userId/unsuspend` | `unsuspend <userId>` | 정지 풀기 |
+| `GET /admin/plaza/queue` | `queue` | 처리할 것 `{ posts, people, ads }`, 오래 기다린 것부터(`waitingSince`). 글은 열린 신고가 하나라도 있거나, 신고로 숨었거나, 확인 전 사진이 붙은 것 |
+| `GET /admin/plaza/log?limit=50` | `log [몇 줄]` | 처리한 기록 `{ actions: [{ target, targetId, action, reports, createdAt }] }`, 최근 것부터 |
+| `GET /admin/plaza/posts/:id` | `show <글>` | 글 하나(지운 글도) — 연락 방법, 쓴 사람 id, 신고 이유·처리 시각·결과, 서명한 사진 주소, `editedAfterReport` |
+| `POST /admin/plaza/posts/:id/hide` | `hide <글>` | 내림 |
+| `POST /admin/plaza/posts/:id/restore` | `restore <글>` | 되돌림. 숨은 글이 아니면 409 `not_hidden` |
+| `POST /admin/plaza/posts/:id/clear` | `clear <글>` | 문제없음 — 보이는 글의 신고만 닫는다. 숨은 글이면 409 `hidden` |
+| `DELETE /admin/plaza/posts/:id` | `delete <글>` | 지움(사진 파일도) |
+| `POST /admin/plaza/photos/:id/approve` · `reject` | `photo-ok <사진…>` · `photo-no <사진…>` | 사진 확인 · 사진만 내림(파일을 지운다). 글이 아니라 사진마다 |
+| `GET /admin/plaza/users/:userId` | `person <사용자>` | 이 사람이 받은 신고, 정지 |
+| `POST /admin/plaza/users/:userId/suspend` | `suspend <사용자> [일수] [까닭]` | `{ days = 7, reason }` 정지 — 글쓰기·고치기 403, 그 사람 글은 남에게 안 보임 |
+| `POST /admin/plaza/users/:userId/unsuspend` | `unsuspend <사용자>` | 정지 풀기 |
+| `POST /admin/plaza/users/:userId/clear` | `person-clear <사용자>` | 문제없음 — 사람 신고만 닫는다 |
+| `POST /admin/plaza/ads/:id/hide` · `restore` · `clear` | `ad-hide` · `ad-restore` · `ad-clear <광고>` | 내림(끄기) · 되돌림(켜기) · 문제없음 |
+
+처리하면 그때 열린 신고에 처리 시각(`resolvedAt`)과 결과(`resolution`)가 남고, `plaza_moderation_log`에 한 줄이 쌓인다.
 
 ### 계정 지키기·첫 레벨업 선물·친구 초대 (2026-12-11)
 
