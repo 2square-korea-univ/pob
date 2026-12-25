@@ -17,6 +17,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { useAppWidth } from '@/components/common/AppColumn';
 import { PixelSprite } from '@/components/hero';
 import { objectParticle } from '@/components/bag/bagData';
 import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from '@/components/bag/LootIcon';
@@ -35,9 +36,16 @@ const SPARK = {
   ] as [number, number, number, number][],
 };
 
-/** 무대 가운데에서 좌우로 얼마나 떨어진 곳에 놓는지 — 윤슬 발을 피해, 아이템끼리 겹치지 않게 */
-const SLOTS = [-88, 88, -152, 152];
 const ITEM = LOOT_ICON_SIZE;
+const DROPS_MAX = 4;
+
+/** 무대 가운데에서 좌우로 얼마나 떨어진 곳에 놓는지 — 윤슬 발을 피해, 좁은 화면(폭 320)에서도 끝이 잘리지 않게 */
+function slotsFor(width: number): number[] {
+  const far = Math.min(152, width / 2 - ITEM / 2);
+  const near = Math.min(88, far - 60);
+  return [-near, near, -far, far];
+}
+
 const DROP_FROM = -150;
 const STEP_MS = 140;
 const FLY_MS = 420;
@@ -62,7 +70,7 @@ export interface Drop {
  * 이름은 그 기록 테마(theme)에서 찾는다.
  */
 export function dropsFor(loot: readonly LootItem[], stardust: number, theme: ThemeText): Drop[] {
-  const room = stardust > 0 ? SLOTS.length - 1 : SLOTS.length;
+  const room = stardust > 0 ? DROPS_MAX - 1 : DROPS_MAX;
   const drops: Drop[] = loot.slice(0, room).map((raw, i) => {
     const item = lootInTheme(raw, theme);
     return { key: `${item.id}-${i}`, kind: 'loot', name: item.name, item };
@@ -97,10 +105,11 @@ export function LootDrop({
   hint?: string;
 }) {
   const styles = useFStyles(makeStyles);
+  const slots = slotsFor(useAppWidth());
   return (
     <View style={[styles.layer, { top: floorY - ITEM }]}>
       {drops.map((d, i) => (
-        <DropItem key={d.key} drop={d} x={SLOTS[i]} delay={at + i * STEP_MS} run={run} onPick={onPick} hint={hint} />
+        <DropItem key={d.key} drop={d} x={slots[i]} delay={at + i * STEP_MS} run={run} onPick={onPick} hint={hint} />
       ))}
     </View>
   );
