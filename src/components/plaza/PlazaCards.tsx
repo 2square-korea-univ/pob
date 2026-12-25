@@ -241,7 +241,11 @@ export function ListingTile({ post, onOpen }: { post: PlazaPost; onOpen: () => v
           <Text style={[styles.whoText, styles.whoName]} numberOfLines={1}>
             {who}
           </Text>
-          {place ? <Text style={styles.whoText}>· {place}</Text> : null}
+          {place ? (
+            <Text style={[styles.whoText, styles.whoPlace]} numberOfLines={1}>
+              · {place}
+            </Text>
+          ) : null}
         </View>
       </View>
     </Pressable>
@@ -512,5 +516,8 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   whoName: {
     flexShrink: 1,
+  },
+  whoPlace: {
+    flexShrink: 0, // 웹의 기본값은 1
   },
 });

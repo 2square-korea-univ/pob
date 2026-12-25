@@ -8,9 +8,17 @@ import type { UserProfile } from '../../packages/shared/src';
 export function createNicknameGuard() {
   let turn = 0;
   const sentAt = new WeakMap<UserProfile, number>();
-  let known: { upTo: number; id: string; fields: Pick<UserProfile, 'name' | 'nicknameState'> } | null = null;
+  let known: { sent: number; upTo: number; id: string; fields: Pick<UserProfile, 'name' | 'nicknameState'> } | null = null;
+
+  /** 화면 상태에 올릴 프로필 */
+  const latest = (profile: UserProfile): UserProfile => {
+    const sent = sentAt.get(profile);
+    if (!known || sent === undefined || sent > known.upTo || profile.id !== known.id) return profile;
+    return { ...profile, ...known.fields };
+  };
 
   return {
+    latest,
     /** 요청을 보내기 직전에 — 보낸 차례 */
     send: () => ++turn,
     /** 답에 실려 온 프로필에 보낸 차례를 적는다 */
@@ -19,15 +27,12 @@ export function createNicknameGuard() {
       if (profile) sentAt.set(profile, sent);
       return response;
     },
-    /** 서버의 지금 닉네임을 알았다. 여태 보낸 요청은 모두 이보다 옛 것으로 본다 */
-    learn({ id, name, nicknameState }: UserProfile) {
-      known = { upTo: turn, id, fields: { name, nicknameState } };
-    },
-    /** 화면 상태에 올릴 프로필 */
-    latest(profile: UserProfile): UserProfile {
-      const sent = sentAt.get(profile);
-      if (!known || sent === undefined || sent > known.upTo || profile.id !== known.id) return profile;
-      return { ...profile, ...known.fields };
+    /** 서버의 지금 닉네임을 알았다 — 여태 보낸 요청은 모두 옛 것으로 본다. 답이 뒤바뀌어 온 옛 것이면 아는 닉네임으로 바꿔 준다 */
+    learn(profile: UserProfile): UserProfile {
+      const { id, name, nicknameState } = profile;
+      const sent = sentAt.get(profile) ?? turn;
+      if (known?.id !== id || sent > known.sent) known = { sent, upTo: turn, id, fields: { name, nicknameState } };
+      return latest(profile);
     },
   };
 }

@@ -377,83 +377,86 @@ describe('고르기 화면에서 다시 온 요청', () => {
 });
 
 describe('새 기기에서 고른 닉네임', () => {
-  /** 로그인을 이은 전 계정과, 새 기기에서 닉네임을 고른 빈 계정 */
+  /** 새 기기에서 닉네임을 고른 빈 계정을 두고, 로그인을 이은 전 계정으로 들어온다 */
   async function twoDevices() {
     const made = await setup();
     const old = await made.account('옛이름');
-    const login = { provider: 'dev', idToken: 'my-login' };
-    expect((await old.call('POST', '/auth/link', login)).status).toBe(200);
-    const fresh = await made.account('별빛');
-    const signIn = async (leaving?: string) => {
-      const res = await made.app.request('/auth/signin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...login, leaving }),
-      });
+    expect((await old.call('POST', '/auth/link', { provider: 'dev', idToken: 'my-login' })).status).toBe(200);
+    const left = await made.account('별빛');
+    const release = async (token: string) => {
+      const res = await old.call('POST', '/me/nickname/release', { token });
       expect(res.status).toBe(200);
-      expect(((await res.json()) as Json).userId).toBe(old.id);
+      return res.json.released as boolean;
     };
-    return { ...made, old, fresh, signIn };
+    return { ...made, old, left, release };
   }
 
-  it('전 계정으로 들어가면 빈 계정이 놓아서, 전 계정이 그 닉네임을 쓴다', async () => {
-    const { account, at, old, fresh, signIn } = await twoDevices();
-    await signIn(fresh.token);
-    const left = await fresh.loadProfile();
-    expect(left.name).toMatch(TEMPORARY);
-    expect(left.nicknameState).toEqual({ pick: 'first', changedAt: null, previous: null });
+  it('두고 온 빈 계정에서 풀려 전 계정이 바로 쓴다', async () => {
+    const { db, at, old, left, release } = await twoDevices();
+    expect(await release(left.token)).toBe(true);
+    const after = await left.loadProfile();
+    expect(after.name).toMatch(TEMPORARY);
+    expect(after.nicknameState).toEqual({ pick: 'first', changedAt: null, previous: null });
+    expect(await release(left.token)).toBe(false);
 
-    // 30일 동안은 전 계정만
-    const other = await account();
-    expect(refusal(await other.name('별빛'))).toEqual([409, 'nickname_taken']);
-    expect(await old.canUse('별빛')).toBe(true);
+    // 새로 보관하는 것은 없다
+    expect(db.select().from(nicknameHolds).where(eq(nicknameHolds.nicknameKey, '별빛')).get()).toBeUndefined();
     at(1);
     const got = await old.name('별빛');
     expect(got.json.profile).toMatchObject({ name: '별빛', nicknameState: { changedAt: iso(START + 1) } });
   });
 
-  it('전 계정이 쓰지 않으면 30일 뒤 누구나 쓰고, 30일 제한을 피하는 길이 되지는 않는다', async () => {
-    const { account, at, old, fresh, signIn } = await twoDevices();
+  it('전 계정이 30일을 기다리는 중이면 풀어도 바로 바꾸지는 못한다', async () => {
+    const { at, old, left, release } = await twoDevices();
     at(1);
     await old.name('새이름');
-    await signIn(fresh.token);
+    expect(await release(left.token)).toBe(true);
     expect(refusal(await old.name('별빛'))).toEqual([409, 'nickname_cooldown']);
-    at(1 + NICKNAME_PERIOD_MS);
-    expect((await (await account()).name('별빛')).status).toBe(200);
   });
 
-  it.each<[string, (made: Awaited<ReturnType<typeof twoDevices>>) => Promise<string | undefined> | string | undefined]>([
-    ['토큰을 보내지 않으면', () => undefined],
-    ['토큰이 아니면', () => 'not-a-token'],
-    ['고친 토큰이면', ({ fresh }) => fresh.token.slice(0, -4) + 'AAAA'],
-    ['자리를 넘긴 옛 토큰이면', async ({ fresh }) => {
-      expect((await fresh.call('POST', '/auth/refresh')).status).toBe(200);
-      return fresh.token;
+  // 로그인 답이 끊기면 앱은 그 계정에 그대로 남는다 — 로그인만으로 닉네임을 잃으면 안 된다
+  it('로그인만으로는 풀지 않는다', async () => {
+    const { app, left } = await twoDevices();
+    const res = await app.request('/auth/signin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'dev', idToken: 'my-login' }),
+    });
+    expect(res.status).toBe(200);
+    expect((await left.loadProfile()).name).toBe('별빛');
+  });
+
+  type Made = Awaited<ReturnType<typeof twoDevices>>;
+  it.each<[string, (made: Made) => Promise<unknown>]>([
+    ['직접 쓴 기록', ({ left }) => left.call('POST', '/adventures/generate', { rawText: '동네를 걸었다', moodTags: [], activityTags: [] })],
+    ['이은 로그인', ({ left }) => left.call('POST', '/auth/link', { provider: 'dev', idToken: 'another-login' })],
+    ['보낸 초대', ({ left }) => left.call('POST', '/invites')],
+    ['친구', async ({ account, left }) => {
+      const { json } = await (await account('친구')).call('POST', '/invites');
+      return left.call('POST', `/invites/${json.code}/accept`);
     }],
-    ['직접 쓴 기록이 있으면', async ({ fresh }) => {
-      const res = await fresh.call('POST', '/adventures/generate', { rawText: '동네를 걸었다', moodTags: [], activityTags: [] });
-      expect(res.status).toBe(201);
-      return fresh.token;
+    ['남긴 댓글', async ({ db, left }) => {
+      await seedDemoFeed(db);
+      const feed = await left.call('GET', '/feed');
+      return left.call('POST', `/feed/${feed.json.posts[0].id}/comments`, { body: '좋아요' });
     }],
-    ['로그인을 이은 계정이면', async ({ fresh }) => {
-      await fresh.call('POST', '/auth/link', { provider: 'dev', idToken: 'another-login' });
-      return fresh.token;
-    }],
-    ['초대를 보냈으면', async ({ fresh }) => {
-      expect((await fresh.call('POST', '/invites')).status).toBe(200);
-      return fresh.token;
-    }],
-  ])('%s 그 계정의 닉네임은 그대로다', async (_when, leaving) => {
+  ])('두고 온 계정에 %s(이)가 있으면 풀지 않는다', async (_what, leave) => {
     const made = await twoDevices();
-    await made.signIn(await leaving(made));
-    const row = made.db.select().from(users).where(eq(users.id, made.fresh.id)).get()!;
-    expect(row).toMatchObject({ nickname: '별빛', nicknamePick: null });
+    const did = (await leave(made)) as { status: number };
+    expect([200, 201]).toContain(did.status);
+    expect(await made.release(made.left.token)).toBe(false);
+    expect((await made.left.loadProfile()).name).toBe('별빛');
   });
 
-  it('같은 계정으로 다시 들어가면 아무것도 바뀌지 않는다', async () => {
-    const { old, signIn } = await twoDevices();
-    await signIn(old.token);
+  it('지금 쓰는 토큰만 받는다 — 고친 토큰, 자리를 넘긴 옛 토큰, 내 토큰이면 아무것도 바뀌지 않는다', async () => {
+    const { old, left, release } = await twoDevices();
+    expect(await release('not-a-token')).toBe(false);
+    expect(await release(left.token.slice(0, -6) + 'AAAAAA')).toBe(false);
+    expect(await release(old.token)).toBe(false);
     expect((await old.loadProfile()).name).toBe('옛이름');
+    const renewed = await left.call('POST', '/auth/refresh');
+    expect(await release(left.token)).toBe(false);
+    expect(await release(renewed.json.token)).toBe(true);
   });
 });
 

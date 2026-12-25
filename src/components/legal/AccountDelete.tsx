@@ -23,7 +23,7 @@ const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextSty
  * 지우고 나면 앱 맨 바깥이 AccountDeleted 화면으로 바꾼다. 서버에 닿지 못하면 아무것도 지우지 않고 알린다.
  */
 export function AccountDeleteLink() {
-  const { showToast } = useAppState();
+  const { showToast, profile } = useAppState();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -44,7 +44,10 @@ export function AccountDeleteLink() {
       <ConfirmSheet
         visible={open}
         title="계정을 지울까요?"
-        message="기록·사진·광장 글·공유 카드가 모두 지워져요. 지운 계정은 되돌리지 못하고, 쓰던 닉네임은 나도 30일 동안 다시 못 써요."
+        message={
+          '기록·사진·광장 글·공유 카드가 모두 지워져요. 지운 계정은 되돌리지 못해요.' +
+          (profile.nicknameState ? ' 쓰던 닉네임은 나도 30일 동안 다시 못 써요.' : '')
+        }
         confirmLabel="모두 지우기"
         busy={busy}
         onConfirm={onConfirm}

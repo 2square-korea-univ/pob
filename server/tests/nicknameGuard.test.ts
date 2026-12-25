@@ -34,6 +34,16 @@ describe('늦게 온 프로필', () => {
     expect(guard.latest(fresh.profile)).toBe(fresh.profile);
   });
 
+  it('닉네임을 정한 답 둘이 뒤바뀌어 와도 나중에 보낸 것이 남는다', () => {
+    const guard = createNicknameGuard();
+    const first = guard.send();
+    const second = guard.send();
+    guard.learn(guard.receive({ profile: profile('달빛', null) }, second).profile);
+    const late = guard.receive({ profile: profile('별빛', null) }, first).profile;
+    expect(guard.learn(late).name).toBe('달빛');
+    expect(guard.latest(late).name).toBe('달빛');
+  });
+
   it('다른 계정의 프로필과 서버에서 오지 않은 프로필은 건드리지 않는다', () => {
     const guard = createNicknameGuard();
     const slow = guard.send();

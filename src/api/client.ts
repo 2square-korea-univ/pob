@@ -195,15 +195,13 @@ export const api = {
    */
   async setNickname(nickname: string, from?: string): Promise<UserProfile> {
     const { profile } = await request<{ profile: UserProfile }>('/me/nickname', { method: 'PUT', body: { nickname, from } });
-    nicknames.learn(profile);
-    return profile;
+    return nicknames.learn(profile);
   },
 
   /** 서버의 지금 닉네임 — 정하기의 답을 못 받았을 때 됐는지 본다 */
   async currentNickname(): Promise<UserProfile> {
     const { profile } = await request<{ profile: UserProfile }>('/me', { timeoutMs: 3000 });
-    nicknames.learn(profile);
-    return profile;
+    return nicknames.learn(profile);
   },
 
   /** 지금 쓸 수 있는 닉네임인지 (1분에 10번) */
@@ -384,19 +382,20 @@ export const api = {
   },
 
   /** 이어 둔 로그인으로 그 계정에 들어간다 (다른 기기) — 그 계정의 새 토큰. 이어 둔 적 없으면 404 not_linked */
-  async signInIdentity(provider: AuthProvider, idToken: string, nonce?: string, deviceName?: string) {
-    // 두고 가는 계정이 비었으면 서버가 그 닉네임을 놓아 준다
-    const leaving = (await session.token().catch(() => null)) ?? undefined;
+  signInIdentity(provider: AuthProvider, idToken: string, nonce?: string, deviceName?: string) {
     return request<SignInResponse>('/auth/signin', {
       method: 'POST',
-      body: { provider, idToken, nonce, deviceName, leaving },
+      body: { provider, idToken, nonce, deviceName },
       auth: false,
     });
   },
 
   /** 들어간 계정의 세션으로 바꾼다 — 지금 세션은 다른 자리에 남긴다 (session.ts adopt) */
-  adoptSession(token: string, account: string) {
-    return session.adopt({ token, account });
+  async adoptSession(token: string, account: string) {
+    const left = await session.token();
+    await session.adopt({ token, account });
+    // 두고 온 계정이 비었으면 서버가 거기서 고른 닉네임을 푼다. 닿지 못하면 그 계정에 남을 뿐이라 기다리지 않는다
+    if (left) void request('/me/nickname/release', { method: 'POST', body: { token: left } }).catch(() => {});
   },
 
   /** 첫 레벨업 선물 열기 — 주머니·코트, 버프권은 로그인 전이면 보관 */

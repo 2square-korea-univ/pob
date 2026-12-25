@@ -183,7 +183,7 @@ export function changeNickname(
     const user = tx.select().from(users).where(eq(users.id, userId)).get();
     if (!user) return { status: 404, code: 'not_found', message: '계정을 찾지 못했어요' };
     const again = from !== undefined && !user.nicknamePick;
-    if (!user.nicknamePick && (user.nickname === nickname || (again && key === nicknameKey(from)))) return null;
+    if (!user.nicknamePick && (user.nickname === nickname || (again && nickname === from.normalize('NFC')))) return null;
     const uncounted = !!user.nicknamePick || (again && user.nicknameRepick);
 
     const hold = activeHold(tx, key, at, secret);
@@ -228,7 +228,7 @@ export function changeNickname(
   }, IMMEDIATE);
 }
 
-/** 계정을 두고 떠나도 되는 빈 익명 계정인가 — 로그인도, 직접 쓴 기록도, 이름이 남에게 보인 자리도 없다 */
+/** 두고 간 빈 익명 계정인가 — 로그인도, 직접 쓴 기록도, 이름이 남에게 보인 자리도 없다 */
 function isBlankAccount(tx: Tx, user: typeof users.$inferSelect): boolean {
   const { id } = user;
   if (user.authProvider !== 'anonymous') return false;
@@ -248,15 +248,13 @@ function isBlankAccount(tx: Tx, user: typeof users.$inferSelect): boolean {
 }
 
 /**
- * 새 기기에서 닉네임을 고른 뒤 로그인해 전 계정으로 돌아갈 때 — 두고 가는 계정이 비었으면 그 닉네임을 놓는다.
- * 아니면 아무도 열지 않을 계정이 그 닉네임을 끝없이 쥔다. 놓은 닉네임은 돌아간 계정만 30일 안에 고를 수 있다.
+ * 새 기기에서 닉네임을 고른 뒤 로그인해 전 계정으로 돌아왔을 때 — 두고 온 계정이 비었으면 그 닉네임을 푼다.
+ * 아니면 아무도 열지 않을 계정이 끝없이 쥔다. 남에게 보인 적이 없는 닉네임이라 묶어 둘 까닭이 없다. 풀었으면 true
  */
-export function passNickname(db: DB, leavingId: string, enteringId: string, now: number, secret: string): void {
-  if (leavingId === enteringId) return;
-  db.transaction((tx) => {
-    const user = tx.select().from(users).where(eq(users.id, leavingId)).get();
-    if (!user?.nicknameKey || user.nicknamePick || !isBlankAccount(tx, user)) return;
-    dropExpiredHolds(tx, now);
+export function releaseNickname(db: DB, leftId: string, now: number, secret: string): boolean {
+  return db.transaction((tx) => {
+    const user = tx.select().from(users).where(eq(users.id, leftId)).get();
+    if (!user?.nicknameKey || user.nicknamePick || !isBlankAccount(tx, user)) return false;
     tx.update(users)
       .set({
         ...temporaryNickname(tx, 'first', now, secret),
@@ -265,13 +263,9 @@ export function passNickname(db: DB, leavingId: string, enteringId: string, now:
         displayName: NICKNAME_FALLBACK,
         updatedAt: new Date(now).toISOString(),
       })
-      .where(eq(users.id, leavingId))
+      .where(eq(users.id, leftId))
       .run();
-    const row = { name: null, userId: enteringId, until: new Date(now + NICKNAME_PERIOD_MS).toISOString() };
-    tx.insert(nicknameHolds)
-      .values({ nicknameKey: user.nicknameKey, ...row })
-      .onConflictDoUpdate({ target: nicknameHolds.nicknameKey, set: row, setWhere: isNotNull(nicknameHolds.until) })
-      .run();
+    return true;
   }, IMMEDIATE);
 }
 

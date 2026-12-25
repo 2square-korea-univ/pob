@@ -32,7 +32,7 @@ import {
   withFirstRecordLoot,
   withRecoveryDrop,
 } from '../../packages/shared/src/index.js';
-import { AnonymousAuthProvider, currentUserId, issueToken, refreshSession, requireUser } from './auth.js';
+import { AnonymousAuthProvider, currentUserId, issueToken, refreshSession, requireUser, tokenOwner } from './auth.js';
 import type { DB } from './db/index.js';
 import {
   adventures,
@@ -48,7 +48,7 @@ import {
 import { errorResponse, parseBody } from './errors.js';
 import { readFeatures, type Features } from '../../packages/shared/src/features.js';
 import { requireFeature } from './features.js';
-import { canUseNickname, changeNickname } from './social/nicknames.js';
+import { canUseNickname, changeNickname, releaseNickname } from './social/nicknames.js';
 import {
   ReactionCounts,
   adventureRowToResult,
@@ -394,7 +394,6 @@ export function createApp({
       ? { link: rateLimit('link', limits.link, byIp), invite: rateLimit('invite', limits.invite, byUserOrIp) }
       : null,
     loadProfile: (userId) => loadUserProfile(db, userId, today(), clock()),
-    clock,
     publicWebUrl,
     // 겨울 코트를 받았거나 입으면 — 내 캐릭터의 코트 차림이 없으면 그리기 시작한다
     onCoat: avatar.coatFor,
@@ -429,6 +428,7 @@ export function createApp({
     app.get('/nicknames/:nickname/available', rateLimit('nicknameCheck', limits.nicknameCheck, byUserOrIp, later));
     const change = rateLimit('nickname', limits.nickname, byUserOrIp, later);
     app.put('/me/nickname', change);
+    app.post('/me/nickname/release', change);
     app.put('/me/profile', change);
   }
 
@@ -451,6 +451,14 @@ export function createApp({
     const refused = rename(c, parsed.data.nickname, parsed.data.from);
     if (refused) return refused;
     return c.json({ profile: await loadUserProfile(db, currentUserId(c), today(), clock()) });
+  });
+
+  /** 전 계정으로 들어온 뒤, 이 기기에 두고 온 계정(그 토큰)이 비었으면 거기서 고른 닉네임을 푼다. 지금 계정의 것은 풀지 않는다 */
+  app.post('/me/nickname/release', async (c) => {
+    const parsed = await parseBody(c, z.object({ token: z.string().max(2048) }));
+    if (!parsed.ok) return parsed.response;
+    const leftId = await tokenOwner(db, jwtSecret, parsed.data.token);
+    return c.json({ released: !!leftId && leftId !== currentUserId(c) && releaseNickname(db, leftId, clock(), jwtSecret) });
   });
 
   app.put('/me/profile', async (c) => {
