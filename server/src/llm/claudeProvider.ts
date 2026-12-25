@@ -32,20 +32,24 @@ export class ClaudeAdventureProvider implements AdventureGenerationProvider {
   }
 
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
-    const response = await this.client.messages.parse({
-      model: env.ANTHROPIC_MODEL,
-      max_tokens: 4096,
-      thinking: { type: 'adaptive' },
-      // 공통 규칙과 테마 블록 둘 다 고정 — 공통 규칙은 테마끼리, 테마 블록까지는 같은 테마끼리 캐시를 같이 쓴다
-      system: [
-        { type: 'text', text: ADVENTURE_COMMON_PROMPT, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: buildAdventureThemeBlock(input.theme), cache_control: { type: 'ephemeral' } },
-      ],
-      messages: [{ role: 'user', content: buildUserPrompt(input) }],
-      output_config: {
-        format: zodOutputFormat(adventureGenerationOutputSchema),
+    const response = await this.client.messages.parse(
+      {
+        model: env.ANTHROPIC_MODEL,
+        max_tokens: 4096,
+        thinking: { type: 'adaptive' },
+        // 공통 규칙과 테마 블록 둘 다 고정 — 공통 규칙은 테마끼리, 테마 블록까지는 같은 테마끼리 캐시를 같이 쓴다
+        system: [
+          { type: 'text', text: ADVENTURE_COMMON_PROMPT, cache_control: { type: 'ephemeral' } },
+          { type: 'text', text: buildAdventureThemeBlock(input.theme), cache_control: { type: 'ephemeral' } },
+        ],
+        messages: [{ role: 'user', content: buildUserPrompt(input) }],
+        output_config: {
+          format: zodOutputFormat(adventureGenerationOutputSchema),
+        },
       },
-    });
+      // 스스로 다시 보내지 않는다 — 그 사이 만 14세 미만을 골랐을 수 있다. 실패하면 mock으로 폴백한다
+      { maxRetries: 0 },
+    );
 
     if (response.stop_reason === 'refusal') {
       throw new Error('Claude가 요청을 거절했습니다 (stop_reason: refusal)');

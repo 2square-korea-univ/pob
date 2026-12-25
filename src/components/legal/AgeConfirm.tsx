@@ -6,7 +6,7 @@ import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { ContinueView } from '@/components/login/ContinueView';
-import { MIN_AGE, saveAgeConfirmed } from '@/state/consent';
+import { MIN_AGE } from '@/state/consent';
 import { useLoginAdapters } from '@/state/login';
 import { SPLASH_HERO_PT } from '@/theme/firstPaint';
 import { fSpace } from '@/theme/f';
@@ -25,12 +25,13 @@ const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextSty
 type View_ = 'ask' | 'under' | 'continue';
 
 /**
- * 첫 실행 나이 확인 (src/state/consent.ts). 계정을 만들기 전에 한 번 뜬다.
+ * 바뀐 약관이 시행되기 전의 첫 실행 나이 확인 (src/state/consent.ts). 계정을 만들기 전에 한 번 뜨고, 시행 뒤에는
+ * 나이 구간 고르기(AgeGate)가 이 자리를 대신한다 — 시행일이 지나면 이 파일은 지운다.
  * 윤슬은 스플래시와 같은 크기로 서서 스플래시에서 이어진다. "아직 아니에요"는 아무것도 적지 않는다.
  * "다른 기기 기록 불러오기"는 새 계정을 만들지 않고 이어 둔 로그인으로 그 계정에 들어간다 — 그 계정을 만들 때 나이를
  * 확인했으므로 들어가면 이 기기에도 확인으로 적는다. notice는 웹 로그인에서 돌아왔지만 들어가지 못한 까닭이다.
  */
-export function AgeGate({ onConfirm, notice }: { onConfirm: () => void; notice?: string | null }) {
+export function AgeConfirm({ onConfirm, notice }: { onConfirm: () => void; notice?: string | null }) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   const { look } = useAppTheme();
@@ -53,11 +54,6 @@ export function AgeGate({ onConfirm, notice }: { onConfirm: () => void; notice?:
       />
     );
   }
-
-  const confirm = () => {
-    saveAgeConfirmed();
-    onConfirm();
-  };
 
   return (
     <Page>
@@ -85,7 +81,7 @@ export function AgeGate({ onConfirm, notice }: { onConfirm: () => void; notice?:
                 {`보호자 동의 절차가 생기기 전까지 만 ${MIN_AGE}세 미만은 받지 않아요.`}
               </Text>
               <View style={styles.actions}>
-                <FButton label={`만 ${MIN_AGE}세 이상이에요`} onPress={confirm} />
+                <FButton label={`만 ${MIN_AGE}세 이상이에요`} onPress={onConfirm} />
                 <FButton label="아직 아니에요" tone="line" onPress={() => setView('under')} />
               </View>
               <Text style={[styles.small, styles.center]}>시작하면 아래 두 문서에 동의한 것으로 봐요.</Text>
@@ -104,7 +100,7 @@ export function AgeGate({ onConfirm, notice }: { onConfirm: () => void; notice?:
               notice={notice}
               closeLabel="처음으로"
               onClose={() => setView('ask')}
-              onSignedIn={confirm}
+              onSignedIn={onConfirm}
             />
           ) : (
             <>

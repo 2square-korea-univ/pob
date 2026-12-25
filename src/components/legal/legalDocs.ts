@@ -28,6 +28,9 @@ export interface LegalDoc {
   sections: readonly LegalSection[];
 }
 
+/** 문의처. 바꾸면 두 전문과 public/support.html·delete-account.html도 고친다 */
+export const CONTACT_EMAIL = 'noah@nobaprotocol.com';
+
 export const LEGAL_UPDATED = '2026년 12월 25일';
 
 export const LEGAL_DRAFT_NOTE = '출시 전 초안. 법무 확인을 거쳐 정식 출시 전에 고칩니다.';

@@ -17,6 +17,9 @@ import {
   regionName,
 } from '../../../packages/shared/src';
 
+/** 내 과외 글이 나이 구간 때문에 남에게 감춰졌을 때 (PlazaPost.hiddenForAge) */
+export const HIDDEN_FOR_AGE = '과외 글은 만 19세 이상만 올려요.\n지금은 나에게만 보여요.';
+
 /** 목록 상태 (개발 때 ?view=로 억지로 고를 수 있다) */
 export type PlazaView = 'full' | 'loading' | 'empty' | 'error';
 

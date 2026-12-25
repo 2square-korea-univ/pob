@@ -18,8 +18,8 @@ import { AccountDeleteLink } from './AccountDelete';
 import { AgeChoices } from './AgeChoices';
 import { AGE_ASK } from './ageLabels';
 import { LegalDocView } from './LegalDocView';
-import type { LegalPageId } from './legalNext';
-import { DocLink } from './LegalLinks';
+import { isLegalPageId, type LegalPageId } from './legalNext';
+import { ContactLink, DocLink } from './LegalLinks';
 import { PastRecords } from './PastRecords';
 
 /** 확인 화면 글 폭 */
@@ -30,12 +30,19 @@ const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextSty
 
 type View_ = 'ask' | 'hold' | 'continue' | 'records';
 
+/** 웹에서 처리방침·약관 주소로 왔으면 그 문서부터 — 앱이 아직 없어 라우터가 열지 못한다 */
+function pageOfAddress(): LegalPageId[] {
+  const id = Platform.OS === 'web' ? /^\/legal\/([a-z-]+)\/?$/.exec(globalThis.location?.pathname ?? '')?.[1] : undefined;
+  return isLegalPageId(id) ? [id] : [];
+}
+
 /**
  * 앱보다 먼저 뜨는 나이 카드 (src/state/consent.ts). 윤슬은 스플래시와 같은 크기로 서서 스플래시에서 이어진다.
  * - new: 계정을 만들기 전에 고른다. 만 14세 미만이면 계정도 기록도 만들지 않고 멈춤 화면. "다른 기기 기록 불러오기"는
  *   이어 둔 로그인으로 그 계정에 들어간다 (notice는 웹 로그인에서 돌아왔지만 들어가지 못한 까닭)
  * - existing: 구간이 없는 계정에 한 번 묻는다. "나중에"면 친구·공유·광장 쓰기를 누를 때 나이 시트가 묻는다
- * - under14: 계정이 있는 만 14세 미만의 멈춤 화면. 지난 기록 읽기, 구간 바꾸기, 계정 지우기만 된다
+ * - under14: 계정이 있는 만 14세 미만의 멈춤 화면. 지난 기록 보기와 지우기, 구간 바꾸기, 계정 지우기만 된다
+ * 어느 화면에서나 처리방침과 약관을 열 수 있고, 멈춤 화면에는 문의처가 있다
  */
 export function AgeGate({
   step,
@@ -58,7 +65,7 @@ export function AgeGate({
   const [error, setError] = useState<string | null>(null);
   const adapters = useLoginAdapters(step === 'new');
   // 읽는 문서들 — 맨 끝이 지금 화면. 문서에서 다른 문서를 열면 쌓이고, 닫으면 열었던 화면으로 하나씩 돌아간다
-  const [pages, setPages] = useState<LegalPageId[]>([]);
+  const [pages, setPages] = useState<LegalPageId[]>(pageOfAddress);
   const open = (page: LegalPageId) => setPages((all) => [...all, page]);
 
   const page = pages.at(-1);
@@ -80,6 +87,13 @@ export function AgeGate({
     }
     setBusy(false);
   };
+
+  const docs = (
+    <View style={styles.links}>
+      <DocLink label="개인정보 처리방침" onPress={() => open('privacy')} />
+      <DocLink label="이용약관" onPress={() => open('terms')} />
+    </View>
+  );
 
   const confirm = () => {
     if (!picked) return;
@@ -138,15 +152,14 @@ export function AgeGate({
               {step === 'new' ? (
                 <>
                   <Text style={[styles.small, styles.center]}>시작하면 아래 두 문서에 동의한 것으로 봐요.</Text>
-                  <View style={styles.links}>
-                    <DocLink label="개인정보 처리방침" onPress={() => open('privacy')} />
-                    <DocLink label="이용약관" onPress={() => open('terms')} />
-                  </View>
+                  {docs}
                   {adapters && adapters.length > 0 ? (
                     <DocLink label="다른 기기 기록 불러오기" role="button" onPress={() => setView('continue')} />
                   ) : null}
                 </>
-              ) : null}
+              ) : (
+                docs
+              )}
             </>
           ) : view === 'continue' ? (
             <ContinueView
@@ -164,8 +177,8 @@ export function AgeGate({
               </Text>
               <Text style={[styles.body, styles.center]} lineBreakStrategyIOS="hangul-word">
                 {step === 'new'
-                  ? '만 14세 미만은 보호자 동의가 열린 뒤에 시작해요.'
-                  : '지난 기록은 그대로예요.\n새 기록은 보호자 동의가 열린 뒤에 이어 가요.'}
+                  ? '만 14세 미만은 보호자 동의가 열린 뒤에 시작해요.\n아무것도 저장하지 않았어요.'
+                  : '보호자 동의를 받을 때까지 새 기록을 멈춰요.\n지난 기록은 언제든 바로 지울 수 있어요.'}
               </Text>
               {step === 'new' ? (
                 <View style={styles.quiet}>
@@ -182,6 +195,8 @@ export function AgeGate({
                   </View>
                 </>
               )}
+              {docs}
+              <ContactLink />
             </>
           )}
         </View>

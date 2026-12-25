@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgeBand, UserProfile } from '../../packages/shared/src/index.js';
+import { type AgeBand, NEW_TERMS_DAY, type NewTerms, type UserProfile } from '../../packages/shared/src/index.js';
 import { NetworkError } from '../../src/api/http.js';
 import { ApiError, createSession, type StoredSession } from '../../src/api/session.js';
 import { answerAge, askAge, hostAgeAsk } from '../../src/state/ageAsk.js';
@@ -12,6 +12,7 @@ import {
   type DeviceAge,
   deviceAgeStep,
   isAgeDenied,
+  isPlainConfirm,
   isRejected,
   noteProfileAge,
   parseDeviceAge,
@@ -19,16 +20,20 @@ import {
   serverAgeStep,
   shareOrKeep,
 } from '../../src/state/consent.js';
+import { LAST_TERMS_KEY } from '../../src/state/lastTerms.js';
+import { TERMS_START } from './helpers/terms.js';
 
 /**
  * 앱의 나이 구간 (src/state/consent.ts, ageAsk.ts) — 첫 화면을 무엇으로 열지, 나이로 막힌 요청을 버리지 않는지.
- * 규칙과 서버가 막는 것은 age.test.ts.
+ * 규칙과 서버가 막는 것은 age.test.ts. 따로 적지 않은 시험은 바뀐 약관이 시행된 뒤다.
  */
 
 const AT = '2026-12-25T00:00:00.000Z';
 const OLD_VALUE = JSON.stringify({ minAge: 14, at: AT });
 const age = (account: string | null, band: AgeBand | null): DeviceAge => ({ account, band, at: AT });
-const profile = (id: string, ageBand: AgeBand | null) => ({ id, ageBand }) as UserProfile;
+const profile = (id: string, ageBand: AgeBand | null | undefined) => ({ id, ageBand }) as UserProfile;
+const ON: NewTerms = { day: NEW_TERMS_DAY, inForce: true };
+const OFF: NewTerms = { day: NEW_TERMS_DAY, inForce: false };
 const denied = (code: string) => new ApiError(code, '막힘', 403);
 
 /** 기기 저장소·세션·서버를 흉내 낸 앱 한 대 */
@@ -37,14 +42,24 @@ function device({
   account = null,
   hasSession = account !== null,
   server,
+  terms = ON,
+  last = ON,
+  now = TERMS_START,
 }: {
   stored?: DeviceAge | string | null;
   account?: string | null;
   hasSession?: boolean;
   /** 이 계정에 서버가 가진 구간, 또는 던질 오류 */
-  server?: AgeBand | null | Error;
+  server?: AgeBand | null | 'unasked' | Error;
+  /** 서버가 GET /features로 답하는 것 */
+  terms?: NewTerms | Error;
+  /** 이 기기가 지난 실행에서 들은 것 */
+  last?: NewTerms | null;
+  /** 기기 시계 */
+  now?: number;
 }) {
   const values = new Map<string, string>();
+  if (last) values.set(LAST_TERMS_KEY, JSON.stringify(last));
   if (stored) values.set(CONSENT_KEY, typeof stored === 'string' ? stored : JSON.stringify(stored));
   const store = {
     getItem: async (key: string) => values.get(key) ?? null,
@@ -53,18 +68,23 @@ function device({
   };
   const me = vi.fn(async () => {
     if (server instanceof Error || server === undefined) throw server ?? new Error('서버에 묻지 않아야 한다');
-    return { profile: profile(account ?? 'u1', server) };
+    return { profile: profile(account ?? 'u1', server === 'unasked' ? undefined : server) };
+  });
+  const askTerms = vi.fn(async () => {
+    if (terms instanceof Error) throw terms;
+    return terms;
   });
   const setAge = vi.fn(async (band: AgeBand) => {
     if (server instanceof Error) throw server;
     return { ageBand: band };
   });
-  const deps = { store, hasSession: async () => hasSession, account: async () => account, me, setAge };
+  const deps = { store, hasSession: async () => hasSession, account: async () => account, me, setAge, askTerms, now: () => now };
   const saved = () => {
     const value = parseDeviceAge(values.get(CONSENT_KEY) ?? null);
     return value && { account: value.account, band: value.band };
   };
-  return { deps, store, me, setAge, saved, consent: createAgeConsent(deps) };
+  const raw = () => values.get(CONSENT_KEY) ?? null;
+  return { deps, store, me, setAge, askTerms, saved, raw, consent: createAgeConsent(deps) };
 }
 
 afterEach(() => {
@@ -114,8 +134,6 @@ describe('기기에 적은 값', () => {
     expect(serverAgeStep('teen')).toBe('ready');
     expect(serverAgeStep('under14')).toBe('under14');
     expect(serverAgeStep(null)).toBe('existing');
-    expect(serverAgeStep('gone')).toBe('new');
-    expect(serverAgeStep('unreached')).toBe('ready');
   });
 
   it('서버 프로필을 받으면 그 계정 것으로 적고, 고르지 않은 계정은 다음에 묻게 비워 둔다', () => {
@@ -186,6 +204,101 @@ describe('앱을 열 때', () => {
     const step = consent.boot();
     await vi.advanceTimersByTimeAsync(800);
     expect(await step).toBe('new');
+  });
+});
+
+describe('바뀐 약관이 시행되기 전', () => {
+  const before = { terms: OFF, last: OFF, now: TERMS_START - 7 * 86_400_000 };
+
+  it('새 사용자는 예전처럼 만 14세 이상인지만 확인하고, 구간은 어디에도 적지 않는다', async () => {
+    const d = device(before);
+    expect(await d.consent.boot()).toBe('confirm');
+    expect(await d.consent.confirm()).toBe('ready');
+    expect(Object.keys(JSON.parse(d.raw()!)).sort()).toEqual(['at', 'minAge']);
+    expect(await ageForNewAccount(d.store)).toBeUndefined();
+    expect(await d.consent.boot()).toBe('ready');
+    // 첫 화면을 서버의 답으로 늦추지 않는다
+    expect([d.me, d.askTerms, d.setAge].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+  });
+
+  it('전부터 쓰던 사람은 묻지 않고 연다', async () => {
+    const d = device({ ...before, stored: OLD_VALUE, account: 'u1' });
+    expect(await d.consent.boot()).toBe('ready');
+    expect([d.me.mock.calls.length, d.raw()]).toEqual([0, OLD_VALUE]);
+  });
+
+  it('시행 하루 앞부터는 서버에 묻지만, 서버가 아직이라고 하면 그대로다', async () => {
+    const eve = { ...before, now: TERMS_START - 1 };
+    expect(await device(eve).consent.boot()).toBe('confirm');
+    const old = device({ ...eve, stored: OLD_VALUE, account: 'u1', server: 'unasked' });
+    expect(await old.consent.boot()).toBe('ready');
+    expect([old.me.mock.calls.length, old.raw()]).toEqual([1, OLD_VALUE]);
+  });
+
+  it('이어 둔 계정으로 들어가면 이 기기에도 확인으로 적는다', async () => {
+    const d = device(before);
+    expect(await d.consent.fromProfile(profile('u1', undefined))).toBe('ready');
+    expect(isPlainConfirm(d.raw())).toBe(true);
+  });
+});
+
+describe('시행되는 때', () => {
+  const heardOff = { last: OFF, now: TERMS_START };
+
+  it('첫 실행이 시행 뒤면 새 사용자는 구간부터, 전부터 쓰던 사람에게는 한 번 묻는다', async () => {
+    expect(await device(heardOff).consent.boot()).toBe('new');
+    expect(await device({ last: null, now: TERMS_START }).consent.boot()).toBe('new');
+    expect(await device({ ...heardOff, stored: OLD_VALUE }).consent.boot()).toBe('new');
+    expect(await device({ ...heardOff, stored: OLD_VALUE, account: 'u1', server: null }).consent.boot()).toBe('existing');
+  });
+
+  it('기기 시계가 앞서 가도 서버가 아직이라고 하면 예전 화면이다', async () => {
+    const fast = { last: OFF, terms: OFF, now: TERMS_START + 30 * 86_400_000 };
+    expect(await device(fast).consent.boot()).toBe('confirm');
+    expect(await device({ ...fast, stored: OLD_VALUE, account: 'u1', server: 'unasked' }).consent.boot()).toBe('ready');
+  });
+
+  it('기기 시계가 늦으면 이번에는 예전 화면으로 열리고, 서버에게 들은 다음 실행부터 묻는다', async () => {
+    const slow = { terms: ON, now: TERMS_START - 30 * 86_400_000, stored: OLD_VALUE, account: 'u1', server: null } as const;
+    expect(await device({ ...slow, last: OFF }).consent.boot()).toBe('ready');
+    expect(await device({ ...slow, last: ON }).consent.boot()).toBe('existing');
+  });
+
+  it('확인 화면을 켜 둔 채 시행되면 다시 정한다 — 계정이 없으면 고르기, 세션만 남은 기기면 그 계정의 구간대로', async () => {
+    const slow = { last: OFF, now: TERMS_START - 30 * 86_400_000 };
+    const again = async (over: Parameters<typeof device>[0]) => {
+      const d = device({ ...slow, ...over });
+      expect(await d.consent.boot()).toBe('confirm');
+      return d.consent.boot(ON);
+    };
+    expect(await again({})).toBe('new');
+    expect(await again({ terms: new NetworkError('offline') })).toBe('new');
+    expect(await again({ account: 'u1', server: null })).toBe('existing');
+    expect(await again({ account: 'u1', server: 'under14' })).toBe('under14');
+    expect(await again({ account: 'u1', server: 'adult' })).toBe('ready');
+  });
+
+  it('서버에 닿지 않으면 마지막으로 들은 대로', async () => {
+    const offline = new NetworkError('offline');
+    const boot = (over: Parameters<typeof device>[0]) => device({ terms: offline, server: offline, ...over }).consent.boot();
+    expect(await boot({ last: ON })).toBe('new');
+    expect(await boot({ last: OFF })).toBe('confirm');
+    expect(await boot({ last: OFF, stored: OLD_VALUE })).toBe('ready');
+    expect(await boot({ last: ON, account: 'u1' })).toBe('ready');
+    expect(await boot({ last: OFF, account: 'u1', stored: OLD_VALUE })).toBe('ready');
+  });
+
+  it('서버가 구간을 받지 않으면(미뤘거나 앞 버전) 고르기 화면에 가두지 않는다', async () => {
+    const d = device({ account: 'u1', server: new ApiError('not_found', '없음', 404) });
+    expect(await d.consent.choose('existing', 'adult')).toBe('ready');
+    expect(d.saved()).toBeNull();
+  });
+
+  it('시행한 뒤에 미루면 고른 사람은 고른 대로, 새 사용자는 예전 확인으로 돌아간다', async () => {
+    const postponed = { terms: { day: '2027-02-01', inForce: false }, last: { day: '2027-02-01', inForce: false } };
+    expect(await device({ ...postponed, stored: age('u1', 'under14'), account: 'u1' }).consent.boot()).toBe('under14');
+    expect(await device({ ...postponed, stored: age('u1', null), account: 'u1' }).consent.boot()).toBe('ready');
+    expect(await device(postponed).consent.boot()).toBe('confirm');
   });
 });
 

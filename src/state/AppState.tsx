@@ -28,7 +28,8 @@ import {
 import { sanitizeForSharing } from '@/services/privacy';
 import { AdventureResult, DailyEntry, FeedPost, ThemeId, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
-import { ageForNewAccount, isAgeDenied, isRejected, noteProfileAge, saveAge, sendPickedAge, shareOrKeep } from './consent';
+import { ageForNewAccount, isAgeDenied, isAgeUnasked, isRejected, noteProfileAge, saveAge, sendPickedAge, shareOrKeep } from './consent';
+import { useNewTerms } from './Features';
 import {
   newRecordId,
   parsePendingRecordJobs,
@@ -1203,12 +1204,25 @@ export function AppStateProvider({
 
   const chooseAge = useCallback(
     async (band: AgeBand) => {
-      const chosen = await api.setAge(band);
+      const chosen = await api.setAge(band).catch((error: unknown) => {
+        if (isAgeUnasked(error)) return null;
+        throw error;
+      });
+      if (!chosen) return refreshCharacter();
       await saveAge(AsyncStorage, profile.id, chosen.ageBand);
       setProfile((prev) => ({ ...prev, ...chosen }));
     },
-    [profile.id, setProfile],
+    [profile.id, setProfile, refreshCharacter],
   );
+
+  // 켜 둔 앱에서 바뀐 약관이 시행되면(또는 미뤄지면) 프로필을 다시 받는다 — 서버가 그때부터 나이 구간 칸을 싣는다
+  const { inForce } = useNewTerms();
+  const wasInForce = useRef(inForce);
+  useEffect(() => {
+    if (wasInForce.current === inForce) return;
+    wasInForce.current = inForce;
+    void refreshCharacter();
+  }, [inForce, refreshCharacter]);
 
   /** 서버 인벤토리를 새로고침해 profile.inventory에 반영 — 오프라인이면 안전한 no-op */
   const refreshInventory = useCallback(async () => {

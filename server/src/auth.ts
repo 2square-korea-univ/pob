@@ -179,11 +179,21 @@ export interface AuthContext {
 /** 보호자가 동의한 만 14세 미만 계정인지. 동의 절차가 생기기 전까지는 아무도 아니다 */
 export type GuardianConsentCheck = (userId: string) => boolean;
 
+export interface AgeRules {
+  /** 나이 구간을 묻는 때인지 (바뀐 약관이 시행됐는지) */
+  asksAge?: () => boolean;
+  hasGuardianConsent?: GuardianConsentCheck;
+}
+
 /**
  * Bearer 토큰 검증 미들웨어.
  * 성공 시 c.set('userId', ...) — 이후 모든 소유권 검사는 이 값 기준. 나이 구간으로 막는 길도 여기서 본다 (middleware/ageGate.ts).
  */
-export function requireUser(db: DB, jwtSecret: string, hasGuardianConsent: GuardianConsentCheck = () => false): MiddlewareHandler {
+export function requireUser(
+  db: DB,
+  jwtSecret: string,
+  { asksAge = () => true, hasGuardianConsent = () => false }: AgeRules = {},
+): MiddlewareHandler {
   return async (c, next) => {
     const header = c.req.header('Authorization');
     if (!header?.startsWith('Bearer ')) {
@@ -216,6 +226,7 @@ export function requireUser(db: DB, jwtSecret: string, hasGuardianConsent: Guard
       method: c.req.method,
       path: c.req.path,
       band: user.ageBand,
+      asking: asksAge(),
       consented: hasGuardianConsent(claims.sub),
     });
     if (denial) return errorResponse(c, 403, denial, AGE_DENIAL_MESSAGE[denial]);

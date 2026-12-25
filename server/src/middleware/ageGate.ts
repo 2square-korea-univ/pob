@@ -33,20 +33,31 @@ export function canBeJoined(band: AgeBand | null, consented: boolean): boolean {
   return canJoinSocial(band) && (consented || !needsGuardianConsent(band));
 }
 
+/**
+ * 바뀐 약관이 시행되기 전에는 나이 구간을 묻지 않는다 — 고르지 않은 계정을 막지도 않는다.
+ * 이미 고른 계정(시행일을 뒤늦게 미뤘을 때)은 고른 구간대로 지킨다
+ */
+export function ageUnasked(band: AgeBand | null, asking: boolean): boolean {
+  return band === null && !asking;
+}
+
 export function ageDenial({
   method,
   path,
   band,
+  asking,
   consented,
 }: {
   method: string;
   path: string;
   band: AgeBand | null;
+  /** 나이 구간을 묻는 때인지 (바뀐 약관이 시행됐는지) */
+  asking: boolean;
   /** 만 14세 미만의 보호자가 동의했다 */
   consented: boolean;
 }): AgeDenial | null {
   // 지우기·끊기·내리기는 언제나 된다
-  if (method === 'DELETE' || ALWAYS.test(path)) return null;
+  if (method === 'DELETE' || ALWAYS.test(path) || ageUnasked(band, asking)) return null;
   const reading = method === 'GET' || method === 'HEAD';
   const social = SOCIAL.test(path);
   if (needsGuardianConsent(band) && !consented && (social || !reading)) return 'guardian_required';

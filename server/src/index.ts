@@ -122,6 +122,7 @@ const app = createApp({
   // 카카오 웹 로그인 — 첫 id(REST API 키)로 코드를 id_token으로 바꾼다
   kakaoExchange: kakaoIds[0] ? createKakaoExchange({ restApiKey: kakaoIds[0], clientSecret: env.KAKAO_CLIENT_SECRET }) : null,
   publicWebUrl: env.PUBLIC_WEB_URL,
+  nativeLogin: env.AUTH_NATIVE_LOGIN,
   avatarDir: env.AVATAR_DIR,
   avatarKitDir: env.AVATAR_KIT_DIR,
   avatarGenerator,
@@ -129,9 +130,10 @@ const app = createApp({
   ops,
 });
 
+const newTerms = () => newTermsAt(Date.now(), env.NEW_TERMS_POSTPONED_TO);
 const web = env.WEB_DIR ? loadWebBuild(env.WEB_DIR) : null;
 const links = appLinksOf(env.APPLE_TEAM_ID, env.ANDROID_APP_SHA256);
-const site = web ? createSite(app, web, env.DEPLOY_STATUS_FILE, links, env.NEW_TERMS_POSTPONED_TO) : app;
+const site = web ? createSite(app, web, env.DEPLOY_STATUS_FILE, links, newTerms) : app;
 
 // 쉬는 연결은 터널(cloudflared, 90초)보다 늦게 닫는다 — 기본 5초면 터널이 다시 쓰려는 순간 닫혀 그 요청이 502가 될 수 있다
 const serverOptions = { keepAliveTimeout: 95_000 };
@@ -141,7 +143,7 @@ const server = serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST, se
   if (web) console.log(`   초대 링크로 앱 열기: ${links.summary}`);
   console.log(`   DB: ${dbPath}`);
   console.log(`   기능 스위치: ${Object.entries(features).map(([key, on]) => `${key} ${on ? 'on' : 'off'}`).join(', ')}`);
-  const terms = newTermsAt(Date.now(), env.NEW_TERMS_POSTPONED_TO);
+  const terms = newTerms();
   console.log(`   바뀐 약관: ${terms.day} 0시부터 (${terms.inForce ? '시행 중' : '시행 전'})`);
   console.log(`   판타지 번역: ${getAdventureProvider().name}`);
   console.log(`   능력치 결정: ${getStatDecider().summary}`);

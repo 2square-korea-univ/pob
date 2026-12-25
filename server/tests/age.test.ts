@@ -17,6 +17,7 @@ import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { ageDenial, type AgeDenial } from '../src/middleware/ageGate.js';
 import { createSite } from '../src/web.js';
+import { afterTerms } from './helpers/terms.js';
 
 /**
  * 나이 구간 규칙과 서버 게이트 (파티 기획 6.4·6.5). 기대값은 코드가 아니라 구현 계약에서 옮겨 적었다.
@@ -60,6 +61,8 @@ describe('나이 규칙 (packages/shared/src/age.ts)', () => {
     ['canWritePlaza', age.canWritePlaza, [false, false, true, true]],
     ['canOfferLesson', age.canOfferLesson, [false, false, false, true]],
     ['canUseOverseasAi', age.canUseOverseasAi, [true, false, true, true]],
+    ['showsPlazaPost 과외', (band) => age.showsPlazaPost(band, 'lesson'), [true, false, false, true]],
+    ['showsPlazaPost 모임', (band) => age.showsPlazaPost(band, 'meetup'), [true, false, true, true]],
   ])('%s', (_name, rule, expected) => {
     expect(BANDS.map(rule)).toEqual(expected);
   });
@@ -107,7 +110,7 @@ describe('나이 규칙 (packages/shared/src/age.ts)', () => {
 describe('서버 게이트 (ageDenial)', () => {
   const ask = (route: string, band: Band, consented = false) => {
     const [method, url] = route.split(' ');
-    return ageDenial({ method, path: url, band, consented });
+    return ageDenial({ method, path: url, band, asking: true, consented });
   };
   const table = (routes: string[], band: Band, consented: boolean, expected: AgeDenial | null) => {
     expect(routes.map((r) => `${r} → ${ask(r, band, consented)}`)).toEqual(routes.map((r) => `${r} → ${expected}`));
@@ -217,6 +220,7 @@ async function make(over: Partial<AppDeps> = {}, mount = '') {
     identity: createIdentityVerifier({ audiences: {}, devLogin: true }),
     plazaPhotoDir: path.join(TMP, 'photos'),
     avatarDir: path.join(TMP, 'avatars'),
+    clock: afterTerms,
     ...over,
   });
   const site = createSite(app, { root: TMP, files: new Set(), pages: [], notFound: null, version: null });
@@ -827,6 +831,40 @@ describe('과외 글은 쓰기도 고치기도 성인만', () => {
     await expectWorks(teen, [['POST', '/plaza/posts', draft()]]);
     await setAge(teen, 'adult');
     await expectWorks(teen, [['POST', '/plaza/posts', lesson('통기타 알려 드려요')]]);
+  });
+
+  it('예전에 쓴 과외 글은 teen을 고르면 남에게 감추고, 본인에게는 까닭을 준다. 지우지 않는다', async () => {
+    const t = await make();
+    const who = await t.signUp('adult');
+    const other = await t.signUp('adult');
+    const photo = String((await who.call('POST', '/plaza/photos', { data: PHOTO })).json.photo.id);
+    const id = String((await who.call('POST', '/plaza/posts', { ...lesson('통기타 알려 드려요'), photoIds: [photo] })).json.post.id);
+    const meetup = String((await who.call('POST', '/plaza/posts', draft())).json.post.id);
+    const seenBy = async (viewer: Account) => ({
+      feed: idsOf((await viewer.call('GET', '/plaza/feed')).json.posts).filter((post) => post === id || post === meetup).length,
+      lesson: (await viewer.call('GET', `/plaza/posts/${id}`)).status,
+      contact: (await viewer.call('POST', `/plaza/posts/${id}/contact`)).status,
+      photo: (await t.request(`/plaza/photos/${photo}`)).status,
+      meetup: (await viewer.call('GET', `/plaza/posts/${meetup}`)).status,
+    });
+    const shown = { feed: 2, lesson: 200, contact: 200, photo: 200, meetup: 200 };
+    expect(await seenBy(other)).toEqual(shown);
+    // 고르지 않은 계정의 글은 그대로 보인다
+    t.forget(who.id);
+    expect(await seenBy(other)).toEqual(shown);
+    const posts = t.dump().plaza_posts;
+
+    await setAge(who, 'teen');
+    expect(await seenBy(other)).toEqual({ feed: 1, lesson: 404, contact: 404, photo: 404, meetup: 200 });
+    expect(t.dump().plaza_posts).toEqual(posts);
+    const mine = (await who.call('GET', '/plaza/posts/mine')).json.posts as unknown as { id: string; hiddenForAge?: true }[];
+    expect(mine.map((post) => [post.id, post.hiddenForAge]).sort()).toEqual([[id, true], [meetup, undefined]].sort());
+    expect((await who.call('GET', `/plaza/posts/${id}`)).json.post.hiddenForAge).toBe(true);
+    // 닫을 수는 있다
+    await expectWorks(who, [['POST', `/plaza/posts/${id}/close`]]);
+
+    await setAge(who, 'adult');
+    expect((await other.call('GET', `/plaza/posts/${id}`)).json.post).not.toHaveProperty('hiddenForAge');
   });
 
   it('예전에 쓴 과외 글도 teen이면 고치지 못한다', async () => {

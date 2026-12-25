@@ -145,7 +145,13 @@ export async function beginLogin(adapter: IdentityAdapter, intent: LoginIntent, 
   return completeLogin(intent, { provider: adapter.provider, idToken, nonce: nonce ?? undefined });
 }
 
+let nativeStarted = false;
+
+/** 이 실행에서 네이티브 로그인을 시작했는지 — 그러면 결과는 시작한 화면이 알린다. 안드로이드가 앱을 껐다 켰으면 false */
+export const startedNativeLogin = () => nativeStarted;
+
 async function beginNativeLogin(provider: AuthProvider, intent: LoginIntent): Promise<LoginOutcome> {
+  nativeStarted = true;
   let started: { state: string; secret: string };
   try {
     started = await api.startNativeLogin(provider);

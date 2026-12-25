@@ -8,6 +8,7 @@ import type { KakaoExchange } from '../src/accounts/kakao.js';
 import { NATIVE_STATE_TTL_MS, NATIVE_TICKET_TTL_MS } from '../src/accounts/nativeLogin.js';
 import { type AppDeps, createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
+import { envSchema } from '../src/env.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 
@@ -78,6 +79,7 @@ async function makeApp(over: Partial<AppDeps> = {}) {
     identity: google,
     kakaoExchange: async () => null,
     publicWebUrl: `${WEB}/`,
+    nativeLogin: true,
     ...over,
   });
   const call = caller(app);
@@ -201,6 +203,28 @@ describe('네이티브로 되는 로그인', () => {
     const { list, refused } = await native({ publicWebUrl: undefined });
     expect(list).toEqual([]);
     expect(await refused('google')).toBe('provider_off');
+  });
+
+  it.each([undefined, false])('웹 주소만 넣어서는 켜지지 않는다 (nativeLogin: %s) — 그 값은 초대 링크에도 쓴다', async (nativeLogin) => {
+    const { list, refused } = await native({ nativeLogin });
+    expect(list).toEqual([]);
+    for (const provider of ['google', 'kakao', 'apple', 'dev']) expect(await refused(provider)).toBe('provider_off');
+  });
+
+  it('켜져 있을 때 받은 state도, 끈 서버에서는 제공자 화면으로 넘기지도 표로 바꾸지도 않는다', async () => {
+    const [on, off] = [await makeApp(), await makeApp({ nativeLogin: false })];
+    const { state } = await on.start();
+    const { params } = await on.go(state);
+    const refused = (await off.go(state)).res;
+    expect([refused.status, refused.headers.get('location')]).toEqual([400, null]);
+    const body = { state, idToken: await idToken('g-1', params.nonce!) };
+    expect(await off.post('/auth/native/finish', body)).toMatchObject(invalid);
+    expect((await on.post('/auth/native/finish', body)).status).toBe(200);
+  });
+
+  it('서버 설정의 기본은 꺼짐이고 true라고 적어야만 켜진다', () => {
+    const read = (value?: string) => envSchema.parse({ PUBLIC_WEB_URL: WEB, AUTH_NATIVE_LOGIN: value }).AUTH_NATIVE_LOGIN;
+    expect([read(), read('false'), read('true')]).toEqual([false, false, true]);
   });
 
   it('코드를 바꿀 수 없으면 카카오만 꺼진다', async () => {

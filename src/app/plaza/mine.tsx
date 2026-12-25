@@ -12,7 +12,7 @@ import { SceneStatusBar } from '@/components/hero';
 import { KindTag, StatePill } from '@/components/plaza/parts';
 import { PlazaDoor } from '@/components/plaza/PlazaDoor';
 import { PlazaError, PlazaLoading } from '@/components/plaza/PlazaStates';
-import { formatWhen, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
+import { formatWhen, HIDDEN_FOR_AGE, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
 import { useAppState } from '@/state/AppState';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -100,7 +100,7 @@ function PlazaMine() {
               load.data.posts.map((post) => {
                 const when = startsAtOf(post.detail);
                 const price = priceLabel(post.detail);
-                const state = stateLabel(post) ?? '모집 중';
+                const state = stateLabel(post) ?? (post.hiddenForAge ? '나만 보기' : '모집 중');
                 return (
                   <Pressable
                     key={post.id}
@@ -119,6 +119,7 @@ function PlazaMine() {
                         .filter(Boolean)
                         .join(' · ')}
                     </Text>
+                    {post.hiddenForAge ? <Text style={styles.note}>{HIDDEN_FOR_AGE}</Text> : null}
                     {post.state === 'reviewing' ? (
                       <Text style={styles.note}>신고가 쌓여 운영자가 살펴보는 중이에요. 그동안은 나만 볼 수 있어요.</Text>
                     ) : null}

@@ -132,18 +132,22 @@ export function readNativeHandoff(href: string): { state: string; back: LoginRet
 /** 웹 페이지가 앱에 돌려주는 것 */
 export type NativeReturn = { kind: 'ticket'; ticket: string } | { kind: 'cancel' } | { kind: 'error' };
 
+/** 서버 서명을 뗀 state — 어느 로그인인지는 알아보지만 서버에 다시 낼 수는 없다 */
+const unsigned = (state: string) => state.slice(0, state.lastIndexOf('.'));
+
+/** 마치지 못한 로그인의 state는 아직 쓸 수 있으므로 서명을 떼고 싣는다 — 다른 앱이 이 주소를 가로챌 수 있다 */
 export function nativeReturnUrl(state: string, back: NativeReturn): string {
   const result: Record<string, string> =
-    back.kind === 'ticket' ? { ticket: back.ticket } : { error: back.kind === 'cancel' ? 'cancel' : 'failed' };
-  return `${NATIVE_RETURN_URL}?${new URLSearchParams({ state, ...result }).toString()}`;
+    back.kind === 'ticket' ? { state, ticket: back.ticket } : { state: unsigned(state), error: back.kind === 'cancel' ? 'cancel' : 'failed' };
+  return `${NATIVE_RETURN_URL}?${new URLSearchParams(result).toString()}`;
 }
 
 /** 앱으로 들어온 주소 — 이 앱이 지금 기다리는 state가 아니면 null (버린다) */
 export function readNativeReturn(url: string, state: string): NativeReturn | null {
   if (!url.startsWith(NATIVE_RETURN_URL)) return null;
   const params = new URLSearchParams(url.split('#')[0]!.split('?')[1] ?? '');
-  if (params.get('state') !== state) return null;
   const ticket = params.get('ticket');
+  if (params.get('state') !== (ticket ? state : unsigned(state))) return null;
   if (ticket) return { kind: 'ticket', ticket };
   return { kind: params.get('error') === 'cancel' ? 'cancel' : 'error' };
 }

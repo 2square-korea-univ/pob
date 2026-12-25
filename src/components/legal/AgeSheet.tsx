@@ -9,6 +9,7 @@ import { KEEP_WORDS } from '@/components/reward/rewardCopy';
 import { DRAG_RESET_AFTER_CLOSE_MS } from '@/components/sheet/sheetDrag';
 import { answerAge, askAge, hostAgeAsk } from '@/state/ageAsk';
 import { useAppState } from '@/state/AppState';
+import { useFeature } from '@/state/Features';
 import { useFStyles, type FLook } from '@/theme/surface';
 import { AGE_BANDS, type AgeBand, needsGuardianConsent } from '../../../packages/shared/src';
 import { AgeChoices } from './AgeChoices';
@@ -32,6 +33,7 @@ export function useRequireAge(): () => Promise<boolean> {
 export function AgeSheet() {
   const styles = useFStyles(makeStyles);
   const { chooseAge } = useAppState();
+  const social = useFeature('social');
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<AgeBand | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,7 +85,7 @@ export function AgeSheet() {
       }
     >
       <Text style={styles.note} lineBreakStrategyIOS="hangul-word">
-        {`친구와 광장은 나이 구간에 맞춰 열려요.\n${AGE_ASK.note}`}
+        {`${social ? '친구와 광장은' : '광장은'} 나이 구간에 맞춰 열려요.\n${AGE_ASK.note}`}
       </Text>
       <AgeChoices bands={AGE_BANDS} value={picked} onChange={setPicked} disabled={busy} />
     </PlazaSheet>

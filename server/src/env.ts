@@ -88,8 +88,14 @@ export const envSchema = z.object({
     .string()
     .default('false')
     .transform((v) => v === 'true'),
-  // 운영 웹 주소 (예: https://haru.example) — 친구 초대 링크와 네이티브 앱의 로그인. 비우면 초대 링크는 앱이 자기 주소로 만들고 네이티브 로그인은 꺼진다
+  // 운영 웹 주소 (예: https://haru.example) — 친구 초대 링크와 네이티브 앱의 로그인이 쓴다. 비우면 초대 링크는 앱이 자기 주소로 만든다
   PUBLIC_WEB_URL: z.preprocess(blankAsUnset, z.string().url().optional()),
+  // 네이티브 앱의 로그인. PUBLIC_WEB_URL도 있어야 켜진다. 다른 앱이 시작한 로그인을 가려내지 못하므로 https 앱 링크로
+  // 돌아오게 바꾸기 전에는 켜지 않는다 (docs/API_SPEC.md "남는 위험")
+  AUTH_NATIVE_LOGIN: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true'),
   // 초대 링크를 설치된 앱으로 여는 확인 파일 (appLinks.ts). Apple Team ID, 안드로이드 서명 인증서 SHA-256(쉼표로 여럿).
   // 비밀값이 아니다. 비우거나 꼴이 틀리면 그 파일은 404
   APPLE_TEAM_ID: z.preprocess(blankAsUnset, z.string().optional()),

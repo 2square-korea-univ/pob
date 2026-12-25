@@ -18,9 +18,9 @@ export type LinkResult =
   | { ok: true; already: boolean }
   | { ok: false; code: 'identity_taken' | 'provider_taken' };
 
-export function linkIdentity(db: DB, userId: string, provider: AuthProviderId, subject: string): LinkResult {
+/** seenAt은 이 로그인을 확인한 때 — null이면 적지 않는다 (바뀐 약관이 시행되기 전) */
+export function linkIdentity(db: DB, userId: string, provider: AuthProviderId, subject: string, seenAt: string | null): LinkResult {
   return db.transaction((tx): LinkResult => {
-    const now = new Date().toISOString();
     const owner = tx
       .select({ id: authIdentities.id, userId: authIdentities.userId })
       .from(authIdentities)
@@ -28,7 +28,7 @@ export function linkIdentity(db: DB, userId: string, provider: AuthProviderId, s
       .get();
     if (owner) {
       if (owner.userId !== userId) return { ok: false, code: 'identity_taken' };
-      tx.update(authIdentities).set({ verifiedAt: now }).where(eq(authIdentities.id, owner.id)).run();
+      if (seenAt) tx.update(authIdentities).set({ verifiedAt: seenAt }).where(eq(authIdentities.id, owner.id)).run();
       return { ok: true, already: true };
     }
     const same = tx
@@ -38,21 +38,21 @@ export function linkIdentity(db: DB, userId: string, provider: AuthProviderId, s
       .get();
     if (same) return { ok: false, code: 'provider_taken' };
     tx.insert(authIdentities)
-      .values({ id: crypto.randomUUID(), userId, provider, subject, createdAt: now, verifiedAt: now })
+      .values({ id: crypto.randomUUID(), userId, provider, subject, createdAt: new Date().toISOString(), verifiedAt: seenAt })
       .run();
     tx.update(users).set({ loginLostProvider: null }).where(eq(users.id, userId)).run();
     return { ok: true, already: false };
   });
 }
 
-/** 방금 로그인을 확인한 제공자 계정의 하루던전 계정 (없으면 null). 확인한 때를 적는다 — unlinkIdentity가 본다 */
-export function enterIdentity(db: DB, provider: AuthProviderId, subject: string): string | null {
+/** 방금 로그인을 확인한 제공자 계정의 하루던전 계정 (없으면 null). 확인한 때(seenAt)를 적는다 — unlinkIdentity가 본다 */
+export function enterIdentity(db: DB, provider: AuthProviderId, subject: string, seenAt: string | null): string | null {
   const row = db
-    .update(authIdentities)
-    .set({ verifiedAt: new Date().toISOString() })
+    .select({ id: authIdentities.id, userId: authIdentities.userId })
+    .from(authIdentities)
     .where(and(eq(authIdentities.provider, provider), eq(authIdentities.subject, subject)))
-    .returning({ userId: authIdentities.userId })
     .get();
+  if (row && seenAt) db.update(authIdentities).set({ verifiedAt: seenAt }).where(eq(authIdentities.id, row.id)).run();
   return row?.userId ?? null;
 }
 

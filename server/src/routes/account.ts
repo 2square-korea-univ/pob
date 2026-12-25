@@ -19,7 +19,8 @@ import {
   openFirstRewardFor,
   wearCoatFor,
 } from '../game/firstReward.js';
-import { acceptInvite, ensureInvite, type InviteError, listFriends, normalizeInviteCode, previewInvite } from '../social/invites.js';
+import { ageUnasked, canBeJoined } from '../middleware/ageGate.js';
+import { acceptInvite, ensureInvite, type InviteError, type InviterCheck, listFriends, normalizeInviteCode, previewInvite } from '../social/invites.js';
 import { AGE_BANDS, authorizeUrl, canSetAge, LOGIN_CALLBACK_PATH, type UserProfile, type WebLoginProvider } from '../../../packages/shared/src/index.js';
 
 /**
@@ -42,10 +43,14 @@ export interface AccountRouteDeps {
   /** 레이트리밋 — 꺼져 있으면 null */
   limit: { link: MiddlewareHandler; native: MiddlewareHandler; invite: MiddlewareHandler; webhook: MiddlewareHandler } | null;
   loadProfile: (userId: string) => Promise<UserProfile | null>;
+  /** 바뀐 약관이 시행됐는지 — 그 전에는 나이 구간·로그인 확인 시각·카카오 알림을 받지도 저장하지도 않는다 */
+  termsOn: () => boolean;
   /** 만 14세 미만의 보호자가 동의했는지 (auth.ts) */
   hasGuardianConsent?: GuardianConsentCheck;
-  /** 운영 웹 주소 — 초대 링크 앞부분(없으면 앱이 자기 주소로)이자 네이티브 로그인이 돌아오는 곳(없으면 꺼진다) */
+  /** 운영 웹 주소 — 초대 링크 앞부분(없으면 앱이 자기 주소로)이자 네이티브 로그인이 돌아오는 곳 */
   publicWebUrl?: string;
+  /** 네이티브 앱의 로그인을 켤지. publicWebUrl만으로는 켜지지 않는다 — 켜기 전에 볼 것은 docs/API_SPEC.md "남는 위험" */
+  nativeLogin?: boolean;
   /** 겨울 코트가 들어왔거나 입었을 때 (내 캐릭터의 코트 차림 그리기, avatar/routes.ts) */
   onCoat?: (userId: string) => void;
 }
@@ -78,8 +83,11 @@ const callbackUri = z
   }, '돌아오는 주소가 올바르지 않아요.');
 
 export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } }>, deps: AccountRouteDeps) {
-  const { db, identity, auth, limit, nativeLogins = createNativeLogins(deps.jwtSecret) } = deps;
+  const { db, identity, auth, limit, termsOn, nativeLogins = createNativeLogins(deps.jwtSecret) } = deps;
   const webUrl = deps.publicWebUrl?.replace(/\/$/, '');
+  const bandOf = (userId: string) => db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get()?.band ?? null;
+  /** 로그인을 확인한 때 (accounts/link.ts verifiedAt) */
+  const seenAt = () => (termsOn() ? new Date().toISOString() : null);
 
   // ── 로그인 (계정 지키기) ──────────────────────────────────
 
@@ -88,9 +96,9 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
     c.json({ providers: identity.providers(), webClientIds: identity.webClientIds(), native: nativeProviders() }),
   );
 
-  /** 네이티브 앱에서 되는 로그인 — 웹 주소로 돌아와야 하고, 카카오는 코드를 바꿀 수 있어야 한다 */
+  /** 네이티브 앱에서 되는 로그인 — 스위치를 켜야 하고, 웹 주소로 돌아와야 하고, 카카오는 코드를 바꿀 수 있어야 한다 */
   const nativeProviders = (): WebLoginProvider[] =>
-    webUrl
+    deps.nativeLogin && webUrl
       ? identity.providers().filter((p): p is WebLoginProvider => p !== 'dev' && (p !== 'kakao' || !!deps.kakaoExchange))
       : [];
 
@@ -108,8 +116,12 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
   /** 로그인 nonce — 제공자 로그인 요청에 싣고, 받은 id_token과 함께 /auth/link·/auth/signin에 낸다 (10분, 한 번) */
   app.post('/auth/nonce', (c) => c.json(deps.nonces.issue()));
 
-  /** 나이 구간 고르기·올리기. 내리기는 지원 문의 (packages/shared/src/age.ts). 같은 값이면 고른 때를 그대로 둔다 */
+  /**
+   * 나이 구간 고르기·올리기. 내리기는 지원 문의 (packages/shared/src/age.ts). 같은 값이면 고른 때를 그대로 둔다.
+   * 바뀐 약관이 시행되기 전에는 처음 고르기를 받지 않는다 — 없는 길처럼 404
+   */
   app.put('/me/age', async (c) => {
+    if (ageUnasked(bandOf(currentUserId(c)), termsOn())) return c.notFound();
     const parsed = await parseBody(c, z.object({ ageBand: z.enum(AGE_BANDS) }));
     if (!parsed.ok) return parsed.response;
     const userId = currentUserId(c);
@@ -128,7 +140,10 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
   /** 계정 지키기 카드를 지금 띄울지 — 친구가 생겼고 이은 로그인이 없을 때 계정마다 한 번만 true (다시 조르지 않는다) */
   app.post('/me/recovery-card', (c) => {
     const userId = currentUserId(c);
-    if (isRecoverable(db, userId)) return c.json({ show: false });
+    if (!termsOn() || isRecoverable(db, userId)) return c.json({ show: false });
+    // 로그인이 끊겼다는 알림이 먼저다 — 둘 다 로그인을 권하는 카드라 겹치지 않게
+    const lost = db.select({ provider: users.loginLostProvider }).from(users).where(eq(users.id, userId)).get()?.provider;
+    if (lost && identity.providers().some((p) => p === lost)) return c.json({ show: false });
     const friend = db.select({ since: friendships.createdAt }).from(friendships)
       .where(or(eq(friendships.userA, userId), eq(friendships.userB, userId))).get();
     if (!friend) return c.json({ show: false });
@@ -161,6 +176,12 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
 
   const nativeRedirectUri = `${webUrl}${LOGIN_CALLBACK_PATH}`;
 
+  /** state가 가리키는 로그인 — 그 사이 꺼진 제공자면 없는 것과 같다 */
+  const nativeLogin = (state: string) => {
+    const login = nativeLogins.read(state);
+    return login && nativeProviders().includes(login.provider) ? login : null;
+  };
+
   /** 앱이 로그인을 시작한다 — state는 브라우저로, secret은 앱만 */
   app.post('/auth/native/start', async (c) => {
     const parsed = await parseBody(c, z.object({ provider: z.enum(AUTH_PROVIDERS) }));
@@ -175,7 +196,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
     c.header('Cache-Control', 'no-store');
     c.header('Referrer-Policy', 'no-referrer');
     const state = c.req.query('state') ?? '';
-    const login = nativeLogins.read(state);
+    const login = nativeLogin(state);
     const clientId = login && identity.webClientIds()[login.provider];
     if (!clientId) return c.text('로그인 시간이 지났어요. 앱으로 돌아가 다시 눌러 주세요.', 400);
     return c.redirect(
@@ -192,7 +213,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
     );
     if (!parsed.ok) return parsed.response;
     const { state, code } = parsed.data;
-    const login = nativeLogins.read(state);
+    const login = nativeLogin(state);
     if (!login) return invalidResponse(c);
     const idToken =
       login.provider === 'kakao' ? code && (await deps.kakaoExchange?.(code, nativeRedirectUri)) : parsed.data.idToken;
@@ -219,7 +240,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
     const account = await identified(c, parsed.data);
     if (!('subject' in account)) return account;
     const userId = currentUserId(c);
-    const result = linkIdentity(db, userId, account.provider, account.subject);
+    const result = linkIdentity(db, userId, account.provider, account.subject, seenAt());
     if (!result.ok) {
       return result.code === 'identity_taken'
         ? errorResponse(c, 409, 'identity_taken', '이미 다른 기록에 이어진 계정이에요.')
@@ -234,7 +255,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
     if (!parsed.ok) return parsed.response;
     const account = await identified(c, parsed.data);
     if (!('subject' in account)) return account;
-    const userId = enterIdentity(db, account.provider, account.subject);
+    const userId = enterIdentity(db, account.provider, account.subject, seenAt());
     if (!userId) return errorResponse(c, 404, 'not_linked', '이 계정으로 이어 둔 기록이 없어요.');
     const token = await issueToken(db, deps.jwtSecret, userId, parsed.data.deviceName);
     return c.json({ token, userId, profile: await deps.loadProfile(userId) });
@@ -252,6 +273,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
     '/auth/kakao/events',
     bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ err: 'invalid_request', description: 'The token is too large.' }, 400) }),
     async (c) => {
+      if (!termsOn()) return c.notFound();
       if (!identity.providers().includes('kakao')) return offResponse(c);
       const event = await readKakaoEvent(await c.req.text(), identity);
       if (!event.ok) {
@@ -338,6 +360,9 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
     }
   };
 
+  const joinable: InviterCheck = (inviterId, band) =>
+    ageUnasked(band, termsOn()) || canBeJoined(band, !!deps.hasGuardianConsent?.(inviterId));
+
   const linkFor = (code: string) => (webUrl ? `${webUrl}/i/${code}` : null);
 
   /** 내 초대 링크·코드 — 쓸 수 있는 것이 있으면 그것을 준다 */
@@ -350,7 +375,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
   app.get('/invites/:code', (c) => {
     const code = normalizeInviteCode(c.req.param('code'));
     if (!code) return inviteError(c, 'not_found');
-    const result = previewInvite(db, currentUserId(c), code, new Date(), deps.hasGuardianConsent);
+    const result = previewInvite(db, currentUserId(c), code, joinable);
     return typeof result === 'string' ? inviteError(c, result) : c.json(result);
   });
 
@@ -358,7 +383,7 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
   app.post('/invites/:code/accept', (c) => {
     const code = normalizeInviteCode(c.req.param('code'));
     if (!code) return inviteError(c, 'not_found');
-    const result = acceptInvite(db, currentUserId(c), code, new Date(), deps.hasGuardianConsent);
+    const result = acceptInvite(db, currentUserId(c), code, joinable);
     return typeof result === 'string' ? inviteError(c, result) : c.json(result);
   });
 

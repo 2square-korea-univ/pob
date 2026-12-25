@@ -17,6 +17,7 @@ export const ACCOUNT_LOCAL_KEYS = [
   'haru.plaza.safetySeen',
   'haru.plaza.regionAsked',
   'haru.terms.seen',
+  'haru.terms.last',
   'haru.theme.id',
   'haru.scene.place',
   // 개발용 로그인 열쇠 (개발 서버만, src/api/identity.ts) — 지운 계정에 이었던 로그인이라 함께 지운다

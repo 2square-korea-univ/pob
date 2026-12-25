@@ -18,7 +18,7 @@ import { PlazaDoor } from '@/components/plaza/PlazaDoor';
 import { ConfirmSheet, ContactSheet, ReportSheet } from '@/components/plaza/PlazaSheets';
 import { isTooFast } from '@/components/plaza/plazaMessage';
 import { PlazaLoading } from '@/components/plaza/PlazaStates';
-import { authorLabel, formatWhen, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
+import { authorLabel, formatWhen, HIDDEN_FOR_AGE, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
 import { useAppState } from '@/state/AppState';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -271,13 +271,14 @@ function PlazaPostView() {
           </Text>
         </View>
 
+        {post.hiddenForAge ? <Text style={styles.note}>{HIDDEN_FOR_AGE}</Text> : null}
         {post.state === 'reviewing' ? (
           <Text style={styles.note}>신고가 쌓여 운영자가 살펴보는 중이에요. 그동안은 나만 볼 수 있어요.</Text>
         ) : null}
 
         {mine ? (
           <View style={styles.ownerRow}>
-            {open ? (
+            {open && !post.hiddenForAge ? (
               <FButton
                 tone="line"
                 label="고치기"

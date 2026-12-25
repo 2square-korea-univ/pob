@@ -183,6 +183,11 @@ export const api = {
     return session.ensure(deviceName, ageBand);
   },
 
+  /** 기능 스위치와 바뀐 약관의 시행 여부 (docs/FEATURES.md) */
+  features() {
+    return request<unknown>('/features', { auth: false });
+  },
+
   /** 이 기기에 계정(토큰)이 있는지. 서버에 묻지 않는다 */
   hasSession: async () => !!(await session.token()),
 

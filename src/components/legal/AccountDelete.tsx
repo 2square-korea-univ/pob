@@ -1,13 +1,15 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useState } from 'react';
 import { Image, Platform, ScrollView, StyleSheet, View, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { userMessage } from '@/api/client';
+import { loadStoredAccount, userMessage } from '@/api/client';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { ConfirmSheet } from '@/components/plaza/PlazaSheets';
 import { deleteAccountEverywhere } from '@/state/accountDelete';
+import { loadUnsentRecords } from '@/state/unsentRecords';
 import { SPLASH_HERO_PT } from '@/theme/firstPaint';
 import { fSpace } from '@/theme/f';
 import { useAppTheme } from '@/theme/ThemeContext';
@@ -26,6 +28,13 @@ export function AccountDeleteLink() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [unsent, setUnsent] = useState(0);
+
+  const show = async () => {
+    setFailed(null);
+    setUnsent(await loadStoredAccount().then((account) => loadUnsentRecords(AsyncStorage, account)).then((jobs) => jobs.length, () => 0));
+    setOpen(true);
+  };
 
   const onConfirm = async () => {
     setBusy(true);
@@ -43,15 +52,15 @@ export function AccountDeleteLink() {
       <DocLink
         label="계정 지우기"
         role="button"
-        onPress={() => {
-          setFailed(null);
-          setOpen(true);
-        }}
+        onPress={() => void show()}
       />
       <ConfirmSheet
         visible={open}
         title="계정을 지울까요?"
-        message={failed ?? '기록·사진·광장 글·공유 카드가 모두 지워져요. 지운 계정은 되돌리지 못해요.'}
+        message={
+          failed ??
+          `기록·사진·광장 글·공유 카드가 모두 지워져요.${unsent > 0 ? ` 아직 보내지 못한 기록 ${unsent}개도 함께 지워져요.` : ''} 지운 계정은 되돌리지 못해요.`
+        }
         confirmLabel="모두 지우기"
         busy={busy}
         onConfirm={onConfirm}

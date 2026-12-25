@@ -91,7 +91,7 @@ import { DisabledStatDecider, type StatDecider, type StatDecision, type StatDeci
 import type { AdventureGenerationInput, AdventureGenerationProvider } from './llm/provider.js';
 import { MockAdventureProvider } from './llm/mockProvider.js';
 import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_TITLE_LIMIT } from './llm/provider.js';
-import { AGE_DENIAL_MESSAGE } from './middleware/ageGate.js';
+import { AGE_DENIAL_MESSAGE, ageUnasked } from './middleware/ageGate.js';
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
 import { registerPlanRoutes } from './routes/plans.js';
@@ -203,6 +203,8 @@ export interface AppDeps {
   kakaoExchange?: KakaoExchange | null;
   /** 초대 링크 앞부분 (운영 웹 주소, 예: https://example.com). 생략하면 앱이 자기 주소로 만든다 */
   publicWebUrl?: string;
+  /** 네이티브 앱의 로그인 (AUTH_NATIVE_LOGIN). publicWebUrl만으로는 켜지지 않는다 */
+  nativeLogin?: boolean;
   /** 내 캐릭터 그림 폴더 (AVATAR_DIR) */
   avatarDir?: string;
   /** 내 캐릭터 꾸러미 폴더 (server/avatar-kit). 생략하면 작업 폴더의 avatar-kit */
@@ -240,6 +242,7 @@ export function createApp({
   identity = NO_IDENTITY,
   kakaoExchange = null,
   publicWebUrl,
+  nativeLogin = false,
   avatarDir = './data/avatars',
   avatarKitDir,
   avatarGenerator = null,
@@ -262,7 +265,18 @@ export function createApp({
       ? null
       : { ...DEFAULT_RATE_LIMITS, ...(rateLimits ?? {}) };
 
+  /** 바뀐 약관이 시행됐는지 — 그 전에는 나이 구간·로그인 확인 시각·카카오 알림을 받지도 저장하지도 않는다 */
+  const newTerms = () => newTermsAt(clock(), newTermsPostponedTo);
+  const termsOn = () => newTerms().inForce;
+  const profileOf = (userId: string) => loadUserProfile(db, userId, today(), termsOn());
+
   const bandOf = (userId: string) => db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get()?.band ?? null;
+
+  /** 이 사람의 원문·그림을 해외 AI로 보내도 되는지. 그 사이 계정을 지웠으면 보내지 않는다 */
+  const mayGoOverseas = (userId: string) => {
+    const user = db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get();
+    return !!user && canUseOverseasAi(user.band);
+  };
 
   const byIp = keyByIp(trustProxy);
   const byUserOrIp = keyByUserOrIp(trustProxy);
@@ -315,7 +329,7 @@ export function createApp({
 
   app.get('/features', (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json({ ...features, newTerms: newTermsAt(clock(), newTermsPostponedTo) });
+    return c.json({ ...features, newTerms: newTerms() });
   });
   for (const path of ['/invites/*', '/friends/*', '/social/*']) app.use(path, requireFeature(features, 'social'));
   for (const path of ['/party/*', '/parties/*']) app.use(path, requireFeature(features, 'party'));
@@ -329,11 +343,11 @@ export function createApp({
     const { ageBand, deviceName } = parsed.data;
     // 만 14세 미만은 보호자 동의 전에 계정도 기록도 만들지 않는다. 구간이 없는 가입은 고르기 전 계정이 된다 (옛 웹 묶음)
     if (ageBand === 'under14') return errorResponse(c, 403, 'guardian_required', AGE_DENIAL_MESSAGE.guardian_required);
-    const { userId } = await anonymousAuth.authenticate(db, { ageBand, deviceName });
+    const { userId } = await anonymousAuth.authenticate(db, { ageBand: termsOn() ? ageBand : undefined, deviceName });
     await createStarterData(db, userId);
     const token = await issueToken(db, jwtSecret, userId, deviceName);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await profileOf(userId);
     return c.json({ token, user, profile }, 201);
   });
 
@@ -353,7 +367,7 @@ export function createApp({
 
   // ── 이하 전부 인증 필요 ─────────────────────────────────────
 
-  const auth = requireUser(db, jwtSecret, hasGuardianConsent);
+  const auth = requireUser(db, jwtSecret, { asksAge: termsOn, hasGuardianConsent });
   for (const path of ['/me', '/me/*', '/entries', '/entries/*', '/adventures', '/adventures/*', '/feed', '/feed/*', '/character', '/inventory', '/inventory/*', '/world']) {
     app.use(path, auth);
   }
@@ -379,6 +393,7 @@ export function createApp({
     photoDir: plazaPhotoDir,
     photoDailyBytes: plazaPhotoDailyBytes,
     clock,
+    asksAge: termsOn,
   });
   app.route('/plaza', plaza.user);
   app.route('/admin/plaza', plaza.admin);
@@ -391,7 +406,7 @@ export function createApp({
     generator: avatarGenerator,
     budget: openAiBudget,
     dailyMicroUsd: avatarDailyMicroUsd,
-    overseasOk: (userId) => canUseOverseasAi(bandOf(userId)),
+    overseasOk: mayGoOverseas,
     rateLimited: limits !== null,
     byUserOrIp,
     clock,
@@ -418,9 +433,11 @@ export function createApp({
           webhook: rateLimit('webhook', limits.webhook, byIp),
         }
       : null,
-    loadProfile: (userId) => loadUserProfile(db, userId, today()),
+    loadProfile: profileOf,
+    termsOn,
     hasGuardianConsent,
     publicWebUrl,
+    nativeLogin,
     // 겨울 코트를 받았거나 입으면 — 내 캐릭터의 코트 차림이 없으면 그리기 시작한다
     onCoat: avatar.coatFor,
   });
@@ -428,7 +445,7 @@ export function createApp({
   app.get('/me', async (c) => {
     const userId = currentUserId(c);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await profileOf(userId);
     return c.json({ user, profile });
   });
 
@@ -460,7 +477,7 @@ export function createApp({
       .update(users)
       .set({ ...parsed.data, updatedAt: new Date().toISOString() })
       .where(eq(users.id, userId));
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await profileOf(userId);
     const user = await db.select().from(users).where(eq(users.id, userId)).get();
     return c.json({ user, profile });
   });
@@ -488,7 +505,7 @@ export function createApp({
     const { themeId } = parsed.data;
     if (!isThemeReady(themeId)) return errorResponse(c, 404, 'theme_not_found', '아직 없는 테마예요.');
     const userId = currentUserId(c);
-    const before = await loadUserProfile(db, userId, today());
+    const before = await profileOf(userId);
     if (!before?.ownedThemeIds.includes(themeId)) {
       return THEME_ACCESS[themeId] === 'paid'
         ? errorResponse(c, 403, 'theme_locked', '아직 준비 중인 테마예요.')
@@ -498,7 +515,7 @@ export function createApp({
       .update(profiles)
       .set({ themeId, updatedAt: new Date().toISOString() })
       .where(eq(profiles.userId, userId));
-    const profile = await loadUserProfile(db, userId, today());
+    const profile = await profileOf(userId);
     return c.json({ profile });
   });
 
@@ -856,7 +873,7 @@ export function createApp({
       theme: themeId,
       recentStories,
       recentTitles: recentRows.map((r) => r.title),
-      stillOverseas: () => canUseOverseasAi(bandOf(userId)),
+      stillOverseas: () => mayGoOverseas(userId),
     };
     // 계획 (docs/GAME_SYSTEM.md 20절, game/planLink.ts). 계획 묻기("그대로 했어·바꿔서 했어")로 남긴 기록이면 그 계획을 끝낸
     // 기록이다 — 보너스를 바로 정한다. 아니면 이 기록이 끝냈을 수 있는 열린 계획을 결정기에 보기로 묻고(같은 요청),
@@ -1283,7 +1300,8 @@ export function createApp({
     const row = await settledAdventure(c);
     if (!row) return errorResponse(c, 404, 'not_found', '모험을 찾을 수 없어요.');
     const userId = currentUserId(c);
-    if (!canWritePlaza(bandOf(userId))) {
+    const band = bandOf(userId);
+    if (!canWritePlaza(band) && !ageUnasked(band, termsOn())) {
       // 나이를 묻기 전의 옛 앱은 이 거절을 받으면 쌓아 둔 기록을 버린다 — 일지에는 남도록 나만 보기로 저장해 둔다
       saveAdventureOnce(row);
       return errorResponse(c, 403, 'age_required', AGE_DENIAL_MESSAGE.age_required);
@@ -1492,7 +1510,7 @@ export function createApp({
   // ── 캐릭터 / 인벤토리 / 월드 ────────────────────────────────
 
   app.get('/character', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c), today());
+    const profile = await profileOf(currentUserId(c));
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({
       profile,
@@ -1507,7 +1525,7 @@ export function createApp({
   });
 
   app.get('/inventory', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c), today());
+    const profile = await profileOf(currentUserId(c));
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({
       currency: { stardust: profile.stardust, memoryStones: profile.memoryStones },
@@ -1531,7 +1549,7 @@ export function createApp({
   });
 
   app.get('/world', async (c) => {
-    const profile = await loadUserProfile(db, currentUserId(c), today());
+    const profile = await profileOf(currentUserId(c));
     if (!profile) return errorResponse(c, 404, 'not_found', '프로필을 찾을 수 없어요.');
     return c.json({ areas: profile.worldAreas });
   });

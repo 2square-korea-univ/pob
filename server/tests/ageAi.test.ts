@@ -14,8 +14,11 @@ import { adventures, avatars, dailyUsage, profiles, users } from '../src/db/sche
 import { ensureCatalog } from '../src/game/starter.js';
 import { OpenAiBudget } from '../src/llm/budget.js';
 import type { StatDecider } from '../src/llm/jev/index.js';
+import { ClaudeAdventureProvider } from '../src/llm/claudeProvider.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider, ProviderName } from '../src/llm/provider.js';
+import { StatDeciderChain } from '../src/llm/stats.js';
+import { afterTerms } from './helpers/terms.js';
 
 /**
  * 만 14세 미만의 기록과 그림은 보호자가 동의해도 해외 AI로 나가지 않는다 (구현 계약 3절).
@@ -100,6 +103,7 @@ async function make(over: Partial<AppDeps> = {}) {
     hasGuardianConsent: () => true,
     quiet: true,
     rateLimits: false,
+    clock: afterTerms,
     ...over,
   });
   /** under14는 가입으로 만들 수 없다 — 고르기 전 계정이 PUT /me/age로 고른다 */
@@ -196,6 +200,45 @@ describe('만 14세 미만의 기록 (보호자가 동의한 뒤)', () => {
     expect(generatedBy(t, await record(who, { rawText: '저녁에 책을 읽었다' }))).toBe('openai');
     expect(t.primary.seen).toEqual(['저녁에 책을 읽었다']);
     expect(t.decider.seen).toEqual(['저녁에 책을 읽었다']);
+  });
+});
+
+describe('번역을 기다리는 사이', () => {
+  /** 앞 결정기가 답하는 동안 사용자가 무언가를 한다 — 다음 결정기가 원문을 받는지 본다 */
+  async function whileDeciding(act: (who: Account) => Promise<unknown>) {
+    let who: Account | undefined;
+    const next = new SpyDecider();
+    const first = new SpyDecider();
+    const decide = first.decide.bind(first);
+    first.decide = async (input) => {
+      await act(who!);
+      return decide(input);
+    };
+    const t = await make({ statDecider: new StatDeciderChain([first, next]) });
+    who = await t.signUp(null);
+    await who.call('POST', '/adventures/generate', { rawText: RAW, date: TODAY });
+    return [first.seen.length, next.seen.length];
+  }
+
+  it('계정을 지우면 다음 결정기에 원문을 보내지 않는다', async () => {
+    expect(await whileDeciding((who) => who.call('DELETE', '/me'))).toEqual([1, 0]);
+  });
+
+  it('만 14세 미만을 골라도 같고, 아무 일도 없으면 다음 결정기에 묻는다', async () => {
+    expect(await whileDeciding((who) => who.call('PUT', '/me/age', { ageBand: 'under14' }))).toEqual([1, 0]);
+    expect(await whileDeciding(async () => {})).toEqual([1, 1]);
+  });
+
+  it('Claude 프로바이더는 실패해도 스스로 다시 보내지 않는다', async () => {
+    const calls = vi.fn(async () => new Response('{"type":"error","error":{"type":"overloaded_error","message":"x"}}', { status: 529 }));
+    vi.stubGlobal('fetch', calls);
+    try {
+      const input = { rawText: RAW, moodTags: [], activityTags: [], date: TODAY, locale: 'ko-KR', profile: { displayName: '모험가', level: 1, className: '새내기', streakDays: 1 }, theme: 'normal', recentTitles: [] };
+      await expect(new ClaudeAdventureProvider('fake-key').generate(input as unknown as AdventureGenerationInput)).rejects.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(calls).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -67,6 +67,14 @@ export function canOfferLesson(band: Band): boolean {
   return band === 'adult';
 }
 
+/**
+ * 전에 올린 광장 글을 남에게 보일지. 지우지 않고 감추기만 하고 쓴 사람에게는 늘 보인다.
+ * 나이 구간이 생기기 전의 글(고르지 않은 계정)은 그대로 보인다
+ */
+export function showsPlazaPost(author: Band, kind: string): boolean {
+  return canReadPlaza(author) && (kind !== 'lesson' || author === null || canOfferLesson(author));
+}
+
 /** 기록 원문·셀카를 해외 AI로 보내도 되는지. 만 14세 미만은 보호자가 동의해도 보내지 않는다 */
 export function canUseOverseasAi(band: Band): boolean {
   return band !== 'under14';

@@ -10,6 +10,7 @@ import { createDb, type DB, runMigrations } from '../src/db/index.js';
 import { authIdentities, entries, friendships, sessions, users } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { afterTerms } from './helpers/terms.js';
 
 /**
  * 카카오 연결 해제 알림 (docs/API_SPEC.md "카카오가 부르는 알림"). 시험용 키로 서명한 모의 요청만 쓴다 — 바깥 호출 없음.
@@ -86,6 +87,7 @@ beforeEach(async () => {
       },
       clock: () => Date.now() + later,
     }),
+    clock: afterTerms,
   });
 });
 
@@ -284,7 +286,7 @@ describe('카카오가 보내지 않은 것', () => {
   });
 
   it('카카오가 꺼진 서버면 404', async () => {
-    const off = createApp({ db, jwtSecret: 'test-secret-1234', corsOrigin: '*', provider: new MockAdventureProvider(), quiet: true, rateLimits: false });
+    const off = createApp({ db, jwtSecret: 'test-secret-1234', corsOrigin: '*', provider: new MockAdventureProvider(), quiet: true, rateLimits: false, clock: afterTerms });
     expect((await off.request(PATH, { method: 'POST', body: setToken(unlinked('1')) })).status).toBe(404);
   });
 
@@ -298,6 +300,17 @@ describe('카카오가 보내지 않은 것', () => {
     expect((await call('POST', '/me/recovery-card', me.token)).body).toEqual({ show: false });
     await call('POST', '/me/login-lost/seen', friend.token);
     expect((await call('POST', '/me/recovery-card', friend.token)).body).toEqual({ show: true });
+  });
+
+  it('끊김 알림이 떠 있는 동안 계정 지키기 카드를 겹쳐 띄우지 않는다', async () => {
+    const [me, friend] = [await newUser(), await newUser()];
+    const [userA, userB] = [me.id, friend.id].sort();
+    db.insert(friendships).values({ userA, userB, source: 'invite', createdAt: new Date().toISOString() }).run();
+    await login('/auth/link', 'kakao', '701541', me.token);
+    await notify(setToken(unlinked('701541')));
+    expect((await profile(me.token)).loginLost).toBe('kakao');
+    expect((await call('POST', '/me/recovery-card', me.token)).body).toEqual({ show: false });
+    expect((await profile(me.token)).loginLost).toBe('kakao');
   });
 
   it('닫기는 로그인한 사람 것만 — 토큰 없이는 401', async () => {

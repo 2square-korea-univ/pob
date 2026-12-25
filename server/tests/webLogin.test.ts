@@ -162,13 +162,23 @@ describe('네이티브 앱이 연 브라우저 — 웹이 받아 앱에 넘긴�
   it('앱 주소에는 state와 표(또는 까닭)만 싣고, 앱은 제 state일 때만 읽는다', () => {
     const backs: NativeReturn[] = [{ kind: 'ticket', ticket: 'a+b/c=' }, { kind: 'cancel' }, { kind: 'error' }];
     for (const back of backs) {
-      const url = nativeReturnUrl('native.a', back);
-      expect(url.startsWith('pob://auth/callback?state=native.a&')).toBe(true);
-      expect(readNativeReturn(url, 'native.a')).toEqual(back);
-      expect(readNativeReturn(url, 'native.b')).toBeNull();
+      const url = nativeReturnUrl('native.a.mac', back);
+      expect(url.startsWith('pob://auth/callback?state=native.a')).toBe(true);
+      expect(readNativeReturn(url, 'native.a.mac')).toEqual(back);
+      expect(readNativeReturn(url, 'native.b.mac')).toBeNull();
     }
-    expect(readNativeReturn('https://evil.example/auth/callback?state=native.a&ticket=t', 'native.a')).toBeNull();
-    expect(readNativeReturn('pob://plan', 'native.a')).toBeNull();
+    expect(readNativeReturn('https://evil.example/auth/callback?state=native.a.mac&ticket=t', 'native.a.mac')).toBeNull();
+    expect(readNativeReturn('pob://plan', 'native.a.mac')).toBeNull();
+  });
+
+  it('마치지 못한 로그인은 서버 서명을 뗀 state를 싣는다 — 가로챈 앱이 그 로그인을 이어서 할 수 없다', () => {
+    for (const back of [{ kind: 'cancel' }, { kind: 'error' }] as const) {
+      const url = nativeReturnUrl('native.a.mac', back);
+      expect(url).not.toContain('mac');
+      expect(readNativeReturn(url.replace('state=native.a', 'state=native.a.mac'), 'native.a.mac')).toBeNull();
+    }
+    // 표는 온전한 state와 함께일 때만 받는다
+    expect(readNativeReturn('pob://auth/callback?state=native.a&ticket=t', 'native.a.mac')).toBeNull();
   });
 });
 

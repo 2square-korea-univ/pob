@@ -1,11 +1,10 @@
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
-import type { GuardianConsentCheck } from '../auth.js';
 import type { DB } from '../db/index.js';
+import type { AgeBand } from '../../../packages/shared/src/age.js';
 import type { Tx } from '../game/rewards.js';
 import { friendships, invites, users } from '../db/schema.js';
-import { canBeJoined } from '../middleware/ageGate.js';
 
 /**
  * 친구 초대 링크·코드 (파티 기획 6.1, 첫 출시는 링크·코드까지). 파티는 아직 없어 초대는 친구 맺기 하나다.
@@ -83,16 +82,19 @@ export interface InvitePreview {
   already: boolean;
 }
 
+/** 초대한 사람과 친구를 맺을 수 있는지 — 나이 구간으로 본다 (middleware/ageGate.ts) */
+export type InviterCheck = (inviterId: string, band: AgeBand | null) => boolean;
+
 /** 쓸 수 있는 초대와 초대한 사람 이름. 친구를 맺을 수 없는 나이의 초대는 기한과 상관없이 없는 코드로 답한다 */
 function liveInvite(
   db: DB | Tx,
   code: string,
   at: string,
-  hasConsent: GuardianConsentCheck,
+  joinable: InviterCheck,
 ): (typeof invites.$inferSelect & { inviterName: string }) | InviteError {
   const row = db.select().from(invites).where(eq(invites.code, code)).get();
   const inviter = row && db.select({ name: users.displayName, band: users.ageBand }).from(users).where(eq(users.id, row.inviterId)).get();
-  if (!inviter || !canBeJoined(inviter.band, hasConsent(row.inviterId))) return 'not_found';
+  if (!inviter || !joinable(row.inviterId, inviter.band)) return 'not_found';
   if (row.revokedAt || row.expiresAt <= at) return 'expired';
   return { ...row, inviterName: inviter.name };
 }
@@ -102,10 +104,10 @@ export function previewInvite(
   db: DB,
   userId: string,
   code: string,
+  joinable: InviterCheck,
   now = new Date(),
-  hasConsent: GuardianConsentCheck = () => false,
 ): InvitePreview | InviteError {
-  const row = liveInvite(db, code, now.toISOString(), hasConsent);
+  const row = liveInvite(db, code, now.toISOString(), joinable);
   if (typeof row === 'string') return row;
   if (row.inviterId === userId) return 'own_invite';
   const already = areFriends(db, userId, row.inviterId);
@@ -118,12 +120,12 @@ export function acceptInvite(
   db: DB,
   userId: string,
   code: string,
+  joinable: InviterCheck,
   now = new Date(),
-  hasConsent: GuardianConsentCheck = () => false,
 ): { inviterName: string; already: boolean } | InviteError {
   const at = now.toISOString();
   return db.transaction((tx) => {
-    const row = liveInvite(tx, code, at, hasConsent);
+    const row = liveInvite(tx, code, at, joinable);
     if (typeof row === 'string') return row;
     if (row.inviterId === userId) return 'own_invite' as const;
     const pair = pairOf(userId, row.inviterId);

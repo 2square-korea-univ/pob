@@ -76,20 +76,52 @@ describe('시행일', () => {
 
 describe('앱 밖 페이지의 시행일', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-terms-'));
-  const body = `<html>${koreanDay(NEW_TERMS_DAY)} 0시부터</html>`;
-  fs.mkdirSync(path.join(dir, 'privacy'));
-  for (const file of ['privacy.html', 'privacy/next.html', 'terms.html', 'plan.html']) fs.writeFileSync(path.join(dir, file), body);
+  const DAY = koreanDay(NEW_TERMS_DAY);
+  const pages = {
+    'privacy.html': '지금 처리방침, DAY부터 바뀜',
+    'privacy/next.html': '바뀔 처리방침, DAY부터',
+    '_inforce/privacy.html': '바뀐 처리방침, 시행 DAY',
+    'terms.html': '지금 약관, DAY부터 바뀜',
+    'terms/next.html': '바뀔 약관, DAY부터',
+    '_inforce/terms.html': '바뀐 약관, 시행 DAY',
+    'plan.html': '계획, DAY',
+  };
+  for (const [file, text] of Object.entries(pages)) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text.replace('DAY', DAY));
+  }
   afterAll(() => fs.rmSync(dir, { recursive: true }));
 
-  it('서버가 미루면 그날로 바뀌고, 다른 화면은 그대로다', async () => {
-    const text = async (url: string, postponedTo?: string) =>
-      (await createSite(new Hono(), loadWebBuild(dir), undefined, undefined, postponedTo).request(url)).text();
-    for (const url of ['/privacy', '/privacy/next', '/terms']) {
-      expect(await text(url)).toBe(body);
-      expect(await text(url, '2026-12-01')).toBe(body);
-      expect(await text(url, '2027-02-01')).toBe('<html>2027년 2월 1일 0시부터</html>');
+  const get = (url: string, now: number, postponedTo?: string) =>
+    createSite(new Hono(), loadWebBuild(dir), undefined, undefined, () => newTermsAt(now, postponedTo)).request(url);
+  const text = async (...args: Parameters<typeof get>) => (await get(...args)).text();
+
+  it('시행 전에는 지금 전문과 바뀔 전문을 낸다', async () => {
+    expect(await text('/privacy', START - 1)).toBe(`지금 처리방침, ${DAY}부터 바뀜`);
+    expect(await text('/terms', START - 1)).toBe(`지금 약관, ${DAY}부터 바뀜`);
+    expect(await text('/privacy/next', START - 1)).toBe(`바뀔 처리방침, ${DAY}부터`);
+  });
+
+  it('시행되는 순간 같은 주소가 바뀐 전문이 되고, 바뀔 전문 주소는 그리로 보낸다', async () => {
+    for (const now of [START, START + 86_400_000]) {
+      expect(await text('/privacy', now)).toBe(`바뀐 처리방침, 시행 ${DAY}`);
+      expect(await text('/terms/', now)).toBe(`바뀐 약관, 시행 ${DAY}`);
+      const next = await get('/terms/next', now);
+      expect([next.status, next.headers.get('location')]).toEqual([302, '/terms']);
     }
-    expect(await text('/plan', '2027-02-01')).toBe(body);
+  });
+
+  it('시행 뒤의 전문은 제 주소로 미리 열리지 않는다', async () => {
+    for (const url of ['/_inforce/privacy', '/_inforce/privacy.html']) expect((await get(url, START - 1)).status).toBe(404);
+  });
+
+  it('서버가 미루면 시행도 날짜도 그날로 바뀌고, 다른 화면은 그대로다', async () => {
+    const later = '2027-02-01';
+    expect(await text('/privacy', START, later)).toBe('지금 처리방침, 2027년 2월 1일부터 바뀜');
+    expect(await text('/terms/next', START, later)).toBe('바뀔 약관, 2027년 2월 1일부터');
+    expect(await text('/privacy', Date.parse(`${later}T00:00:00+09:00`), later)).toBe('바뀐 처리방침, 시행 2027년 2월 1일');
+    expect(await text('/privacy', START - 1, '2026-12-01')).toBe(`지금 처리방침, ${DAY}부터 바뀜`);
+    expect(await text('/plan', START, later)).toBe(`계획, ${DAY}`);
   });
 });
 

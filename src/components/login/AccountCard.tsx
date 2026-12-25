@@ -13,6 +13,7 @@ import { PlazaSheet } from '@/components/plaza/PlazaSheet';
 import { ConfirmSheet } from '@/components/plaza/PlazaSheets';
 import { KEEP_WORDS } from '@/components/reward/rewardCopy';
 import { useAppState } from '@/state/AppState';
+import { useFeature } from '@/state/Features';
 import { useFirstReward } from '@/state/FirstReward';
 import { loginMessage } from '@/state/login';
 import { fRadius, fSpace } from '@/theme/f';
@@ -32,6 +33,7 @@ export function KeepAccountCard() {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   const { mode } = useAppState();
+  const loginNote = useLoginNote();
   const { providers, signedIn } = useFirstReward();
   const [show, setShow] = useState(false);
   const [login, setLogin] = useState(false);
@@ -67,7 +69,7 @@ export function KeepAccountCard() {
         </Pressable>
       </View>
       <Text style={styles.note} lineBreakStrategyIOS="hangul-word">
-        {LOGIN_NOTE}
+        {loginNote}
       </Text>
       <FButton label="로그인 연결하기" onPress={() => setLogin(true)} />
       <LoginSheet visible={login} onClose={() => setLogin(false)} />
@@ -166,11 +168,15 @@ function Row({ label, value, spoken, children }: { label: string; value: string;
   );
 }
 
-const LOGIN_NOTE = '로그인을 연결하면 새 기기에서도 기록과 친구를 그대로 불러와요.';
+/** 친구 기능이 꺼져 있으면 친구를 말하지 않는다 */
+function useLoginNote(): string {
+  return `로그인을 연결하면 새 기기에서도 ${useFeature('social') ? '기록과 친구를' : '기록을'} 그대로 불러와요.`;
+}
 
 function LoginSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const styles = useFStyles(makeStyles);
   const { showToast } = useAppState();
+  const loginNote = useLoginNote();
   const { providers, signIn } = useFirstReward();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -216,7 +222,7 @@ function LoginSheet({ visible, onClose }: { visible: boolean; onClose: () => voi
       }
     >
       <Text style={styles.note} lineBreakStrategyIOS="hangul-word">
-        {LOGIN_NOTE}
+        {loginNote}
       </Text>
     </PlazaSheet>
   );

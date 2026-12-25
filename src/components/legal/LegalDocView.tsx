@@ -27,22 +27,25 @@ const MEASURE = 640;
 const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextStyle) : null;
 
 /** 그 화면의 제목·한 문장·절 */
-function contentOf(page: LegalPageId, day: string) {
+function contentOf(page: LegalPageId, day: string, inForce: boolean) {
+  if (inForce && page === 'privacy-next') return NEXT_LEGAL_DOCS.privacy;
+  if (inForce && page === 'terms-next') return NEXT_LEGAL_DOCS.terms;
   switch (page) {
     case 'changes':
-      return { title: LEGAL_CHANGES_TITLE, lead: legalChangesLead(day), sections: LEGAL_CHANGES };
+      return { title: LEGAL_CHANGES_TITLE, lead: inForce ? `${day} 0시부터 바뀌었습니다.` : legalChangesLead(day), sections: LEGAL_CHANGES };
     case 'privacy-next':
       return { ...NEXT_LEGAL_DOCS.privacy, title: `바뀔 ${NEXT_LEGAL_DOCS.privacy.title}` };
     case 'terms-next':
       return { ...NEXT_LEGAL_DOCS.terms, title: `바뀔 ${NEXT_LEGAL_DOCS.terms.title}` };
     default:
-      return LEGAL_DOCS[page];
+      return (inForce ? NEXT_LEGAL_DOCS : LEGAL_DOCS)[page];
   }
 }
 
 /**
  * 처리방침·약관 읽기. 닫기와 다른 문서 열기는 부르는 쪽이 정한다 (나이 확인 화면 안, 또는 쌓인 화면 legal/[doc]).
- * 바뀐 약관의 시행일 전에는 지금 전문 맨 위에 바뀌는 내용으로 가는 줄이 붙는다. children은 바뀌는 내용 맨 아래 (계정 지우기)
+ * 바뀐 약관의 시행일 전에는 지금 전문 맨 위에 바뀌는 내용으로 가는 줄이 붙고, 시행되면 처리방침·약관이 바뀐 전문이 된다.
+ * 읽는 동안 시행되면 그 자리에서 바뀐다. children은 바뀌는 내용 맨 아래 (계정 지우기)
  */
 export function LegalDocView({
   page,
@@ -60,10 +63,10 @@ export function LegalDocView({
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const insets = useSafeAreaInsets();
-  const newTerms = useNewTerms();
-  const day = koreanDay(newTerms.day);
-  const content = contentOf(page, day);
-  const next = page === 'privacy-next' || page === 'terms-next';
+  const { day: startDay, inForce } = useNewTerms();
+  const day = koreanDay(startDay);
+  const content = contentOf(page, day, inForce);
+  const next = !inForce && (page === 'privacy-next' || page === 'terms-next');
 
   return (
     <Page>
@@ -95,10 +98,10 @@ export function LegalDocView({
             <View style={styles.note}>
               {next ? <Text style={styles.noteText}>{legalNextNote(day)}</Text> : null}
               <Text style={next ? styles.updated : styles.noteText}>{LEGAL_DRAFT_NOTE}</Text>
-              {next ? null : <Text style={styles.updated}>{`${LEGAL_UPDATED} 고침`}</Text>}
+              {next ? null : <Text style={styles.updated}>{inForce ? `시행 ${day}` : `${LEGAL_UPDATED} 고침`}</Text>}
             </View>
           )}
-          {(page === 'privacy' || page === 'terms') && !newTerms.inForce ? (
+          {(page === 'privacy' || page === 'terms') && !inForce ? (
             <Pressable
               accessibilityRole="link"
               onPress={() => onOpen('changes')}
@@ -122,8 +125,8 @@ export function LegalDocView({
 
           {page === 'changes' ? (
             <View style={styles.links}>
-              <DocLink label="바뀔 이용약관 전문" onPress={() => onOpen('terms-next')} />
-              <DocLink label="바뀔 처리방침 전문" onPress={() => onOpen('privacy-next')} />
+              <DocLink label={inForce ? '이용약관 전문' : '바뀔 이용약관 전문'} onPress={() => onOpen('terms-next')} />
+              <DocLink label={inForce ? '처리방침 전문' : '바뀔 처리방침 전문'} onPress={() => onOpen('privacy-next')} />
               {children}
             </View>
           ) : null}

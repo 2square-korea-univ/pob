@@ -12,6 +12,7 @@ import { FreshStartNotice } from '@/components/common/FreshStartNotice';
 import { Page } from '@/components/common/Page';
 import { Toast } from '@/components/common/Toast';
 import { AccountDeleted } from '@/components/legal/AccountDelete';
+import { AgeConfirm } from '@/components/legal/AgeConfirm';
 import { AgeGate } from '@/components/legal/AgeGate';
 import { AgeSheet } from '@/components/legal/AgeSheet';
 import { LoginLostNotice } from '@/components/login/LoginLostNotice';
@@ -23,7 +24,7 @@ import { AvatarProvider, forgetAvatarMemory, useAvatar } from '@/state/Avatar';
 import { WinterProvider } from '@/state/Winter';
 import { type AgeStep, createAgeConsent } from '@/state/consent';
 import { FirstRewardProvider, useFirstReward } from '@/state/FirstReward';
-import { FeatureProvider } from '@/state/Features';
+import { FeatureProvider, useNewTerms } from '@/state/Features';
 import {
   finishLoginReturn,
   isLoginReturn,
@@ -41,7 +42,7 @@ import { getThemePack } from '@/theme/packs';
 import { preloadScenes, readLastScenePlace } from '@/theme/sceneArt';
 import { parseDevHour, sceneTimeNow, setSceneHourForDev } from '@/theme/sceneClock';
 import { readLastThemeId, ThemeProvider } from '@/theme/ThemeContext';
-import { needsGuardianConsent, sceneLightOf, type ThemeId } from '../../packages/shared/src';
+import { needsGuardianConsent, type NewTerms, readNewTerms, sceneLightOf, type ThemeId } from '../../packages/shared/src';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -54,6 +55,7 @@ const consent = createAgeConsent({
   account: loadStoredAccount,
   me: api.me,
   setAge: api.setAge,
+  askTerms: () => api.features().then(readNewTerms),
 });
 
 export default function RootLayout() {
@@ -86,7 +88,7 @@ export default function RootLayout() {
       setLastTheme(theme);
       const preloading = preloadScenes(getThemePack(theme).look, sceneLightOf(sceneTimeNow()), SCENE_PRELOAD_LIMIT_MS);
       const step = await deciding;
-      if (back && back.kind !== 'signedIn' && step === 'new') {
+      if (back && back.kind !== 'signedIn' && (step === 'new' || step === 'confirm')) {
         setLoginNotice(loginMessage(back));
         takeLoginReturn();
       }
@@ -135,6 +137,11 @@ export default function RootLayout() {
   const booted = (fontsLoaded || !!fontError) && lastTheme !== undefined && scenesReady; // 글꼴을 못 불러와도 시스템 글꼴로 뜬다
   // 처음 켤 때는 장면보다 나이가 먼저 정해진다 — 'wait'는 앱을 새로 올리는 사이(계정 바꾸기)
   const screen = !booted ? null : handoff ? 'handoff' : accountGone ? 'gone' : (age ?? 'wait');
+  // 켜 둔 확인 화면에서 바뀐 약관이 시행되면(기기 시계가 늦어 옛 화면으로 열렸을 때도) 첫 화면을 다시 정한다 — 계정이
+  // 없으면 나이 구간 고르기, 세션만 남은 기기면 그 계정의 구간대로. 그 사이 확인을 눌러 앱이 떴으면 그대로 둔다
+  const decideAgain = useCallback((terms: NewTerms) => {
+    void consent.boot(terms).then((step) => setAge((now) => (now === 'confirm' ? step : now)));
+  }, []);
   // 웹: 앱을 내리면 라우터가 주소를 /continue로 적는다 — 그대로 새로 고치면 그 화면이 열리므로 첫 주소로 되돌린다
   const navigation = useNavigationContainerRef();
   const appClosed = screen === 'under14' || screen === 'gone';
@@ -151,6 +158,14 @@ export default function RootLayout() {
         <Head>
           <title>하루던전</title>
         </Head>
+      ) : null}
+      {screen === 'confirm' ? (
+        <ThemeProvider themeId={lastTheme}>
+          <AppColumn>
+            <AgeConfirm onConfirm={() => void consent.confirm().then(openStep)} notice={loginNotice} />
+          </AppColumn>
+          <TermsWatch onInForce={decideAgain} />
+        </ThemeProvider>
       ) : null}
       {screen === 'new' || screen === 'existing' || screen === 'under14' ? (
         <ThemeProvider themeId={lastTheme}>
@@ -209,6 +224,14 @@ export default function RootLayout() {
       {Platform.OS !== 'web' ? <BootSplash themeId={lastTheme} appReady={booted} /> : null}
     </FeatureProvider>
   );
+}
+
+function TermsWatch({ onInForce }: { onInForce: (terms: NewTerms) => void }) {
+  const { day, inForce } = useNewTerms();
+  useEffect(() => {
+    if (inForce) onInForce({ day, inForce });
+  }, [day, inForce, onInForce]);
+  return null;
 }
 
 function AgeWatch({ onUnder14 }: { onUnder14: (themeId: ThemeId) => void }) {

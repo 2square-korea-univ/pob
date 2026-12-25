@@ -55,8 +55,9 @@ export default function PlazaWriteScreen() {
   const { mode, profile } = useAppState();
   const requireAge = useRequireAge();
   const router = useRouter();
-  // 연결 중에는 아직 나이를 모른다
-  const allowed = mode === 'offline' || canWritePlaza(profile.ageBand ?? null);
+  // 연결 중에는 아직 나이를 모른다. 연결됐는데 구간 칸이 없으면 서버가 나이를 묻지 않는 때다 (바뀐 약관 시행 전)
+  const band = profile.ageBand;
+  const allowed = mode === 'offline' || (mode === 'online' && band === undefined) || canWritePlaza(band ?? null);
   // 한 번 연 칸은 묻는 동안에도 그대로 둔다 — 쓰던 글이 사라지지 않게
   const [open, setOpen] = useState(allowed);
   if (allowed && !open) setOpen(true);
@@ -146,7 +147,7 @@ function PlazaWrite() {
   const canSend = !!check.draft && check.problems.length === 0 && !sending && preparing === 0;
   const timed = form.kind === 'meetup' || form.kind === 'race';
   const canOnline = form.kind !== 'used';
-  const kinds = PLAZA_KINDS.filter((k) => k !== 'lesson' || canOfferLesson(profile.ageBand ?? null));
+  const kinds = PLAZA_KINDS.filter((k) => k !== 'lesson' || profile.ageBand === undefined || canOfferLesson(profile.ageBand));
 
   const back = () => {
     if (router.canGoBack()) router.back();
