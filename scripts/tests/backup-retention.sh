@@ -37,12 +37,16 @@ clock='2026-12-15 19:10:00'
 for t in 20261201-200959 20261201-201000 20261202-090000 20261202-190959 20261202-191000 20261202-191001 20261214-191000; do
   pair "$t"
 done
-touch "$b/pre-restore/broken-20261202-200959.sqlite" "$b/pre-restore/broken-20261202-201000.sqlite"
+touch "$b/pre-restore/broken-20261202-200959.sqlite" "$b/pre-restore/broken-20261202-201000.sqlite" \
+  "$b/pre-deploy/haru-20261202-200959-abc.sqlite.gz" "$b/pre-deploy/haru-20261202-201000-def.sqlite.gz" \
+  "$b/daily/haru-20261202-090000.sqlite" "$b/photos/20261202-091000"
+ln "$b/photos/20261202-090000/photo" "$b/photos/20261214-191000/shared"
 drop_old_backups
 gone 20261201-200959
 kept 20261201-201000
 kept 20261202-090000
 [[ -f "$b/pre-restore/broken-20261202-200959.sqlite" ]]
+[[ -f "$b/pre-deploy/haru-20261202-200959-abc.sqlite.gz" ]]
 
 timer=paused
 clock='2026-12-15 19:09:59'
@@ -58,7 +62,16 @@ gone 20261202-190959
 kept 20261202-191000
 kept 20261202-191001
 [[ ! -e "$b/pre-restore/broken-20261202-200959.sqlite" && -f "$b/pre-restore/broken-20261202-201000.sqlite" ]]
+[[ ! -e "$b/pre-deploy/haru-20261202-200959-abc.sqlite.gz" && -f "$b/pre-deploy/haru-20261202-201000-def.sqlite.gz" ]]
+[[ -f "$b/daily/haru-20261202-090000.sqlite" && -f "$b/photos/20261202-091000" ]]
+[[ "$(cat "$b/photos/20261214-191000/shared")" == 20261202-090000 ]]
 
+timer=active
+clock='2026-12-16 03:00:00'
+drop_old_backups
+kept 20261202-191000
+
+timer=paused
 clock='2026-12-16 19:10:00'
 drop_old_backups
 gone 20261202-191000
@@ -66,4 +79,4 @@ gone 20261202-191001
 clock='2027-01-01 19:10:00'
 drop_old_backups
 kept 20261214-191000
-echo 'PASS: active, pause, off-hour DB/photos, deadlines, pre-restore, last restore points'
+echo 'PASS: active, pause, resume, off-hour DB/photos, deadlines, pre-deploy/restore, last restore points'
