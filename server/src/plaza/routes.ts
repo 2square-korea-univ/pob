@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, countDistinct, desc, eq, gt, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -285,15 +285,15 @@ export function createPlazaRoutes({
     return byPost;
   }
 
-  /** 남에게는 확인한 사진만, 쓴 사람에게는 확인 중인 것도. 확인 전이거나 숨은 글의 사진은 자기만 여는 주소로 */
-  function photoView(rows: PhotoRow[], isMine: boolean, postVisible: boolean): PlazaPhoto[] {
+  /** 남에게는 확인한 사진만, 쓴 사람에게는 확인 중인 것도 자기만 여는 주소로 */
+  function photoView(rows: PhotoRow[], isMine: boolean): PlazaPhoto[] {
     return rows
       .filter((r) => r.review === 'approved' || (isMine && r.review === 'pending'))
       .map((r) => ({
         id: r.id,
         width: r.width,
         height: r.height,
-        path: r.review === 'approved' && postVisible ? `/plaza/photos/${r.id}` : photoLinks.sign(r.id),
+        path: r.review === 'approved' ? `/plaza/photos/${r.id}` : photoLinks.sign(r.id, 'author'),
         ...(r.review === 'pending' ? { pending: true as const } : {}),
       }));
   }
@@ -311,8 +311,11 @@ export function createPlazaRoutes({
             .all()
             .map((u) => [u.id, u.name]),
     );
+    const viewerSuspended = isSuspended(db.select().from(plazaMembers).where(eq(plazaMembers.userId, viewerId)).get());
     return rows.map((row) => {
       const isMine = row.userId === viewerId;
+      // 숨은 글이거나 정지 중이면 쓴 사람에게도 사진을 주지 않는다 (사진 라우트도 같다)
+      const photosClosed = row.moderation !== 'visible' || (isMine && viewerSuspended);
       const attached = photos.get(row.id) ?? [];
       const rejected = attached.filter((r) => r.review === 'rejected').length;
       return {
@@ -322,7 +325,7 @@ export function createPlazaRoutes({
         region: isRegionKey(row.region) ? row.region : null,
         title: row.title,
         body: row.body,
-        photos: photoView(attached, isMine, row.moderation === 'visible'),
+        photos: photosClosed ? [] : photoView(attached, isMine),
         detail: JSON.parse(row.detailJson) as PlazaDetail,
         state: postState(row),
         ...(isMine && row.moderation === 'hidden' && row.hiddenReason === 'admin' ? { takenDown: true as const } : {}),
@@ -349,22 +352,23 @@ export function createPlazaRoutes({
   }
 
   /**
-   * 신고·차단할 글: 보이는 글, 그리고 내가 신고해서 이미 숨은 글 — 숨기는 마지막 신고를 한 사람이
-   * 이어서 쓴 사람을 신고하거나 차단할 수 있게.
+   * 신고·차단할 글. 서로 막혔는지는 보지 않는다 — 먼저 차단한 쪽이 상대의 신고를 막지 못하게.
+   * 숨은 글은 내가 신고한 것만: 숨기는 마지막 신고를 한 사람이 이어서 쓴 사람을 신고하거나 차단할 수 있게.
    */
   function reportablePost(id: string, viewerId: string): PostRow | null {
-    const visible = visiblePost(id, viewerId);
-    if (visible) return visible;
-    const row = db.select().from(plazaPosts).where(and(eq(plazaPosts.id, id), eq(plazaPosts.moderation, 'hidden'))).get();
+    const row = db.select().from(plazaPosts).where(eq(plazaPosts.id, id)).get();
+    if (!row || row.moderation === 'removed') return null;
+    if (row.moderation === 'visible' || row.userId === viewerId) return row;
     const mine = db
       .select({ id: plazaReports.id })
       .from(plazaReports)
       .where(and(eq(plazaReports.postId, id), eq(plazaReports.reporterId, viewerId)))
       .get();
-    return row && mine ? row : null;
+    return mine ? row : null;
   }
 
   const notFound = (c: Context) => errorResponse(c, 404, 'not_found', '글을 찾을 수 없어요.');
+  const noPhoto = (c: Context) => errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
 
   function postsToday(userId: string): number {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -661,6 +665,7 @@ export function createPlazaRoutes({
     const row = reportablePost(c.req.param('id'), userId);
     if (!row) return notFound(c);
     if (row.userId === userId) return errorResponse(c, 400, 'own_post', '내 글은 신고할 수 없어요.');
+    if (row.hiddenReason === 'admin') return c.json({ ok: true }); // 운영자가 이미 내린 글은 목록에 다시 올리지 않는다
     db.insert(plazaReports).values({ ...newReport(userId, parsed.data.reason), postId: row.id }).onConflictDoNothing().run();
     if (newReporters(row.id) >= PLAZA_REPORT_HIDE_AT) {
       const now = new Date().toISOString();
@@ -765,18 +770,17 @@ export function createPlazaRoutes({
 
   user.get('/photos/:id', (c) => {
     const photo = db.select().from(plazaPhotos).where(eq(plazaPhotos.id, c.req.param('id'))).get();
-    const signed = !!photo && photoLinks.allows(photo.id, c.req.query('key'));
-    if (photo && !signed && photo.review !== 'approved') return errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
     const post = photo?.postId ? db.select().from(plazaPosts).where(eq(plazaPosts.id, photo.postId)).get() : undefined;
-    const author = post ? db.select().from(plazaMembers).where(eq(plazaMembers.userId, post.userId)).get() : undefined;
-    if (!photo || !post || (!signed && (post.moderation !== 'visible' || isSuspended(author)))) {
-      return errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
-    }
+    if (!photo || !post) return noPhoto(c);
+    const reader = photoLinks.readerOf(photo.id, c.req.query('key'));
+    const author = db.select().from(plazaMembers).where(eq(plazaMembers.userId, post.userId)).get();
+    const open = post.moderation === 'visible' && !isSuspended(author);
+    if (reader !== 'admin' && !(open && (photo.review === 'approved' || reader === 'author'))) return noPhoto(c);
     const file = photoFilePath(photoDir, photo);
-    if (!fs.existsSync(file)) return errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
+    if (!fs.existsSync(file)) return noPhoto(c);
     return c.body(fs.readFileSync(file), 200, {
       'Content-Type': photo.mime,
-      'Cache-Control': signed ? 'private, no-store' : 'private, max-age=300',
+      'Cache-Control': reader ? 'private, no-store' : 'private, max-age=300',
       'X-Content-Type-Options': 'nosniff',
     });
   });
@@ -816,7 +820,7 @@ export function createPlazaRoutes({
       photos: (photosFor([row.id]).get(row.id) ?? []).map((r) => ({
         id: r.id,
         review: r.review,
-        path: r.review === 'rejected' ? null : photoLinks.sign(r.id),
+        path: r.review === 'rejected' ? null : photoLinks.sign(r.id, 'admin'),
       })),
       authorId: row.userId,
       authorSuspended: isSuspended(member),
@@ -838,6 +842,13 @@ export function createPlazaRoutes({
       userId,
       suspendedUntil: isSuspended(member) ? member!.suspendedUntil : null,
       suspendedReason: isSuspended(member) ? member!.suspendedReason : null,
+      /** 열린 신고를 한 사람 수 — 한 사람이 글마다 신고한 것을 여럿으로 보지 않게. 누구인지는 싣지 않는다 */
+      reportedBy:
+        db
+          .select({ n: countDistinct(plazaPersonReports.reporterId) })
+          .from(plazaPersonReports)
+          .where(and(eq(plazaPersonReports.userId, userId), isNull(plazaPersonReports.resolvedAt)))
+          .get()?.n ?? 0,
       reports: db
         .select({
           reason: plazaPersonReports.reason,
@@ -957,8 +968,6 @@ export function createPlazaRoutes({
     const photo = db.select().from(plazaPhotos).where(eq(plazaPhotos.id, id)).get();
     return photo?.postId ? photo : null;
   };
-  const noPhoto = (c: Context) => errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
-
   admin.post('/photos/:id/approve', (c) => {
     const photo = attachedPhoto(c.req.param('id'));
     if (!photo) return noPhoto(c);

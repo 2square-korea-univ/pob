@@ -67,8 +67,8 @@ export function deleteAccount(db: DB, userId: string): DeletedAccount {
     );
     const photos = tx.select({ id: plazaPhotos.id, mime: plazaPhotos.mime }).from(plazaPhotos).where(photoWhere).all();
     tx.delete(plazaPhotos).where(photoWhere).run();
-    // 운영자가 처리한 기록에서 이 사람·이 사람 글·사진을 가리키는 줄
-    tx.delete(plazaModerationLog).where(inArray(plazaModerationLog.targetId, [userId, ...myPostIds, ...photos.map((p) => p.id)])).run();
+    // 운영자가 이 사람·이 사람 글·사진을 처리한 기록 (사진 줄이 먼저 지워졌어도 남지 않는다)
+    tx.delete(plazaModerationLog).where(eq(plazaModerationLog.userId, userId)).run();
     tx.delete(plazaPosts).where(eq(plazaPosts.userId, userId)).run();
     tx.delete(plazaMembers).where(eq(plazaMembers.userId, userId)).run();
 

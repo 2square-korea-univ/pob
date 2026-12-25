@@ -179,7 +179,7 @@ HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /op
 
 배포 직후부터 잘못됐으면 `backups/pre-deploy/`, 아니면 `backups/daily/`에서 가장 가까운 것을 골라 `restore.sh`(위 "백업과 복원").
 
-**6. 확인한다.** 새 익명 계정으로 기록 하나가 저장되는지 본 뒤 그 계정을 지운다. `<공개 주소>/api/status`는 200이어야 한다. 되돌린 뒤라면 고친 버전이 배포될 때까지 `deploy`가, 배포 타이머를 멈췄다면 `deploy_check`가 남는 것이 맞다.
+**6. 확인한다.** 새 익명 계정으로 기록 하나가 저장되는지 본 뒤 그 계정을 지운다. `<공개 주소>/api/status`는 200이어야 한다. 되돌린 뒤라면 고친 버전이 배포될 때까지 `deploy`가, 배포 타이머를 멈췄다면 `deploy_check`가 남는 것이 맞다. 하루 넘게 기다린 신고나 사진이 있으면 `plaza_waiting`도 남는다.
 
 ## 되돌리기
 
@@ -191,6 +191,7 @@ HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /op
 ```
 
 - DB는 건드리지 않는다. 마이그레이션은 칸과 표를 더하기만 해서 앞 버전이 새 DB를 연다(아래 연습). 칸을 지우거나 이름을 바꾸는 마이그레이션을 넣는 배포는 이 길로 못 되돌린다 — 그때는 `backups/pre-deploy/`로 복원까지 한다.
+- 사진 확인이 생긴 버전(2026-12-25, 마이그레이션 0018)보다 앞으로 되돌리면 확인 전 사진도 모두에게 보인다. 걱정되는 글은 되돌리기 전에 `plaza hide`로 내린다.
 - 앞 버전이 안 뜨면 원래 버전을 다시 띄운다. 바꾸기 전에 앱 로그를 `logs/app-<때>.log`로 떠 둔다(최근 10개).
 - 직전 버전을 모른다고 하면 함께 나오는 배포 차례에서 커밋을 골라 준다.
 - 되돌린 뒤 자동 배포는 그때의 main을 다시 올리지 않는다. **main이 움직이면 다시 배포하므로**, 다른 일이 머지되기 전에 원인 커밋을 `git revert`해서 main에 넣는다. 그때까지 아예 멈추려면 `systemctl stop pob-deploy.timer`, 끝나면 `start`.
@@ -340,8 +341,10 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 서버에 들어가 이 함수를 한 번 붙여 넣으면 아래 명령을 `plaza queue`처럼 쓴다.
 
 ```bash
-plaza() { docker compose -p pob exec -T app sh -c 'PLAZA_API_URL=http://127.0.0.1:$PORT/api exec node dist/plaza-admin.js "$@"' plaza "$@"; }
+plaza() { docker compose -p pob exec -T -e PUBLIC_WEB_URL="$(. /opt/pob/deploy.env; echo "$PUBLIC_URL")" app sh -c 'PLAZA_API_URL=http://127.0.0.1:$PORT/api exec node dist/plaza-admin.js "$@"' plaza "$@"; }
 ```
+
+사진 주소 앞에는 `deploy.env`의 `PUBLIC_URL`(공개 주소)이 붙는다. 비어 있으면 서버 안에서만 열리는 주소가 나오고, 명령이 그렇다고 알려 준다.
 
 **하루에 한 번 `plaza queue`를 본다.** 신고와 새 사진은 따로 알림이 오지 않는다. 하루 넘게 기다린 것이 있으면 상태 점검에 `plaza_waiting`이 켜진다(위 "상태 점검").
 
@@ -352,7 +355,7 @@ plaza() { docker compose -p pob exec -T app sh -c 'PLAZA_API_URL=http://127.0.0.
 
 | 대상 | 명령 | 하는 일 |
 | --- | --- | --- |
-| 글 | `hide <글>` | 내림. 남에게 안 보이고 쓴 사람에게는 "내린 글". 사진 파일은 남는다 |
+| 글 | `hide <글>` | 내림. 남에게 안 보이고 쓴 사람에게는 "내린 글". 사진은 쓴 사람에게도 닫히고 파일은 남는다 |
 | | `restore <글>` | 되돌림. 숨었거나 내린 글을 다시 보이게 |
 | | `clear <글>` | 문제없음. 보이는 글은 그대로 두고 신고만 닫는다 |
 | | `delete <글>` | 지움. 사진 파일까지 지우고 되돌릴 수 없다 |
@@ -369,8 +372,9 @@ plaza() { docker compose -p pob exec -T app sh -c 'PLAZA_API_URL=http://127.0.0.
 - **글과 사람은 따로 처리한다.** 글을 내려도 그 사람을 향한 신고는 목록에 남는다. 사람을 정지해도 글 신고는 남는다.
 - "신고한 뒤에 고친 글"이 붙어 있으면 지금 내용이 신고한 내용이 아닐 수 있다.
 - **사진에서 볼 것**: 성적인 것, 잔인한 것, 다른 사람 얼굴이나 신분증·전화번호·주소, 사고팔 수 없는 물건, 미성년자가 위험해 보이는 것. 하나라도 있으면 `photo-no`.
-- **아동·청소년 성착취물이나 불법 촬영물로 보이면** `photo-no`와 `delete`를 쓰지 않는다(파일이 지워진다). `hide <글>`로 내리고 `suspend`로 막은 뒤, 파일을 내려받거나 옮기거나 보내지 않는다. 어디에 신고하고 얼마나 보존할지는 법무 확인을 먼저 받는다(아직 정하지 않았다).
-- 광고는 DB 표 `plaza_ads`에 넣는다. `url`에 `https://…` 주소가 없으면 나오지 않는다.
+- **아동·청소년 성착취물이나 불법 촬영물로 보이면** `photo-no`와 `delete`를 쓰지 않는다(파일이 지워진다). `hide <글>`로 내리고(사진 주소가 쓴 사람 것까지 모두 닫힌다) `suspend`로 막은 뒤, 파일을 내려받거나 옮기거나 보내지 않는다. 어디에 신고하고 얼마나 보존할지는 법무 확인을 먼저 받는다(아직 정하지 않았다).
+- 사람 신고의 "신고 4건 (1명)"은 한 사람이 글 넷에서 신고했다는 뜻이다. 건수만 보고 정지하지 않는다.
+- 광고는 DB 표 `plaza_ads`에 넣는다. `url`에 `https://…` 주소가 없으면 나오지 않는다. 그만 내보낼 때는 줄을 지우지 말고 `ad-hide`로 끈다.
 - 사진 확인이 생기기 전(2026-12-25 전)에 올라온 사진도 모두 확인 전으로 바뀐다. 이 버전을 배포한 날 `plaza queue`로 한 번 확인한다. 그 전까지 `/api/status`는 `plaza_waiting` 때문에 503일 수 있다.
 
 ## 웹 앱 (PWA)

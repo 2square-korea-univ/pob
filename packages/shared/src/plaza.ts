@@ -208,10 +208,14 @@ const BANNED_WORDS: Record<string, readonly string[]> = {
 /** 금지 낱말을 품었지만 뜻이 다른 말 (낱말 경계가 없는 한국어라 글자 맞춤이 잘못 잡는 것만) */
 const OTHER_WORDS = [
   '유니섹스', '섹스폰', '남양주', '양주시', '양주역',
+  '현장검', '공장검', '사진검', '최소주', '총기간', '대마도', '한남충전', '맘충전', '조건 만남 장소',
   '와인잔', '와인 잔', '맥주잔', '맥주 잔', '소주잔', '소주 잔', '와인 오프너', '와인오프너',
   '마약김밥', '마약 김밥', '마약떡볶이', '마약 떡볶이', '마약베개', '마약 베개', '마약토스트', '마약 토스트', '마약옥수수',
   '시발점', '시발역',
 ];
+
+/** 연락 칸에서는 다른 뜻으로 쓰는 말 ("개인정보 보호를 위해 오픈채팅으로", "양주에서 만나요") — 본문에서만 막는다 */
+const PLAIN_IN_CONTACT: readonly string[] = ['개인정보', '양주'];
 
 const ACCOUNT_NEAR_BANK =
   /(?:계좌|입금|송금|은행|뱅크|농협|국민|신한|우리|하나|기업|새마을|우체국|카카오뱅크|토스뱅크)[^\n\d]{0,12}(\d[\d\s-]{8,}\d)/;
@@ -241,10 +245,18 @@ function contactProblems(text: string): PlazaProblem[] {
   return out;
 }
 
-function wordsIn(text: string, table: Record<string, readonly string[]>) {
-  const cleaned = OTHER_WORDS.reduce((t, w) => t.split(w).join(' '), text);
+/** 보이는 글자만 견준다 — 풀어쓴 한글은 모으고, 사이에 끼운 폭 없는 문자는 뺀다 */
+const visibleText = (text: string) => text.normalize('NFC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '');
+
+const withoutOtherWords = (text: string) => OTHER_WORDS.reduce((t, w) => t.split(w).join(' '), text);
+
+function wordsIn(text: string, contact: string, table: Record<string, readonly string[]>) {
+  const inText = withoutOtherWords(text);
+  const inContact = withoutOtherWords(contact);
   return Object.entries(table).flatMap(([category, words]) =>
-    words.filter((word) => cleaned.includes(word)).map((word) => ({ category, word })),
+    words
+      .filter((word) => inText.includes(word) || (inContact.includes(word) && !PLAIN_IN_CONTACT.includes(word)))
+      .map((word) => ({ category, word })),
   );
 }
 
@@ -254,13 +266,13 @@ function wordsIn(text: string, table: Record<string, readonly string[]>) {
  * 금지 품목은 사고파는 글(중고·과외)에만, 금지 낱말은 모든 글에 — 둘 다 연락 칸까지 본다.
  */
 export function plazaProblems(kind: PlazaKind, texts: readonly string[], contact = ''): PlazaProblem[] {
-  const text = texts.join('\n');
-  const all = `${text}\n${contact}`;
+  const text = visibleText(texts.join('\n'));
+  const contactText = visibleText(contact);
   const items =
     kind === 'used' || kind === 'lesson'
-      ? wordsIn(all, BANNED_ITEMS).map((w): PlazaProblem => ({ kind: 'banned_item', ...w }))
+      ? wordsIn(text, contactText, BANNED_ITEMS).map((w): PlazaProblem => ({ kind: 'banned_item', ...w }))
       : [];
-  const words = wordsIn(all, BANNED_WORDS).map((w): PlazaProblem => ({ kind: 'banned_word', ...w }));
+  const words = wordsIn(text, contactText, BANNED_WORDS).map((w): PlazaProblem => ({ kind: 'banned_word', ...w }));
   return [...contactProblems(text), ...items, ...words];
 }
 

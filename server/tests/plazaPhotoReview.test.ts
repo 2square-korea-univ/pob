@@ -83,8 +83,25 @@ describe('확인 전 사진', () => {
     await t.admin('POST', `/photos/${photo}/approve`);
     await t.admin('POST', `/posts/${post.id}/hide`);
     expect((await open(`/plaza/photos/${photo}`)).status).toBe(404);
-    // 쓴 사람은 내린 글에서도 자기 사진을 본다 (고쳐 쓸지 정하려고)
-    expect((await open((await minePhotos())[0].path)).status).toBe(200);
+    expect(await minePhotos(), '쓴 사람에게도 주소를 주지 않는다').toEqual([]);
+    await t.admin('POST', `/posts/${post.id}/restore`);
+    expect(await minePhotos()).toMatchObject([{ id: photo }]);
+  });
+
+  it.each([
+    ['내리면', (id: string) => t.admin('POST', `/posts/${id}/hide`)],
+    ['쓴 사람을 정지하면', () => t.admin('POST', `/users/${author.id}/suspend`, { days: 1 })],
+  ])('파일을 지우지 않고 %s 쓴 사람이 받아 둔 주소도 닫히고, 운영자만 볼 수 있다', async (_how, act) => {
+    const photo = await author.upload();
+    const post = await author.write({ photoIds: [photo] });
+    const kept = post.photos[0].path;
+    expect((await open(kept)).status).toBe(200);
+    expect((await act(post.id)).status).toBe(200);
+    expect((await open(kept)).status).toBe(404);
+    expect(await minePhotos()).toEqual([]);
+    expect(fs.readdirSync(t.photoDir)).toEqual([`${photo}.jpg`]);
+    const { photos } = (await t.admin('GET', `/posts/${post.id}`)).json.post;
+    expect((await open(photos[0].path)).status).toBe(200);
   });
 });
 
@@ -111,9 +128,11 @@ describe('확인 전 사진 주소', () => {
   it('서명은 서버 비밀값에서 나온다', () => {
     const now = () => 1_800_000_000_000;
     const [a, b] = [createPhotoLinks('secret-a', now), createPhotoLinks('secret-b', now)];
-    const key = new URLSearchParams(a.sign('p1').split('?')[1]).get('key')!;
-    expect(a.allows('p1', key)).toBe(true);
-    expect(b.allows('p1', key)).toBe(false);
-    expect(a.allows('p1', undefined)).toBe(false);
+    const keyFor = (reader: 'author' | 'admin') => new URLSearchParams(a.sign('p1', reader).split('?')[1]).get('key')!;
+    for (const reader of ['author', 'admin'] as const) {
+      expect(a.readerOf('p1', keyFor(reader))).toBe(reader);
+      expect(b.readerOf('p1', keyFor(reader))).toBeNull();
+    }
+    expect(a.readerOf('p1', undefined)).toBeNull();
   });
 });

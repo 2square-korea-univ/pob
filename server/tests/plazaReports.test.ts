@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -127,6 +127,16 @@ describe('글 신고', () => {
     expect((await bystander.send('POST', `/plaza/posts/${post.id}/block`)).status).toBe(404);
   });
 
+  it('운영자가 내린 글은 다시 신고해도 처리할 것으로 돌아오지 않는다', async () => {
+    const post = await author.write();
+    ok(await reader.send('POST', `/plaza/posts/${post.id}/report`, { reason: 'scam' }));
+    ok(await t.admin('POST', `/posts/${post.id}/hide`));
+    ok(await reader.send('POST', `/plaza/posts/${post.id}/report`, { reason: 'scam' }));
+    expect((await queue()).posts).toEqual([]);
+    ok(await reader.send('POST', `/plaza/posts/${post.id}/report-author`, { reason: 'scam' })); // 사람 신고는 따로 받는다
+    expect((await queue()).people).toHaveLength(1);
+  });
+
   it('신고한 뒤에 고친 글은 운영자에게 표시된다', async () => {
     const post = await author.write();
     await reader.send('POST', `/plaza/posts/${post.id}/report`, { reason: 'spam' });
@@ -149,6 +159,30 @@ describe('사람 신고', () => {
     expect(posts).toEqual([]);
     expect(people).toMatchObject([{ userId: author.id, suspendedUntil: null, reports: [{ reason: 'minor', postId: post.id, resolvedAt: null }] }]);
     expect(people[0].reports).toHaveLength(1);
+  });
+
+  it.each([
+    ['상대가 먼저 차단했어도', () => [author, reader] as const],
+    ['내가 먼저 차단했어도', () => [reader, author] as const],
+  ])('%s 글과 쓴 사람을 신고할 수 있다', async (_who, sides) => {
+    const post = await author.write();
+    const [blocker, blocked] = sides();
+    ok(await blocker.send('POST', `/plaza/posts/${(await blocked.write()).id}/block`));
+    expect((await reader.send('GET', `/plaza/posts/${post.id}`)).status).toBe(404);
+    ok(await reader.send('POST', `/plaza/posts/${post.id}/report`, { reason: 'abuse' }));
+    ok(await reader.send('POST', `/plaza/posts/${post.id}/report-author`, { reason: 'abuse' }));
+    expect(await queue()).toMatchObject({ posts: [{ id: post.id }], people: [{ userId: author.id }] });
+  });
+
+  it('한 사람이 글마다 신고하면 건수는 늘어도 신고한 사람은 한 명으로 센다', async () => {
+    for (const post of [await author.write(), await author.write()]) {
+      ok(await reader.send('POST', `/plaza/posts/${post.id}/report-author`, { reason: 'scam' }));
+    }
+    expect((await queue()).people).toMatchObject([{ reportedBy: 1, reports: [{ reason: 'scam' }, { reason: 'scam' }] }]);
+    ok(await (await t.person()).send('POST', `/plaza/posts/${(await author.write()).id}/report-author`, { reason: 'spam' }));
+    expect((await queue()).people[0].reportedBy).toBe(2);
+    ok(await t.admin('POST', `/users/${author.id}/clear`));
+    expect((await t.admin('GET', `/users/${author.id}`)).json.person.reportedBy, '처리한 신고는 세지 않는다').toBe(0);
   });
 
   it('누가 신고했는지는 상대에게도 운영자 목록에도 나오지 않고, 상대에게는 신고당한 사실도 없다', async () => {
@@ -235,6 +269,17 @@ describe('광고', () => {
     expect((await reader.feed()).ad).toMatchObject({ id: 'ad-ok' });
   });
 
+  it('신고된 광고를 DB에서 지워도 다른 신고는 그대로 볼 수 있다', async () => {
+    addAd('ad-1', 'https://example.com/shop');
+    ok(await reader.send('POST', '/plaza/ads/ad-1/report', { reason: 'scam' }));
+    ok(await reader.send('POST', `/plaza/posts/${(await author.write()).id}/report`, { reason: 'spam' }));
+    t.db.run(sql`pragma foreign_keys = off`); // 서버의 sqlite3 명령은 외래 키를 보지 않는다
+    t.db.delete(plazaAds).run();
+    const res = await t.admin('GET', '/queue');
+    ok(res);
+    expect(res.json).toMatchObject({ posts: [{ reports: [{ reason: 'spam' }] }], ads: [] });
+  });
+
   it('없는 광고, 광고에 없는 이유, 로그인 없이는 안 된다', async () => {
     addAd('ad-1', 'https://example.com/shop');
     expect((await reader.send('POST', '/plaza/ads/nope/report', { reason: 'scam' })).status).toBe(404);
@@ -293,6 +338,35 @@ describe('금지 낱말: 제목·본문·연락 칸', () => {
   });
 });
 
+describe('금지 낱말이 잘못 잡던 말', () => {
+  it.each([
+    '개인정보 보호를 위해 오픈채팅으로 연락 주세요',
+    '경기 양주 직거래도 돼요',
+    '현장검수 가능해요 010-1234-5678',
+    '사진검색은 인스타에서 해 주세요',
+    '최소주문 2개, 총기간 3개월',
+    '한남충전소 앞에서 만나요',
+    '대마도 자전거 여행 이야기도 해요',
+    '참가 조건 만남 장소는 연락하면 알려 드려요',
+  ])('연락 칸의 "%s"는 막지 않는다', (contact) => {
+    expect(plazaProblems('used', ['입문용 통기타'], contact)).toEqual([]);
+  });
+
+  it('파는 글의 본문에서는 그대로 막는다', () => {
+    const words = (text: string) => plazaProblems('used', [text]).map((p) => ('word' in p ? p.word : p.what));
+    expect(words('양주 팔아요')).toEqual(['양주']);
+    expect(words('개인정보 팔아요')).toEqual(['개인정보']);
+    expect(words('장검 팔아요')).toEqual(['장검']);
+  });
+
+  it('풀어쓴 한글이나 폭 없는 문자를 끼워도 같은 말로 본다', () => {
+    for (const text of ['조건만남'.normalize('NFD'), '조건\u200b만남', '몸\u2060캠']) {
+      expect(plazaProblems('meetup', [text]), JSON.stringify(text)).toHaveLength(1);
+      expect(plazaProblems('meetup', ['같이 달려요'], text), JSON.stringify(text)).toHaveLength(1);
+    }
+  });
+});
+
 describe('광장 이야기 댓글', () => {
   it('쓰는 길은 없고(404) 읽는 길은 남는다', async () => {
     const made = await author.send('POST', '/adventures/generate', { rawText: '퇴근하고 동네 한 바퀴 걸었다' });
@@ -339,6 +413,16 @@ describe('운영자 명령과 상태 점검', () => {
     expect(lines.join('\n')).toMatch(/광고 내림 \(신고 1건\) {2}ad-winter-gloves/);
   });
 
+  it('글 종류는 한국어로, 사람 신고는 몇 명이 했는지까지 찍는다', async () => {
+    const { startsAt } = plazaDraft().detail as { startsAt: string };
+    const post = await author.write({ title: '한강 10km', detail: { kind: 'race', startsAt, online: false } });
+    await reader.send('POST', `/plaza/posts/${post.id}/report`, { reason: 'spam' });
+    for (const { id } of [post, await author.write()]) await reader.send('POST', `/plaza/posts/${id}/report-author`, { reason: 'scam' });
+    const { text } = await run('queue');
+    expect(text).toContain('[글·대회] 한강 10km');
+    expect(text).toContain(`신고 2건 (1명): ${PLAZA_REPORT_LABEL.scam} ×2`);
+  });
+
   it('옛 명령도 그대로 된다', async () => {
     const post = await author.write();
     for (const argv of [['show', post.id], ['hide', post.id], ['restore', post.id], ['suspend', author.id, '3', '도배', '글'], ['unsuspend', author.id], ['delete', post.id]]) {
@@ -367,9 +451,25 @@ it('운영자가 처리한 기록도 계정을 지우면 함께 지워진다', a
   await reader.send('POST', `/plaza/posts/${post.id}/report-author`, { reason: 'scam' });
   await t.admin('POST', `/posts/${post.id}/hide`);
   await t.admin('POST', `/photos/${post.photos[0].id}/approve`);
+  // 사진 줄이 먼저 사라진 것도: 고치면서 뺀 사진, 운영자가 지운 글의 사진
+  const [dropped, gone] = [await author.upload(), await author.upload()];
+  const edited = await author.write({ photoIds: [dropped] });
+  await t.admin('POST', `/photos/${dropped}/approve`);
+  ok(await author.send('PUT', `/plaza/posts/${edited.id}`, plazaDraft({ photoIds: [gone] })));
+  await t.admin('POST', `/photos/${gone}/reject`);
+  await t.admin('DELETE', `/posts/${edited.id}`);
   await t.admin('POST', `/users/${author.id}/suspend`, { days: 1 });
-  expect(await log()).toHaveLength(3);
+  expect(await log()).toHaveLength(6);
+  expect(JSON.stringify(await log()), '기록에 사진 주인을 따로 싣지 않는다').not.toContain('userId');
   expect((await author.send('DELETE', '/me')).status).toBe(200);
   expect(await log()).toEqual([]);
   expect(t.db.select().from(plazaPosts).where(eq(plazaPosts.id, post.id)).all()).toEqual([]);
+});
+
+it('뒤에 더한 표는 사람을 지우면 따라 지워진다 — 앞 버전으로 되돌려도 계정 지우기가 막히지 않게', () => {
+  for (const table of ['plaza_person_reports', 'plaza_ad_reports', 'plaza_moderation_log']) {
+    const keys = t.db.all<{ on_delete: string }>(sql.raw(`pragma foreign_key_list(${table})`));
+    expect(keys.length, table).toBeGreaterThan(0);
+    expect(keys.map((k) => k.on_delete), table).toEqual(keys.map(() => 'CASCADE'));
+  }
 });

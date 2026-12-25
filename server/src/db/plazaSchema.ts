@@ -93,9 +93,6 @@ export const plazaPhotos = sqliteTable(
  */
 const reportColumns = () => ({
   id: text('id').primaryKey(),
-  reporterId: text('reporter_id')
-    .notNull()
-    .references(() => users.id),
   reason: text('reason').notNull(),
   resolvedAt: text('resolved_at'),
   /** 그때 운영자가 한 일 (ModerationAction). 이 열이 생기기 전에 처리한 신고는 null */
@@ -103,11 +100,23 @@ const reportColumns = () => ({
   createdAt: text('created_at').notNull(),
 });
 
+/**
+ * 신고한 사람. 계정을 지우면 따라 지워진다(cascade) — 이 표를 모르는 앞 버전으로 되돌려도 계정 지우기가 막히지 않게.
+ * 뒤에 더한 표(사람·광고 신고, 처리 기록)만 이렇다. 글 신고는 앞 버전도 스스로 지운다.
+ */
+const reporterId = () =>
+  text('reporter_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' });
+
 /** 글 신고 */
 export const plazaReports = sqliteTable(
   'plaza_reports',
   {
     ...reportColumns(),
+    reporterId: text('reporter_id')
+      .notNull()
+      .references(() => users.id),
     postId: text('post_id')
       .notNull()
       .references(() => plazaPosts.id),
@@ -123,14 +132,15 @@ export const plazaPersonReports = sqliteTable(
   'plaza_person_reports',
   {
     ...reportColumns(),
+    reporterId: reporterId(),
     /** 신고당한 사람 */
     userId: text('user_id')
       .notNull()
-      .references(() => users.id),
+      .references(() => users.id, { onDelete: 'cascade' }),
     /** 신고한 자리 (그 사람의 글) */
     postId: text('post_id')
       .notNull()
-      .references(() => plazaPosts.id),
+      .references(() => plazaPosts.id, { onDelete: 'cascade' }),
   },
   (t) => [
     uniqueIndex('plaza_person_reports_open_idx').on(t.userId, t.reporterId, t.postId).where(isNull(t.resolvedAt)),
@@ -143,9 +153,10 @@ export const plazaAdReports = sqliteTable(
   'plaza_ad_reports',
   {
     ...reportColumns(),
+    reporterId: reporterId(),
     adId: text('ad_id')
       .notNull()
-      .references(() => plazaAds.id),
+      .references(() => plazaAds.id, { onDelete: 'cascade' }),
   },
   (t) => [
     uniqueIndex('plaza_ad_reports_open_idx').on(t.adId, t.reporterId).where(isNull(t.resolvedAt)),
@@ -155,7 +166,7 @@ export const plazaAdReports = sqliteTable(
 
 /**
  * 운영자가 한 일 — 내림·되돌림·문제없음·지움·정지·사진 확인을 한 줄씩. 신고 없이 한 일도 남는다.
- * 글 내용이나 신고한 사람은 적지 않는다. 계정을 지우면 그 사람과 그 사람 글의 줄도 지운다.
+ * 글 내용이나 신고한 사람은 적지 않는다. 계정을 지우면 그 사람·그 사람 글·사진의 줄도 지운다.
  */
 export const plazaModerationLog = sqliteTable(
   'plaza_moderation_log',
@@ -163,12 +174,14 @@ export const plazaModerationLog = sqliteTable(
     id: text('id').primaryKey(),
     target: text('target').notNull(), // post | person | ad | photo
     targetId: text('target_id').notNull(),
+    /** 누구의 글·사진인지 (사람이면 그 사람, 광고면 null) — 계정을 지울 때만 쓴다 */
+    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
     action: text('action').notNull(), // plaza/moderation.ts ModerationAction
     /** 이 일로 처리한 신고 수 */
     reports: integer('reports').notNull().default(0),
     createdAt: text('created_at').notNull(),
   },
-  (t) => [index('plaza_moderation_log_time_idx').on(t.createdAt), index('plaza_moderation_log_target_idx').on(t.targetId)],
+  (t) => [index('plaza_moderation_log_time_idx').on(t.createdAt), index('plaza_moderation_log_user_idx').on(t.userId)],
 );
 
 /** 차단 — 한쪽이 막아도 서로의 글이 보이지 않는다 */

@@ -1,4 +1,4 @@
-import { PLAZA_REPORT_LABEL, type PlazaReportReason } from '../../../packages/shared/src/index.js';
+import { PLAZA_KIND_LABEL, PLAZA_REPORT_LABEL, type PlazaKind, type PlazaReportReason } from '../../../packages/shared/src/index.js';
 import type { ModerationAction, ModerationTarget } from './moderation.js';
 
 /**
@@ -42,7 +42,7 @@ interface Report {
 }
 interface AdminPost {
   id: string;
-  kind: string;
+  kind: PlazaKind;
   title: string;
   body: string;
   contact: string;
@@ -58,6 +58,7 @@ interface AdminPost {
 interface AdminPerson {
   userId: string;
   suspendedUntil: string | null;
+  reportedBy: number;
   reports: (Report & { postId: string; postTitle: string })[];
   waitingSince?: string;
 }
@@ -78,7 +79,6 @@ interface LogRow {
   createdAt: string;
 }
 
-const KIND: Record<string, string> = { meetup: '모임', event: '대회', used: '중고', lesson: '과외' };
 const TARGET: Record<ModerationTarget, string> = { post: '글', person: '사람', ad: '광고', photo: '사진' };
 const ACTION: Record<ModerationAction, string> = {
   hide: '내림',
@@ -102,13 +102,13 @@ function waited(since: string, now: number): string {
   return min < 48 * 60 ? `${Math.floor(min / 60)}시간` : `${Math.floor(min / 1440)}일`;
 }
 
-function reasons(reports: Report[]): string {
+function reasons(reports: Report[], reportedBy?: number): string {
   const open = reports.filter((r) => !r.resolvedAt);
   if (open.length === 0) return '열린 신고 없음';
   const counts = new Map<string, number>();
   for (const { reason } of open) counts.set(reason, (counts.get(reason) ?? 0) + 1);
   const each = [...counts].map(([reason, n]) => `${PLAZA_REPORT_LABEL[reason as PlazaReportReason] ?? reason}${n > 1 ? ` ×${n}` : ''}`);
-  return `신고 ${open.length}건: ${each.join(', ')}`;
+  return `신고 ${open.length}건${reportedBy ? ` (${reportedBy}명)` : ''}: ${each.join(', ')}`;
 }
 
 const heading = (kind: string, id: string, title: string, since: string | undefined, now: number) =>
@@ -125,7 +125,7 @@ function postText(post: AdminPost, { link, now }: Required<PlazaAdminDeps>, full
           : '내림';
   const body = oneLine(post.body);
   return [
-    heading(`글·${KIND[post.kind] ?? post.kind}`, post.id, post.title, post.waitingSince, now()),
+    heading(`글·${PLAZA_KIND_LABEL[post.kind]}`, post.id, post.title, post.waitingSince, now()),
     `  ${state} · ${reasons(post.reports)}${post.editedAfterReport ? ' · 신고한 뒤에 고친 글' : ''}`,
     `  본문 ${full || body.length <= 160 ? body : `${body.slice(0, 160)}…`}`,
     `  연락 ${oneLine(post.contact)}`,
@@ -145,7 +145,7 @@ function personText(person: AdminPerson, now: number, full = false): string {
   const posts = new Map((full ? person.reports : open).map((r) => [r.postId, r.postTitle]));
   return [
     heading('사람', person.userId, '광장 글을 쓴 사람', person.waitingSince, now),
-    `  ${person.suspendedUntil ? `${kst(person.suspendedUntil)}까지 정지` : '정지 아님'} · ${reasons(person.reports)}`,
+    `  ${person.suspendedUntil ? `${kst(person.suspendedUntil)}까지 정지` : '정지 아님'} · ${reasons(person.reports, person.reportedBy)}`,
     ...[...posts].map(([id, title]) => `  신고한 자리 ${oneLine(title)}  (글 ${id})`),
     ...(full ? doneReports(person.reports) : []),
   ].join('\n');

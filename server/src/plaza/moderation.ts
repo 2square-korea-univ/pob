@@ -1,9 +1,10 @@
-import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
 import type { DB } from '../db/index.js';
 import {
   plazaAdReports,
+  plazaAds,
   plazaModerationLog,
   plazaPersonReports,
   plazaPhotos,
@@ -23,6 +24,14 @@ export type ModerationAction = 'hide' | 'restore' | 'clear' | 'delete' | 'suspen
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 
+/** 누구의 것인지 — 계정을 지우면 기록도 지우려고 적는다. 광고는 주인이 없다 */
+function ownerOf(tx: Tx, target: ModerationTarget, id: string): string | null {
+  if (target === 'person') return id;
+  if (target === 'post') return tx.select({ userId: plazaPosts.userId }).from(plazaPosts).where(eq(plazaPosts.id, id)).get()?.userId ?? null;
+  if (target === 'photo') return tx.select({ userId: plazaPhotos.userId }).from(plazaPhotos).where(eq(plazaPhotos.id, id)).get()?.userId ?? null;
+  return null;
+}
+
 /** 열린 신고를 이 일로 닫고 한 줄 남긴다. 닫은 신고 수를 돌려준다 */
 export function settle(tx: Tx, target: ModerationTarget, targetId: string, action: ModerationAction, at: string): number {
   const done = { resolvedAt: at, resolution: action };
@@ -34,13 +43,16 @@ export function settle(tx: Tx, target: ModerationTarget, targetId: string, actio
   } else if (target === 'ad') {
     reports = tx.update(plazaAdReports).set(done).where(and(eq(plazaAdReports.adId, targetId), isNull(plazaAdReports.resolvedAt))).run().changes;
   }
-  tx.insert(plazaModerationLog).values({ id: crypto.randomUUID(), target, targetId, action, reports, createdAt: at }).run();
+  tx.insert(plazaModerationLog)
+    .values({ id: crypto.randomUUID(), target, targetId, userId: ownerOf(tx, target, targetId), action, reports, createdAt: at })
+    .run();
   return reports;
 }
 
 /** 처리한 기록, 최근 것부터 */
 export function moderationLog(db: DB, limit: number) {
-  return db.select().from(plazaModerationLog).orderBy(desc(plazaModerationLog.createdAt)).limit(limit).all();
+  const { userId: _owner, ...shown } = getTableColumns(plazaModerationLog);
+  return db.select(shown).from(plazaModerationLog).orderBy(desc(plazaModerationLog.createdAt)).limit(limit).all();
 }
 
 /** 기다리는 것의 id → 기다리기 시작한 시각 (가장 이른 것). 오래 기다린 것이 앞 */
@@ -90,6 +102,7 @@ export function waitingAds(db: DB): Waiting {
     db
       .select({ id: plazaAdReports.adId, at: plazaAdReports.createdAt })
       .from(plazaAdReports)
+      .innerJoin(plazaAds, eq(plazaAdReports.adId, plazaAds.id))
       .where(isNull(plazaAdReports.resolvedAt))
       .all(),
   );
