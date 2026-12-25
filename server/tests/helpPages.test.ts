@@ -5,7 +5,9 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { legalPage } from '../../scripts/pwa/legal-pages.mjs';
+import { koreanDay, NEW_TERMS_DAY } from '../../packages/shared/src/newTerms';
 import { LEGAL_DOCS } from '../../src/components/legal/legalDocs';
+import { LEGAL_CHANGES, legalChangesLead, legalNextNote, NEXT_LEGAL_DOCS } from '../../src/components/legal/legalNext';
 
 /**
  * 앱 밖 도움 페이지(public/)는 앱 화면의 단추 이름을 그대로 적는다. 이름이 바뀌면 앱을 지운 사람이 계정을 지울 길을 잃는다.
@@ -18,6 +20,8 @@ const strongs = (html: string) => [...html.matchAll(/<strong>([^<]+)<\/strong>/g
 /** 화면에 그려지는 글만 뽑는다. 파일 전체에서 찾으면 주석에 남은 옛 이름도 맞다고 나온다 */
 const drawnIn = (file: string) =>
   [...read(file).matchAll(/(?:label|confirmLabel)="([^"]+)"|title: '([^']+)'|<Text[^>]*>\s*([^<{]+?)\s*(?:<\/Text>|\{)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+
+const plain = (html: string) => html.replace(/<[^>]+>/g, '\n').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 
 const LOAD = '다른 기기 기록 불러오기';
 const drawn = [
@@ -43,11 +47,12 @@ describe('앱 밖 도움 페이지', () => {
   });
 
   // 배포 이미지는 이 스크립트를 node로 바로 돌린다. enum처럼 node가 못 지우는 문법이 legalDocs.ts에 들어오면 이미지 빌드가 멈춘다
-  it.runIf(process.features.typescript)('node로 바로 돌려 두 페이지를 만든다', () => {
+  it.runIf(process.features.typescript)('node로 바로 돌려 지금 전문과 바뀔 전문 페이지를 만든다', () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-legal-'));
     fs.copyFileSync(path.join(root, 'public/help.css'), path.join(out, 'help.css'));
     execFileSync(process.execPath, ['--no-warnings', path.join(root, 'scripts/pwa/legal-pages.mjs'), out]);
-    expect(fs.readdirSync(out).sort()).toEqual(['help.css', 'privacy.html', 'terms.html']);
+    const made = (fs.readdirSync(out, { recursive: true }) as string[]).filter((f) => f.endsWith('.html')).sort();
+    expect(made).toEqual(['privacy.html', 'privacy/next.html', 'terms.html', 'terms/next.html']);
     fs.rmSync(out, { recursive: true });
   });
 
@@ -61,7 +66,7 @@ describe('앱 밖 도움 페이지', () => {
 
   // 운영은 Cloudflare를 지난다. 표시가 없으면 주소가 "[email protected]"로 바뀌어 스크립트를 안 돌리는 곳에서는 읽을 수 없다
   it('문의 주소는 Cloudflare가 가리지 않게 표시해 둔다', () => {
-    const pages = [read('public/delete-account.html'), read('public/support.html'), legalPage('privacy'), legalPage('terms')];
+    const pages = [read('public/delete-account.html'), read('public/support.html'), ...(['privacy', 'terms'] as const).flatMap((id) => [legalPage(id), legalPage(id, true)])];
     for (const html of pages) {
       expect(html).toContain('@');
       expect(html.replace(/<!--email_off-->[\s\S]*?<!--\/email_off-->/g, '')).not.toContain('@');
@@ -70,11 +75,28 @@ describe('앱 밖 도움 페이지', () => {
 
   it('앱 밖 처리방침·약관에 앱과 같은 글이 모두 있다', () => {
     for (const id of ['privacy', 'terms'] as const) {
-      const text = legalPage(id).replace(/<[^>]+>/g, '\n').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-      for (const section of LEGAL_DOCS[id].sections) {
-        expect(text).toContain(section.heading);
-        for (const line of section.lines.flat()) expect(text).toContain(line);
+      for (const [html, doc] of [[legalPage(id), LEGAL_DOCS[id]], [legalPage(id, true), NEXT_LEGAL_DOCS[id]]] as const) {
+        const text = plain(html);
+        for (const section of doc.sections) {
+          expect(text).toContain(section.heading);
+          for (const line of section.lines.flat()) expect(text).toContain(line);
+        }
       }
+    }
+  });
+
+  it('지금 전문 맨 위에 바뀌는 내용과 시행일이 있고, 그 전까지 지금 전문이 유효하다고 적는다', () => {
+    const day = koreanDay(NEW_TERMS_DAY);
+    for (const id of ['privacy', 'terms'] as const) {
+      const html = legalPage(id);
+      const [notice, current] = [html.slice(0, html.indexOf('지금 전문</strong>')), html.slice(html.indexOf('지금 전문</strong>'))].map(plain);
+      expect(notice).toContain(legalChangesLead(day));
+      for (const section of LEGAL_CHANGES) for (const line of section.lines.flat()) expect(notice).toContain(line);
+      for (const href of ['/terms/next', '/privacy/next', '/delete-account']) expect(html).toContain(`href="${href}"`);
+      expect(current).toContain(LEGAL_DOCS[id].sections[0]!.heading);
+      expect(current, '바뀔 글이 지금 전문에 섞이지 않는다').not.toContain('나이 구간');
+      expect(plain(legalPage(id, true))).toContain(legalNextNote(day));
+      expect(legalPage(id, true)).toContain(`href="/${id}"`);
     }
   });
 });

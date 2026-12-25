@@ -4,6 +4,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { koreanDay, NEW_TERMS_DAY, newTermsAt } from '../../packages/shared/src/newTerms.js';
 import type { AppLinks } from './appLinks.js';
 import { errorTrace } from './ops/safeLog.js';
 
@@ -64,6 +65,9 @@ const TYPES: Record<string, string> = {
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const REVALIDATE = 'no-cache';
 
+/** 앱 밖 처리방침·약관과 바뀔 전문 (scripts/pwa/legal-pages.mjs) */
+const LEGAL_PAGE = /^\/(privacy|terms)(\/next)?\.html$/;
+
 /** 이 요청이 프록시를 거쳐 왔나 (터널·serve가 붙이는 머리글) — 맥 안에서 곧장 부른 요청에는 없다 */
 const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'forwarded', 'cf-connecting-ip', 'cf-ray', 'tailscale-user-login'];
 
@@ -121,8 +125,17 @@ export function resolveWebPath(build: WebBuild, urlPath: string): string | null 
 
 type FetchHandler = (request: Request, env?: unknown) => Response | Promise<Response>;
 
-/** 웹 빌드 + /api 아래 API 하나의 주소. deployStatusFile을 주면 /deploy-status.json으로 그 파일을 낸다 */
-export function createSite(api: { fetch: FetchHandler }, build: WebBuild, deployStatusFile?: string, links?: AppLinks) {
+/**
+ * 웹 빌드 + /api 아래 API 하나의 주소. deployStatusFile을 주면 /deploy-status.json으로 그 파일을 낸다.
+ * newTermsPostponedTo(바뀐 약관을 미룬 날)를 주면 빌드 때 박힌 /privacy·/terms의 시행일을 그날로 바꿔 낸다
+ */
+export function createSite(
+  api: { fetch: FetchHandler },
+  build: WebBuild,
+  deployStatusFile?: string,
+  links?: AppLinks,
+  newTermsPostponedTo?: string,
+) {
   const site = new Hono();
   site.use('*', secureHeaders());
   site.onError((error, c) => {
@@ -157,12 +170,12 @@ export function createSite(api: { fetch: FetchHandler }, build: WebBuild, deploy
   site.get('/.well-known/assetlinks.json', wellKnown(links?.android));
 
   site.use('*', compress());
-  site.on(['GET', 'HEAD'], '*', (c) => serveFile(c, build));
+  site.on(['GET', 'HEAD'], '*', (c) => serveFile(c, build, newTermsPostponedTo));
   site.all('*', (c) => c.text('Method Not Allowed', 405));
   return site;
 }
 
-async function serveFile(c: Context, build: WebBuild) {
+async function serveFile(c: Context, build: WebBuild, newTermsPostponedTo?: string) {
   let urlPath: string;
   try {
     urlPath = decodeURIComponent(c.req.path);
@@ -178,7 +191,8 @@ async function serveFile(c: Context, build: WebBuild) {
   }
   const body = await fs.promises.readFile(path.join(build.root, file));
   const hashed = file.startsWith('/_expo/static/') || file.startsWith('/assets/');
-  return c.body(body, status, {
+  const postponed = newTermsPostponedTo && LEGAL_PAGE.test(file) ? koreanDay(newTermsAt(0, newTermsPostponedTo).day) : null;
+  return c.body(postponed ? body.toString('utf8').replaceAll(koreanDay(NEW_TERMS_DAY), postponed) : body, status, {
     'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
     'Cache-Control': hashed ? IMMUTABLE : REVALIDATE,
   });

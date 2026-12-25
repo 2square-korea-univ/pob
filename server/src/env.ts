@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+import { isDay } from '../../packages/shared/src/newTerms.js';
+
 /**
  * 환경변수 검증.
  * - 기본값은 전부 "과금 없는 로컬 데모"를 향한다: mock 프로바이더, 로컬 SQLite.
@@ -15,6 +17,9 @@ export const envSchema = z.object({
   FEATURE_SOCIAL: z.string().optional(),
   FEATURE_PARTY: z.string().optional(),
   FEATURE_GUARDIAN: z.string().optional(),
+  // 바뀐 약관의 시행일 미루기 (YYYY-MM-DD, 그날 한국 시각 0시). 비우면 packages/shared/src/newTerms.ts의 날짜, 그보다 이르면 무시.
+  // 꼴이 틀리면 서버가 뜨지 않는다 — 미루려던 것이 조용히 시행되지 않게
+  NEW_TERMS_POSTPONED_TO: z.preprocess(blankAsUnset, z.string().refine(isDay, 'YYYY-MM-DD로 적는다').optional()),
   LLM_PROVIDER: z.enum(['mock', 'claude', 'local', 'openai', 'library']).default('mock'),
   ANTHROPIC_API_KEY: z.string().optional(),
   ANTHROPIC_MODEL: z.string().default('claude-opus-4-8'),

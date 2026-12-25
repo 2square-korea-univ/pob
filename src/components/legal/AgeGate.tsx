@@ -12,8 +12,8 @@ import { SPLASH_HERO_PT } from '@/theme/firstPaint';
 import { fSpace } from '@/theme/f';
 import { useAppTheme } from '@/theme/ThemeContext';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
-import type { LegalDocId } from './legalDocs';
 import { LegalDocView } from './LegalDocView';
+import type { LegalPageId } from './legalNext';
 import { DocLink } from './LegalLinks';
 
 /** 확인 화면 글 폭 */
@@ -22,7 +22,7 @@ const MEASURE = 420;
 /** 한글을 낱말 가운데서 끊지 않는다 — 웹은 keep-all, iOS는 Text의 hangul-word */
 const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextStyle) : null;
 
-type View_ = 'ask' | 'under' | 'continue' | LegalDocId;
+type View_ = 'ask' | 'under' | 'continue';
 
 /**
  * 첫 실행 나이 확인 (src/state/consent.ts). 계정을 만들기 전에 한 번 뜬다.
@@ -36,10 +36,22 @@ export function AgeGate({ onConfirm, notice }: { onConfirm: () => void; notice?:
   const { look } = useAppTheme();
   const insets = useSafeAreaInsets();
   const [view, setView] = useState<View_>(notice ? 'continue' : 'ask');
+  // 읽는 문서들 — 맨 끝이 지금 화면. 문서에서 바뀌는 내용·바뀔 전문을 열면 쌓이고 닫으면 하나씩 돌아간다
+  const [pages, setPages] = useState<LegalPageId[]>([]);
+  const open = (page: LegalPageId) => setPages((all) => [...all, page]);
   const adapters = useLoginAdapters(true);
 
-  if (view === 'privacy' || view === 'terms') {
-    return <LegalDocView doc={view} onClose={() => setView('ask')} closeLabel="나이 확인으로 돌아가기" />;
+  const page = pages.at(-1);
+  if (page) {
+    return (
+      <LegalDocView
+        key={pages.length}
+        page={page}
+        onOpen={open}
+        onClose={() => setPages((all) => all.slice(0, -1))}
+        closeLabel={pages.length > 1 ? '닫기' : '나이 확인으로 돌아가기'}
+      />
+    );
   }
 
   const confirm = () => {
@@ -78,8 +90,8 @@ export function AgeGate({ onConfirm, notice }: { onConfirm: () => void; notice?:
               </View>
               <Text style={[styles.small, styles.center]}>시작하면 아래 두 문서에 동의한 것으로 봐요.</Text>
               <View style={styles.links}>
-                <DocLink label="개인정보 처리방침" onPress={() => setView('privacy')} />
-                <DocLink label="이용약관" onPress={() => setView('terms')} />
+                <DocLink label="개인정보 처리방침" onPress={() => open('privacy')} />
+                <DocLink label="이용약관" onPress={() => open('terms')} />
               </View>
               {adapters && adapters.length > 0 ? (
                 <DocLink label="다른 기기 기록 불러오기" role="button" onPress={() => setView('continue')} />

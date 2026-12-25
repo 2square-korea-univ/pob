@@ -112,7 +112,9 @@
 - `GET /admin/status` — `Authorization: Bearer $ADMIN_TOKEN`. 늘 200, 자세한 내용은 본문의 `ok`·`issues`. 토큰이 없는 서버와 터널을 거친 요청은 404, 틀린 토큰은 401.
 
 ### `GET /features`
-인증: 불필요. `{ "social": false, "party": false, "guardian": false }` (`docs/FEATURES.md`). 닫힌 기능의 길(`/friends/*`·`/invites/*`·`/party/*`…)은 로그인과 상관없이 404 `feature_disabled`.
+인증: 불필요. `{ "social": false, "party": false, "guardian": false, "newTerms": { "day": "2027-01-02", "inForce": false } }` (`docs/FEATURES.md`). 닫힌 기능의 길(`/friends/*`·`/invites/*`·`/party/*`…)은 로그인과 상관없이 404 `feature_disabled`.
+
+`newTerms`는 바뀐 약관의 시행일(그날 한국 시각 0시)과 서버 시계로 본 시행 여부다. 앱은 휴대폰 시계로 시행을 정하지 않는다(`docs/PRIVACY_AND_SAFETY.md` "바뀐 약관의 시행일").
 
 ### `POST /auth/anonymous`
 인증: 불필요.

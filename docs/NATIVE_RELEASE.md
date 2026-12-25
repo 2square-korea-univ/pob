@@ -87,6 +87,7 @@ unzip -p android/app/build/outputs/apk/release/app-release.apk assets/index.andr
 | `/delete-account` | 계정 지우는 순서 셋: 앱 안, 웹에서 로그인한 적이 있으면 웹, 둘 다 안 되면 메일 |
 | `/support` | 문의 메일 |
 | `/privacy`, `/terms` | 처리방침, 약관. 웹 빌드 때 `scripts/pwa/legal-pages.mjs`가 앱과 같은 글(`legalDocs.ts`)에서 뽑는다. 앱 화면 `/legal/privacy`는 처음 온 사람에게 나이 확인을 먼저 띄우므로 스토어에는 이 주소를 쓴다 |
+| `/privacy/next`, `/terms/next` | 바뀔 처리방침, 약관 전문(`legalNext.ts`). 시행일 전에는 `/privacy`, `/terms` 맨 위의 바뀌는 내용에서 연다 |
 
 `/delete-account`의 단추 이름은 앱 화면의 이름을 그대로 적은 것이다. 이름을 바꾸면 같이 고친다(`server/tests/helpPages.test.ts`가 견준다). 아이폰·안드로이드 앱에는 아직 로그인이 없어, 앱만 쓴 사람이 앱을 지우면 웹으로는 지울 수 없고 메일이 길이다. 네이티브 로그인을 넣으면 두 페이지의 글을 고친다.
 

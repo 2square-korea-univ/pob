@@ -10,6 +10,8 @@
 
 `on`일 때만 켜진다. 다른 말(`true`, `1`)이 적혀 있으면 끈 채로 시작 로그에 알린다. 지금 값은 시작 로그 "기능 스위치:" 줄과 `GET /features`(운영 `/api/features`)에서 본다.
 
+`GET /features`에는 스위치가 아닌 `newTerms`(바뀐 약관의 시행일)도 함께 실린다. 앱은 `useNewTerms()`로 읽는다(`docs/PRIVACY_AND_SAFETY.md`).
+
 ## 켜고 끄기
 
 - 로컬: `cd server && FEATURE_SOCIAL=on AUTH_DEV_LOGIN=true LLM_PROVIDER=mock npm run dev`. 친구 초대 단추는 로그인한 계정에만 나와서 개발용 로그인도 켠다.

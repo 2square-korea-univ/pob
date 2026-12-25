@@ -27,3 +27,4 @@ export * from './streak';
 export * from './undone';
 export * from './firstReward';
 export * from './avatar';
+export * from './newTerms';

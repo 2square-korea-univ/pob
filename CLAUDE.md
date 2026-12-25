@@ -34,6 +34,8 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 
 **전리품 15칸·51종** (2026-12-25, POB-32): 칸(`LootSlot`)은 어떤 하루인지(AI·키워드 엔진이 고른다), 변형(`LootId`, 칸 id = 그 칸의 첫 ★1, 새것은 `칸.뜻`)은 저장·가방·그림의 열쇠다. 한 일이 있는 기록은 빈손이 없다 — 맞는 칸이 없으면 하루 조각(`day`, 쓴 때로 아침·낮·밤). 별은 65/25/8/2로 굴리고, 오랜만·첫 취미 기록·레벨 업·돌아온 날·계획 완수·개운한 회복이면 ★3. 개운한 회복의 물약은 이레에 하나, 돌아온 날 등불은 쉬고 온 한 번에 하나. 씨앗이 사용자+날짜+칸+번호(`LootItem.turn`, 그날 그 칸의 비어 있는 가장 작은 수, 전리품과 함께 저장)라 고치거나 지우고 다시 써도 같은 것이 나온다. 원문 규칙이 한 일로 본 글도 안 한 일만 적었으면("청소해야겠다") 채우지 않는다(`lootKindOf`). 확률·별 숫자는 화면에 글로 적지 않고 희귀도는 그림으로만 보인다(★2 금빛 고리, ★3 금빛 둘레 — `loot-marks/`, 전리품 그림을 고치면 `server/scripts/loot-marks.ts`를 다시). 규칙 `packages/shared/src/lootRoll.ts`·`lootWords.ts`·`themes/slots.ts`, 서버 `server/src/game/loot.ts`, 문서 `docs/GAME_SYSTEM.md` 5절.
 
+**바뀐 약관의 시행일** (2026-12-25): 바뀐 약관·처리방침(나이 구간, 만 14세 미만, 카카오 연결 해제, 닉네임)은 7일 먼저 알리고 `packages/shared/src/newTerms.ts`의 날(한국 시각 0시)에 시행한다. 그 전에는 새 정보를 받거나 저장하지 않는다 — 서버는 `newTermsAt(clock(), newTermsPostponedTo).inForce`, 앱은 `useNewTerms().inForce`(서버 시각)로 막는다. 안내는 오늘 탭 한 줄(`TermsNotice`)·처리방침과 약관 맨 위·`/privacy`·`/terms`, 바뀔 전문은 `src/components/legal/legalNext.ts`. `docs/PRIVACY_AND_SAFETY.md`.
+
 **옷장**: 캐릭터 화면 위 옷장 단추 → 옷장 시트(`src/components/wardrobe/`). 튜토리얼 전에는 잠긴 모습(미리 입어 보기만), 마치면 오늘 탭에서 한 번 해금 연출. 가진 테마(노말 + `theme_entitlements`, 프로필 `ownedThemeIds`)로만 `PUT /me/theme`. 갈아입어도 숫자·칸은 그대로, 이름·그림만 바뀌고, 지난 기록·광장 카드는 쓴 때 테마로 그린다(다르면 "○○ 테마로 쓴 기록" 한 줄). `docs/GAME_SYSTEM.md` 15절.
 
 **살아 있는 장면** (배경 C): 오늘·캐릭터 위쪽을 테마 장면 그림이 채운다. 장소는 윤슬 모습이(활기·회복·든든 → 바깥, 쉼·지침·찌뿌둥 → 안), 때는 기기 시각이 고른다(낮·밤 그림, 아침·저녁은 빛만 덧입힘). 장면은 `Hero`의 `scene`이 그려서 모습·옷과 같은 순간에 바뀌고, 최근 주운 전리품 셋이 소품으로 놓인다. 그림은 `assets/themes/<테마>/scenes/`(원본 → `scripts/scenes/prepare_scenes.py`), 규칙은 `docs/GAME_SYSTEM.md` 17절. 모습 큰 한 줄에는 장소·때를 쓰지 않는다.
