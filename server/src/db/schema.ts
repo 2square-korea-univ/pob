@@ -84,6 +84,8 @@ export const entries = sqliteTable(
      * 결정기 답을 쓴 기록만 남기고, 없으면(null) 원문 규칙으로 그때그때 정한다
      */
     kind: text('kind'),
+    /** 외부 AI로 보내기를 거절하고 쓴 글 — 그 뒤에 동의해도 이 글은 보내지 않는다 (docs/PRIVACY_AND_SAFETY.md 10.1) */
+    stayHome: integer('stay_home', { mode: 'boolean' }).notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -350,6 +352,11 @@ export const plans = sqliteTable(
     questId: text('quest_id'),
     /** 할 일 기록이 넣은 계획이면 그 기록 (그 기록을 지우면 아직 안 끝난 계획도 지운다). 기록이 지워져도 끝난 계획은 남아 null */
     sourceEntryId: text('source_entry_id'),
+    /**
+     * 거절하고 쓴 기록(entries.stay_home)에서 나온 이름 — 이 이름으로 남기는 기록도 외부 AI로 보내지 않는다. 옮긴 계획에도 이어진다.
+     * null은 이 칸을 모르는 앞 버전이 넣은 계획이다 — 서버가 켜질 때 정한다 (`backfillStayHome`)
+     */
+    stayHome: integer('stay_home', { mode: 'boolean' }).$default(() => false),
     /** 이 계획을 끝낸 기록이 받은 계획 완수 보너스 경험치 — 그 기록을 지우면 0으로 */
     bonusXp: integer('bonus_xp').notNull().default(0),
     checkedAt: text('checked_at'),
@@ -513,3 +520,6 @@ export * from './plazaSchema.js';
 
 // 내 캐릭터 (셀카·고르기) — 따로 둔 파일
 export * from './avatarSchema.js';
+
+// 외부 AI 동의와 이상한 AI 결과 알림 — 따로 둔 파일
+export * from './aiSchema.js';

@@ -19,7 +19,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs, promisify } from 'node:util';
 
-import { shiftIsoDate, STARTER_RECORD_TAG, todayIso } from '../../packages/shared/src/index.js';
+import { AI_CONSENT, shiftIsoDate, STARTER_RECORD_TAG, todayIso } from '../../packages/shared/src/index.js';
 import { issueToken } from '../src/auth.js';
 import { createDb, runMigrations, type DB } from '../src/db/index.js';
 import { adventures, entries, users } from '../src/db/schema.js';
@@ -176,6 +176,8 @@ async function virtualUser(user: User, until: number) {
   const isNew = !user.token;
   if (isNew) user.token = (await call<{ token: string }>(user, 'write', 'POST /auth/anonymous', { body: { deviceName: 'load', ageBand: 'adult' } }))?.token ?? '';
   if (!user.token) return;
+  // 동의한 사람의 기록만 OpenAI로 간다 — 빼면 가짜 OpenAI를 한 번도 부르지 않고 잰다
+  if (opt.ai === 'fake') await call(user, 'write', 'PUT /me/ai-consent', { body: { scope: 'record', granted: true, version: AI_CONSENT.record.version } });
   await open(user, 'GET /me');
   await Promise.all(['GET /adventures', 'GET /feed', 'GET /entries'].map((route) => open(user, route)));
   await Promise.all([PLANS, 'GET /me/quests'].map((route) => open(user, route)));

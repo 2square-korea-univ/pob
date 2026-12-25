@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { agreement } from './aiConsentHelper.js';
+
 /**
  * 배포가 서버를 끌 때 (SIGTERM, server/src/index.ts) — 진짜 서버 프로세스를 띄워 본다.
  * OpenAI는 이 시험 안의 가짜 서버이고, 답은 시험이 놓아줄 때까지 붙잡아 둔다. 네트워크·과금 없음.
@@ -78,9 +80,12 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+/** 외부 AI에 동의한 새 사용자 — 동의가 없으면 가짜 OpenAI를 기다릴 일이 없다 */
 async function signUp() {
   const { token } = (await (await fetch(`${base}/auth/anonymous`, { method: 'POST' })).json()) as { token: string };
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const agreed = await fetch(`${base}/me/ai-consent`, { method: 'PUT', headers, body: JSON.stringify(agreement()) });
+  expect(agreed.status).toBe(200);
   const post = (url: string, body?: unknown) =>
     fetch(base + url, { method: 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) });
   return { headers, post };

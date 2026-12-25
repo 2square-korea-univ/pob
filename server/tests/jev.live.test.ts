@@ -9,6 +9,7 @@ import type { StatDecisionRecord } from '../src/llm/jev/decider.js';
 import { createStatDecider } from '../src/llm/jev/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { NORMAL_THEME } from '../../packages/shared/src/index.js';
+import { agreeToAi, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * Jev 실제 호출 — RUN_LIVE_LLM_TESTS=true이고 TREG_TOKEN이 있을 때만 돈다 (호출 3번, 합계 약 $0.0003).
@@ -52,7 +53,8 @@ describe.runIf(LIVE)('Jev 라이브 (Treg 경유 실제 호출)', () => {
       rateLimits: false,
     });
     const auth = await app.request('/auth/anonymous', { method: 'POST' });
-    const { token } = (await auth.json()) as { token: string };
+    const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
+    agreeToAi(db, user.id);
     const res = await app.request('/adventures/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -85,6 +87,7 @@ describe.runIf(LIVE)('Jev 라이브 (Treg 경유 실제 호출)', () => {
         date: '2026-12-03',
         locale: 'ko-KR',
         profile: { displayName: '모험가', level: 12, className: '탐험가', streakDays: 7 },
+        stillOverseas: SEND_OK,
       });
       summarize(label, decision.record, decision.statDeltas?.map((d) => `${NORMAL_THEME.stats[d.key]}+${d.delta}`).join(' ') ?? '(프로바이더 값)');
       // 호출 자체는 성공해야 한다 — 넘기더라도 확신도 때문이어야지 호출·검증 실패면 안 된다

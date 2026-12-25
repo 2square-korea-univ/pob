@@ -9,6 +9,7 @@ import type { AdventureGenerationProvider } from '../src/llm/provider.js';
 import { FallbackProvider } from '../src/llm/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { OpenAiAdventureProvider, OpenAiResponsesClient } from '../src/llm/openai/index.js';
+import { agreeToAi } from './aiConsentHelper.js';
 
 /**
  * 연속 기록 (docs/GAME_SYSTEM.md 3절) — 저장한 기록 날짜로 센다. 예시 기록은 빼고, 오늘 기록이 아직 없으면 어제까지로.
@@ -52,7 +53,8 @@ async function setup(provider: AdventureGenerationProvider = new MockAdventurePr
     today: () => TODAY,
   });
   const auth = await app.request('/auth/anonymous', { method: 'POST' });
-  const { token } = (await auth.json()) as { token: string };
+  const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
+  agreeToAi(db, user.id);
   const call = async (path: string, body?: unknown, method?: string): Promise<Json> => {
     const res = await app.request(path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),
@@ -180,6 +182,7 @@ describe('연속 기록 경험치 보너스 (GAME_SYSTEM 3절)', () => {
     const mock = new MockAdventureProvider();
     const llm: AdventureGenerationProvider = {
       name: 'local',
+      recipients: [],
       generate: async (input) => ({ ...(await mock.generate(input)), xpGained: 100 }),
     };
     const me = await setup(llm);

@@ -7,6 +7,7 @@ import { OpenAiAdventureProvider } from '../src/llm/openai/translator.js';
 import { isLootId, isTitleSlot, NORMAL_THEME } from '../../packages/shared/src/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { outputToAdventureResult, type AdventureGenerationInput } from '../src/llm/provider.js';
+import { SEND_OK } from './aiConsentHelper.js';
 
 /**
  * OpenAI 실제 호출 — RUN_LIVE_LLM_TESTS=true이고 OPENAI_API_KEY가 있을 때만 돈다.
@@ -24,6 +25,7 @@ const RECORD: AdventureGenerationInput = {
   locale: 'ko-KR',
   profile: { displayName: '모험가', level: 12, className: '탐험가', streakDays: 7 },
   theme: 'normal',
+  stillOverseas: SEND_OK,
 };
 
 function liveClient() {

@@ -27,6 +27,7 @@ import { bannedWordsIn } from '../src/llm/bannedWords.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { buildThemeBlock, THEME_PROMPTS } from '../src/llm/prompts/themes/index.js';
 import { LOOT_FOOT_CELLS } from '../../src/theme/packs/lootFeet.js';
+import { SEND_OK } from './aiConsentHelper.js';
 import { alphaAt, isIntegerGrid, isNearestUpscale, readRgbaPng, webpSize } from './helpers/png.js';
 
 /**
@@ -204,6 +205,7 @@ describe.each(PACKS)('묶음 검사: %s', (id, pack) => {
         date: '2026-12-07',
         locale: 'ko-KR' as const,
         profile: { displayName: '모험가', level: 3, className: '탐험가', streakDays: 3 },
+        stillOverseas: SEND_OK,
       };
       const [x, y] = await Promise.all([mock.generate({ ...input, theme: id }), mock.generate({ ...input, theme: 'normal' })]);
       const keys = (o: typeof x) => ({

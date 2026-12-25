@@ -29,4 +29,6 @@ export * from './undone';
 export * from './firstReward';
 export * from './avatar';
 export * from './newTerms';
+export * from './aiConsent';
+export * from './aiReport';
 export * from './webLogin';

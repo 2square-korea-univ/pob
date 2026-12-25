@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import type { AiRecipient } from '../../../../packages/shared/src/index.js';
 import type { JevRequestBody } from './questions.js';
 
 /**
@@ -21,6 +22,7 @@ export interface JevHttpResult {
 
 export interface JevClient {
   readonly route: JevRoute;
+  readonly recipients: readonly AiRecipient[];
   /** 네트워크 오류는 던진다. HTTP 오류 상태는 던지지 않고 그대로 돌려준다 */
   call(body: JevRequestBody, signal: AbortSignal): Promise<JevHttpResult>;
 }
@@ -33,6 +35,7 @@ const TREG_MAX_COST_USD = '0.001';
 
 export class TregJevClient implements JevClient {
   readonly route = 'treg' as const;
+  readonly recipients = ['treg', 'openrouter', 'typesafe'] as const;
 
   constructor(
     private token: string,
@@ -43,6 +46,7 @@ export class TregJevClient implements JevClient {
     const json = JSON.stringify(body);
     const res = await this.fetchImpl(TREG_DECIDE_URL, {
       method: 'POST',
+      redirect: 'error', // 넘겨주는 주소는 동의 글에 없는 곳일 수 있다
       headers: {
         'Content-Type': 'application/json',
         'X-Treg-Token': this.token,
@@ -62,6 +66,7 @@ export class TregJevClient implements JevClient {
 
 export class OpenRouterJevClient implements JevClient {
   readonly route = 'openrouter' as const;
+  readonly recipients = ['openrouter', 'typesafe'] as const;
 
   constructor(
     private apiKey: string,
@@ -71,6 +76,7 @@ export class OpenRouterJevClient implements JevClient {
   async call(body: JevRequestBody, signal: AbortSignal): Promise<JevHttpResult> {
     const res = await this.fetchImpl(OPENROUTER_DECISIONS_URL, {
       method: 'POST',
+      redirect: 'error', // 넘겨주는 주소는 동의 글에 없는 곳일 수 있다
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.apiKey}`,

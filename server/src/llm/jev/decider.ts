@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ENTRY_KINDS, type EntryKind, type StatKey } from '../../../../packages/shared/src/index.js';
+import type { Recipients } from '../../ai/consent.js';
 import { errorKind } from '../../ops/safeLog.js';
 import { aiDeadline } from '../deadline.js';
 import type { OpenAiFailureKind } from '../openai/client.js';
@@ -44,6 +45,8 @@ export type StatFallbackReason =
   | 'no_stats'
   /** OpenAI 하루 상한(사람당 건수·서비스 전체 비용)에 걸려 부르지 않음 — llm/budget.ts */
   | 'budget'
+  /** 외부로 보내는 데 동의하지 않았거나 그사이 거뒀다 — 부르지 않음 (ai/consent.ts) */
+  | 'no_consent'
   /**
    * 한 일이 없는 기록 (기록 종류 plan·reluctant·thought) — 결정기의 능력치를 쓰지 않고 키워드 엔진 값을 쓴다
    * (docs/GAME_SYSTEM.md 23절). 결정기가 정한 기록은 그 기록이 previous에 남는다
@@ -113,13 +116,18 @@ export interface StatDecision {
 }
 
 export interface StatDecider {
+  /** 기록을 보내는 외부 회사 (ai/consent.ts) */
+  readonly recipients: Recipients;
   decide(input: AdventureGenerationInput): Promise<StatDecision>;
 }
 
 /** 능력치를 정하지 않는 결정기 (STAT_DECIDER=keyword, 키 없음, 테스트 기본값) */
 export class DisabledStatDecider implements StatDecider {
+  readonly recipients = [];
+  constructor(private reason: 'disabled' | 'no_consent' = 'disabled') {}
+
   async decide(): Promise<StatDecision> {
-    return { statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: 'disabled' }, kind: null };
+    return { statDeltas: null, record: { decidedBy: 'fallback', fallbackReason: this.reason }, kind: null };
   }
 }
 
@@ -285,6 +293,7 @@ export interface JevStatDeciderOptions {
 }
 
 export class JevStatDecider implements StatDecider {
+  readonly recipients: Recipients;
   private client: JevClient;
   private model: string;
   private timeoutMs: number;
@@ -292,6 +301,7 @@ export class JevStatDecider implements StatDecider {
 
   constructor(options: JevStatDeciderOptions) {
     this.client = options.client;
+    this.recipients = options.client.recipients;
     this.model = options.model;
     this.timeoutMs = options.timeoutMs ?? JEV_TIMEOUT_MS;
     this.log = options.log ?? ((m) => console.warn(m));
@@ -305,6 +315,7 @@ export class JevStatDecider implements StatDecider {
       questions: JEV_QUESTIONS_VERSION,
       rule: JEV_RULE,
     };
+    if (!input.stillOverseas()) return this.fallback('no_consent', { ...base, failureKind: 'no_consent' });
     const body = buildJevRequest(input, this.model);
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);

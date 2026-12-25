@@ -82,8 +82,10 @@ export interface AvatarDeps {
   budget?: OpenAiBudget;
   /** 셀카 캐릭터 하루 비용 상한 (µ$, 한국 시간 하루) — 전체 상한 안의 셀카 몫. 생략하면 셀카 몫이 따로 없다 */
   dailyMicroUsd?: number;
-  /** 이 사람의 그림을 해외 AI로 보내도 되는지 (만 14세 미만은 안 된다). 색 고르기는 서버 안에서 그려 상관없다 */
-  overseasOk?: (userId: string) => boolean;
+  /** 지금 이 사람의 그림을 외부로 보내도 되는지 — 동의와 나이 (ai/consent.ts). 보내기 바로 앞마다 다시 묻는다 */
+  allows: (userId: string) => boolean;
+  /** 아직 동의하지 않았지만 물어보면 켤 수 있는지 */
+  canAsk: (userId: string) => boolean;
   rateLimited: boolean;
   byUserOrIp: (c: Context) => string;
   clock?: () => number;
@@ -95,6 +97,8 @@ export interface AvatarDeps {
 }
 
 type AvatarRow = typeof avatars.$inferSelect;
+
+const isNoConsent = (error: unknown) => error instanceof ImageCallError && error.kind === 'no_consent';
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -115,7 +119,8 @@ export function createAvatarRoutes({
   generator,
   budget,
   dailyMicroUsd,
-  overseasOk = () => true,
+  allows,
+  canAsk,
   rateLimited,
   byUserOrIp,
   clock = Date.now,
@@ -156,19 +161,25 @@ export function createAvatarRoutes({
     db.update(avatars).set({ ...values, updatedAt: now() }).where(eq(avatars.userId, userId)).run();
   }
 
-  /** 지금 이 사람이 셀카로 만들 수 있는지 (다시 찍은 횟수는 따로 본다) */
-  function selfieOpen(userId: string): boolean {
-    if (!generator || !generator.available() || !overseasOk(userId)) return false;
+  /** 지금 서버가 셀카를 그릴 수 있는지 (사람과 상관없는 것만) */
+  function drawingOpen(): boolean {
+    if (!generator || !generator.available()) return false;
     if (budget && budget.spentToday() >= budget.limits.dailyMicroUsd) return false;
     if (dailyMicroUsd !== undefined && usageOf(db, kstDay(clock()), SERVICE, 'avatar_micro_usd') >= dailyMicroUsd) return false;
     return true;
   }
 
+  /** 이 사람이 지금 셀카로 만들 수 있는지 */
+  const selfieOpen = (userId: string) => drawingOpen() && allows(userId);
+  /** 동의만 받으면 셀카로 만들 수 있는지 — 앱이 찍기 전에 묻는다 */
+  const selfieAsk = (userId: string) => drawingOpen() && !allows(userId) && canAsk(userId);
+
   function viewOf(userId: string): AvatarView {
     const row = rowOf(userId);
+    const doors = { selfieOpen: selfieOpen(userId), selfieAsk: selfieAsk(userId) };
     const selfiesLeft = Math.max(0, AVATAR_SELFIE_LIMIT - (row?.selfieCount ?? 0));
     const coatMaking = coatJobs.has(userId);
-    if (!row) return { current: null, job: null, selfiesLeft, selfieOpen: selfieOpen(userId), coatMaking };
+    if (!row) return { current: null, job: null, selfiesLeft, ...doors, coatMaking };
     let job: AvatarView['job'] = null;
     if (row.jobState === 'making' && row.jobAt) {
       const stale = !jobs.has(userId) && clock() - Date.parse(row.jobAt) > STALE_JOB_MS;
@@ -188,7 +199,7 @@ export function createAvatarRoutes({
             coatKey: row.coatKey,
           }
         : null;
-    return { current, job, selfiesLeft, selfieOpen: selfieOpen(userId), coatMaking };
+    return { current, job, selfiesLeft, ...doors, coatMaking };
   }
 
   /** 셀카 한 번의 비용 — 그 사람 줄과 오늘 셀카 몫에 더한다 (전체 상한에는 그림 생성 쪽 onCost가 더한다) */
@@ -210,7 +221,8 @@ export function createAvatarRoutes({
       onImageCall(null);
       return { result, moods };
     } catch (error) {
-      onImageCall(error instanceof ImageCallError ? error.kind : 'invalid');
+      // 보내지 않은 것은 그림 생성이 안 된 것이 아니다
+      if (!isNoConsent(error)) onImageCall(error instanceof ImageCallError ? error.kind : 'invalid');
       throw error;
     }
   }
@@ -293,7 +305,7 @@ export function createAvatarRoutes({
         const avatarSheet = encodePng(layoutSheet(readSet(forKey)));
         await tick();
         coatReference ??= encodePng(layoutSheet(kit.coat));
-        const drawing = await drawn(userId, kit, generator!.generateCoat(avatarSheet, coatReference));
+        const drawing = await drawn(userId, kit, generator!.generateCoat(avatarSheet, coatReference, () => allows(userId) && rowOf(userId)?.imageKey === forKey));
         moods = drawing.moods;
         const { result } = drawing;
         log(`[avatar] 코트 차림 완성 (${result.model}, ${Math.round(result.latencyMs / 100) / 10}초, $${(result.costMicro / 1e6).toFixed(4)})`);
@@ -303,14 +315,14 @@ export function createAvatarRoutes({
       let closed = false;
       if (error instanceof ImageCallError) {
         if (error.kind === 'timeout') spent(userId, IMAGE_TIMEOUT_COST_MICRO);
-        closed = error.kind === 'auth' || error.kind === 'quota' || error.kind === 'blocked';
+        closed = error.kind === 'auth' || error.kind === 'quota' || error.kind === 'blocked' || isNoConsent(error);
         log(`[avatar] 코트 차림 실패: ${error.kind}${error.status ? ` ${error.status}` : ''}`);
       } else if (error instanceof SheetError) {
         log(`[avatar] 코트 차림 시트가 맞지 않음: ${error.message}`);
       } else {
         log(`[avatar] 코트 차림 실패: ${errorKind(error)}`);
       }
-      // 닫혀서 못 그린 것(크레딧·키)은 다시 열리면 그린다. 나머지는 그날은 지금 모습 그대로
+      // 닫혀서 못 그린 것(크레딧·키·거둔 동의)은 다시 열리면 그린다. 나머지는 그날은 지금 모습 그대로
       if (!closed && rowOf(userId)?.imageKey === forKey) patch(userId, { coatFailedAt: now() });
       return false;
     }
@@ -328,7 +340,7 @@ export function createAvatarRoutes({
     let reason: AvatarFailure = 'failed';
     try {
       const kit = loadAvatarKit(kitDir);
-      const { result, moods } = await drawn(userId, kit, generator!.generateSheet(selfie, kit.styleSheet));
+      const { result, moods } = await drawn(userId, kit, generator!.generateSheet(selfie, kit.styleSheet, () => allows(userId)));
       // 셀카는 여기서 더 쓰지 않는다 — 이 함수의 selfie가 사라지면 서버 어디에도 없다
       const key = await writeSet(moods);
       const old = rowOf(userId);
@@ -354,7 +366,7 @@ export function createAvatarRoutes({
     } catch (error) {
       if (error instanceof ImageCallError) {
         if (error.kind === 'timeout') spent(userId, IMAGE_TIMEOUT_COST_MICRO);
-        if (error.kind === 'auth' || error.kind === 'quota' || error.kind === 'blocked') reason = 'closed';
+        if (error.kind === 'auth' || error.kind === 'quota' || error.kind === 'blocked' || isNoConsent(error)) reason = 'closed';
         log(`[avatar] 셀카 캐릭터 실패: ${error.kind}${error.status ? ` ${error.status}` : ''}`);
       } else if (error instanceof SheetError) {
         log(`[avatar] 셀카 캐릭터 시트가 맞지 않음: ${error.message}`);
@@ -497,6 +509,22 @@ export function createAvatarRoutes({
       return [row?.imageKey, row?.coatKey].filter((k): k is string => !!k);
     },
     removeKey,
+    /** 이 그림이 아직 지금 모습이나 코트 차림이면 윤슬로 되돌린다 (DELETE /me/avatar와 같다). 새로 그리는 중인 셀카는 그대로 둔다 */
+    takeDown: (userId: string, key: string) => {
+      const row = rowOf(userId);
+      if (!row || (row.imageKey !== key && row.coatKey !== key)) return;
+      patch(userId, {
+        imageKey: null,
+        source: null,
+        picksJson: null,
+        imageCreatedAt: null,
+        coatKey: null,
+        coatFailedAt: null,
+        ...(jobs.has(userId) ? {} : { jobState: null, jobReason: null, jobAt: null }),
+      });
+      removeKey(row.imageKey);
+      removeKey(row.coatKey);
+    },
     /** 첫 레벨업 선물을 열었거나 코트를 입었을 때 — 코트 차림이 없으면 그리기 시작한다 */
     coatFor: ensureCoat,
     /** 시험용: 그 사람의 셀카 작업과 그 뒤 코트 그리기가 끝날 때까지 */

@@ -23,6 +23,7 @@ import { BLOCK_MS, OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { STAT_TIMEOUT_MS } from '../src/llm/openai/statDecider.js';
 import { OpenAiAdventureProvider, TRANSLATION_TIMEOUT_MS } from '../src/llm/openai/translator.js';
 import { selectStatDecider } from '../src/llm/stats.js';
+import { agreeToAi, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * AI가 안 될 때도 앱이 돈다 — 운영과 같은 조립(Jev → OpenAI → 키워드 엔진, OpenAI 번역 → 번역 묶음 → 키워드 엔진,
@@ -245,6 +246,8 @@ async function openServer() {
 
   const newPhone = async () => {
     const auth = (await drive(send('/auth/anonymous', { method: 'POST', body: { ageBand: 'adult' } }))) as Json;
+    agreeToAi(db, auth.user.id, 'record');
+    agreeToAi(db, auth.user.id, 'selfie');
     const call = (url: string, init: SendInit = {}): Promise<Json> => drive(send(url, { ...init, token: auth.token }));
     const generate = (rawText: string, early = true): Promise<Json> =>
       call('/adventures/generate', {
@@ -298,6 +301,7 @@ async function engineTitle(rawText: string, theme: ThemeId) {
     locale: 'ko-KR',
     profile: { displayName: '모험가', level: 1, className: '', streakDays: 0 },
     theme,
+    stillOverseas: SEND_OK,
   });
   return out.title;
 }

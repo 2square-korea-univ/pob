@@ -1,3 +1,4 @@
+import { openAiRecipients, type Recipients } from '../../ai/consent.js';
 import { errorKind } from '../../ops/safeLog.js';
 import { aiDeadline } from '../deadline.js';
 import { costMicro, estimateCostMicro, type OpenAiUsage } from './pricing.js';
@@ -18,6 +19,7 @@ export type OpenAiFailureKind =
   | 'quota' // 429 insufficient_quota: 크레딧 만료·월 한도 초과
   | 'rate_limit' // 429 그 밖: 잠깐 몰림
   | 'blocked' // auth·quota 뒤 BLOCK_MS 동안 부르지 않음
+  | 'no_consent' // 사용자가 외부로 보내는 데 동의하지 않았거나 거뒀다 — 보내지 않음
   | 'timeout'
   | 'http' // 그 밖의 HTTP 오류 (400·5xx)
   | 'network'
@@ -82,6 +84,8 @@ interface RawResponse {
 class TimeoutSignal extends Error {}
 
 export class OpenAiResponsesClient {
+  /** 이 주소로 보내면 받는 회사 (ai/consent.ts) */
+  readonly recipients: Recipients;
   private apiKey: string;
   private baseUrl: string;
   private fetchImpl: typeof fetch;
@@ -95,14 +99,16 @@ export class OpenAiResponsesClient {
   constructor(options: OpenAiClientOptions) {
     this.apiKey = options.apiKey;
     this.baseUrl = (options.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '');
+    this.recipients = openAiRecipients(this.baseUrl);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.log = options.log ?? ((m) => console.warn(m));
     this.now = options.now ?? Date.now;
     this.onCost = options.onCost ?? (() => {});
   }
 
-  /** POST /responses. body는 Responses API 요청 그대로다 */
-  async create(body: Record<string, unknown>, timeoutMs: number): Promise<OpenAiResponse> {
+  /** POST /responses. body는 Responses API 요청 그대로다. stillAllowed는 이 글을 지금도 보내도 되는지 — 보내기 바로 앞에서 묻는다 */
+  async create(body: Record<string, unknown>, timeoutMs: number, stillAllowed: () => boolean): Promise<OpenAiResponse> {
+    if (!stillAllowed()) throw new OpenAiCallError('no_consent', '외부로 보내는 데 동의하지 않음');
     if (this.now() < this.blockedUntil) {
       throw new OpenAiCallError('blocked', `OpenAI 호출을 쉬는 중 (${this.blockedBecause})`);
     }
@@ -123,6 +129,7 @@ export class OpenAiResponsesClient {
       const res = await Promise.race([
         this.fetchImpl(`${this.baseUrl}/responses`, {
           method: 'POST',
+          redirect: 'error', // 넘겨주는 주소는 동의 글에 없는 곳일 수 있다
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` },
           body: JSON.stringify(body),
           signal: controller.signal,

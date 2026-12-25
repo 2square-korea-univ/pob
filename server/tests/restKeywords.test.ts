@@ -9,6 +9,7 @@ import {
   type ThemeId,
 } from '../../packages/shared/src/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { SEND_OK } from './aiConsentHelper.js';
 
 /** 키워드 엔진(mock 프로바이더·Jev 넘김 경로)이 잠·쉼을 휴식으로 알아보는지. */
 
@@ -20,6 +21,7 @@ function input(rawText: string) {
     date: '2026-12-04',
     locale: 'ko-KR' as const,
     profile: { displayName: '모험가', level: 3, className: '탐험가', streakDays: 0 },
+    stillOverseas: SEND_OK,
   };
 }
 

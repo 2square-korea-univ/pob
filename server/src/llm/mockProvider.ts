@@ -16,6 +16,7 @@ import {
 export class MockAdventureProvider implements AdventureGenerationProvider {
   readonly name = 'mock' as const;
   readonly storyOnly = true;
+  readonly recipients = [];
 
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
     // 기록 종류 — 능력치 결정기의 답을 기다리는 중이면 기다린다 (없으면 엔진이 원문 규칙으로 정한다)

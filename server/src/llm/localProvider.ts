@@ -1,4 +1,5 @@
 import { isTitleSlot, TITLE_SLOTS, toLootSlot } from '../../../packages/shared/src/index.js';
+import { isLoopback, NoConsentError, type Recipients, staysHome } from '../ai/consent.js';
 import { LOOT_KEYS, buildAdventureSystemPrompt, buildUserPrompt } from './prompts/adventureGenerationPrompt.js';
 import {
   AdventureGenerationInput,
@@ -156,6 +157,7 @@ export interface LocalProviderOptions {
 
 export class LocalAdventureProvider implements AdventureGenerationProvider {
   readonly name = 'local' as const;
+  readonly recipients: Recipients;
   private baseUrl: string;
   private model: string | null;
   private timeoutMs: number;
@@ -163,6 +165,8 @@ export class LocalAdventureProvider implements AdventureGenerationProvider {
 
   constructor(options: LocalProviderOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    // 이 컴퓨터가 아니면 동의 글에 없는 곳이다
+    this.recipients = isLoopback(this.baseUrl) ? [] : 'undisclosed';
     this.model = options.model || null;
     this.timeoutMs = options.timeoutMs ?? 120_000;
     this.fetchImpl = options.fetchImpl ?? fetch;
@@ -187,6 +191,7 @@ export class LocalAdventureProvider implements AdventureGenerationProvider {
 
   async generate(input: AdventureGenerationInput): Promise<AdventureGenerationOutput> {
     const model = await this.resolveModel();
+    if (!staysHome(this) && !input.stillOverseas()) throw new NoConsentError();
     const res = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

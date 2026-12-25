@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ENTRY_KINDS, type EntryKind, type StatKey } from '../../../../packages/shared/src/index.js';
+import type { Recipients } from '../../ai/consent.js';
 import {
   type ChoiceAnswer,
   type EntryKindAnswer,
@@ -236,6 +237,7 @@ export interface OpenAiStatDeciderOptions {
 }
 
 export class OpenAiStatDecider implements StatDecider {
+  readonly recipients: Recipients;
   private client: OpenAiResponsesClient;
   private model: string;
   private timeoutMs: number;
@@ -243,6 +245,7 @@ export class OpenAiStatDecider implements StatDecider {
 
   constructor(options: OpenAiStatDeciderOptions) {
     this.client = options.client;
+    this.recipients = options.client.recipients;
     this.model = options.model;
     this.timeoutMs = options.timeoutMs ?? STAT_TIMEOUT_MS;
     this.log = options.log ?? ((m) => console.warn(m));
@@ -250,7 +253,7 @@ export class OpenAiStatDecider implements StatDecider {
 
   buildRequest(input: Pick<AdventureGenerationInput, 'rawText'>): Record<string, unknown> {
     // 태그는 넣지 않는다 — 처리방침이 OpenAI에 태그를 보낸다고 밝히지 않았다. 빈 태그는 평가(openai-eval)를 돌린 요청 그대로다
-    const { state, questions } = buildJevRequest({ rawText: input.rawText, moodTags: [], activityTags: [] }, this.model);
+    const { state, questions } = buildJevRequest({ rawText: input.rawText, activityTags: [] }, this.model);
     const noReasoning = supportsNoReasoning(this.model);
     return {
       model: this.model,
@@ -279,11 +282,11 @@ export class OpenAiStatDecider implements StatDecider {
     const started = performance.now();
     let response;
     try {
-      response = await this.client.create(this.buildRequest(input), this.timeoutMs);
+      response = await this.client.create(this.buildRequest(input), this.timeoutMs, input.stillOverseas);
     } catch (err) {
       const kind = err instanceof OpenAiCallError ? err.kind : 'network';
       const reason: StatFallbackReason =
-        kind === 'timeout' ? 'timeout' : kind === 'invalid' || kind === 'refused' ? 'invalid_response' : 'call_failed';
+        kind === 'no_consent' ? 'no_consent' : kind === 'timeout' ? 'timeout' : kind === 'invalid' || kind === 'refused' ? 'invalid_response' : 'call_failed';
       return this.fallback(reason, {
         ...base,
         latencyMs: Math.round(performance.now() - started),

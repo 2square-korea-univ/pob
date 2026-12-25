@@ -31,6 +31,7 @@ import {
 } from '../src/llm/openai/translator.js';
 import type { AdventureGenerationInput } from '../src/llm/provider.js';
 import { selectStatDecider, StatDeciderChain } from '../src/llm/stats.js';
+import { agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
 import { lootSlotsOf } from './helpers/loot.js';
 
 /**
@@ -49,6 +50,7 @@ function input(rawText: string, extra: Partial<AdventureGenerationInput> = {}): 
     date: '2026-12-04',
     locale: 'ko-KR',
     profile: { displayName: '이승현', level: 12, className: '탐험가', streakDays: 7 },
+    stillOverseas: SEND_OK,
     ...extra,
   };
 }
@@ -238,30 +240,30 @@ describe('OpenAI 키·크레딧 문제 (401, 429 insufficient_quota)', () => {
     const f = fakeFetch(errorReply(429, 'insufficient_quota'));
     const { c, logs } = client(f.impl, { now: () => now });
     const body = { model: 'gpt-6-luna' };
-    await expect(c.create(body, 1000)).rejects.toMatchObject({ kind: 'quota', status: 429 });
+    await expect(c.create(body, 1000, SEND_OK)).rejects.toMatchObject({ kind: 'quota', status: 429 });
     expect(logs).toHaveLength(1);
     expect(logs[0]).toContain('insufficient_quota');
     expect(logs[0]).toContain('월 한도');
 
-    await expect(c.create(body, 1000)).rejects.toMatchObject({ kind: 'blocked' });
+    await expect(c.create(body, 1000, SEND_OK)).rejects.toMatchObject({ kind: 'blocked' });
     expect(f.calls).toHaveLength(1);
 
     now += BLOCK_MS + 1;
-    await expect(c.create(body, 1000)).rejects.toMatchObject({ kind: 'quota' });
+    await expect(c.create(body, 1000, SEND_OK)).rejects.toMatchObject({ kind: 'quota' });
     expect(f.calls).toHaveLength(2);
     expect(logs).toHaveLength(1); // 경고는 한 번만
   });
 
   it('401은 키 문제로 경고하고 쉰다. 잠깐 몰린 429는 쉬지 않는다', async () => {
     const auth = client(fakeFetch(errorReply(401, 'invalid_api_key')).impl);
-    await expect(auth.c.create({}, 1000)).rejects.toMatchObject({ kind: 'auth' });
+    await expect(auth.c.create({}, 1000, SEND_OK)).rejects.toMatchObject({ kind: 'auth' });
     expect(auth.logs[0]).toContain('키가 거절');
-    await expect(auth.c.create({}, 1000)).rejects.toMatchObject({ kind: 'blocked' });
+    await expect(auth.c.create({}, 1000, SEND_OK)).rejects.toMatchObject({ kind: 'blocked' });
 
     const busy = fakeFetch(errorReply(429, 'rate_limit_exceeded'));
     const rate = client(busy.impl);
-    await expect(rate.c.create({}, 1000)).rejects.toMatchObject({ kind: 'rate_limit' });
-    await expect(rate.c.create({}, 1000)).rejects.toMatchObject({ kind: 'rate_limit' });
+    await expect(rate.c.create({}, 1000, SEND_OK)).rejects.toMatchObject({ kind: 'rate_limit' });
+    await expect(rate.c.create({}, 1000, SEND_OK)).rejects.toMatchObject({ kind: 'rate_limit' });
     expect(busy.calls).toHaveLength(2);
     expect(rate.logs).toHaveLength(0);
   });
@@ -430,6 +432,7 @@ const jevR01 = JSON.parse(readFileSync(path.join(JEV_DIR, 'r01.json'), 'utf8')) 
 function jevDecider(status = 200): JevStatDecider {
   const fake: JevClient = {
     route: 'treg',
+    recipients: REAL_RECIPIENTS.jev,
     async call() {
       return { status, text: JSON.stringify(jevR01.response), costMicro: 73 };
     },
@@ -567,7 +570,8 @@ async function generateVia(
   await ensureCatalog(db);
   const app = createApp({ db, jwtSecret: 'test-secret-1234', corsOrigin: '*', provider, statDecider, quiet: true, rateLimits: false });
   const auth = await app.request('/auth/anonymous', { method: 'POST' });
-  const { token } = (await auth.json()) as { token: string };
+  const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
+  agreeToAi(db, user.id);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   let last: Response | null = null;
   for (const rawText of rawTexts) {
@@ -654,7 +658,8 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
     await ensureCatalog(db);
     const app = createApp({ db, jwtSecret: 'test-secret-1234', corsOrigin: '*', provider, statDecider, quiet: true, rateLimits: false });
     const auth = await app.request('/auth/anonymous', { method: 'POST', body: JSON.stringify({ ageBand: 'adult' }) });
-    const { token } = (await auth.json()) as { token: string };
+    const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
+    agreeToAi(db, user.id);
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
     const generate = async (rawText: string, early = true) => {
       const res = await app.request('/adventures/generate', {
@@ -810,7 +815,7 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
 
   it('보상까지 LLM이 정하는 프로바이더(claude·local)는 early여도 한 번에 응답한다', async () => {
     const mock = new MockAdventureProvider();
-    const legacy = { name: 'local' as const, generate: (i: AdventureGenerationInput) => mock.generate(i) };
+    const legacy = { name: 'local' as const, recipients: [], generate: (i: AdventureGenerationInput) => mock.generate(i) };
     const { generate } = await setup(legacy);
     const body = await generate('퇴근하고 헬스장 갔다');
     expect(body.adventure.pending).toBeUndefined();

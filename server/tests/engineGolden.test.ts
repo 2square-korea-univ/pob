@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { type DailyEntry, generateAdventureFromEntry, NORMAL_THEME } from '../../packages/shared/src/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { outputToAdventureResult } from '../src/llm/provider.js';
+import { SEND_OK } from './aiConsentHelper.js';
 
 /**
  * 키워드 엔진 골든 — 테마 1단계(칸·테마 묶음으로 옮기기) 전 엔진이 낸 값과 노말 테마의 값이 같아야 한다.
@@ -82,6 +83,7 @@ describe('키워드 엔진 골든 (노말 테마 = 옮기기 전 엔진)', () =>
         locale: 'ko-KR',
         profile: { displayName: '모험가', level: 1, className: '탐험가', streakDays: c.input.streakDays },
         theme: 'normal',
+        stillOverseas: SEND_OK,
       });
       const r = outputToAdventureResult({ output, theme: NORMAL_THEME, id: 'g', entryId: c.input.id, date: c.input.date });
       expect(r.title, c.input.id).toBe(c.output.title);

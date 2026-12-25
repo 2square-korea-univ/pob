@@ -197,6 +197,7 @@ function plan() {
         locale: 'ko-KR',
         profile: { displayName: '모험가', level: 1, className: '탐험가', streakDays: 0 },
         theme: promptTheme(theme),
+        stillOverseas: () => true, // 사용자의 기록이 아니라 만든 씨앗이다
         recentStories: recent,
       };
       const body = provider.buildRequest(input, scene);

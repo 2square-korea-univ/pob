@@ -8,11 +8,12 @@ import { describe, expect, it } from 'vitest';
 import { shiftIsoDate, todayIso } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { feedPosts, users } from '../src/db/schema.js';
+import { aiConsents, aiReports, feedPosts, users } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { addUsage, SERVICE, usageOf } from '../src/usage.js';
 import { ACCOUNT_LOCAL_KEYS, DEVICE_LOCAL_KEYS, SESSION_LOCAL_KEYS } from '../../src/state/localKeys.js';
+import { agreeToAi } from './aiConsentHelper.js';
 
 /**
  * 앱 안에서 계정 전체 지우기 (DELETE /me). 기록·사진·광장 글·공유 카드·토큰까지 지우고, 남의 것은 그대로 둔다.
@@ -73,7 +74,15 @@ async function setup() {
       expect(res.status).toBe(201);
       return { postId: res.json.post.id as string, photoId: photo };
     };
-    return { id: user.id, call, sharedCard, plazaPost };
+    /** 외부 AI에 동의했고, 공유한 그 이야기를 이상하다고 알려 두었다 */
+    const aiRows = (cardId: string) => {
+      agreeToAi(db, user.id);
+      const { adventureId } = db.select().from(feedPosts).where(eq(feedPosts.id, cardId)).get()!;
+      db.insert(aiReports)
+        .values({ id: `report-${user.id}`, userId: user.id, kind: 'story', adventureId, reason: 'other', createdAt: new Date().toISOString() })
+        .run();
+    };
+    return { id: user.id, call, sharedCard, plazaPost, aiRows };
   };
   return { db, photoDir, signUp };
 }
@@ -94,21 +103,23 @@ function rowsMentioning(db: ReturnType<typeof createDb>['db'], userId: string): 
 }
 
 describe('DELETE /me — 계정 전체 지우기', () => {
-  it('기록·계획·사진·광장 글·카드·응원·신고·차단·사용량·토큰까지 지우고, 남의 글과 카드는 남긴다', async () => {
+  it('기록·계획·사진·광장 글·카드·응원·신고·차단·AI 동의와 알림·사용량·토큰까지 지우고, 남의 글과 카드는 남긴다', async () => {
     const t = await setup();
     const a = await t.signUp();
     const b = await t.signUp();
 
-    // a: 기록·공유 카드·계획·광장 글(사진)·하루 사용량
+    // a: 기록·공유 카드·계획·광장 글(사진)·AI 동의와 알림·하루 사용량
     const aCard = await a.sharedCard();
     expect((await a.call('POST', '/me/plans', { date: todayIso(), startMin: 1200, endMin: 1260, act: 'walk', title: '저녁 산책' })).status).toBeLessThan(300);
     const aPost = await a.plazaPost();
+    a.aiRows(aCard);
     addUsage(t.db, todayIso(), SERVICE, 'openai_micro_usd', 1234);
     addUsage(t.db, todayIso(), a.id, 'openai_records', 3);
 
     // b: 카드·광장 글, 그리고 a 것에 응원·댓글·신고, a는 b 것에 응원·댓글·신고·차단
     const bCard = await b.sharedCard();
     const bPost = await b.plazaPost();
+    b.aiRows(bCard);
     expect((await b.call('POST', `/feed/${aCard}/reactions`, { type: 'cheer' })).status).toBeLessThan(300);
     expect((await b.call('POST', `/feed/${aCard}/comments`, { body: '멋져요' })).status).toBeLessThan(300);
     expect((await b.call('POST', `/plaza/posts/${aPost.postId}/report`, { reason: 'spam' })).status).toBeLessThan(300);
@@ -116,7 +127,8 @@ describe('DELETE /me — 계정 전체 지우기', () => {
     expect((await a.call('POST', `/feed/${bCard}/comments`, { body: '좋아요' })).status).toBeLessThan(300);
     expect((await a.call('POST', `/plaza/posts/${bPost.postId}/report`, { reason: 'other' })).status).toBeLessThan(300);
     expect((await a.call('POST', `/plaza/posts/${bPost.postId}/block`)).status).toBeLessThan(300);
-    expect(Object.keys(rowsMentioning(t.db, a.id)).length).toBeGreaterThan(8);
+    expect(Object.keys(rowsMentioning(t.db, a.id)).length).toBeGreaterThan(10);
+    expect(rowsMentioning(t.db, a.id)).toMatchObject({ ai_consents: 1, ai_reports: 1 });
 
     const res = await a.call('DELETE', '/me');
     expect(res).toEqual({ status: 200, json: { deleted: true } });
@@ -131,6 +143,7 @@ describe('DELETE /me — 계정 전체 지우기', () => {
 
     // b와 b의 것은 그대로 — a가 단 응원·댓글·신고만 빠졌다
     expect((await b.call('GET', '/me')).status).toBe(200);
+    for (const table of [aiConsents, aiReports]) expect(t.db.select().from(table).all().map((r) => r.userId)).toEqual([b.id]);
     expect(t.db.select().from(users).where(eq(users.id, b.id)).get()).toBeTruthy();
     expect(t.db.select().from(feedPosts).where(eq(feedPosts.id, bCard)).get()).toBeTruthy();
     const bView = await b.call('GET', '/plaza/posts/mine');

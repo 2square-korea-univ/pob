@@ -90,6 +90,8 @@ export interface Plan {
   questId: string | null;
   /** 할 일 기록("스쿼시 치러 갑니다")이 넣은 계획이면 그 기록 — 그 기록을 지우면 아직 안 끝난 계획도 지운다 */
   sourceEntryId?: string | null;
+  /** 외부 AI로 보내기를 거절하고 쓴 기록에서 나온 이름 — "그대로 했어"는 이름을 원문으로 쓰므로 그 기록도 보내지 않는다 */
+  stayHome?: boolean;
   /** 이 계획을 끝낸 기록이 받은 계획 완수 보너스 경험치 (없으면 0) */
   bonusXp?: number;
   checkedAt: string | null;
@@ -374,14 +376,25 @@ export type PlanPatch = Partial<Pick<Plan, 'date' | 'startMin' | 'endMin' | 'par
   status?: 'planned';
 };
 
-/** 새 계획 (POST /me/plans) — id는 앱이 정한다. questId는 퀘스트 시트에서 넣을 때만 */
-export type NewPlan = Pick<Plan, 'id' | 'date' | 'startMin' | 'endMin' | 'part' | 'act' | 'title'> & { questId?: string | null };
+/**
+ * 새 계획 (POST /me/plans) — id는 앱이 정한다. questId는 퀘스트 시트에서 넣을 때만, stayHome은 그런 계획을 다른 날로 옮길 때만
+ */
+export type NewPlan = Pick<Plan, 'id' | 'date' | 'startMin' | 'endMin' | 'part' | 'act' | 'title' | 'stayHome'> & {
+  questId?: string | null;
+};
+
+/** 못 한 계획을 다른 날 같은 시각으로. 퀘스트 계획이면 그 퀘스트 계획이고, 거절하고 쓴 글에서 나온 이름이면 옮겨도 보내지 않는다 */
+export const movedPlan = (
+  { startMin, endMin, part, act, title, questId, stayHome }: Plan,
+  date: string,
+): Omit<NewPlan, 'id'> => ({ date, startMin, endMin, part, act, title, questId, ...(stayHome ? { stayHome } : {}) });
 
 export type PlanOp =
   | { kind: 'create'; plan: NewPlan }
   | { kind: 'update'; id: string; patch: PlanPatch }
   | { kind: 'delete'; id: string }
-  | { kind: 'check'; id: string; result: PlanCheckResult; text?: string };
+  /** stayHome: 외부 AI로 보내기를 거절하고 남긴 답 — 그 뒤에 동의했어도 이 기록은 보내지 않는다 */
+  | { kind: 'check'; id: string; result: PlanCheckResult; text?: string; stayHome?: true };
 
 export interface PendingPlanOp {
   account: string | null;
@@ -404,7 +417,10 @@ export function queuePlanOp(queue: readonly PendingPlanOp[], account: string | n
   if (created && !touched && op.kind === 'delete') return queue.filter((p) => !mine(p));
   if (created && !touched && op.kind === 'update' && created.op.kind === 'create') {
     const { status: _status, ...patch } = op.patch;
-    const merged: PendingPlanOp = { account, op: { kind: 'create', plan: { ...created.op.plan, ...patch } } };
+    const { stayHome, ...plan } = created.op.plan;
+    // 이름이 바뀌면 거절하고 쓴 글에서 나온 이름이 아니다 (서버의 PATCH와 같은 규칙)
+    const kept = stayHome && (patch.title ?? plan.title) === plan.title ? { stayHome } : {};
+    const merged: PendingPlanOp = { account, op: { kind: 'create', plan: { ...plan, ...patch, ...kept } } };
     return queue.map((p) => (p === created ? merged : p));
   }
   const last = queue[queue.length - 1];
@@ -465,7 +481,7 @@ function parseOp(value: unknown): PlanOp | null {
       const questId = typeof plan.questId === 'string' ? plan.questId : null;
       return {
         kind: 'create',
-        plan: { id: plan.id, date: plan.date, title: plan.title, act: plan.act, startMin: plan.startMin, endMin: plan.endMin, part, ...(questId ? { questId } : {}) },
+        plan: { id: plan.id, date: plan.date, title: plan.title, act: plan.act, startMin: plan.startMin, endMin: plan.endMin, part, ...(questId ? { questId } : {}), ...(plan.stayHome === true ? { stayHome: true } : {}) },
       };
     }
     return null;
@@ -474,7 +490,13 @@ function parseOp(value: unknown): PlanOp | null {
   if (op.kind === 'delete') return { kind: 'delete', id: op.id };
   if (op.kind === 'update' && op.patch && typeof op.patch === 'object') return { kind: 'update', id: op.id, patch: op.patch as PlanPatch };
   if (op.kind === 'check' && (PLAN_CHECK_RESULTS as readonly unknown[]).includes(op.result)) {
-    return { kind: 'check', id: op.id, result: op.result as PlanCheckResult, ...(typeof op.text === 'string' ? { text: op.text } : {}) };
+    return {
+      kind: 'check',
+      id: op.id,
+      result: op.result as PlanCheckResult,
+      ...(typeof op.text === 'string' ? { text: op.text } : {}),
+      ...(op.stayHome === true ? { stayHome: true } : {}),
+    };
   }
   return null;
 }

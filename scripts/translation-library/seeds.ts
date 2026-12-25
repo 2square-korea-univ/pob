@@ -131,6 +131,7 @@ async function generate(index: number): Promise<RawCategory> {
       store: false,
     },
     120_000,
+    () => true, // 사용자의 기록이 들어가지 않는 요청이다
   );
   const parsed = JSON.parse(response.text) as { records: RawCategory['records'] };
   const raw: RawCategory = { category: name, costMicro: response.costMicro, records: parsed.records };

@@ -29,8 +29,10 @@ import {
   queuePlanOp,
   topStatGain,
   type NewPlan,
+  type PendingPlanOp,
   type Plan,
   type PlanActKey,
+  type PlanPatch,
 } from '../../packages/shared/src/index.js';
 
 /**
@@ -458,6 +460,17 @@ describe('다시 보내기 대기열 (공용)', () => {
     q = queuePlanOp(q, 'u1', { kind: 'update', id: 'p1', patch: { title: '통기타' } });
     expect(q).toEqual([{ account: 'u1', op: { kind: 'create', plan: { ...draft, title: '통기타' } } }]);
     expect(queuePlanOp(q, 'u1', { kind: 'delete', id: 'p1' })).toEqual([]);
+  });
+
+  it('거절하고 쓴 글에서 나온 새 계획은 시각을 고쳐도 표시가 남고, 이름을 바꾸면 떼고 보낸다', () => {
+    const stayHomeAfter = (patch: PlanPatch) => {
+      const q = queuePlanOp([], 'u1', { kind: 'create', plan: { ...draft, stayHome: true } });
+      const [{ op }] = queuePlanOp(q, 'u1', { kind: 'update', id: 'p1', patch }) as [PendingPlanOp];
+      return op.kind === 'create' && op.plan.stayHome;
+    };
+    expect(stayHomeAfter({ startMin: 600, endMin: 660 })).toBe(true);
+    expect(stayHomeAfter({ title: draft.title })).toBe(true);
+    expect(stayHomeAfter({ act: 'walk', title: '걷기' })).toBeUndefined();
   });
 
   it('답한 새 계획은 지워도 답과 지우기를 차례로 보낸다 (기록은 남는다)', () => {

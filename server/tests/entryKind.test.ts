@@ -37,6 +37,7 @@ import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { kindProbabilities, OpenAiStatDecider } from '../src/llm/openai/statDecider.js';
 import type { AdventureGenerationInput } from '../src/llm/provider.js';
+import { agreeToAi, REAL_RECIPIENTS, SEND_OK } from './aiConsentHelper.js';
 
 /**
  * 기록 종류 (docs/GAME_SYSTEM.md 23절, packages/shared/src/undone.ts, server/src/game/entryKind.ts).
@@ -214,6 +215,7 @@ function jevClient(body: unknown): JevClient & { calls: unknown[] } {
   const calls: unknown[] = [];
   return {
     route: 'treg',
+    recipients: REAL_RECIPIENTS.jev,
     calls,
     async call(req) {
       calls.push(req);
@@ -230,6 +232,7 @@ function genInput(rawText: string): AdventureGenerationInput {
     date: DAY,
     locale: 'ko-KR',
     profile: { displayName: '모험가', level: 1, className: '견습 모험가', streakDays: 0 },
+    stillOverseas: SEND_OK,
   };
 }
 
@@ -326,6 +329,7 @@ describe('기록 종류 — OpenAI 능력치 결정기', () => {
 /** 능력치는 체력 +3·의지 +2로 정하고 종류는 주어진 답을 내는 결정기 */
 function fixedDecider(kind: EntryKindAnswer | null, delayMs = 0): StatDecider & { calls: number } {
   const d = {
+    recipients: REAL_RECIPIENTS.jev,
     calls: 0,
     async decide(): Promise<StatDecision> {
       d.calls += 1;
@@ -357,7 +361,8 @@ async function generate(rawText: string, decider: StatDecider | undefined, early
     rateLimits: false,
   });
   const auth = await app.request('/auth/anonymous', { method: 'POST' });
-  const { token } = (await auth.json()) as { token: string };
+  const { token, user } = (await auth.json()) as { token: string; user: { id: string } };
+  agreeToAi(db, user.id);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   const res = await app.request('/adventures/generate', {
     method: 'POST',

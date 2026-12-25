@@ -18,6 +18,8 @@ import { ClaudeAdventureProvider } from '../src/llm/claudeProvider.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import type { AdventureGenerationInput, AdventureGenerationProvider, ProviderName } from '../src/llm/provider.js';
 import { StatDeciderChain } from '../src/llm/stats.js';
+import type { Recipients } from '../src/ai/consent.js';
+import { agreeToAi } from './aiConsentHelper.js';
 import { afterTerms } from './helpers/terms.js';
 
 /**
@@ -40,9 +42,12 @@ afterAll(() => fs.rmSync(TMP, { recursive: true, force: true }));
 /** 받은 원문을 적어 두는 프로바이더 — 이야기는 키워드 엔진 값 */
 class SpyProvider implements AdventureGenerationProvider {
   readonly storyOnly = true;
+  readonly recipients: Recipients;
   readonly seen: string[] = [];
   private readonly engine = new MockAdventureProvider();
-  constructor(readonly name: ProviderName) {}
+  constructor(readonly name: ProviderName) {
+    this.recipients = name === 'library' ? [] : ['openai'];
+  }
   generate(input: AdventureGenerationInput) {
     this.seen.push(input.rawText);
     return this.engine.generate(input);
@@ -50,6 +55,7 @@ class SpyProvider implements AdventureGenerationProvider {
 }
 
 class SpyDecider implements StatDecider {
+  readonly recipients = ['openai'] as const;
   readonly seen: string[] = [];
   async decide(input: AdventureGenerationInput) {
     this.seen.push(input.rawText);
@@ -59,6 +65,7 @@ class SpyDecider implements StatDecider {
 
 /** 부르면 세고 실패한다 — 불렸는지만 본다 */
 class SpyGenerator implements AvatarImageGenerator {
+  readonly recipients = ['openai'] as const;
   sheets = 0;
   coats = 0;
   available() {
@@ -118,6 +125,9 @@ async function make(over: Partial<AppDeps> = {}) {
       });
       return { status: r.status, json: (await r.json()) as Json };
     };
+    // 동의한 사람도 나이로 막히는지 본다
+    agreeToAi(db, String(made.profile.id), 'record');
+    agreeToAi(db, String(made.profile.id), 'selfie');
     if (band) expect((await call('PUT', '/me/age', { ageBand: band })).status).toBe(200);
     return { id: String(made.profile.id), call };
   };
@@ -233,7 +243,7 @@ describe('번역을 기다리는 사이', () => {
     const calls = vi.fn(async () => new Response('{"type":"error","error":{"type":"overloaded_error","message":"x"}}', { status: 529 }));
     vi.stubGlobal('fetch', calls);
     try {
-      const input = { rawText: RAW, moodTags: [], activityTags: [], date: TODAY, locale: 'ko-KR', profile: { displayName: '모험가', level: 1, className: '새내기', streakDays: 1 }, theme: 'normal', recentTitles: [] };
+      const input = { rawText: RAW, moodTags: [], activityTags: [], date: TODAY, locale: 'ko-KR', profile: { displayName: '모험가', level: 1, className: '새내기', streakDays: 1 }, theme: 'normal', recentTitles: [], stillOverseas: () => true };
       await expect(new ClaudeAdventureProvider('fake-key').generate(input as unknown as AdventureGenerationInput)).rejects.toThrow();
     } finally {
       vi.unstubAllGlobals();

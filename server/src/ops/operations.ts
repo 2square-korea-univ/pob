@@ -1,10 +1,10 @@
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
 import type { DB } from '../db/index.js';
-import { adventures } from '../db/schema.js';
+import { adventures, aiReports } from '../db/schema.js';
 import type { OpenAiBudget } from '../llm/budget.js';
 import type { StatDecisionRecord } from '../llm/jev/decider.js';
 import type { AdventureGeneration } from '../llm/provider.js';
@@ -34,6 +34,8 @@ export const OPS_LIMITS = {
   backupMaxAgeMs: 30 * 60 * 60_000,
   /** 배포 확인은 3분마다, 빌드 중에는 10분쯤 멈춘다 */
   deployCheckMaxAgeMs: 60 * 60_000,
+  /** 이상한 결과 알림은 하루 안에 본다 */
+  aiReportMaxAgeMs: 24 * 60 * 60_000,
 } as const;
 
 /** 한 번만 나도 그 뒤 호출이 계속 실패하는 종류 — 키 거절, 잔액 소진, 그 뒤 쉬는 중 */
@@ -184,16 +186,16 @@ export class Operations {
     this.aiCalls.set(route, calls);
   }
 
-  /** 이야기 한 편 — 넘긴 프로바이더와 실제로 쓴 프로바이더. 묶음·문장표는 AI를 부르지 않으므로 세지 않는다 */
+  /** 이야기 한 편 — 넘긴 프로바이더와 실제로 쓴 프로바이더. 묶음·문장표와 동의가 없어 보내지 않은 것(no_consent)은 AI를 부르지 않았으므로 세지 않는다 */
   storyMade({ generatedBy, failures = [] }: AdventureGeneration): void {
-    for (const f of failures) this.aiCall(`${f.provider}_story`, f.kind);
+    for (const f of failures) if (f.kind !== 'no_consent') this.aiCall(`${f.provider}_story`, f.kind);
     if (generatedBy !== 'library' && generatedBy !== 'mock') this.aiCall(`${generatedBy}_story`, null);
   }
 
   /** 능력치 결정 하나 — 부른 결정기마다 한 번. 확신이 낮아 넘긴 것은 답을 받은 것이라 성공이다 */
   statsDecided(record: StatDecisionRecord): void {
     for (const r of [...(record.previous ?? []), record]) {
-      if (r.route) this.aiCall(`${r.route === 'openai' ? 'openai' : 'jev'}_stats`, r.failureKind ?? null);
+      if (r.route && r.failureKind !== 'no_consent') this.aiCall(`${r.route === 'openai' ? 'openai' : 'jev'}_stats`, r.failureKind ?? null);
     }
   }
 
@@ -222,7 +224,7 @@ export class Operations {
 
     if (this.residueStuck()) issues.push('residue');
 
-    return this.settle(now, issues, { http: { windowMin: OPS_LIMITS.windowMin, requests, errors, errorRate }, ai, cost: this.checkCost(issues), disk: this.checkDisk(issues), host: this.checkHost(now, issues) });
+    return this.settle(now, issues, { http: { windowMin: OPS_LIMITS.windowMin, requests, errors, errorRate }, ai, cost: this.checkCost(issues), disk: this.checkDisk(issues), host: this.checkHost(now, issues), aiReports: this.checkReports(now, issues) });
   }
 
   private checkCost(issues: string[]) {
@@ -271,6 +273,21 @@ export class Operations {
     if (host.lastAttempt && host.lastAttempt.result !== 'succeeded') issues.push('deploy');
     if (!host.lastCheck.ok || older(host.lastCheck.at, OPS_LIMITS.deployCheckMaxAgeMs)) issues.push('deploy_check');
     return host;
+  }
+
+  /** 아직 보지 않은 이상한 결과 알림 (ai/reports.ts) — 개수와 가장 오래된 때만 */
+  private checkReports(now: number, issues: string[]) {
+    try {
+      const waiting = this.db
+        .select({ open: sql<number>`count(*)`, oldestAt: sql<string | null>`min(${aiReports.createdAt})` })
+        .from(aiReports)
+        .where(eq(aiReports.status, 'open'))
+        .get()!;
+      if (waiting.oldestAt && now - Date.parse(waiting.oldestAt) > OPS_LIMITS.aiReportMaxAgeMs) issues.push('ai_reports');
+      return waiting;
+    } catch {
+      return null; // DB가 안 되는 것은 checkCost가 issues에 적는다
+    }
   }
 
   private settle<T extends object>(now: number, issues: string[], detail: T) {

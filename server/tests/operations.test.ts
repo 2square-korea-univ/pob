@@ -15,6 +15,7 @@ import type { AdventureGenerationInput, AdventureGenerationProvider } from '../s
 import { Operations, OPS_LIMITS, type OperationsOptions } from '../src/ops/operations.js';
 import { errorKind, errorTrace } from '../src/ops/safeLog.js';
 import { createSite, loadWebBuild } from '../src/web.js';
+import { agreeToAi, REAL_RECIPIENTS } from './aiConsentHelper.js';
 
 /** 운영 상태와 로그 (docs/OPERATIONS.md "상태 점검") — 한도를 넘으면 실패로 바뀌고, 원문·닉네임·토큰은 어디에도 나가지 않는다 */
 
@@ -262,7 +263,8 @@ describe('GET /status와 GET /admin/status', () => {
     const photo = fs.readFileSync(new URL('./fixtures/plaza-48x32.jpg', import.meta.url)).toString('base64');
     const tap = async (over: Partial<AppDeps>) => {
       const s = await app({ avatarDir: tempDir(), ...over });
-      const { token } = (await (await s.api.request('/auth/anonymous', { method: 'POST' })).json()) as { token: string };
+      const { token, user } = (await (await s.api.request('/auth/anonymous', { method: 'POST' })).json()) as { token: string; user: { id: string } };
+      agreeToAi(s.db, user.id, 'selfie');
       const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
       const send = () => s.api.request('/me/avatar/selfie', { method: 'POST', headers, body: JSON.stringify({ data: photo }) });
       return { ...s, send };
@@ -272,7 +274,7 @@ describe('GET /status와 GET /admin/status', () => {
     expect(closed.ops.check()).toMatchObject({ ok: true, http: { requests: 6, errors: 0 } });
 
     const image = async () => ({ png: Buffer.from('그림이 아니다'), model: 'fake', costMicro: 64_000, latencyMs: 1 });
-    const useless = await tap({ avatarGenerator: { available: () => true, generateSheet: image, generateCoat: image } });
+    const useless = await tap({ avatarGenerator: { recipients: REAL_RECIPIENTS.openai, available: () => true, generateSheet: image, generateCoat: image } });
     expect((await useless.send()).status).toBe(202);
     await useless.ops.drain(5_000); // 서버를 끌 때처럼 그리던 일을 기다린다
     expect(useless.ops.check().ai.openai_image.hour).toEqual({ calls: 1, failures: { invalid: 1 } });
@@ -310,6 +312,7 @@ const KEY = 'sk-canary-key-value';
 class LeakyProvider implements AdventureGenerationProvider {
   readonly name = 'openai' as const;
   readonly storyOnly = true;
+  readonly recipients = REAL_RECIPIENTS.openai;
   async generate(input: AdventureGenerationInput): Promise<never> {
     const error = new Error(`bad header ${KEY}\n    at ${input.profile.displayName} ${input.rawText}`, {
       cause: Object.assign(new TypeError(input.rawText), { code: `E ${input.rawText}` }),
@@ -344,6 +347,7 @@ describe('기록 원문·닉네임·토큰은 로그와 상태에 나가지 않�
       corsOrigin: '*',
       provider: new FallbackProvider(new LeakyProvider(), new MockAdventureProvider()),
       statDecider: {
+        recipients: REAL_RECIPIENTS.openai,
         decide: async (input) => {
           throw new Error(`${KEY} ${input.rawText}`);
         },
@@ -361,6 +365,7 @@ describe('기록 원문·닉네임·토큰은 로그와 상태에 나가지 않�
       });
 
     const { token, user } = (await (await call('POST', '/auth/anonymous')).json()) as { token: string; user: { id: string } };
+    agreeToAi(s.db, user.id);
     await call('PUT', '/me/profile', token, { displayName: NICK });
     for (const early of [false, true]) {
       const made = await call('POST', '/adventures/generate', token, { rawText: RAW, date: todayIso(), early });
