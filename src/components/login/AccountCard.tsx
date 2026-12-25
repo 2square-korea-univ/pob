@@ -77,7 +77,10 @@ export function KeepAccountCard() {
   );
 }
 
-/** 캐릭터 화면 맨 아래 "계정" — 나이 구간과 로그인 연결 */
+/**
+ * 캐릭터 화면 맨 아래 "계정" — 나이 구간과 로그인 연결. 바뀐 약관의 시행일부터 보인다: 그 전에는 서버가
+ * 프로필에 나이 구간 칸을 싣지 않는다 (server/src/game/serialize.ts)
+ */
 export function AccountSection() {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
@@ -93,10 +96,8 @@ export function AccountSection() {
   const band = profile.ageBand;
   const canLink = online && !signedIn && !!providers?.length;
   const linked = (profile.linkedProviders ?? []).map((p) => PROVIDER_NAMES[p as AuthProvider] ?? p).join(', ');
-  // undefined는 서버 프로필이 아직 오지 않은 것
-  const showAge = band !== undefined;
-  const showLogin = signedIn || canLink;
-  if (!showAge && !showLogin) return null;
+  // undefined는 시행 전이거나 서버 프로필이 아직 오지 않은 것
+  if (band === undefined) return null;
 
   const raise = async () => {
     if (busy) return;
@@ -117,24 +118,22 @@ export function AccountSection() {
       <Text style={fType.subheading} accessibilityRole="header">
         계정
       </Text>
-      {showAge ? (
-        <Row label="나이 구간" value={band ? AGE_LABELS[band] : '아직 고르지 않음'} spoken={band ? AGE_SPOKEN[band] : undefined}>
-          {online && band === null ? (
-            <DocLink role="button" label="나이 구간 고르기" onPress={() => void requireAge()} />
-          ) : null}
-          {online && band === 'teen' ? (
-            <DocLink
-              role="button"
-              label="나이 구간 바꾸기"
-              onPress={() => {
-                setMessage(RAISE_ASK);
-                setRaising(true);
-              }}
-            />
-          ) : null}
-        </Row>
-      ) : null}
-      {showLogin ? (
+      <Row label="나이 구간" value={band ? AGE_LABELS[band] : '아직 고르지 않음'} spoken={band ? AGE_SPOKEN[band] : undefined}>
+        {online && band === null ? (
+          <DocLink role="button" label="나이 구간 고르기" onPress={() => void requireAge()} />
+        ) : null}
+        {online && band === 'teen' ? (
+          <DocLink
+            role="button"
+            label="나이 구간 바꾸기"
+            onPress={() => {
+              setMessage(RAISE_ASK);
+              setRaising(true);
+            }}
+          />
+        ) : null}
+      </Row>
+      {signedIn || canLink ? (
         <Row label="로그인" value={signedIn ? (linked ? `${linked} 연결됨` : '연결됨') : '연결 전'}>
           {canLink ? <DocLink role="button" label="로그인 연결하기" onPress={() => setLogin(true)} /> : null}
         </Row>

@@ -98,6 +98,8 @@ export function PastRecords({ onClose }: { onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [removing, setRemoving] = useState<Row | null>(null);
+  // 시트가 내려가는 동안에도 방금 고른 줄의 글을 그대로 둔다
+  const [asked, setAsked] = useState<Row['kind']>('record');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -178,6 +180,7 @@ export function PastRecords({ onClose }: { onClose: () => void }) {
               role="button"
               onPress={() => {
                 setFailed(null);
+                setAsked(item.kind);
                 setRemoving(item);
               }}
             />
@@ -186,8 +189,8 @@ export function PastRecords({ onClose }: { onClose: () => void }) {
       />
       <ConfirmSheet
         visible={removing !== null}
-        title={REMOVE[removing?.kind ?? 'record'].title}
-        message={failed ?? REMOVE[removing?.kind ?? 'record'].message}
+        title={REMOVE[asked].title}
+        message={failed ?? REMOVE[asked].message}
         confirmLabel="지우기"
         busy={busy}
         onConfirm={() => void remove()}
