@@ -709,6 +709,20 @@ describe('동의 없이 쓴 글은 서버에 동의가 남아 있어도 나가�
     expect(t.out.sent).toEqual([]);
   });
 
+  it('앞 동의로 쓴 기록이 새 동의를 달고 다시 와도 새 동의로 바꿔 적지 않는다', async () => {
+    const t = await openServer();
+    const p = await t.signUp();
+    await p.agree('record');
+    const { entry } = (await p.call('POST', '/entries', { rawText: '스쿼시 치고 왔다', date: DAY, consent: await p.held() })).json;
+    await p.withdraw('record');
+    await p.agree('record');
+    const again = await p.call('POST', '/adventures/generate', { entryId: entry.id, early: true, consent: await p.held() });
+    await p.finish(again.json.adventure);
+    await t.settle();
+    expect(t.out.sent).toEqual([]);
+    expect(t.db.select().from(entries).where(eq(entries.id, entry.id)).get()!.consentId).toBeNull();
+  });
+
   it('만들다 끊겨 같은 id로 다시 온 기록도, 그사이 거절했으면 나가지 않는다', async () => {
     const t = await openServer();
     const p = await t.signUp();
@@ -717,6 +731,20 @@ describe('동의 없이 쓴 글은 서버에 동의가 남아 있어도 나가�
     const at = new Date().toISOString();
     t.db.insert(entries).values({ id, userId: p.id, rawText: '스쿼시 치고 왔다', date: todayIso(), consentId: await p.held(), createdAt: at, updatedAt: at }).run();
     await p.finish(await p.write('스쿼시 치고 왔다', { id, date: todayIso(), consent: null }));
+    await t.settle();
+    expect(t.out.sent).toEqual([]);
+  });
+
+  it('만들다 끊긴 할 일 기록이 동의 없이 다시 오면, 이제 넣는 계획의 이름도 동의 없이 쓴 것이다', async () => {
+    const t = await openServer();
+    const p = await t.signUp();
+    await p.agree('record');
+    const id = crypto.randomUUID();
+    const at = new Date().toISOString();
+    t.db.insert(entries).values({ id, userId: p.id, rawText: '스쿼시 치러 갑니다', date: DAY, consentId: await p.held(), createdAt: at, updatedAt: at }).run();
+    await p.finish(await p.write('스쿼시 치러 갑니다', { id, moodTags: [], consent: null }));
+    const [made] = (await p.call('GET', `/me/plans?from=${DAY}&to=${DAY}`)).json.plans;
+    expect(made).toMatchObject({ title: '스쿼시', sourceEntryId: id, consent: null });
     await t.settle();
     expect(t.out.sent).toEqual([]);
   });
@@ -1058,6 +1086,14 @@ describe('기다리는 사이 거두면 이어지는 요청이 나가지 않는�
         expect((await p.call('DELETE', `/entries/${entryId}`)).status).toBe(200);
       },
     ],
+    [
+      // 거절을 아직 저장하지 못한 앱이 답을 못 받은 기록을 다시 보낸다 — 서버의 마지막 답은 아직 동의다
+      '같은 기록이 동의 없이 다시 옴',
+      async (t, p) => {
+        const { entryId } = t.db.select().from(adventures).where(eq(adventures.userId, p.id)).orderBy(desc(adventures.createdAt)).all().find((a) => a.storyPending)!;
+        expect((await p.call('POST', '/adventures/generate', { id: entryId, rawText: '스쿼시 치고 왔다', consent: null })).status).toBe(200);
+      },
+    ],
   ];
 
   it.each(CLOSE)('early 기록의 뒤 작업 — %s: Treg 답을 기다리는 사이면 OpenRouter와 OpenAI 결정기는 0건', async (_name, close) => {
@@ -1070,6 +1106,21 @@ describe('기다리는 사이 거두면 이어지는 요청이 나가지 않는�
     expect(t.out.places()).toEqual([STORY, TREG].sort());
     await close(t, p);
     release();
+    await t.settle();
+    expect(t.out.places()).toEqual([STORY, TREG].sort());
+  });
+
+  it('계획 답이 동의 없이 다시 와도 그렇다 (거절을 아직 저장하지 못한 앱)', async () => {
+    const t = await openServer();
+    const p = await t.signUp();
+    await p.agree('record');
+    const planId = await p.plan('스쿼시');
+    const release = t.out.hold(TREG);
+    const { adventure } = (await p.check(planId, { result: 'kept', early: true })).json.generated;
+    expect(t.out.places()).toEqual([STORY, TREG].sort());
+    expect((await p.check(planId, { result: 'kept', autoSave: true, consent: null })).json.alreadyChecked).toBe(true);
+    release();
+    await p.finish(adventure);
     await t.settle();
     expect(t.out.places()).toEqual([STORY, TREG].sort());
   });

@@ -11,7 +11,7 @@ import {
   type AiRecipient,
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
-import { aiConsents } from '../db/schema.js';
+import { aiConsents, entries, plans } from '../db/schema.js';
 
 /**
  * 외부 AI로 보내도 되는지 — 막는 곳은 여기 하나다 (docs/PRIVACY_AND_SAFETY.md 11절).
@@ -25,6 +25,17 @@ import { aiConsents } from '../db/schema.js';
 
 /** 글과 함께 오는 쓸 때의 동의 id. 없거나 모양이 틀리면 동의 없이 쓴 글이다 — 그 때문에 글을 되돌려 보내지는 않는다 */
 export const writtenConsent = z.string().max(60).nullable().catch(null);
+
+/**
+ * 이미 있는 기록이 다른 동의를 달고 다시 왔다 — 답을 받지 못한 앱이 그사이 거절하고 다시 보냈다. 기록과 거기서 나온 계획 이름의
+ * 동의를 비운다. 앞 요청이 아직 만드는 중이어도 남은 것은 나가지 않는다. 비운 것은 다시 채우지 않는다
+ */
+export function narrowConsent<T extends Pick<typeof entries.$inferSelect, 'id' | 'consentId'>>(db: DB, entry: T, consent: string | null): T {
+  if (entry.consentId === consent) return entry;
+  db.update(entries).set({ consentId: null }).where(eq(entries.id, entry.id)).run();
+  db.update(plans).set({ consentId: null }).where(eq(plans.sourceEntryId, entry.id)).run();
+  return { ...entry, consentId: null };
+}
 
 /** 이 프로바이더·결정기가 자료를 보내는 외부 회사. []는 서버 안에서만 돈다. undisclosed는 동의 글에 없는 곳이라 보내지 않는다 */
 export type Recipients = readonly AiRecipient[] | 'undisclosed';

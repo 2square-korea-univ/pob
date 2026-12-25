@@ -120,7 +120,7 @@ import { createNonceIssuer } from './accounts/nonce.js';
 import { loadXpBoost } from './game/firstReward.js';
 import { PLAZA_PHOTO_BODY_BYTES, PLAZA_PHOTO_DAILY_BYTES, createPlazaRoutes } from './plaza/routes.js';
 import { removePhotoFiles as removePlazaPhotoFiles } from './plaza/sweep.js';
-import { createAiConsent, isDisclosed, recipientsOf, staysHome, writtenConsent } from './ai/consent.js';
+import { createAiConsent, isDisclosed, narrowConsent, recipientsOf, staysHome, writtenConsent } from './ai/consent.js';
 import { createAiReportRoutes } from './ai/reports.js';
 import { registerAiConsentRoutes } from './ai/routes.js';
 import type { AvatarImageGenerator } from './avatar/imageClient.js';
@@ -1319,7 +1319,7 @@ export function createApp({
       if (!row || row.userId !== userId) {
         return errorResponse(c, 404, 'not_found', '기록을 찾을 수 없어요.');
       }
-      entryRow = row;
+      entryRow = narrowConsent(db, row, data.consent);
     } else {
       // 지운 기록의 id로 다시 보냈다 (오프라인 대기열) — 되살리지 않는다. 앱은 410을 받으면 그 일을 버린다
       const gone = data.id ? deletedEntryOwner(db, data.id) : null;
@@ -1332,6 +1332,7 @@ export function createApp({
       if (sent) {
         // 같은 id로 다시 보냈다 — 이미 만든 결과를 준다 (만들기 전에 끊겼으면 이제 만든다)
         if (sent.userId !== userId) return errorResponse(c, 409, 'entry_id_taken', '이미 쓰인 기록 id예요.');
+        entryRow = narrowConsent(db, sent, data.consent);
         const made = await db
           .select({ id: adventures.id })
           .from(adventures)
@@ -1340,7 +1341,6 @@ export function createApp({
           .get();
         const row = made ? await loadAdventure(made.id) : undefined;
         if (row) return c.json(generateResponse(row), 200);
-        entryRow = sent;
       } else {
         const { row } = await insertEntry(
           userId,
@@ -1359,12 +1359,6 @@ export function createApp({
       }
     }
 
-    // 이미 있던 기록을 그 동의 없이 다시 보냈다 (그사이 거절했다). 한번 비운 것은 다시 채우지 않는다
-    if (entryRow.consentId !== null && entryRow.consentId !== data.consent) {
-      db.update(entries).set({ consentId: null }).where(eq(entries.id, entryRow.id)).run();
-      db.update(plans).set({ consentId: null }).where(eq(plans.sourceEntryId, entryRow.id)).run();
-      entryRow = { ...entryRow, consentId: null };
-    }
     return c.json(await generateForEntry(userId, entryRow, data.early, { localMin: data.localMin }), 201);
   });
 

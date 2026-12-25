@@ -9,7 +9,7 @@ import type { AiConsent } from './consent.js';
 /** 외부 AI로 보내도 되는지 묻고 답하기 (docs/API_SPEC.md "AI로 보내기"). 로그인은 app.ts가 /me/*에 건다 */
 export function registerAiConsentRoutes(
   app: Hono<{ Variables: { userId: string } }>,
-  { consent, onGranted }: { consent: AiConsent; /** 새로 동의했을 때 — 기다리던 일(코트 그리기)을 시작한다 */ onGranted: (userId: string, scope: AiConsentScope) => void },
+  { consent, onGranted }: { consent: AiConsent; /** 동의를 받았을 때 — 기다리던 일(코트 그리기)을 시작한다. 다시 온 옛 동의일 수 있어 그쪽이 지금 답을 다시 묻는다 */ onGranted: (userId: string, scope: AiConsentScope) => void },
 ) {
   app.get('/me/ai-consent', (c) => {
     c.header('Cache-Control', 'no-store');
@@ -41,8 +41,7 @@ export function registerAiConsentRoutes(
           return errorResponse(c, 403, 'consent_unavailable', '지금은 켤 수 없어요.', view);
       }
     }
-    // 다시 온 옛 동의면 그사이 거뒀을 수 있다
-    if (parsed.data.granted && result.view[parsed.data.scope].granted) onGranted(userId, parsed.data.scope);
+    if (parsed.data.granted) onGranted(userId, parsed.data.scope);
     return c.json({ consent: result.view });
   });
 }

@@ -15,7 +15,7 @@ import {
   type AdventureResult,
   type Plan,
 } from '../../../packages/shared/src/index.js';
-import { writtenConsent } from '../ai/consent.js';
+import { narrowConsent, writtenConsent } from '../ai/consent.js';
 import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, plans, quests } from '../db/schema.js';
@@ -246,7 +246,11 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       .set({ status: result, checkedAt: now, updatedAt: now })
       .where(and(eq(plans.id, row.id), eq(plans.status, 'planned')))
       .run();
-    if (claimed.changes === 0) return c.json({ plan: loadPlan(row.id), alreadyChecked: true });
+    if (claimed.changes === 0) {
+      const made = row.entryId ? db.select().from(entries).where(eq(entries.id, row.entryId)).get() : undefined;
+      if (made) narrowConsent(db, made, consent);
+      return c.json({ plan: loadPlan(row.id), alreadyChecked: true });
+    }
 
     // 못 했어 — 기록도 보상도 깎기도 없다. 시간표에 쉰 시간으로 남는다
     if (result === 'skipped') return c.json({ plan: loadPlan(row.id) });

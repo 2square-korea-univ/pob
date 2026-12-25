@@ -677,6 +677,20 @@ describe('거절과 끄기는 누른 순간부터, 오프라인에서도 지켜�
     expect(codeOf('state/AiConsent.tsx')).toContain('keeper.reload(reconnect)');
   });
 
+  it('저장이 오래 걸려도 그사이 받은 상태를 보인다 — 설정이 도는 표시에 머물지 않게', async () => {
+    const w = openWorld();
+    w.elsewhere('selfie', true);
+    const me = w.phone();
+    me.disk.set(ANSWERS_KEY, JSON.stringify([{ account: 'me', scope: 'record', id: 'r1', granted: false, saved: false }]));
+    let saved = () => {};
+    w.net.hold = new Promise<void>((go) => (saved = go));
+    const opening = me.online();
+    await settle();
+    expect(me.here.shown?.view).toMatchObject({ record: { answer: 'refuse' }, selfie: { granted: true } });
+    saved();
+    await opening;
+  });
+
   it('거절과 끄기는 모두 기억하는 길로 간다', () => {
     const settings = codeOf('components/ai/AiSettingsSheet.tsx');
     expect(settings.match(/\brefuse\([^)]*\)/g)).toEqual(['refuse(scope)']);
