@@ -19,6 +19,7 @@ import { Hero } from '@/components/hero';
 import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';
 import type { LootItem } from '@/types';
 import { useAppState } from '@/state/AppState';
+import { useWinter } from '@/state/Winter';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { getThemePack, THEME_LOOKS, type ThemePack } from '@/theme/packs';
@@ -39,6 +40,10 @@ import {
 } from '../../../packages/shared/src';
 
 import { useWardrobeGate } from './useWardrobeGate';
+import { ChoiceRow, WinterEditor } from './WinterEditor';
+import { callWinterSprite } from './WinterFigure';
+
+const SECTIONS = [['winter', '겨울옷'], ['themes', '테마']] as const;
 
 /** 시트가 다 내려간 뒤에 갈아입는다 — 윤슬이 옷을 바꾸는 깜박임이 화면에서 보이게 */
 const SHEET_OUT_MS = 320;
@@ -66,18 +71,28 @@ export function WardrobeSheet({
   const { fColors, fType } = useF();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
-  const drag = useSheetDrag({ visible, onClose, reduced });
+  const { ready, scope, worn, saving } = useWinter();
+  const close = () => { if (!saving) onClose(); };
+  const drag = useSheetDrag({ visible, onClose: close, reduced });
   const { profile, heroMood, changeTheme, showToast } = useAppState();
   const { open, owned: ownedIds } = useWardrobeGate();
   const current = useAppTheme();
 
   const [selected, setSelected] = useState<ThemeId>(profile.themeId);
+  const [section, setSection] = useState<'winter' | 'themes'>(intro ? 'themes' : 'winter');
   // 열 때마다 지금 입은 옷부터 보여 준다
   const [wasVisible, setWasVisible] = useState(visible);
+  const [opened, setOpened] = useState(0);
   if (visible !== wasVisible) {
     setWasVisible(visible);
-    if (visible) setSelected(profile.themeId);
+    if (visible) {
+      setOpened((n) => n + 1);
+      setSelected(profile.themeId);
+      setSection(intro ? 'themes' : 'winter');
+    }
   }
+
+  useEffect(() => { if (visible) callWinterSprite(); }, [visible]);
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -111,72 +126,88 @@ export function WardrobeSheet({
   const lockedLabel = THEME_ACCESS[selected] === 'paid' ? '준비 중인 옷이에요' : '튜토리얼을 마치면 열려요';
 
   return (
-    <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={close}>
       <View style={styles.root}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="옷장 닫기">
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="옷장 닫기">
           <View style={styles.backdrop} />
         </Pressable>
-        <Animated.View style={[styles.sheet, MODAL_COLUMN, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
+        <Animated.View testID="wardrobe-sheet" style={[styles.sheet, MODAL_COLUMN, { paddingBottom: Math.max(insets.bottom, fSpace.md) }, drag.sheetStyle]} accessibilityViewIsModal>
           <SheetGrab drag={drag}>
             <View style={styles.head}>
               <Text style={fType.screenTitle} accessibilityRole="header">
                 옷장
               </Text>
-              <Text style={styles.headNote}>레벨과 능력치, 모은 개수는 그대로예요. 이름과 그림만 바뀌어요.</Text>
+              <View style={styles.sections}>
+                <ChoiceRow tabs label="옷장" options={SECTIONS} selected={section} onChange={(s) => { if (!saving) setSection(s); }} />
+              </View>
             </View>
           </SheetGrab>
 
-          <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-            {open ? null : (
-              <View style={styles.locked}>
-                <LineIcon name="lock" size={16} color={fColors.ink2} />
-                <View style={styles.lockedBody}>
-                  <Text style={styles.lockedTitle}>튜토리얼을 마치면 열려요</Text>
-                  <Text style={styles.lockedText}>미리 입어 보기는 지금도 돼요</Text>
-                </View>
-              </View>
-            )}
-
-            <View style={styles.cards} accessibilityRole="radiogroup">
-              {THEMES.map((id) => (
-                <ThemeCard
-                  key={id}
-                  pack={getThemePack(id, current.outfit)}
-                  on={id === selected}
-                  wearing={id === profile.themeId}
-                  locked={!ownedIds.includes(id)}
-                  onPress={() => setSelected(id)}
-                />
-              ))}
-            </View>
-
-            <ThemePreview themeId={selected}>
-              <Preview
-                preview={preview}
-                current={current}
-                wearing={wearing}
-                mood={heroMood.mood}
-                level={profile.level}
-                inventory={profile.inventory}
-              />
-            </ThemePreview>
-          </ScrollView>
-
-          <View style={styles.actions}>
-            {wearing ? (
-              <FButton label="지금 입은 옷이에요" tone="line" disabled />
-            ) : owned ? (
-              <FButton label={`${preview.text.name} 옷으로 갈아입기`} onPress={wear} />
-            ) : (
-              <FButton label={lockedLabel} tone="line" disabled />
-            )}
-            <FButton
-              label={intro ? `지금은 ${current.text.name} 그대로` : '닫기'}
-              tone="line"
-              size="sm"
-              onPress={onClose}
+          {ready ? (
+            <WinterEditor
+              key={`${scope}/${opened}`}
+              shown={section === 'winter'}
+              // 오프라인으로 켜면 첫 하루를 마쳤는지 모른다. 이미 입고 있으면 마친 사람이다
+              unlocked={open || !!worn}
+              onClose={onClose}
             />
-          </View>
+          ) : section === 'winter' ? <FButton label="닫기" onPress={close} tone="line" /> : null}
+          {section === 'winter' ? null : (
+            <>
+              <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+                <Text style={styles.headNote}>레벨과 능력치, 모은 개수는 그대로예요. 이름과 그림만 바뀌어요.</Text>
+                {open ? null : (
+                  <View style={styles.locked}>
+                    <LineIcon name="lock" size={16} color={fColors.ink2} />
+                    <View style={styles.lockedBody}>
+                      <Text style={styles.lockedTitle}>튜토리얼을 마치면 열려요</Text>
+                      <Text style={styles.lockedText}>미리 입어 보기는 지금도 돼요</Text>
+                    </View>
+                  </View>
+                )}
+
+                <View style={styles.cards} accessibilityRole="radiogroup">
+                  {THEMES.map((id) => (
+                    <ThemeCard
+                      key={id}
+                      pack={getThemePack(id, current.outfit)}
+                      on={id === selected}
+                      wearing={id === profile.themeId}
+                      locked={!ownedIds.includes(id)}
+                      onPress={() => setSelected(id)}
+                    />
+                  ))}
+                </View>
+
+                <ThemePreview themeId={selected}>
+                  <Preview
+                    preview={preview}
+                    current={current}
+                    wearing={wearing}
+                    mood={heroMood.mood}
+                    level={profile.level}
+                    inventory={profile.inventory}
+                  />
+                </ThemePreview>
+              </ScrollView>
+
+              <View style={styles.actions}>
+                {wearing ? (
+                  <FButton label="지금 입은 옷이에요" tone="line" disabled />
+                ) : owned ? (
+                  <FButton label={`${preview.text.name} 옷으로 갈아입기`} onPress={wear} />
+                ) : (
+                  <FButton label={lockedLabel} tone="line" disabled />
+                )}
+                <FButton
+                  label={intro ? `지금은 ${current.text.name} 그대로` : '닫기'}
+                  tone="line"
+                  size="sm"
+                  onPress={onClose}
+                />
+              </View>
+            </>
+          )}
         </Animated.View>
       </View>
     </Modal>
@@ -330,8 +361,12 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     borderTopRightRadius: fRadius.card,
   },
   head: {
-    gap: fSpace['2xs'],
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: fSpace.sm,
   },
+  sections: { width: '60%' },
   headNote: {
     ...fType.caption,
   },

@@ -339,6 +339,7 @@ export const HUNTER_THEME: ThemeText = {
       alt: '수건을 두르고 기지개를 쭉 켜는 윤슬',
     },
   },
+  restAwake: { line: '잠시 충전하며 쉬는 중이에요', hi: '접속 확인! 한 줄 남겨 줄래?' },
   quests: {
     word: '퀘스트',
     board: '주간 퀘스트',

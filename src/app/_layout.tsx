@@ -13,6 +13,7 @@ import { AgeGate } from '@/components/legal/AgeGate';
 import { listenAccountDeleted } from '@/state/accountDelete';
 import { AppStateProvider, forgetAppSnapshot, useAppState } from '@/state/AppState';
 import { AvatarProvider, forgetAvatarMemory, useAvatar } from '@/state/Avatar';
+import { WinterProvider } from '@/state/Winter';
 import { readAgeConfirmed, saveAgeConfirmed } from '@/state/consent';
 import { FirstRewardProvider, useFirstReward } from '@/state/FirstReward';
 import { FeatureProvider } from '@/state/Features';
@@ -182,7 +183,7 @@ function AppTheme({ children }: { children: React.ReactNode }) {
   const { hero } = useAvatar();
   return (
     <ThemeProvider themeId={profile.themeId} outfit={coatOn ? 'coat' : null} hero={hero}>
-      {children}
+      <WinterProvider>{children}</WinterProvider>
     </ThemeProvider>
   );
 }

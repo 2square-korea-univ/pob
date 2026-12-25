@@ -25,6 +25,10 @@ import { AvatarLine } from '@/components/avatar/AvatarLine';
 import { AvatarSheet } from '@/components/avatar/AvatarSheet';
 import { useWardrobeGate } from '@/components/wardrobe/useWardrobeGate';
 import { WardrobeSheet } from '@/components/wardrobe/WardrobeSheet';
+import { PoseButtons } from '@/components/wardrobe/WinterEditor';
+import type { Pose } from '@/components/wardrobe/rig';
+import { pieces } from '@/components/wardrobe/winter';
+import { useWinter } from '@/state/Winter';
 import { moodReasonLine } from '@/services/heroMood';
 import { useAppState } from '@/state/AppState';
 import { usePlans } from '@/state/Plans';
@@ -74,12 +78,19 @@ export default function CharacterScreen() {
   } = useAppState();
   const { text } = useTheme();
   const tutorial = useTutorial();
-  const waiting = heroRecordsStatus === 'loading';
+  const { worn, ready: closetReady } = useWinter();
+  // 겨울옷이 늦거나 받지 못해 원래 모습이 서 있으면 이름, 한 줄, 자세 단추도 원래 모습에 맞춘다
+  const [standIn, setStandIn] = useState(false);
+  const dressed = standIn ? null : worn;
+  const waiting = heroRecordsStatus === 'loading' || !closetReady;
   const [rulesOpen, setRulesOpen] = useState(false);
   const [bagOpen, setBagOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  /** 튜토리얼 뒤 처음 여는 옷장이면 테마 칸부터 */
+  const [wardrobeIntro, setWardrobeIntro] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const wardrobe = useWardrobeGate();
+  const [pose, setPose] = useState<Pose>('base');
   const quests = useQuests();
   const refreshQuests = quests.refresh;
   /** 퀘스트 시트 — planFor면 그 퀘스트의 언제 할지 고르기로 연다 */
@@ -126,11 +137,13 @@ export default function CharacterScreen() {
         <View style={styles.overScene}>
           <SheetTop
             onScene={!!scene}
-            name={HERO_NAME}
+            name={dressed && pieces(dressed.skin).face ? '별핀 친구' : HERO_NAME}
             level={profile.level}
             className={classNameFor(text, profile.level)}
             wardrobeLocked={!wardrobe.open}
             onWardrobe={() => {
+              setPose('base');
+              setWardrobeIntro(wardrobe.showUnlock);
               setWardrobeOpen(true);
               if (wardrobe.showUnlock) wardrobe.seeUnlock();
             }}
@@ -143,14 +156,24 @@ export default function CharacterScreen() {
           ) : (
             <Hero
               mood={mood}
+              winter={worn}
+              pose={pose}
+              onRest={setPose}
+              onStandIn={setStandIn}
+              paused={wardrobeOpen}
               stageHeight={stageHeight}
               scene={scene}
               style={styles.bleed}
             />
           )}
+          {dressed && !waiting ? (
+            <View style={scene ? styles.sceneActions : undefined}>
+              <PoseButtons pose={pose} onChange={setPose} />
+            </View>
+          ) : null}
           <View style={[styles.mood, waiting && styles.hidden]} accessibilityElementsHidden={waiting}>
             <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
-              {text.mood[mood].line}
+              {dressed && mood === 'rest' ? text.restAwake.line : text.mood[mood].line}
             </Text>
             <View style={styles.next}>
               <MoodTag mood={mood} />
@@ -207,7 +230,7 @@ export default function CharacterScreen() {
       </ScrollView>
 
       <MoodRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
-      <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
+      <WardrobeSheet visible={wardrobeOpen} onClose={() => setWardrobeOpen(false)} intro={wardrobeIntro} />
       <AvatarSheet visible={avatarOpen} onClose={() => setAvatarOpen(false)} />
       <QuestSheet visible={!!questSheet} planFor={questSheet?.planFor ?? null} onClose={() => setQuestSheet(null)} />
       <BagSheet
@@ -243,6 +266,10 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   },
   hidden: {
     opacity: 0,
+  },
+  sceneActions: {
+    marginTop: -60,
+    marginBottom: fSpace.sm,
   },
   mood: {
     marginTop: fSpace['2xs'],
