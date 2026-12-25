@@ -14,6 +14,7 @@ import {
   isLootId,
   isThemeReady,
   isUndoneKind,
+  lootKindOf,
   questIdsOfTags,
   questSignalsOf,
   RECORD_XP_RULES,
@@ -786,8 +787,9 @@ export function createApp({
     const writtenNow = new Date();
     const withLoot = (result: AdventureResult, kind: SettledKind, planned: PlanOutcome | null): AdventureResult => {
       const settled = settleUndone(result, entryRow.rawText, tags, kind.value);
+      const lootKind = lootKindOf(entryRow.rawText, tags, kind.by === 'decider' ? kind.value : undefined);
       const guaranteed =
-        firstRecord && isUndoneKind(kind.value)
+        firstRecord && isUndoneKind(lootKind)
           ? { ...settled, loot: withFirstRecordLoot(settled.loot, theme) }
           : settled;
       // 회복 드랍의 회복 칭호·모습도 같은 종류로 본다 (결정기가 정한 종류만 기록에 붙인다)
@@ -799,7 +801,7 @@ export function createApp({
           userId,
           date: entryRow.date,
           minute: lootMinute,
-          kind: kind.value,
+          kind: lootKind,
           theme,
           history: lootHistory,
           skillGains: skillGainsFor({ rawText: entryRow.rawText, tags, date: entryRow.date, kind: kind.value }, skillsBefore),

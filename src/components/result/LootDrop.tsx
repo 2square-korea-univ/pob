@@ -19,7 +19,7 @@ import Animated, {
 
 import { useAppWidth } from '@/components/common/AppColumn';
 import { PixelSprite } from '@/components/hero';
-import { objectParticle } from '@/components/bag/bagData';
+import { objectParticle, rarityLabel } from '@/components/bag/bagData';
 import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from '@/components/bag/LootIcon';
 import { KeepsakeIcon } from '@/components/reward/KeepsakeIcon';
 import type { LootItem } from '@/types';
@@ -199,7 +199,7 @@ function DropItem({
       <Animated.View style={body}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${drop.name} 줍기`}
+          accessibilityLabel={`${drop.name}${drop.item ? rarityLabel(drop.item) : ''} 줍기`}
           accessibilityHint={hint}
           disabled={picked}
           onPress={pick}

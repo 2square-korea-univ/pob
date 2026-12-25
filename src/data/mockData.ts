@@ -157,6 +157,11 @@ export function seedAdventures(today: string): AdventureResult[] {
   }).reverse();
 }
 
+const DEMO_RECORD_PREFIX = 'seed-rec-';
+
+/** 오프라인 데모 기록인지 — 이 사용자가 쓴 것이 아니다 */
+export const isDemoRecord = (record: Pick<HeroRecord, 'id'>) => record.id.startsWith(DEMO_RECORD_PREFIX);
+
 export function seedHeroRecords(today: string): HeroRecord[] {
   const at = (daysAgo: number, time: string) => {
     const date = shiftIsoDate(today, -daysAgo);

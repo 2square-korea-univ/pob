@@ -13,7 +13,7 @@ export type PartyNews = (typeof PARTY_NEWS)[number];
 /** 응원 그림 이름 — 단추 셋이 한 줄에 놓이게 짧게 */
 export const CHEER_NAMES: Readonly<Record<ThemeId, Record<CheerKind, string>>> = {
   normal: { flag: '깃발', cup: '한 잔', blanket: '담요' },
-  hunter: { flag: '사기 버프', cup: '카페인 버프', blanket: '온기 버프' },
+  hunter: { flag: '응원 깃발', cup: '커피 한 잔', blanket: '포근한 담요' },
   murim: { flag: '격려 깃발', cup: '찻잔', blanket: '비단 이불' },
 };
 
@@ -21,5 +21,5 @@ export const CHEER_NAMES: Readonly<Record<ThemeId, Record<CheerKind, string>>> =
 export const PARTY_NEWS_NAMES: Readonly<Record<ThemeId, Record<PartyNews, string>>> = {
   normal: { quest: '의뢰 완수', title: '새 칭호', skill: '레벨 업', level: '레벨 업' },
   hunter: { quest: '퀘스트 클리어', title: '새 칭호', skill: '스킬 업', level: '레벨 업' },
-  murim: { quest: '과제 완수', title: '새 별호', skill: '수련 깊어짐', level: '레벨 업' },
+  murim: { quest: '과제 완수', title: '새 별호', skill: '수련 레벨 업', level: '레벨 업' },
 };

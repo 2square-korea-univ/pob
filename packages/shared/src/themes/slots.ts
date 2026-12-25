@@ -40,7 +40,7 @@ export interface LootSlotDef {
 }
 
 export const LOOT_SLOT_DEFS: Readonly<Record<LootSlot, LootSlotDef>> = {
-  rain: { category: 'equipment', colorRole: 'mind', source: '비 오는 날 밖에 다녀오면', emoji: '🧥' },
+  rain: { category: 'equipment', colorRole: 'mind', source: '비 오는 날을 기록하면', emoji: '🧥' },
   meeting: { category: 'memory', colorRole: 'will', source: '회의·미팅을 마치면', emoji: '💠' },
   meal: { category: 'consumable', colorRole: 'recovery', source: '끼니를 챙기면', emoji: '📜' },
   workout: { category: 'equipment', colorRole: 'health', source: '몸을 움직이면', emoji: '🔥' },
@@ -51,7 +51,7 @@ export const LOOT_SLOT_DEFS: Readonly<Record<LootSlot, LootSlotDef>> = {
   study: { category: 'equipment', colorRole: 'mind', source: '공부·독서를 하면', emoji: '🪶' },
   day: { category: 'memory', colorRole: 'gold', source: '하루를 기록하면', emoji: '🌤️' },
   commute: { category: 'equipment', colorRole: 'health', source: '출퇴근하거나 길을 나서면', emoji: '🎫' },
-  hard: { category: 'memory', colorRole: 'will', source: '힘든 하루를 보내면', emoji: '🪔' },
+  hard: { category: 'memory', colorRole: 'will', source: '긴 하루를 견디거나 아픈 몸을 챙기면', emoji: '🪔' },
   make: { category: 'equipment', colorRole: 'mind', source: '취미를 즐기거나 무언가 만들면', emoji: '🎨' },
   care: { category: 'memory', colorRole: 'social', source: '누군가를 돌보면', emoji: '🔔' },
   tidy: { category: 'consumable', colorRole: 'recovery', source: '청소·정리를 마치면', emoji: '🧹' },
@@ -89,6 +89,16 @@ export type LootId = { [S in LootSlot]: keyof (typeof LOOT_VARIANTS)[S] & string
 /** 그 칸의 변형들 (★이 낮은 것부터, 첫째가 칸 id) */
 export function lootIdsOf(slot: LootSlot): readonly LootId[] {
   return Object.keys(LOOT_VARIANTS[slot]) as LootId[];
+}
+
+/** 순간이 정하는 변형은 얻는 길이 칸과 다르다 (lootRoll.ts MOMENT_LOOT) — 굴림으로 나온 것까지 맞는 말로 적는다 */
+const LOOT_SOURCES: Partial<Record<LootId, string>> = {
+  'rest.potion': '푹 쉬거나, 지쳤다가 개운해지면',
+};
+
+/** 얻는 길 — 언제 생기는지, 현실 말로 */
+export function lootSource(id: LootId): string {
+  return LOOT_SOURCES[id] ?? LOOT_SLOT_DEFS[lootSlotOf(id)].source;
 }
 
 /** 모든 변형 (칸 차례, 칸 안에서는 ★ 차례) */

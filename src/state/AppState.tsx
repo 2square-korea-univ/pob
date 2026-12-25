@@ -12,7 +12,7 @@ import { AppState as RNAppState, Platform } from 'react-native';
 
 import { api, ApiError, EntryResponse, loadStoredAccount, request, userMessage } from '@/api/client';
 import { minuteNow } from '@/components/plan/model';
-import { INITIAL_PROFILE, seedAdventures, seedHeroRecords } from '@/data/mockData';
+import { INITIAL_PROFILE, isDemoRecord, seedAdventures, seedHeroRecords } from '@/data/mockData';
 import { generateAdventureFromEntry } from '@/services/adventureEngine';
 import {
   computeFatigue,
@@ -43,12 +43,12 @@ import {
 } from './recordQueue';
 import { forgetUnsaved, rememberUnsaved, settleUnsaved, type SettleOutcome } from './unsavedResults';
 import {
-  entryKindByRules,
   getThemeText,
   isEntryKind,
   isLootId,
   isStarterRecord,
   isUndoneKind,
+  lootKindOf,
   recoversFromTired,
   rollLoot,
   type Skill,
@@ -770,7 +770,7 @@ export function AppStateProvider({
       const generated = generateAdventureFromEntry(entry, { streakDays: streak }, theme);
       // 숙련도는 서버와 같은 사전·규칙으로 — 이 기기의 일지 기록 위에 쌓는다
       const skillGains = skillGainsFor({ rawText, tags: moodTagIds, date: entry.date }, visibleAdventures);
-      const kind = entryKindByRules(rawText, moodTagIds);
+      const kind = lootKindOf(rawText, moodTagIds);
       const result = {
         ...generated,
         skillGains,
@@ -787,25 +787,26 @@ export function AppStateProvider({
       const now = Date.now();
       const fatigue = computeFatigue({ records: [...visibleHeroRecords, record], today: entry.date, now });
       const dropped = hasRecoveryDrop(fatigue, recoveryRoll(entry.id)) ? withRecoveryDrop(result, theme, record) : result;
-      // 마지막에 한 번 굴려 칸을 변형으로 (빈손 막기·희귀도·★3 신호). 서버와 같은 함수·같은 씨앗이라 다시 닿아 보내도 거의 같은 것이 나온다
-      const starters = new Set(visibleHeroRecords.filter(isStarterRecord).map((r) => r.id));
+      // 마지막에 한 번 굴려 칸을 변형으로 (빈손 막기·희귀도·★3 신호) — 서버와 같은 함수·같은 씨앗이다.
+      // 켤 때부터 서버에 못 닿았으면(demo) 지난 기록을 모르므로 처음·오랜만·회복 신호 없이 굴린다. 다시 닿으면 서버가 정한 것으로 바뀐다
+      const knowsPast = heroRecordsStatus !== 'demo';
+      const past = visibleHeroRecords.filter((r) => !isStarterRecord(r) && !isDemoRecord(r));
+      const notMine = new Set(visibleHeroRecords.filter((r) => !past.includes(r)).map((r) => r.id));
       return {
         ...dropped,
         loot: rollLoot(dropped.loot, {
-          userId: profile.id,
+          userId: account ?? profile.id,
           date: entry.date,
           minute: minuteNow(),
           kind,
           theme,
-          history: visibleAdventures
-            .filter((a) => !starters.has(a.entryId))
-            .map((a) => ({ date: a.date, lootIds: a.loot.map((l) => l.id) })),
-          skillGains,
-          recovered: recoversFromTired(visibleHeroRecords.filter((r) => !isStarterRecord(r)), record, now),
+          history: visibleAdventures.filter((a) => !notMine.has(a.entryId)).map((a) => ({ date: a.date, loot: a.loot })),
+          skillGains: knowsPast ? skillGains : [],
+          recovered: knowsPast && recoversFromTired(past, record, now),
         }),
       };
     },
-    [profile, visibleHeroRecords, visibleAdventures],
+    [profile, account, heroRecordsStatus, visibleHeroRecords, visibleAdventures],
   );
 
   /** 새 기록을 모습 계산에 더하고, 모습이 어떻게 바뀌는지 남긴다 */

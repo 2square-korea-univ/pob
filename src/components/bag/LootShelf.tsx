@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { useAppWidth } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
 import type { LootItem } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
@@ -14,10 +15,13 @@ import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
 import { josa, lootInTheme } from '../../../packages/shared/src';
 
-import { formatCount } from './bagData';
+import { formatCount, rarityLabel } from './bagData';
 import { CurrencyIcon, LOOT_ICON_SIZE, LootIcon } from './LootIcon';
 
 const COIN = 32;
+
+/** 화면 여백·카드 안쪽·테두리를 뺀 폭에 그림이 몇 개 놓이는지 — 좁은 화면에서 끝 그림이 카드 밖으로 나가지 않게 */
+const shelfRoom = (width: number) => Math.floor((width - 4 * fSpace.md - 2) / LOOT_ICON_SIZE);
 
 export function CurrencyRow({ stardust, memoryStones }: { stardust: number; memoryStones: number }) {
   const styles = useFStyles(makeStyles);
@@ -41,7 +45,7 @@ export function CurrencyRow({ stardust, memoryStones }: { stardust: number; memo
 }
 
 export function LootShelf({
-  items,
+  items: recent,
   freshIds,
   stardust,
   memoryStones,
@@ -57,8 +61,9 @@ export function LootShelf({
   const { fColors, fType } = useF();
   const { text } = useTheme();
   const w = text.words;
+  const items = recent.slice(0, shelfRoom(useAppWidth()));
   const fresh = items.filter((i) => freshIds.includes(i.id)).length;
-  const names = items.map((i) => lootInTheme(i, text).name);
+  const names = items.map((i) => lootInTheme(i, text).name + rarityLabel(i));
   return (
     <Pressable
       accessibilityRole="button"

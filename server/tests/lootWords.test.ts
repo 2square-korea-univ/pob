@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { extractActivities } from '../../packages/shared/src/adventureEngine.js';
+import { entryKindByRules, extractActivities, lootSlotsForRecord } from '../../packages/shared/src/adventureEngine.js';
 import { lootWordSlots } from '../../packages/shared/src/lootWords.js';
 import type { LootSlot } from '../../packages/shared/src/themes/slots.js';
 import { doneTextOf } from '../../packages/shared/src/undone.js';
@@ -181,15 +181,55 @@ describe('전리품 낱말표', () => {
   });
 });
 
+describe('기록에서 고르는 칸 (활동 → 취미 → 낱말표)', () => {
+  const recordSlots = (text: string) => lootSlotsForRecord(text, extractActivities(text, []));
+
+  it.each(['빨래', '손빨래', '밀린 빨래', '청소랑 빨래'])('빨래는 할 일이 아니라 한 일이다: %s', (text) => {
+    expect(entryKindByRules(text)).toBe('done');
+    expect(recordSlots(text)).toEqual(['tidy']);
+  });
+
+  it('"러 가는 길에"는 길에서 한 일이고, "러 가는 길"은 아직이다', () => {
+    expect(entryKindByRules('친구 만나러 가는 길에 꽃 삼')).toBe('done');
+    expect(entryKindByRules('스쿼시 치러 가는 길')).toBe('plan');
+  });
+
+  it.each(['감기약 먹었다', '소화제 먹었다'])('약은 끼니가 아니라 아픈 날이다: %s', (text) => {
+    expect(recordSlots(text)).toEqual(['hard']);
+  });
+
+  it.each(['약밥 먹었다', '점심 약간 먹었다'])('약과 이름만 비슷한 끼니: %s', (text) => {
+    expect(recordSlots(text)).toEqual(['meal']);
+  });
+
+  it.each(['할머니가 돌아가셨다', '아빠 기일이라 산소 다녀왔다', '회사에서 잘렸다', '오늘 해고당했다', '남자친구랑 헤어졌다', '친구랑 크게 싸웠다'])(
+    '슬픈 날에는 들뜬 물건이 없다 — 힘든 하루의 온기만: %s',
+    (text) => expect(recordSlots(text)).toEqual(['hard']),
+  );
+
+  it.each(['하나도 안 힘들었다', '힘들지 않은 하루였다', '합격해서 울었다', '너무 웃겨서 눈물 남', '실패 없는 김치찌개 완성', '머리 잘렸다', '집에 돌아가셨다'])(
+    '힘든 하루가 아니다: %s',
+    (text) => expect(recordSlots(text)).not.toContain('hard'),
+  );
+
+  it('앞날은 세지 않고, 앞날 때문에 겪은 일은 센다', () => {
+    expect(recordSlots('다음 주 제주도 여행')).toEqual([]);
+    expect(recordSlots('오늘 푹 쉬었다. 내일 제주도 여행!')).toEqual(['rest']);
+    expect(recordSlots('내일 면접이라 잠을 설쳤다')).toEqual(['hard']);
+  });
+});
+
 describe('"보고"는 일로 하는 보고만 회의다', () => {
   const isMeeting = (text: string) => extractActivities(text, []).some((a) => a.id === 'meeting');
 
-  it.each(['보고서 수정함', '팀장님께 보고 드림', '오전에 주간보고 끝냄', '사장님이 보고 내용을 칭찬해 주셨다', '부장님한테 보고하느라 진땀', '업무 보고 두 건'])(
+  it.each(['보고서 수정함', '팀장님께 보고 드림', '오전에 주간보고 끝냄', '사장님이 보고 내용을 칭찬해 주셨다', '부장님한테 보고하느라 진땀', '업무 보고 두 건',
+    '임원 보고함', '대표님 보고 했다', '임원 보고 준비하느라 야근', '결과 보고 올림', '분기 보고 끝', '팀장님 보고 들어갔다 옴', '보고를 마쳤다'])(
     '회의: %s',
     (text) => expect(isMeeting(text)).toBe(true),
   );
 
-  it.each(['영화 보고 나와서 손잡았다', '장 보고 옴', '면접 보고 옴', '냉장고 열어보고 야식 포기했음', '친구한테 보고 싶다고 했다', '하늘 보고 라디오 들었다'])(
+  it.each(['영화 보고 나와서 손잡았다', '장 보고 옴', '면접 보고 옴', '냉장고 열어보고 야식 포기했음', '친구한테 보고 싶다고 했다', '하늘 보고 라디오 들었다',
+    '친구랑 영화를 함께 보고 저녁 먹음', '영화 보고서 펑펑 울었다', '강의 보고 내용 정리함', '영화 보고 한 잔 했다', '시험 보고 끝났다', '결과 보고 울었다'])(
     '아니다: %s',
     (text) => expect(isMeeting(text)).toBe(false),
   );

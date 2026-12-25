@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ENTRY_KINDS,
   type EntryKind,
+  MOMENT_LOOT,
   PLAN_BONUS_RULES,
   planFromRecordText,
   RECORD_XP_RULES,
@@ -216,6 +217,9 @@ describe('스쿼시 — 할 일 기록이 계획이 되고, 한 일 기록이 �
     const done = await s.record('스쿼시 치고 왔다');
     expect(done.adventure.plan.done).toMatchObject({ id: first.adventure.plan.made.id, bonusXp: BONUS });
     expect(done.stored.planLink).toMatchObject({ by: 'rules' });
+    // 보너스를 받은 기록에는 황금 인장이 맨 앞에, 그날 한 번만 (5절 ★3 신호)
+    expect(done.adventure.loot[0].id).toBe(MOMENT_LOOT.planKept);
+    expect((await s.record('방 청소했다')).adventure.loot.map((l: any) => l.id)).not.toContain(MOMENT_LOOT.planKept);
   });
 
   it('할 일 기록을 같은 이름으로 또 써도 계획은 하나', async () => {

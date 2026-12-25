@@ -21,6 +21,7 @@ import {
   type LootSlot,
   lootSlotOf,
   NORMAL_THEME,
+  recoversFromTired,
   rollLoot,
   skillGainsFor,
   type SkillRecord,
@@ -159,10 +160,25 @@ describe('다시 써도 같은 그림', () => {
   it('그날 그 칸의 몇 번째인지, 날짜, 사람이 바뀌면 다시 굴린다', () => {
     const seen = (over: (i: number) => Partial<LootMoment>) =>
       new Set(Array.from({ length: 40 }, (_, i) => ids(rollLoot(loot('meal'), moment(over(i))))[0])).size;
-    const drop = { date: '2026-12-25', lootIds: ['meal'] };
+    const drop = { date: '2026-12-25', loot: [{ id: 'meal' }] };
     expect(seen((i) => ({ history: Array.from({ length: i }, () => drop) }))).toBeGreaterThan(2);
     expect(seen((i) => ({ date: `2026-11-${String((i % 30) + 1).padStart(2, '0')}` }))).toBeGreaterThan(2);
     expect(seen((i) => ({ userId: `u${i}` }))).toBeGreaterThan(2);
+  });
+
+  it('그날 둘 중 첫째를 지우고 다시 쓰면 첫째 번호로 돌아온다 — 남은 것을 본떠 또 뽑거나 다시 굴릴 수 없다', () => {
+    for (let i = 0; i < 40; i++) {
+      const at = (...history: LootMoment['history']) => rollLoot(loot('meal'), moment({ userId: `u${i}`, history }));
+      const day = (items: ReturnType<typeof at>) => ({ date: '2026-12-25', loot: items });
+      const first = at();
+      const second = at(day(first));
+      const third = at(day(first), day(second));
+      expect([first[0].turn, second[0].turn, third[0].turn]).toEqual([0, 1, 2]);
+      expect(at(day(second), day(third))).toEqual(first);
+      expect(at(day(first), day(third))).toEqual(second);
+      // 번호가 생기기 전 기록은 앞 번호부터 쓴 것으로 센다
+      expect(at({ date: '2026-12-25', loot: [{ id: 'meal' }] })).toEqual(second);
+    }
   });
 
   it('수량은 그대로 두고 겹친 칸은 하나만', () => {
@@ -203,7 +219,7 @@ describe('별 나누기', () => {
 });
 
 describe('★3 신호', () => {
-  const past = (date: string, ...lootIds: string[]) => ({ date, lootIds });
+  const past = (date: string, ...ids: string[]) => ({ date, loot: ids.map((id) => ({ id })) });
   /** 신호가 없을 때 ★1이 나오는 사람 — 신호가 있어야만 별이 바뀌는지 본다 */
   const plainUser = (slot: LootSlot) =>
     Array.from({ length: 50 }, (_, i) => `plain-${i}`).find(
@@ -247,6 +263,31 @@ describe('★3 신호', () => {
     expect(ids(rollLoot(loot('meal'), moment({ history: [...history, past('2026-12-25', 'day.return')] })))).toHaveLength(1);
     // 첫 기록은 돌아온 날이 아니다
     expect(ids(rollLoot(loot('meal'), moment()))).toHaveLength(1);
+  });
+
+  it('돌아온 날의 등불은 쉬고 온 한 번에 하나 — 어제 일을 뒤이어 적어도 또 나오지 않는다', () => {
+    const history = [past('2026-12-18', 'meal'), past('2026-12-25', 'day.return', 'meal')];
+    expect(ids(rollLoot(loot('cafe'), moment({ date: '2026-12-24', history })))).not.toContain('day.return');
+    // 한 번 받은 뒤 다시 며칠 쉬면 또 나온다
+    expect(ids(rollLoot(loot('cafe'), moment({ date: '2026-12-29', history })))[0]).toBe('day.return');
+  });
+
+  it('개운한 회복의 물약은 이레에 하나', () => {
+    const potion = (...history: LootMoment['history']) =>
+      ids(rollLoot(loot('meal'), moment({ recovered: true, history }))).includes('rest.potion');
+    const yesterday = past('2026-12-24', 'cafe');
+    expect(potion(yesterday)).toBe(true);
+    expect(potion(past('2026-12-19', 'rest.potion'), yesterday)).toBe(false);
+    expect(potion(past('2026-12-18', 'rest.potion'), yesterday)).toBe(true);
+  });
+
+  it('"귀찮다" 한 줄로 지쳐 보인 것은 지친 날이 아니다 — 야근이 쌓였다가 자면 개운한 회복', () => {
+    const at = (hour: number) => `2026-12-25T${hour}:00:00`;
+    const record = (id: string, rawText: string, hour: number) => ({ id, rawText, date: '2026-12-25', createdAt: at(hour) });
+    const slept = record('z', '푹 잤다', 22);
+    const now = new Date(at(22));
+    expect(recoversFromTired([record('a', '운동하기 귀찮다', 20)], slept, now)).toBe(false);
+    expect(recoversFromTired([record('a', '야근했다', 19), record('b', '또 야근', 20)], slept, now)).toBe(true);
   });
 
   it('계획을 지킨 기록·개운해진 기록은 그 칸이 없어도 ★3이 붙고, 있으면 그 칸이 바뀐다 (넷까지)', () => {

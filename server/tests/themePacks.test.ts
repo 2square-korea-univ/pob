@@ -11,6 +11,7 @@ import {
   HERO_MOODS,
   LOOT_IDS,
   LOOT_SLOTS,
+  lootRarity,
   POUCH_ITEMS,
   SCENE_LIGHTS,
   SCENE_PLACES,
@@ -275,6 +276,19 @@ describe.each(PACKS)('묶음 검사 (픽셀·파일 이름·개인정보·장면
     expect(names('hero')).toEqual(HERO_MOODS.flatMap((m) => [`${m}@2x.png`, `${m}@3x.png`]).sort());
     expect(names('hero-coat')).toEqual(HERO_MOODS.flatMap((m) => [`${m}@2x.png`, `${m}@3x.png`]).sort());
     expect(names('keepsakes')).toEqual(POUCH_ITEMS.map((k) => `${k}.png`).sort());
+  });
+
+  it('앱 묶음의 전리품·표시 열쇠가 제 테마 폴더의 같은 이름 파일을 가리킨다', () => {
+    const source = readFileSync(path.resolve(HERE, `../../src/theme/packs/${id}.ts`), 'utf8');
+    const keysOf = (folder: string) =>
+      [...source.matchAll(new RegExp(`^ +'?([\\w.]+)'?: require\\('../../../assets/themes/(\\w+)/${folder}/([\\w.]+)\\.png'\\)`, 'gm'))].map(
+        ([, key, theme, file]) => {
+          expect([theme, file], `${folder}.${key}`).toEqual([id, key]);
+          return key;
+        },
+      );
+    expect(keysOf('loot')).toEqual([...LOOT_IDS]);
+    expect(keysOf('loot-marks')).toEqual(LOOT_IDS.filter((lootId) => lootRarity(lootId) >= 2));
   });
 
   it.each(HERO_MOODS)('코트 입은 윤슬 %s: 640·960 투명, @3x는 @2x를 최근접으로 키운 그림, 발 줄이 원래 윤슬과 같다', (mood) => {

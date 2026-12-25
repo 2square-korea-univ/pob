@@ -21,7 +21,7 @@ import type {
  * - 윤슬: 640×640 투명 PNG. 파일 이름은 모습 id(lively.png …), @3x는 최근접 확대본
  * - 윤슬 겨울 코트(heroCoat): hero-coat/ 아래 같은 규격·같은 이름 (발 자리는 hero와 같다, scripts/keepsakes/prepare_keepsakes.py)
  * - 전리품·재화: 256×256 투명 PNG (64칸 격자 ×4). 전리품 파일 이름은 변형 id(meal.png, meal.soup.png …)
- * - 희귀도 표시(lootMarks): loot-marks/<변형>.png — ★2 발밑 고리, ★3부터 물건 둘레. 흰색뿐이고 화면이 금빛으로 물들인다.
+ * - 희귀도 표시(lootMarks): loot-marks/<변형>.png — ★2 발밑 고리, ★3부터 물건 둘레. 밝은 금빛과 어두운 테두리 두 색으로 구워 낮·밤 바탕에서 같이 보인다.
  *   전리품 그림에서 만든다 (server/scripts/loot-marks.ts)
  * - 주머니 물건(keepsakes): keepsakes/{pouch,coat,boost}.png 256×256 (64칸 ×4) — 첫 레벨업 선물 (GAME_SYSTEM 24절)
  * - 퀘스트: quest/token.png 256×256 (64칸 ×4) + token-small·stardust-small 64×64 (16칸 ×4, 16pt에 그린다)

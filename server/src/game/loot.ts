@@ -13,7 +13,7 @@ import { entryToHeroRecord } from './fatigue.js';
 
 /**
  * 전리품 굴림(packages/shared lootRoll.ts)에 넘길 지난 기록 (docs/GAME_SYSTEM.md 5절).
- * 지금 기록은 뺀다 — 같은 기록을 다시 만들어도 "그날 그 칸의 몇 번째"가 그대로여서 같은 그림이 나온다.
+ * 지금 기록은 뺀다 — 같은 기록을 다시 만들면 제 번호가 비어 있어 같은 그림이 나온다.
  */
 export function loadLootHistory(db: DB, userId: string, entryId: string): LootRecord[] {
   return db
@@ -23,7 +23,7 @@ export function loadLootHistory(db: DB, userId: string, entryId: string): LootRe
     .where(and(eq(adventures.userId, userId), ne(adventures.entryId, entryId)))
     .all()
     .filter((r) => !(JSON.parse(r.tags) as string[]).includes(STARTER_RECORD_TAG))
-    .map((r) => ({ date: r.date, lootIds: (JSON.parse(r.lootJson) as { id: string }[]).map((l) => l.id) }));
+    .map((r) => ({ date: r.date, loot: JSON.parse(r.lootJson) as LootRecord['loot'] }));
 }
 
 /** 이 기록 앞의 기록들 — 모습을 셀 때 보는 며칠 치 (예시 기록과 지금 기록은 뺀다) */

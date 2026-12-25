@@ -100,6 +100,18 @@ describe('다시 써도 같은 그림', () => {
     }
   });
 
+  it('같은 날 두 기록 중 첫째를 지우고 다시 써도 첫째와 같다', async () => {
+    const s = await setup();
+    await s.write('카페에서 라떼 마셨다', '2026-12-24');
+    const first = await s.write('점심에 국밥 먹었다');
+    const second = await s.write('저녁에 김밥 먹었다');
+    expect((await s.call('DELETE', `/entries/${first.entryId}`)).status).toBe(200);
+    expect(ids(await s.write('점심 먹었다'))).toEqual(ids(first));
+    // 셋째를 써도 앞의 둘은 그대로다
+    await s.write('야식 먹었다');
+    expect(ids((await s.call('GET', `/adventures/${second.id}`)).body.adventure)).toEqual(ids(second));
+  });
+
   it('같은 기록으로 다시 만들어도, 이야기가 뒤이어 와도 전리품이 같다', async () => {
     const s = await setup();
     const now = await s.write('기타 연습하고 점심에 국밥 먹었다');
@@ -128,6 +140,21 @@ describe('빈손과 하루 조각', () => {
     expect(lootSlotsOf((await s.write('오늘은 그냥 그랬다')).loot)).toEqual(['day']);
     expect((await s.write('일 해야 되는데 너무 귀찮다')).loot).toEqual([]);
     expect((await s.write('스쿼시 치러 갑니다')).loot).toEqual([]);
+    // 원문 규칙이 한 일로 보는 글도 안 한 일만 적었으면 채우지 않는다
+    for (const text of ['청소해야겠다', '수영 못 감', '강아지 산책 못 시킴']) expect((await s.write(text)).loot, text).toEqual([]);
+  });
+
+  it('하루 조각의 ★1은 쓴 때를 따른다', async () => {
+    const s = await setup();
+    const seen = new Set<string>();
+    for (let day = 1; day <= 24; day++) {
+      const [hour, piece] = ([[8, 'day'], [13, 'day.noon'], [22, 'day.night']] as const)[day % 3];
+      const adventure = await s.write('오늘은 그냥 그랬다', `2026-12-${String(day).padStart(2, '0')}`, { localMin: hour * 60 });
+      const [id] = ids(adventure) as LootId[];
+      if (lootRarity(id) === 1) expect(id).toBe(piece);
+      seen.add(id);
+    }
+    expect([...seen]).toEqual(expect.arrayContaining(['day', 'day.noon', 'day.night']));
   });
 
   it('쓴 때: 앱이 보낸 시각, 없으면 서버가 받은 때의 한국 시각', () => {
@@ -152,6 +179,8 @@ describe('★3 신호', () => {
     for (const text of ['야근했다', '또 야근', '오늘도 야근하고 회의']) await s.write(text, today);
     const rested = await s.write('푹 잤다', today);
     expect(ids(rested)[0]).toBe(MOMENT_LOOT.recovered);
+    // 둘째 기록이 물약을 또 받지 않고, 지우고 다시 써도 하나뿐이다
+    expect(ids(await s.write('또 낮잠 잤다', today))).not.toContain(MOMENT_LOOT.recovered);
   });
 
   it('광장 카드 태그는 떨어진 변형을 그 카드 테마의 이름으로 싣는다', async () => {

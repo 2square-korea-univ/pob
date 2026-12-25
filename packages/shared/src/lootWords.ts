@@ -1,4 +1,5 @@
 import type { LootSlot } from './themes/slots';
+import { saysDone } from './undone';
 
 /**
  * 전리품 칸만 고르는 낱말표 — 돌봄·만들기·힘든 하루·길 나섬 (docs/GAME_SYSTEM.md 5절).
@@ -149,7 +150,21 @@ const ON_SCREEN = '(?:영화|드라마|웹툰|소설|만화|예능|게임)(?:에
 const BELONGING =
   '(?:지갑|우산|폰|핸드폰|휴대폰|이어폰|에어팟|열쇠|(?<![가-힣])키|가방|카드|충전기|노트북|텀블러|안경|사원증|준비물|도시락|짐)';
 
+/** 다툼·이별 — 이런 날에는 친구 칸의 물건("사이좋게 나눈")을 떨구지 않는다 (saysParting) */
+const PARTING: readonly WordRule[] = [
+  {
+    words: /싸[웠움우운]|다[퉜투툼퉈]|티격태격/g,
+    notWith: new RegExp(
+      `(?:졸음|잠|시간|더위|추위|모기|벌레|나\\s?자신|스스로|유혹|숫자)(?:과의?|이랑|와의?|하고)?\\s?(?:\\S+\\s)?싸|(?:눈|닭|칼|물총|베개|기)\\s?싸움|싸움\\s?구경|싸우지|다투지|(?:다|앞)투어|${ON_SCREEN}|(?:옆집|옆\\s?테이블|커플)(?:이|가)`,
+    ),
+  },
+  { words: /이별|(?<![가-힣])차였|결별/g, notWith: new RegExp(`이별\\s?(?:노래|영화|드라마|소설|이야기|송|여행)|${ON_SCREEN}`) },
+  // "저녁 먹고 역에서 헤어졌다"는 이별이 아니다
+  { words: /헤어(?:졌|짐)/g, notWith: /(?<!남자|여자)친구|역에서|앞에서|모임|인사|동료|동기|정류장|먹고|마시고|놀고|놀다/ },
+];
+
 const HARD: readonly WordRule[] = [
+  ...PARTING,
   {
     words: /아(?:프(?!리|간|로)|팠|픈|픔|퍼|파(?!트|치|르|라))/g,
     // "배 아프게 웃었다"·"엉덩이 아프다ㅋㅋ"는 힘든 날이 아니다
@@ -172,7 +187,7 @@ const HARD: readonly WordRule[] = [
   },
   {
     words:
-      /(?<![가-힣])(?:감기|두통|진통|소화|몸살|멀미|위장)?약(?:을|도|만|은)?\s?(?:\S{1,4}\s)?(?:먹(?!이|였|여)|발랐|바르)|진통제|해열제|소화제|파스\s?(?:를\s?)?(?:붙|뿌)|약국에?\s?(?:갔|다녀|들[렀러])/g,
+      /(?<![가-힣])(?:감기|두통|진통|소화|몸살|멀미|위장)?약(?![과밥간식초])(?:을|도|만|은)?\s?(?:\S{1,4}\s)?(?:먹(?!이|였|여)|발랐|바르)|진통제|해열제|소화제|파스\s?(?:를\s?)?(?:붙|뿌)|약국에?\s?(?:갔|다녀|들[렀러])/g,
     notWith: /영양제|비타민|유산균|약국\s?(?:앞|옆|지나)/,
     notInText: new RegExp(PET),
   },
@@ -230,16 +245,8 @@ const HARD: readonly WordRule[] = [
     notWith: /응원|경기|우리\s?팀|예능|프로그램|(?:가수|참가자|선수)(?:가|이)|발표는\s?안/,
   },
   { words: /(?<![가-힣])혼(?:났|남(?=\s|$|[ㅋㅎㅠㅜ])|나[서고는])|(?:한테|에게|께)\s?(?:\S+\s)?깨(?:졌|짐|지고)|꾸중|꾸지람|야단\s?맞|(?<![가-힣])욕\s?먹/g },
-  {
-    words: /싸[웠움우운]|다[퉜투툼퉈]|티격태격/g,
-    notWith: new RegExp(
-      `(?:졸음|잠|시간|더위|추위|모기|벌레|나\\s?자신|스스로|유혹|숫자)(?:과의?|이랑|와의?|하고)?\\s?(?:\\S+\\s)?싸|(?:눈|닭|칼|물총|베개|기)\\s?싸움|싸움\\s?구경|싸우지|다투지|(?:다|앞)투어|${ON_SCREEN}|(?:옆집|옆\\s?테이블|커플)(?:이|가)`,
-    ),
-  },
-  { words: /이별|(?<![가-힣])차였|결별/g, notWith: new RegExp(`이별\\s?(?:노래|영화|드라마|소설|이야기|송|여행)|${ON_SCREEN}`) },
-  // "저녁 먹고 역에서 헤어졌다"는 이별이 아니다
-  { words: /헤어(?:졌|짐)/g, notWith: /(?<!남자|여자)친구|역에서|앞에서|모임|인사|동료|동기|정류장|먹고|마시고|놀고|놀다/ },
-  { words: /장례|조문(?!객)|문상|발인|빈소|무지개\s?다리/g, notWith: new RegExp(ON_SCREEN) },
+  { words: /장례|조문(?!객)|문상|발인|빈소|무지개\s?다리|(?:이|가|께서)\s?돌아가[셨신]|별세|(?<![가-힣])기일(?=\s|$|이|에|을)|(?<![가-힣])산소(?=에|\s?(?:다녀|갔|들))|성묘/g, notWith: new RegExp(`${ON_SCREEN}|(?:제출|납부|마감|반납|접수)\\s?기일|집(?:에|으로)`) },
+  { words: /(?<![가-힣])해고(?=\s|$|당|됐|통|를|가|래)|권고\s?사직|(?:회사|직장|알바)(?:에서)?\s?(?:\S+\s)?잘[렸림려]/g, notWith: new RegExp(ON_SCREEN) },
 ];
 
 // ── 길 나섬 ──────────────────────────────────────────────────
@@ -296,15 +303,26 @@ const LOOT_WORDS: readonly { slot: LootSlot; rules: readonly WordRule[]; denied:
 
 /** 이 앞에 오면 하지 않은 일이거나 아직 오지 않은 일이다 ("안 아팠다", "내일 면접") */
 const DENIED_BEFORE = /(?:^|\s)안\s?$|(?:내일|모레|다음\s?(?:주|달|번))(?:은|도|에|엔)?\s?$/;
+/** 앞날을 말하는 낱말 — 그 뒤에 한 일을 말한 곳이 없으면 아직 오지 않은 일이다 ("다음 주 제주도 여행". "내일 면접이라 잠을 설쳤다"는 오늘 일이다) */
+const AHEAD = /(?:^|\s)(?:내일|모레|다음\s?(?:주|달|번)|이따가?)/;
 
 function saidIn(sentence: string, rule: WordRule, denied: RegExp): boolean {
   if (rule.notWith?.test(sentence)) return false;
+  const ahead = AHEAD.exec(sentence);
   for (const m of sentence.matchAll(rule.words)) {
     const before = sentence.slice(0, m.index);
     const after = sentence.slice(m.index + m[0].length);
-    if (!DENIED_BEFORE.test(before) && !denied.test(after)) return true;
+    const notYet = ahead !== null && ahead.index < m.index && !saysDone(sentence.slice(ahead.index));
+    if (!notYet && !DENIED_BEFORE.test(before) && !denied.test(after)) return true;
   }
   return false;
+}
+
+const sentencesOf = (text: string) => text.split(/[.!?~,\n]+/).map((s) => s.trim()).filter(Boolean);
+
+/** 다투거나 헤어진 날인지 — 화해했다고 쓴 날은 아니다 */
+export function saysParting(doneText: string): boolean {
+  return !/화해|풀었/.test(doneText) && PARTING.some((r) => sentencesOf(doneText).some((s) => saidIn(s, r, /^하지/)));
 }
 
 /**
@@ -312,7 +330,7 @@ function saidIn(sentence: string, rule: WordRule, denied: RegExp): boolean {
  * 막는 말은 같은 문장 안에서만 본다 — "강아지 산책. 저녁엔 영화 봤다"의 영화가 산책을 지우지 않게.
  */
 export function lootWordSlots(doneText: string): LootSlot[] {
-  const sentences = doneText.split(/[.!?~,\n]+/).map((s) => s.trim()).filter(Boolean);
+  const sentences = sentencesOf(doneText);
   return LOOT_WORDS.filter(({ rules, denied }) =>
     rules.some((r) => !r.notInText?.test(doneText) && sentences.some((s) => saidIn(s, r, denied))),
   ).map(({ slot }) => slot);

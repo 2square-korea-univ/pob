@@ -1,4 +1,5 @@
 import type { AdventureResult, LootItem } from '@/types';
+import { lootRarity, toLootId } from '../../../packages/shared/src';
 
 /**
  * 선반에 놓을 최근 전리품: 가방(inventory)에 있는 것만, 최근 기록에서 얻은 순서로, 같은 것은 한 번만.
@@ -19,6 +20,14 @@ export function recentLoot(
   for (const adventure of newestFirst) adventure.loot.forEach(add);
   inventory.forEach(add);
   return [...picked.values()];
+}
+
+/** 화면 읽기에만 — 눈으로는 고리·둘레로 본다 (LootIcon) */
+const RARITY_SPOKEN = { 1: '', 2: ', 조금 드묾', 3: ', 드묾', 4: ', 아주 드묾', 5: ', 아주 드묾' } as const;
+
+export function rarityLabel(item: Pick<LootItem, 'id'>): string {
+  const id = toLootId(item.id);
+  return RARITY_SPOKEN[id ? lootRarity(id) : 1];
 }
 
 /** 받침이 있으면 '을', 없으면 '를' */

@@ -19,21 +19,14 @@ import type { LootItem } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
-import { josa, lootInTheme, lootRarity, type TitleKey, titleText, toLootId } from '../../../packages/shared/src';
+import { josa, lootInTheme, type TitleKey, titleText } from '../../../packages/shared/src';
 
-import { formatCount } from './bagData';
+import { formatCount, rarityLabel } from './bagData';
 import { BAG_COLUMNS, bagGroups, bagRows } from './bagGroups';
 import { LOOT_ICON_SIZE, LootIcon } from './LootIcon';
 import { CurrencyRow } from './LootShelf';
 
 const SHEET_MAX = '88%';
-/** 화면 읽기에만 — 눈으로는 고리·둘레로 본다 */
-const RARITY_SPOKEN = { 1: '', 2: ', 조금 드묾', 3: ', 드묾', 4: ', 아주 드묾', 5: ', 아주 드묾' } as const;
-
-function rarityLabel(item: LootItem): string {
-  const id = toLootId(item.id);
-  return RARITY_SPOKEN[id ? lootRarity(id) : 1];
-}
 
 export function BagSheet({
   visible,
@@ -244,7 +237,8 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     flexWrap: 'wrap',
     borderRadius: fRadius.card,
     backgroundColor: fColors.card,
-    boxShadow: `inset 0 0 0 1px ${fColors.rule}`,
+    borderWidth: 1,
+    borderColor: fColors.rule,
   },
   cell: {
     alignItems: 'center',

@@ -30,10 +30,11 @@ import {
 export interface StoredLoot {
   id: string;
   quantity: number;
+  turn?: number;
 }
 
 export function lootToJson(loot: readonly LootItem[]): string {
-  return JSON.stringify(loot.map((l): StoredLoot => ({ id: l.id, quantity: l.quantity })));
+  return JSON.stringify(loot.map((l): StoredLoot => ({ id: l.id, quantity: l.quantity, turn: l.turn })));
 }
 
 /**
@@ -45,7 +46,8 @@ export function lootFromJson(json: string, theme: ThemeText): LootItem[] {
   return items.map((item) => {
     const id = toLootId(item.id);
     const quantity = typeof item.quantity === 'number' ? item.quantity : 1;
-    return id ? themedLoot(id, quantity, theme) : (item as LootItem);
+    if (!id) return item as LootItem;
+    return { ...themedLoot(id, quantity, theme), ...(item.turn === undefined ? {} : { turn: item.turn }) };
   });
 }
 

@@ -86,7 +86,7 @@ export const NORMAL_THEME: ThemeText = {
     'workout.shoe': {
       name: '날개 달린 신발',
       description: '몸을 움직인 날의 가벼운 신발',
-      flavorText: '끈을 묶는 순간 발끝에 바람이 붙는 신발.',
+      flavorText: '끈을 묶으면 동네 한 바퀴쯤은 금방인 신발.',
     },
     'workout.feather': {
       name: '산맥의 깃털',
@@ -120,7 +120,7 @@ export const NORMAL_THEME: ThemeText = {
     },
     'rest.mask': {
       name: '별밤 안대',
-      description: '눈을 붙인 시간이 남긴 안대',
+      description: '잠깐 눈 붙일 때 쓰는 안대',
       flavorText: '쓰고 누우면 한낮에도 별이 총총 뜨는 안대.',
     },
     'rest.dream': {
@@ -130,7 +130,7 @@ export const NORMAL_THEME: ThemeText = {
     },
     'rest.potion': {
       name: '회복의 물약',
-      description: '쉼 속에서 천천히 우러난 물약',
+      description: '몸이 한결 가벼워진 날의 물약',
       flavorText: '한 모금이면 발끝까지 초록 기운이 도는 물약.',
     },
     friend: {
@@ -221,7 +221,7 @@ export const NORMAL_THEME: ThemeText = {
     'day.feather': {
       name: '일곱 빛깔 깃털',
       description: '하루의 여러 빛깔이 물든 깃털',
-      flavorText: '지나가던 무지개 새가 오늘이 마음에 들어 떨어뜨린 깃털.',
+      flavorText: '지나가던 무지개 새가 오늘 쓴 한 줄 옆에 살며시 두고 간 깃털.',
     },
     'day.return': {
       name: '여관 처마 등불',
@@ -255,7 +255,7 @@ export const NORMAL_THEME: ThemeText = {
     },
     hard: {
       name: '꺼지지 않는 등잔',
-      description: '하루 끝까지 곁을 밝힌 온기',
+      description: '하루 끝까지 곁을 밝혀 준 불빛',
       flavorText: '아무것도 묻지 않고 곁을 따뜻하게 데워 주는 등잔.',
     },
     'hard.dawn': {
@@ -274,7 +274,7 @@ export const NORMAL_THEME: ThemeText = {
       flavorText: '무엇을 즐겼든 걸어 두면 근사한 풍경이 되는 액자.',
     },
     care: {
-      name: '발자국 방울',
+      name: '고마움 방울',
       description: '누군가를 돌본 날 딸랑이는 방울',
       flavorText: '딸랑, 하고 고맙다는 말을 대신 전해 주는 방울.',
     },

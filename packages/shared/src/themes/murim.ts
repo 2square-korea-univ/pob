@@ -138,8 +138,8 @@ export const MURIM_THEME: ThemeText = {
     },
     'rest.potion': {
       name: '운기 호리병',
-      description: '쉬는 동안 맑은 기운이 고인 병',
-      flavorText: '드러누워 뒹굴수록 안에서 찰랑찰랑 차오르는 호리병.',
+      description: '맑은 기운이 돌아온 날의 병',
+      flavorText: '흔들면 찰랑찰랑 맑은 소리가 나는 호리병.',
     },
     friend: {
       name: '인연의 매듭',
@@ -282,13 +282,13 @@ export const MURIM_THEME: ThemeText = {
       flavorText: '곡조든 글이든 놀이든, 좋아서 한 일이 매화로 피는 액자.',
     },
     care: {
-      name: '아기 호랑이 방울',
-      description: '곁을 보살핀 날 따라온 금방울',
+      name: '토닥토닥 금방울',
+      description: '누군가를 보살핀 날 따라온 방울',
       flavorText: '품에 안고 토닥이면 딸랑거리다 스르르 조용해지는 방울.',
     },
     'care.lamp': {
-      name: '연꽃 초롱',
-      description: '돌보는 마음을 밝혀 둔 연꽃 등',
+      name: '목련 초롱',
+      description: '돌보는 손길 곁에 켜 둔 등',
       flavorText: '바람 부는 밤이면 꽃잎을 오므려 불씨를 감싸는 초롱.',
     },
   },

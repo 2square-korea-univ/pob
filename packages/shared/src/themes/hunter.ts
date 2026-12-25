@@ -54,7 +54,7 @@ export const HUNTER_THEME: ThemeText = {
     },
     'meeting.orb': {
       name: '브리핑 홀로그램',
-      description: '모두의 의견이 모인 빛의 도시',
+      description: '회의에서 나온 의견을 빛으로 띄운 구슬',
       flavorText: '따로 놀던 의견이 한 그림으로 모이면 반짝 켜지는 구슬.',
     },
     meal: {
@@ -78,9 +78,9 @@ export const HUNTER_THEME: ThemeText = {
       flavorText: '인벤토리 칸 중에 유독 여기만 자꾸 열어 보게 되는 도시락.',
     },
     'meal.feast': {
-      name: '레벨업 스테이크',
+      name: '철판 스테이크',
       description: '철판째 나온 든든한 한 상',
-      flavorText: '지글지글 소리만 들어도 체력 게이지가 들썩이는 한 접시.',
+      flavorText: '지글지글 소리만 들어도 젓가락이 먼저 나가는 한 접시.',
     },
     workout: {
       name: '각성 덤벨',
@@ -89,7 +89,7 @@ export const HUNTER_THEME: ThemeText = {
     },
     'workout.shoe': {
       name: '가속 러닝화',
-      description: '몸을 움직인 날의 발걸음 장비',
+      description: '몸을 움직인 날 신는 장비',
       flavorText: '신호등 앞에서도 제자리 뛰기를 하고 싶어지는 러닝화.',
     },
     'workout.feather': {
@@ -110,7 +110,7 @@ export const HUNTER_THEME: ThemeText = {
     'cafe.mug': {
       name: '마나 텀블러',
       description: '카페 시간을 길게 이어 주는 잔',
-      flavorText: '마셔도 마셔도 바닥이 쉽게 보이지 않는 텀블러.',
+      flavorText: '마셔도 마셔도 바닥이 안 보이는 텀블러.',
     },
     rest: {
       name: '풀충전 수면 안대',
@@ -119,22 +119,22 @@ export const HUNTER_THEME: ThemeText = {
     },
     'rest.pillow': {
       name: '절전 목베개',
-      description: '잠깐 눈 붙인 시간의 휴대 장비',
+      description: '잠깐 눈 붙일 때 두르는 장비',
       flavorText: '목에 두르면 머리 위로 구름이 둥실 떠오르는 베개.',
     },
     'rest.mask': {
       name: '방해 금지 헤드폰',
-      description: '조용히 쉬어 간 시간의 장비',
+      description: '조용히 쉬고 싶을 때 쓰는 장비',
       flavorText: '쓰고 있으면 퀘스트 알림도 까치발로 지나가는 헤드폰.',
     },
     'rest.dream': {
       name: '꿀잠 드링크',
-      description: '푹 쉰 밤하늘이 담긴 캔음료',
+      description: '푹 잔 밤을 담은 캔음료',
       flavorText: '에너지 음료와는 반대로, 마시면 하품부터 나오는 캔.',
     },
     'rest.potion': {
       name: '초록 게이지 포션',
-      description: '느긋한 시간을 모아 담은 포션',
+      description: '다시 가뿐해진 날에 채워진 포션',
       flavorText: '마개만 따도 상태창 구석구석 초록불이 들어오는 포션.',
     },
     friend: {
@@ -198,9 +198,9 @@ export const HUNTER_THEME: ThemeText = {
       flavorText: '어질러진 방 던전을 칙칙, 한 번에 정화해요.',
     },
     'tidy.laundry': {
-      name: '뽀송 버프 셔츠',
+      name: '갓 마른 셔츠',
       description: '말끔히 정돈한 날에 입는 장비',
-      flavorText: '소매에 팔을 넣으면 괜히 약속을 잡고 싶어지는 갓 마른 셔츠.',
+      flavorText: '소매에 팔을 넣으면 괜히 약속을 잡고 싶어지는 뽀송한 셔츠.',
     },
     'tidy.jar': {
       name: '정화 이펙트 병',
@@ -225,7 +225,7 @@ export const HUNTER_THEME: ThemeText = {
     'day.feather': {
       name: '노을 깃털 키링',
       description: '하루의 하늘색이 물든 깃털',
-      flavorText: '가방에 달면 별일 없던 하루도 살랑살랑 빛나는 키링.',
+      flavorText: '가방에 달면 걸을 때마다 노을빛이 살랑거리는 키링.',
     },
     'day.return': {
       name: '체크포인트 랜턴',
@@ -264,7 +264,7 @@ export const HUNTER_THEME: ThemeText = {
     },
     'hard.dawn': {
       name: '내일 로딩 깃털',
-      description: '동틀 무렵의 볕이 물든 깃털',
+      description: '동틀 무렵 하늘빛이 물든 깃털',
       flavorText: '푹 자는 동안 내일 아침을 미리 데워 두는 깃털.',
     },
     make: {
@@ -279,8 +279,8 @@ export const HUNTER_THEME: ThemeText = {
     },
     care: {
       name: '돌봄 알림 방울',
-      description: '돌보고 챙긴 시간의 방울',
-      flavorText: '밥 챙길 때, 물 줄 때마다 딸랑 하고 알려 주는 방울.',
+      description: '누군가를 챙긴 날 울리는 방울',
+      flavorText: '챙겨 준 마음이 닿을 때마다 딸랑 울리는 방울.',
     },
     'care.lamp': {
       name: '하트 무드등',

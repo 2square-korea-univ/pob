@@ -72,6 +72,8 @@ export interface LootItem {
   quantity: number;
   source: string; // 획득 조건 서술
   flavorText: string;
+  /** 그날 그 칸에서 몇 번째 번호로 굴렸는지 (lootRoll.ts). 다시 굴리기를 막는 데만 쓴다 */
+  turn?: number;
   category: LootCategory;
   colorRole: ColorRole;
 }

@@ -16,8 +16,8 @@ import { type EntryKind, isUndoneKind } from './undone';
  * AI·번역 묶음·키워드 엔진은 칸까지만 고른다. 빈손 막기·희귀도·★3 신호는 모두 여기 한곳이고,
  * 서버와 앱(오프라인)이 같은 함수를 부른다. 별은 기록에서만 정해진다 — 노력·광고·응원은 별을 바꾸지 않는다.
  *
- * 주사위 씨앗은 "사용자 + 날짜 + 칸 + 그날 그 칸의 몇 번째"다. 글을 고치거나 지우고 다시 써도, 늦게 온 이야기로 다시 만들어도
- * 같은 그림이라 다시 굴리기가 안 된다.
+ * 주사위 씨앗은 "사용자 + 날짜 + 칸 + 번호"다. 번호는 그날 그 칸에서 비어 있는 가장 작은 수이고 전리품과 함께 저장한다(LootItem.turn).
+ * 글을 고치거나 지우고 다시 써도, 늦게 온 이야기로 다시 만들어도 같은 그림이라 다시 굴리기가 안 된다.
  */
 
 /** 숫자는 여기서만 고친다. 확률은 화면에 적지 않는다 */
@@ -28,6 +28,8 @@ export const LOOT_ROLL_RULES = {
   slotAwayDays: 14,
   /** ★3 신호: 앞 기록과 날짜가 이만큼 벌어졌으면 돌아온 날 — 4면 사흘을 꼬박 쉬었다 */
   returnGapDays: 4,
+  /** 개운한 회복의 ★3은 이만큼 지나야 다시 나온다 — 야근하고 자는 날마다 나오면 드문 순간이 아니다 */
+  recoveredGapDays: 7,
   /** 기록 한 건의 전리품 수 */
   maxItems: 4,
 } as const;
@@ -45,8 +47,8 @@ export const MOMENT_LOOT = {
 /** 이 사용자의 다른 기록 하나가 떨어뜨린 것 (예시 기록과 지금 기록은 빼고 넘긴다) */
 export interface LootRecord {
   date: string;
-  /** 저장된 전리품 id들 — 변형·칸·칸이 생기기 전 id 모두 된다 */
-  lootIds: readonly string[];
+  /** 저장된 전리품 — 변형·칸·칸이 생기기 전 id 모두 된다. 번호가 생기기 전 기록은 turn이 없다 */
+  loot: readonly Pick<LootItem, 'id' | 'turn'>[];
 }
 
 export interface LootMoment {
@@ -117,20 +119,41 @@ function daysBetween(from: string, to: string): number {
   return Math.round((parseIsoDateLocal(to).getTime() - parseIsoDateLocal(from).getTime()) / 86_400_000);
 }
 
-const hasSlot = (record: LootRecord, slot: LootSlot) =>
-  record.lootIds.some((id) => {
+const inSlot = (record: LootRecord, slot: LootSlot) =>
+  record.loot.filter(({ id }) => {
     const loot = toLootId(id);
     return loot !== null && lootSlotOf(loot) === slot;
   });
+
+const hasSlot = (record: LootRecord, slot: LootSlot) => inSlot(record, slot).length > 0;
+
+const hasLoot = (record: LootRecord, id: LootId) => record.loot.some((l) => l.id === id);
+
+/** 그날 그 칸에서 비어 있는 가장 작은 번호 — 지운 기록의 번호가 비므로 다시 쓰면 같은 번호로 돌아온다 */
+function freeTurn(sameDay: readonly LootRecord[], slot: LootSlot): number {
+  const drops = sameDay.flatMap((r) => inSlot(r, slot));
+  const used = new Set(drops.flatMap((l) => l.turn ?? []));
+  const next = () => {
+    let turn = 0;
+    while (used.has(turn)) turn += 1;
+    return turn;
+  };
+  // 번호 없이 저장된 것은 빈 번호를 앞에서부터 하나씩 쓴 것으로 본다
+  for (const drop of drops) if (drop.turn === undefined) used.add(next());
+  return next();
+}
 
 function lastDate(records: readonly LootRecord[]): string | null {
   return records.reduce<string | null>((max, r) => (max === null || r.date > max ? r.date : max), null);
 }
 
-/** 이 기록으로 지쳐 있음 → 개운한 회복이 됐는지 — 화면의 모습 바뀜과 같은 함수로 본다 */
+/**
+ * 이 기록으로 지쳐 있음 → 개운한 회복이 됐는지 — 화면의 모습 바뀜과 같은 함수로 본다.
+ * "귀찮다" 한 줄로 지쳐 보인 것(reluctant)은 지친 날로 치지 않는다
+ */
 export function recoversFromTired(records: readonly HeroRecord[], record: HeroRecord, now?: FatigueClock): boolean {
   const { from, to } = computeHeroMoodChange({ records, today: record.date, now }, record);
-  return from.mood === 'tired' && to.mood === 'recover';
+  return from.mood === 'tired' && from.rule !== 'reluctant' && to.mood === 'recover';
 }
 
 // ── 굴림 ──────────────────────────────────────────────────────
@@ -138,7 +161,8 @@ export function recoversFromTired(records: readonly HeroRecord[], record: HeroRe
 /**
  * 칸으로 온 전리품 → 떨어지는 변형들.
  *  1. 한 일이 있는 기록이 빈손이면 이 기록이 기른 취미의 칸, 그것도 없으면 하루 조각 (한 일이 없는 기록은 채우지 않는다)
- *  2. 순간(MOMENT_LOOT)이 있으면 그 ★3을 맨 앞에 — 같은 날 이미 나온 것은 또 주지 않는다
+ *  2. 순간(MOMENT_LOOT)이 있으면 그 ★3을 맨 앞에 — 같은 날 이미 나온 것은 또 주지 않는다.
+ *     돌아온 날은 쉬고 온 한 번에 하나(어제 일을 뒤이어 적어도), 개운한 회복은 recoveredGapDays에 하나
  *  3. 나머지 칸은 신호가 있으면 ★3, 없으면 굴린다
  * 이미 변형으로 온 것도 칸으로 되돌려 다시 정하므로 두 번 불러도 같다.
  */
@@ -159,14 +183,20 @@ export function rollLoot(items: readonly LootItem[], moment: LootMoment): LootIt
   }
 
   const lastBefore = lastDate(before);
-  const returned = lastBefore !== null && daysBetween(lastBefore, date) >= LOOT_ROLL_RULES.returnGapDays;
+  const returned =
+    lastBefore !== null &&
+    daysBetween(lastBefore, date) >= LOOT_ROLL_RULES.returnGapDays &&
+    !history.some((r) => r.date > lastBefore && hasLoot(r, MOMENT_LOOT.returned));
+  const recovered =
+    moment.recovered &&
+    !before.some((r) => hasLoot(r, MOMENT_LOOT.recovered) && daysBetween(r.date, date) < LOOT_ROLL_RULES.recoveredGapDays);
   const moments: readonly LootId[] = undone
     ? []
     : [
         ...(returned ? [MOMENT_LOOT.returned] : []),
         ...(moment.planKept ? [MOMENT_LOOT.planKept] : []),
-        ...(moment.recovered ? [MOMENT_LOOT.recovered] : []),
-      ].filter((id) => !sameDay.some((r) => r.lootIds.includes(id)));
+        ...(recovered ? [MOMENT_LOOT.recovered] : []),
+      ].filter((id) => !sameDay.some((r) => hasLoot(r, id)));
 
   const grown = new Set(
     skillGains
@@ -175,7 +205,7 @@ export function rollLoot(items: readonly LootItem[], moment: LootMoment): LootIt
       .map((g) => hobbyOf(g.hobbyId).loot),
   );
   const roll = (slot: LootSlot): LootId => {
-    const seed = `${moment.userId}|${date}|${slot}|${sameDay.filter((r) => hasSlot(r, slot)).length}`;
+    const seed = `${moment.userId}|${date}|${slot}|${freeTurn(sameDay, slot)}`;
     const lastDrop = lastDate(before.filter((r) => hasSlot(r, slot)));
     const away =
       lastDrop !== null &&
@@ -187,7 +217,8 @@ export function rollLoot(items: readonly LootItem[], moment: LootMoment): LootIt
 
   const momentSlots = moments.map(lootSlotOf);
   const ids = [...moments, ...[...quantities.keys()].filter((slot) => !momentSlots.includes(slot)).map(roll)];
-  return ids
-    .slice(0, LOOT_ROLL_RULES.maxItems)
-    .map((id) => themedLoot(id, quantities.get(lootSlotOf(id)) ?? 1, theme));
+  return ids.slice(0, LOOT_ROLL_RULES.maxItems).map((id) => {
+    const slot = lootSlotOf(id);
+    return { ...themedLoot(id, quantities.get(slot) ?? 1, theme), turn: freeTurn(sameDay, slot) };
+  });
 }

@@ -576,7 +576,7 @@
           {
             "slot": "hard",
             "name": "꺼지지 않는 등잔",
-            "description": "하루 끝까지 곁을 밝힌 온기",
+            "description": "하루 끝까지 곁을 밝혀 준 불빛",
             "flavorText": "아무것도 묻지 않고 곁을 따뜻하게 데워 주는 등잔.",
             "rarity": 1,
             "category": "memory",
@@ -638,7 +638,7 @@
           {
             "slot": "hard",
             "name": "꺼지지 않는 등잔",
-            "description": "하루 끝까지 곁을 밝힌 온기",
+            "description": "하루 끝까지 곁을 밝혀 준 불빛",
             "flavorText": "아무것도 묻지 않고 곁을 따뜻하게 데워 주는 등잔.",
             "rarity": 1,
             "category": "memory",
@@ -1758,7 +1758,7 @@
           {
             "slot": "hard",
             "name": "꺼지지 않는 등잔",
-            "description": "하루 끝까지 곁을 밝힌 온기",
+            "description": "하루 끝까지 곁을 밝혀 준 불빛",
             "flavorText": "아무것도 묻지 않고 곁을 따뜻하게 데워 주는 등잔.",
             "rarity": 1,
             "category": "memory",
@@ -1810,7 +1810,7 @@
         "loot": [
           {
             "slot": "care",
-            "name": "발자국 방울",
+            "name": "고마움 방울",
             "description": "누군가를 돌본 날 딸랑이는 방울",
             "flavorText": "딸랑, 하고 고맙다는 말을 대신 전해 주는 방울.",
             "rarity": 1,
@@ -1821,7 +1821,7 @@
           {
             "slot": "hard",
             "name": "꺼지지 않는 등잔",
-            "description": "하루 끝까지 곁을 밝힌 온기",
+            "description": "하루 끝까지 곁을 밝혀 준 불빛",
             "flavorText": "아무것도 묻지 않고 곁을 따뜻하게 데워 주는 등잔.",
             "rarity": 1,
             "category": "memory",
@@ -2334,7 +2334,7 @@
           {
             "slot": "hard",
             "name": "꺼지지 않는 등잔",
-            "description": "하루 끝까지 곁을 밝힌 온기",
+            "description": "하루 끝까지 곁을 밝혀 준 불빛",
             "flavorText": "아무것도 묻지 않고 곁을 따뜻하게 데워 주는 등잔.",
             "rarity": 1,
             "category": "memory",
@@ -2616,7 +2616,7 @@
           {
             "slot": "hard",
             "name": "꺼지지 않는 등잔",
-            "description": "하루 끝까지 곁을 밝힌 온기",
+            "description": "하루 끝까지 곁을 밝혀 준 불빛",
             "flavorText": "아무것도 묻지 않고 곁을 따뜻하게 데워 주는 등잔.",
             "rarity": 1,
             "category": "memory",

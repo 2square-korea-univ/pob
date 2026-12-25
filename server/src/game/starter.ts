@@ -5,6 +5,7 @@ import {
   LOOT_IDS,
   LOOT_SLOT_DEFS,
   lootRarity,
+  lootSource,
   lootSlotOf,
   NORMAL_THEME,
   STARTER_RECORD_TAG,
@@ -155,7 +156,7 @@ export async function ensureCatalog(db: DB) {
         category: def.category,
         colorRole: def.colorRole,
         flavorText: text.flavorText,
-        sourceCondition: def.source,
+        sourceCondition: lootSource(id),
         createdAt: now,
       })
       .onConflictDoNothing();
