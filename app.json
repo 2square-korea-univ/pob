@@ -9,15 +9,37 @@
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#F5EFE3",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "bundleIdentifier": "com.nobaprotocol.pob",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "config": { "usesNonExemptEncryption": false },
+      "infoPlist": { "CFBundleDevelopmentRegion": "ko", "CFBundleLocalizations": ["ko"] },
+      "associatedDomains": ["applinks:pob.nobaprotocol.com"]
     },
     "android": {
+      "package": "com.nobaprotocol.pob",
+      "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#F4F6F8",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#F5EFE3",
+        "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.VIBRATE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [{ "scheme": "https", "host": "pob.nobaprotocol.com", "pathPrefix": "/i/" }],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -26,6 +48,7 @@
     },
     "plugins": [
       "expo-router",
+      "./scripts/with-legacy-camera-storage.js",
       [
         "expo-splash-screen",
         {
@@ -42,8 +65,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "광장 글에 붙일 사진을 고르려고 사진 보관함을 열어요.",
-          "cameraPermission": "셀카로 내 캐릭터를 그리려고 앞 카메라를 써요.",
+          "photosPermission": "광장에 올릴 사진을 고를 때 사진 보관함을 엽니다.",
+          "cameraPermission": "셀카로 내 캐릭터를 그릴 때 카메라를 씁니다. 찍은 사진은 서버를 거쳐 외부 AI로 보냅니다.",
           "microphonePermission": false
         }
       ],

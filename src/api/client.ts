@@ -41,7 +41,8 @@ export { ApiError, NetworkError, userMessage };
  * - 서버가 죽어 있으면 호출부(AppState)가 오프라인 목 모드로 폴백한다.
  */
 
-export const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8787';
+export const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ??
+  (__DEV__ ? 'http://localhost:8787' : 'https://pob.nobaprotocol.com/api');
 const REQUEST_TIMEOUT_MS = 8000;
 // 모험 생성은 실제 LLM(local/claude)이 수십 초 걸릴 수 있다 — 서버 측 LLM 타임아웃(최대 120초)
 // 이후 mock 폴백 응답까지 기다릴 수 있도록 일반 요청보다 훨씬 길게 잡는다.
