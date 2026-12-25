@@ -1,6 +1,6 @@
 #!/bin/bash
 # 하루던전 백업 복원 (docs/OPERATIONS.md) — 바깥 공개를 닫고(lib.sh close_public) 앱을 멈추고, 지금 DB와 사진을 pre-restore로 떠 두고,
-# 백업을 푼 준비본에 지금까지 지운 계정과 광장 상태(고친 글·지운 사진·내린 사진·숨기기·지우기·정지)를 옮기고, 없는 사진 파일을 채운다.
+# 백업을 푼 준비본에 지금까지 지운 계정과 광장 상태(고친 글·지운 사진·내린 사진·숨기기·지우기·정지)와 닉네임 묶음을 옮기고, 없는 사진 파일을 채운다.
 # 빠진 것이 없을 때만 준비본으로 바꾼다. 모자라면 아무것도 바꾸지 않는다. 어느 쪽이든 앱은 안에서만 닿게 켜고 공개는 닫아 둔다.
 #
 #   restore.sh [--incomplete] <backups/…/haru-….sqlite.gz> [사진 스냅샷 폴더 backups/photos/<때>]
@@ -27,7 +27,8 @@
 # 파일이 아닌 것으로 바뀌어 있을 때.
 # 표나 칸이 없는 옛 DB면 그것만 건너뛴다.
 # 0: 백업 뒤에 지운 것을 빠짐없이 옮겼다. 5: 옮겼지만 백업 뒤에 지운 계정·사진을 다 알 수 없다. 6: 계정·사진은 빠짐없지만, 백업 뒤에
-# 지웠을 수 있는 기록이나 내렸을 수 있는 공유 카드가 되살아난다. 그 카드와 지금 DB에 없는 글은 지우지 않고 숨긴다.
+# 지웠을 수 있는 기록이나 내렸을 수 있는 공유 카드가 되살아나거나, 지운 계정의 닉네임 묶음을 옮길 표가 없다. 그 카드와 지금 DB에 없는
+# 글은 지우지 않고 숨긴다.
 carry_decisions() {
   as_app python3 -I - "$@" <<'PY'
 import sqlite3, sys
@@ -122,6 +123,16 @@ if columns('users'):
     accounts = [id for (id,) in db.execute(f"SELECT id FROM main.users AS u WHERE {marked('account', 'u.id')}")]
     done['지운 계정'] = len(accounts)
     erase(accounts)
+
+# 지운 계정이 쓰던 닉네임의 묶음 — 비교값과 원래 기한 그대로 (server/src/social/nicknames.ts holdErasedNicknames).
+# 닉네임이 생기기 전 백업에는 옮길 표가 없다. 여기서 만들면 앱의 마이그레이션이 깨진다
+erased_name = 'user_id IS NULL AND until IS NOT NULL'
+names_held = one(f'SELECT count(*) FROM cur.nickname_holds WHERE {erased_name}') if columns('nickname_holds', 'cur') else 0
+names_lost = 0 if columns('nickname_holds') else names_held
+if names_held and not names_lost:
+    run(f'''INSERT INTO main.nickname_holds (nickname_key, until) SELECT nickname_key, until FROM cur.nickname_holds WHERE {erased_name}
+            ON CONFLICT (nickname_key) DO UPDATE SET until = max(until, excluded.until) WHERE {erased_name}''')
+done['지운 계정의 닉네임 묶음'] = names_held - names_lost
 
 if shared('plaza_members'):
     run('''UPDATE main.plaza_members AS m SET (suspended_until, suspended_reason) =
@@ -220,8 +231,9 @@ unsure = {name: 0 if sure or not columns(table) else one(f'SELECT count(*) FROM 
                                            ('지웠을 수 있는 기록', 'entries', '1', settled('record')),
                                            ('내렸을 수 있는 카드', 'feed_posts', shared_card, settled('card')))}
 people, photos, records, cards = unsure.values()
+unsure['옮기지 못한 닉네임 묶음'] = names_lost
 # 앱이 쓰던 파일이 바뀌어 있거나 같은 계보의 이 백업보다 옛것이면, 빠진 것이 없어 보여도 지금 DB 자체를 믿을 수 없다
-code = 5 if not whole or replaced or (same and then > now) or people or photos else 6 if records or cards else 0
+code = 5 if not whole or replaced or (same and then > now) or people or photos else 6 if records or cards or names_lost else 0
 if code:
     done.update(unsure)
 
@@ -552,8 +564,8 @@ main() {
       5) doubt="이 백업 뒤에 지운 계정이나 사진을 다 알 수 없어요"
          [ "$trust" != replaced ] || doubt="지금 DB가 앱이 쓰던 파일이 아니라서 $doubt"
          trust="" ;;
-      6) doubt="이 백업 뒤에 지웠을 수 있는 기록이나 내렸을 수 있는 공유 카드가 되살아나요"
-         hides="그 카드는 숨고, 그 기록은 쓴 사람의 일지에 다시 나타나요" ;;
+      6) doubt="이 백업 뒤에 지웠을 수 있는 기록이나 내렸을 수 있는 공유 카드가 되살아나거나, 지운 계정의 닉네임 묶음이 풀려요"
+         hides="그 카드는 숨고, 그 기록은 쓴 사람의 일지에 다시 나타나고, 그 닉네임은 누구나 쓸 수 있게 돼요" ;;
       *) give_up "지금까지의 상태를 준비본에 옮기지 못했어요"; return 1 ;; esac
     log "준비본에 지금까지의 상태를 옮김: $carried"
   else

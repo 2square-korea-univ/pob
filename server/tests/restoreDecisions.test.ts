@@ -12,6 +12,7 @@ import { createDb, MIGRATIONS_FOLDER } from '../src/db/index.js';
 import { seedDemoFeed } from '../src/db/seed.js';
 import { ORPHAN_PHOTO_MS, sweepPlaza } from '../src/plaza/sweep.js';
 import { JPEG, plazaApp, plazaDraft } from './helpers/plaza.js';
+import { TERMS_START } from './helpers/terms.js';
 
 /**
  * 백업을 복원할 때 그 뒤에 지운 계정과 광장 상태(고친 글·지운 사진·내린 사진·숨기기·지우기·정지)를 옮기는 일(carry_decisions)과 없는 사진
@@ -118,7 +119,7 @@ describe('백업 뒤의 결정 옮기기', () => {
 
   it('파일이 다시 생겨도 내린·숨긴·지운·정지한 것은 닫혀 있고, 확인한 사진은 그대로 보인다', async () => {
     const made = await decidedAfterBackup();
-    expect(carry(backup, live)).toEqual({ status: 0, stdout: '지운 계정 1, 뒤에 바뀐 글 2, 지운 사진 1, 내린 사진 1, 숨긴 글 1, 지운 글 1, 정지 1, 지금 DB에 없는 글 0, 사라지는 새 계정 0, 사라지는 새 기록 0\n' });
+    expect(carry(backup, live)).toEqual({ status: 0, stdout: '지운 계정 1, 뒤에 바뀐 글 2, 지운 사진 1, 내린 사진 1, 숨긴 글 1, 지운 글 1, 정지 1, 지금 DB에 없는 글 0, 지운 계정의 닉네임 묶음 0, 사라지는 새 계정 0, 사라지는 새 기록 0\n' });
     filesBack(made);
     const { t, seen } = await photosIn(made);
     expect(seen).toEqual({
@@ -182,7 +183,7 @@ describe('백업 뒤의 결정 옮기기', () => {
     const made = await decidedAfterBackup();
     expect(carry(backup, '', 'part')).toEqual({
       status: 5,
-      stdout: '지운 계정 0, 뒤에 바뀐 글 0, 지운 사진 0, 내린 사진 0, 숨긴 글 0, 지운 글 0, 정지 0, 지금 DB에 없는 글 8, 알 수 없는 계정 9, 알 수 없는 사진 8, 지웠을 수 있는 기록 27, 내렸을 수 있는 카드 0\n',
+      stdout: '지운 계정 0, 뒤에 바뀐 글 0, 지운 사진 0, 내린 사진 0, 숨긴 글 0, 지운 글 0, 정지 0, 지금 DB에 없는 글 8, 지운 계정의 닉네임 묶음 0, 알 수 없는 계정 9, 알 수 없는 사진 8, 지웠을 수 있는 기록 27, 내렸을 수 있는 카드 0, 옮기지 못한 닉네임 묶음 0\n',
     });
     filesBack(made);
     const { t, seen } = await photosIn(made);
@@ -788,11 +789,11 @@ describe('백업 뒤에 지운 기록과 내린 공유 카드', () => {
     const [one, two] = [await record('한강에서 5km 뛰었다'), await record('책을 읽었다')];
     const [before, later] = [await saveAs(t.sqlite, 'before.sqlite'), await saveAs(t.sqlite, 'later.sqlite')];
     t.sqlite.prepare('delete from feed_posts where id = ?').run(one.card);
-    expect(carry(before, live)).toEqual({ status: 6, stdout: expect.stringMatching(/지웠을 수 있는 기록 0, 내렸을 수 있는 카드 1\n$/) });
+    expect(carry(before, live)).toEqual({ status: 6, stdout: expect.stringMatching(/지웠을 수 있는 기록 0, 내렸을 수 있는 카드 1, /) });
     await me.send('DELETE', `/adventures/${two.id}/share`);
     await me.send('POST', `/adventures/${two.id}/share`);
     t.sqlite.close();
-    expect(carry(later, live)).toEqual({ status: 6, stdout: expect.stringMatching(/내렸을 수 있는 카드 2\n$/) });
+    expect(carry(later, live)).toEqual({ status: 6, stdout: expect.stringMatching(/내렸을 수 있는 카드 2, /) });
   });
 
   it('백업을 잘못 골랐다가 되돌리면 그 사이 지운 것이 없을 때만 그대로 돌아온다', async () => {
@@ -836,6 +837,101 @@ describe('백업 뒤에 지운 기록과 내린 공유 카드', () => {
     expect(carry(backup, '', 'part')).toEqual({ status: 5, stdout: expect.stringContaining('내렸을 수 있는 카드 1') });
     const back = await open(backup);
     expect(await cardsIn(back, (await back.person()).token)).toHaveLength(demo);
+  });
+});
+
+describe('지운 계정의 닉네임 묶음 (바뀐 약관 시행 뒤)', () => {
+  const DAY_MS = 86_400_000;
+  /** 지운 계정의 묶음 — 비교값과 기한뿐이다. 그 사람이 처음 받은 임시 닉네임의 것도 있다 */
+  const holds = (file: string) => row(file, 'select nickname_key as key, name, until from nickname_holds where user_id is null and until is not null order by until, key');
+  /** 시행 뒤의 광장 앱 — 닉네임을 고른 사람을 만든다 */
+  async function named(file = live) {
+    const t = await plazaApp({ file, photoDir: path.join(dir, 'photos') });
+    t.clock.ms = Math.max(TERMS_START, Date.now());
+    const join = async (nickname: string) => {
+      const { token, user } = (await t.call(null, 'POST', '/auth/anonymous', { ageBand: 'adult' })).json;
+      const rename = async (name: string) => (await t.call(token, 'PUT', '/me/nickname', { nickname: name })).status;
+      expect(await rename(nickname), nickname).toBe(200);
+      return { id: user.id as string, rename, leave: () => t.call(token, 'DELETE', '/me') };
+    };
+    return { t, join };
+  }
+
+  it('백업 뒤에 지운 계정은 돌아오지 않고, 쓰던 닉네임은 거듭 복원해도 원래 30일까지만 묶인다', async () => {
+    const { t, join } = await named();
+    const [leaves, stays] = [await join('가람솔'), await join('새벽별')];
+    const later = await saveAs(t.sqlite, 'later.sqlite');
+    await t.sqlite.backup(backup);
+    t.clock.ms += 3 * DAY_MS;
+    const erasedAt = t.clock.ms;
+    await leaves.leave();
+    t.sqlite.close();
+    const until = new Date(erasedAt + 30 * DAY_MS).toISOString();
+    const original = holds(live);
+    expect(original).toEqual([expect.anything(), { key: expect.stringMatching(/^[0-9a-f]{64}$/), name: null, until }]);
+
+    // 수동 복원, 그 위에 한 번 더
+    expect(carry(backup, live)).toEqual({ status: 0, stdout: expect.stringContaining('지운 계정 1, ') });
+    expect(carry(later, backup)).toEqual({ status: 0, stdout: expect.stringContaining('지운 계정의 닉네임 묶음 2, ') });
+    for (const file of [backup, later]) {
+      expect(row(file, "select id, nickname from users where auth_provider <> 'seed'"), file).toEqual([{ id: stays.id, nickname: '새벽별' }]);
+      expect(holds(file), file).toEqual(original);
+    }
+    const back = await named(later);
+    const taker = await back.join('달그림자');
+    back.t.clock.ms = Date.parse(until) - 1;
+    expect(await taker.rename('가람솔')).toBe(409);
+    sweepPlaza(back.t.db, back.t.photoDir, back.t.clock.ms);
+    expect(holds(later)).toEqual(original.slice(-1));
+    back.t.clock.ms += 1;
+    expect(sweepPlaza(back.t.db, back.t.photoDir, back.t.clock.ms).nicknameHolds).toBe(1);
+    back.t.clock.ms += 30 * DAY_MS; // 방금 고른 닉네임은 30일에 한 번 바꾼다
+    expect(await taker.rename('가람솔')).toBe(200);
+  });
+
+  it('전에 쓰던 닉네임의 묶음도 저마다의 기한대로 남고, 백업에 이미 있던 묶음은 짧아지지 않는다', async () => {
+    const { t, join } = await named();
+    const [first, second] = [await join('가람솔'), await join('새벽별')];
+    t.clock.ms += 30 * DAY_MS;
+    expect(await second.rename('달그림자')).toBe(200); // 새벽별은 그 사람 이름으로 30일 묶인다
+    await first.leave();
+    await t.sqlite.backup(backup);
+    const before = holds(backup); // 가람솔
+    t.clock.ms += DAY_MS;
+    await second.leave();
+    t.sqlite.close();
+    const original = holds(live);
+    expect([before.length, original.length]).toEqual([1, 3]); // 새벽별은 바꾼 때부터, 달그림자는 지운 때부터
+    expect(carry(backup, live).status).toBe(0);
+    expect(holds(backup)).toEqual(original);
+    expect(row(backup, 'select * from nickname_holds where user_id is not null or name in (?, ?)', '새벽별', '달그림자')).toEqual([]);
+
+    // 같은 비교값이 양쪽에 있으면 늦게 끝나는 쪽
+    const key = original[0]!.key as string;
+    for (const [mine, theirs] of [['2027-03-01', '2027-03-05'], ['2027-03-05', '2027-03-01']] as const) {
+      row(backup, 'update nickname_holds set until = ? where nickname_key = ? returning until', mine, key);
+      row(live, 'update nickname_holds set until = ? where nickname_key = ? returning until', theirs, key);
+      expect(carry(backup, live).status).toBe(0);
+      expect(row(backup, 'select until from nickname_holds where nickname_key = ?', key)).toEqual([{ until: '2027-03-05' }]);
+    }
+  });
+
+  it('닉네임이 생기기 전 백업에는 옮길 표가 없으므로 6이고, 표를 만들지 않아 그 뒤 마이그레이션이 된다', async () => {
+    const { t, join } = await named();
+    const leaves = await join('가람솔');
+    await t.sqlite.backup(backup);
+    const old = new Database(backup);
+    old.exec(`drop index users_nickname_key; drop table nickname_holds;
+      ${['nickname', 'nickname_key', 'nickname_changed_at', 'nickname_pick', 'nickname_repick'].map((c) => `alter table users drop column ${c}`).join(';')}`);
+    old.close();
+    const fresh = fs.readFileSync(backup);
+    t.sqlite.exec('delete from nickname_holds');
+    expect(carry(backup, live).status).toBe(0);
+    fs.writeFileSync(backup, fresh);
+    await leaves.leave();
+    t.sqlite.close();
+    expect(carry(backup, live)).toEqual({ status: 6, stdout: expect.stringMatching(/지운 계정의 닉네임 묶음 0, .*옮기지 못한 닉네임 묶음 1\n$/) });
+    expect(row(backup, "select name from sqlite_master where name = 'nickname_holds'")).toEqual([]);
   });
 });
 
