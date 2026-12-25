@@ -78,6 +78,8 @@ export interface FPalette {
   floor: string;
   /** 능력치 색 — 점·막대·칩. 밤에는 어두운 바탕 위에서 보이게 밝힌 값 */
   stats: Record<StatKey, string>;
+  /** 전리품 ★4의 반짝임 (LootIcon). 글에는 쓰지 않는다 */
+  gold: string;
   /** 퀘스트 의뢰서 종이 바탕 (src/theme/questPaper.ts) — 종이 카드·계획 칸·저녁 칸 */
   note: string;
   /** 종이 테두리·점선 */
@@ -124,6 +126,8 @@ export const STAT_NIGHT: Record<StatKey, string> = {
   fatigue: oklch(74, 0.01, 260),
 };
 
+const GOLD = { day: oklch(59, 0.13, 78), night: oklch(84, 0.13, 88) } as const;
+
 const ART = {
   halo: oklch(94.5, 0.025, 235),
   haloWarm: oklch(96, 0.03, 85),
@@ -158,6 +162,7 @@ export const F_DAY: FPalette = {
   scrim: oklch(19, 0.012, 260, 0.32),
   floor: oklch(19, 0.012, 260, 0.14),
   stats: STAT_DAY,
+  gold: GOLD.day,
   note: oklch(99.6, 0.002, 255),
   noteEdge: oklch(91.5, 0.006, 260),
   noteInk: oklch(36, 0.012, 260),
@@ -237,6 +242,7 @@ export function paletteOf(s: SurfaceColors, mode: SurfaceMode, quest?: QuestPape
     scrim: night ? 'rgba(0, 0, 0, 0.56)' : rgba(s.ink, 0.32),
     floor: night ? 'rgba(0, 0, 0, 0.34)' : rgba(s.ink, 0.14),
     stats: night ? STAT_NIGHT : STAT_DAY,
+    gold: night ? GOLD.night : GOLD.day,
     note: quest?.note ?? s.card,
     noteEdge: quest?.edge ?? s.cardBorder,
     noteInk: quest?.ink ?? ink2,
@@ -327,6 +333,8 @@ export const CONTRAST_RULES: readonly ContrastRule[] = [
   { fg: 'muted', bg: 'tabBar', min: CONTRAST_MUTED, where: '다른 탭' },
   { fg: 'muted', bg: 'glassOverWhite', min: CONTRAST_MUTED, where: '장면 위 알약 설명 글' },
   { fg: 'muted', bg: 'glassOverBlack', min: CONTRAST_MUTED, where: '장면 위 알약 설명 글' },
+  { fg: 'gold', bg: 'card', min: CONTRAST_MUTED, where: '선반·가방 카드 위 전리품 ★4 반짝임' },
+  { fg: 'gold', bg: 'track', min: CONTRAST_MUTED, where: '가방 칸 바탕 위 전리품 ★4 반짝임' },
   { fg: 'onSolid', bg: 'solid', min: CONTRAST_TEXT, where: '주된 단추·알림·고른 칩·광고주 표시 글 · 광장 마감·검토 중 알약·달력 고른 날' },
   { fg: 'solid', bg: 'paper', min: CONTRAST_MUTED, where: '주된 단추가 바탕에서 또렷하다' },
   { fg: 'solid', bg: 'pageDeep', min: CONTRAST_MUTED, where: '아래 단추(저장·보내기)가 바탕에서 또렷하다' },

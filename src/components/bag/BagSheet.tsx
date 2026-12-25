@@ -1,6 +1,7 @@
 /**
  * 가방 시트 — 캐릭터 화면 선반에서 아래로부터 올라온다.
  * 별가루·기억석, 아공간 주머니(첫 레벨업 선물), 모은 전리품(3열), 모은 칭호. 전리품을 누르면 위에 설명 카드가 열린다.
+ * 같은 칸의 변형은 한 카드에 나란히 놓고(bagGroups.ts), 희귀도는 LootIcon의 고리·둘레로만 보인다. 못 모은 자리는 보이지 않는다.
  * 전리품은 기록 보상이다 — 사라지거나 깎이지 않는다.
  */
 import React, { useState } from 'react';
@@ -8,23 +9,31 @@ import { Animated, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MODAL_COLUMN } from '@/components/common/AppColumn';
+import { MODAL_COLUMN, useAppWidth } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { PouchSection } from '@/components/reward/PouchSection';
+import { KEEP_WORDS } from '@/components/reward/rewardCopy';
 import { SheetGrab, useSheetDrag } from '@/components/sheet/SheetGrab';
 import type { LootItem } from '@/types';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
-import { josa, lootInTheme, type TitleKey, titleText } from '../../../packages/shared/src';
+import { josa, lootInTheme, lootRarity, type TitleKey, titleText, toLootId } from '../../../packages/shared/src';
 
 import { formatCount } from './bagData';
+import { BAG_COLUMNS, bagGroups, bagRows } from './bagGroups';
 import { LOOT_ICON_SIZE, LootIcon } from './LootIcon';
 import { CurrencyRow } from './LootShelf';
 
 const SHEET_MAX = '88%';
-const RARITY = ['', '흔함', '조금 드묾', '드묾', '귀함', '전설'] as const;
+/** 화면 읽기에만 — 눈으로는 고리·둘레로 본다 */
+const RARITY_SPOKEN = { 1: '', 2: ', 조금 드묾', 3: ', 드묾', 4: ', 아주 드묾', 5: ', 아주 드묾' } as const;
+
+function rarityLabel(item: LootItem): string {
+  const id = toLootId(item.id);
+  return RARITY_SPOKEN[id ? lootRarity(id) : 1];
+}
 
 export function BagSheet({
   visible,
@@ -48,6 +57,7 @@ export function BagSheet({
   const { fType } = useF();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  const column = (useAppWidth() - 2 * fSpace.md - (BAG_COLUMNS - 1) * CELL_GAP) / BAG_COLUMNS;
   const { text } = useTheme();
   const w = text.words;
   const items = owned.map((item) => lootInTheme(item, text));
@@ -83,8 +93,8 @@ export function BagSheet({
                 <LootIcon item={selected} size={LOOT_ICON_SIZE} />
                 <View style={styles.detailBody}>
                   <Text style={fType.section}>{selected.name}</Text>
-                  <Text style={fType.caption}>
-                    {RARITY[selected.rarity] ?? ''} · {selected.quantity}개
+                  <Text style={fType.caption} accessibilityLabel={`${selected.quantity}개${rarityLabel(selected)}`}>
+                    {selected.quantity}개
                   </Text>
                   <Text style={styles.detailText}>{selected.description}</Text>
                   <Text style={styles.flavor}>{selected.flavorText}</Text>
@@ -103,27 +113,35 @@ export function BagSheet({
               </Text>
             ) : (
               <View style={styles.grid}>
-                {items.map((item) => {
-                  const on = selected?.id === item.id;
-                  return (
-                    <Pressable
-                      key={item.id}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      accessibilityLabel={`${item.name} ${item.quantity}개${freshIds.includes(item.id) ? ', 새로 들어옴' : ''}`}
-                      accessibilityHint="설명을 펼쳐요"
-                      onPress={() => setSelected(on ? null : item)}
-                      style={({ pressed }) => [styles.cell, on && styles.cellOn, pressed && styles.cellPressed]}
-                    >
-                      <Text style={styles.qty}>×{formatCount(item.quantity)}</Text>
-                      {freshIds.includes(item.id) ? <View style={styles.freshDot} /> : null}
-                      <LootIcon item={item} size={LOOT_ICON_SIZE} />
-                      <Text style={styles.name} numberOfLines={2}>
-                        {item.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                {bagRows(bagGroups(items)).map((row) => (
+                  <View key={row[0].key} style={styles.row}>
+                    {row.map((group) => (
+                      <View key={group.key} style={[styles.group, { width: group.span * column + (group.span - 1) * CELL_GAP }]}>
+                        {group.items.map((item) => {
+                          const on = selected?.id === item.id;
+                          return (
+                            <Pressable
+                              key={item.id}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: on }}
+                              accessibilityLabel={`${item.name} ${item.quantity}개${rarityLabel(item)}${freshIds.includes(item.id) ? ', 새로 들어옴' : ''}`}
+                              accessibilityHint="설명을 펼쳐요"
+                              onPress={() => setSelected(on ? null : item)}
+                              style={({ pressed }) => [styles.cell, { width: `${100 / group.span}%` }, on && styles.cellOn, pressed && styles.cellPressed]}
+                            >
+                              <Text style={styles.qty}>×{formatCount(item.quantity)}</Text>
+                              {freshIds.includes(item.id) ? <View style={styles.freshDot} /> : null}
+                              <LootIcon item={item} size={LOOT_ICON_SIZE} />
+                              <Text style={[styles.name, KEEP_WORDS]} numberOfLines={2} lineBreakStrategyIOS="hangul-word">
+                                {item.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ))}
+                  </View>
+                ))}
               </View>
             )}
 
@@ -214,22 +232,29 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     paddingVertical: fSpace.md,
   },
   grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: CELL_GAP,
   },
+  row: {
+    flexDirection: 'row',
+    gap: CELL_GAP,
+  },
+  // 같은 칸의 변형이 함께 든 카드
+  group: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    borderRadius: fRadius.card,
+    backgroundColor: fColors.card,
+    boxShadow: `inset 0 0 0 1px ${fColors.rule}`,
+  },
   cell: {
-    // 3열: (100% - 칸 사이 두 번) / 3
-    width: '31.8%',
     alignItems: 'center',
     gap: fSpace.xs,
     paddingTop: fSpace.lg,
     paddingBottom: fSpace.sm,
     paddingHorizontal: fSpace['2xs'],
     borderRadius: fRadius.card,
-    backgroundColor: fColors.card,
     borderWidth: 1,
-    borderColor: fColors.rule,
+    borderColor: 'transparent',
   },
   cellOn: {
     borderColor: fColors.ink,

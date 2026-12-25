@@ -18,6 +18,7 @@ export * from './tutorial';
 export * from './scene';
 export * from './lootWords';
 export * from './lootRoll';
+export * from './party';
 export * from './quests';
 export * from './plan';
 export * from './plaza';
