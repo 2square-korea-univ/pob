@@ -55,10 +55,22 @@ export function closeOldPhotoDir(configured: string): string {
   return dir;
 }
 
-/** DB 파일의 번호와 만든 때(초) — restore.sh가 `stat -c '%i-%W'`로 적는 것과 같다. 만든 때를 모르는 파일 시스템이면 0 */
+/**
+ * DB 파일의 번호와 만든 때(초) — restore.sh가 `stat -c '%i-%W'`로 적는 것과 같다. 만든 때를 모르는 파일 시스템이면 0.
+ * 만든 때를 모르면 Node는 바꾼 때(ctime)를 대신 준다. 그런데 방금 만든 DB도 리눅스의 시계 눈금(4ms) 안에 다 쓰면 둘이 같다. 모르는 것으로
+ * 잘못 적으면 다음에 켤 때 다른 DB로 보여 확인한 사진이 모두 확인 전으로 돌아간다 — 그래서 같을 때는 바꾼 때만 옮겨 보고 가린다.
+ */
 function markOf(dbPath: string): string {
-  const { ino, birthtimeNs, ctimeNs } = fs.statSync(dbPath, { bigint: true });
-  return `${ino}-${birthtimeNs === ctimeNs ? 0 : birthtimeNs / 1_000_000_000n}`;
+  const look = () => fs.statSync(dbPath, { bigint: true });
+  const first = look();
+  let now = first;
+  const same = () => now.birthtimeNs === now.ctimeNs;
+  for (let left = 20; left > 0 && same() && now.ctimeNs === first.ctimeNs; left -= 1) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    fs.chmodSync(dbPath, Number(first.mode) & 0o777); // 권한은 그대로, 바꾼 때만 지금으로
+    now = look();
+  }
+  return `${now.ino}-${same() ? 0 : now.birthtimeNs / 1_000_000_000n}`;
 }
 
 function readOrNull(file: string): string | null {

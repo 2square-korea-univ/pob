@@ -179,6 +179,44 @@ describe('바뀐 DB의 "확인함"은 믿지 않는다', () => {
     expect(fs.readFileSync(`${photoDir}.trusted-db`, 'utf8')).toBe(execFileSync('stat', [...format, file], { encoding: 'utf8' }));
   });
 
+  /** 만든 때와 바꾼 때가 이렇게 보이는 파일 시스템. touched: 파일을 건드린 적이 있는지 */
+  const seenAs = (file: string, times: (real: { birthtimeNs: bigint; ctimeNs: bigint }, touched: boolean) => object) => {
+    const [stat, chmod] = [fs.statSync, fs.chmodSync];
+    let touched = false;
+    vi.spyOn(fs, 'chmodSync').mockImplementation((target, mode) => {
+      touched ||= target === file;
+      chmod(target, mode);
+    });
+    vi.spyOn(fs, 'statSync').mockImplementation(((target: fs.PathLike, options: fs.StatSyncOptions) => {
+      const real = stat(target, options) as fs.BigIntStats;
+      return target === file ? Object.assign(real, times(real, touched)) : real;
+    }) as typeof fs.statSync);
+  };
+
+  it('방금 만든 DB라 만든 때와 바꾼 때가 같아도 만든 때를 적는다 — 다음에 켤 때 확인한 사진이 그대로다', async () => {
+    const { t, file, photoDir, seen, hold, reviewOf } = await reviewed();
+    const mode = fs.statSync(file).mode;
+    seenAs(file, (real, touched) => (touched ? {} : { ctimeNs: real.birthtimeNs }));
+    hold();
+    vi.restoreAllMocks();
+    const { ino, birthtimeNs } = fs.statSync(file, { bigint: true });
+    expect(fs.readFileSync(`${photoDir}.trusted-db`, 'utf8')).toBe(`${ino}-${birthtimeNs / 1_000_000_000n}\n`);
+    expect(fs.statSync(file).mode).toBe(mode);
+    await t.admin('POST', `/photos/${seen}/approve`);
+    expect(hold()).toBe(0);
+    expect(reviewOf(seen)).toBe('approved');
+  });
+
+  it('만든 때를 모르는 파일 시스템(늘 바꾼 때를 준다)이면 0으로 적고, 다시 켜도 같은 DB로 본다', async () => {
+    const { t, file, photoDir, seen, hold, reviewOf } = await reviewed();
+    seenAs(file, (real) => ({ birthtimeNs: real.ctimeNs }));
+    hold();
+    expect(fs.readFileSync(`${photoDir}.trusted-db`, 'utf8')).toBe(`${fs.statSync(file).ino}-0\n`);
+    await t.admin('POST', `/photos/${seen}/approve`);
+    expect(hold()).toBe(0);
+    expect(reviewOf(seen)).toBe('approved');
+  });
+
   it('restore.sh가 바꾸기 직전에 두 DB를 함께 적어 두면 어느 쪽이 놓여 있어도 믿고, 다른 파일이면 믿지 않는다', async () => {
     const { t, photoDir, seen, hold, reviewOf } = await reviewed();
     hold();
