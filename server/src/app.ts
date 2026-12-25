@@ -199,6 +199,8 @@ export interface AppDeps {
   avatarDailyMicroUsd?: number;
   /** 운영 상태 (ops/operations.ts). 생략하면 이 앱의 5xx·AI 호출만 세는 것을 새로 만든다 */
   ops?: Operations;
+  /** 무엇인가 지운 요청(DELETE)이 끝날 때마다 — DB 파일에 남은 글자를 비우게 알린다 (db/residue.ts) */
+  onDeleted?: () => void;
 }
 
 export function createApp({
@@ -228,6 +230,7 @@ export function createApp({
   avatarGenerator = null,
   avatarDailyMicroUsd,
   ops = new Operations({ db, budget: openAiBudget, clock, log: quiet ? () => {} : undefined }),
+  onDeleted = () => {},
 }: AppDeps) {
   const app = new Hono<AppEnv>();
   const features = readFeatures(configuredFeatures);
@@ -279,6 +282,11 @@ export function createApp({
       );
     }
     await next();
+  });
+
+  app.use(async (c, next) => {
+    await next();
+    if (c.req.method === 'DELETE' && c.res.ok) onDeleted();
   });
 
   app.onError((err, c) => {

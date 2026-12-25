@@ -21,6 +21,9 @@ export const MIGRATIONS_FOLDER = fs.existsSync(SOURCE_RELATIVE_MIGRATIONS_FOLDER
   ? SOURCE_RELATIVE_MIGRATIONS_FOLDER
   : path.resolve(process.cwd(), 'drizzle');
 
+/** 다른 연결이 쓰는 중이면 이만큼 기다렸다가 SQLITE_BUSY로 실패한다 */
+export const BUSY_TIMEOUT_MS = 5000;
+
 /** DATABASE_URL(file:...) → 실제 파일 경로. ':memory:'는 테스트용 인메모리. */
 export function resolveDbPath(databaseUrl: string): string {
   const raw = databaseUrl.replace(/^file:/, '');
@@ -42,7 +45,9 @@ export function createDb(databaseUrl: string) {
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('foreign_keys = ON');
   // 동시 쓰기 시 즉시 SQLITE_BUSY로 실패하지 않고 잠시 대기했다가 재시도한다.
-  sqlite.pragma('busy_timeout = 5000');
+  sqlite.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  // 지운 자리를 0으로 덮는다. 이것만으로는 다 지워지지 않아 VACUUM도 한다 (db/residue.ts)
+  sqlite.pragma('secure_delete = ON');
   const db = drizzle(sqlite, { schema });
   // 트랜잭션은 처음부터 쓰기 잠금을 잡고 시작한다 (begin immediate). 기본값(deferred)은 읽다가 쓰기로 넘어갈 때 잠금을
   // 잡는데, 그때는 busy_timeout이 듣지 않는다 — 다른 프로세스(배포의 migrate.js)가 쓰는 중이면 바로 SQLITE_BUSY로 던진다.
