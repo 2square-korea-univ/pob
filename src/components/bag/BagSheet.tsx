@@ -5,11 +5,12 @@
  * 전리품은 기록 보상이다 — 사라지거나 깎이지 않는다.
  */
 import React, { useState } from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MODAL_COLUMN, useAppWidth } from '@/components/common/AppColumn';
+import { FormScroll } from '@/components/common/FormScroll';
 import { KeyboardRoom } from '@/components/common/KeyboardRoom';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
@@ -79,12 +80,7 @@ export function BagSheet({
             </View>
           </SheetGrab>
 
-          <ScrollView
-            style={styles.list}
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-          >
+          <FormScroll style={styles.list} contentContainerStyle={styles.listContent}>
             {/* 첫 레벨업 선물을 열었으면 맨 위에 아공간 주머니 (코트·버프권, GAME_SYSTEM 24절) */}
             <PouchSection />
             {selected ? (
@@ -159,7 +155,7 @@ export function BagSheet({
                 </View>
               </>
             ) : null}
-          </ScrollView>
+          </FormScroll>
           <FButton label="닫기" tone="line" onPress={close} />
         </Animated.View>
       </KeyboardRoom>

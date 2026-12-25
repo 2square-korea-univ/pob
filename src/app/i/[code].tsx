@@ -1,10 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api, userMessage } from '@/api/client';
+import { FormScroll } from '@/components/common/FormScroll';
 import { KeyboardRoom } from '@/components/common/KeyboardRoom';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
@@ -92,13 +92,6 @@ export default function InviteScreen() {
 
   const home = () => router.replace('/');
 
-  // 키보드가 올라오면 닉네임 칸과 버튼이 보이게 맨 아래로
-  const scroll = useRef<ScrollView>(null);
-  const reduced = useReducedMotion();
-  const showForm = () => {
-    if (picking) scroll.current?.scrollToEnd({ animated: !reduced });
-  };
-
   const line = picking
     ? NICKNAME_COPY.pickForFriends
     : view.state === 'ready'
@@ -116,10 +109,8 @@ export default function InviteScreen() {
 
   return (
     <Page>
-      <KeyboardRoom style={styles.root} onOpen={showForm}>
-        <ScrollView
-          ref={scroll}
-          keyboardShouldPersistTaps="handled"
+      <KeyboardRoom style={styles.root}>
+        <FormScroll
           contentContainerStyle={[
             styles.content,
             { paddingTop: insets.top + fSpace.xl, paddingBottom: Math.max(fSpace.xl, insets.bottom + fSpace.lg) },
@@ -135,7 +126,7 @@ export default function InviteScreen() {
             {view.state === 'age' ? <FButton label="나이 구간 고르기" onPress={() => setAsks((n) => n + 1)} /> : null}
             <FButton label="오늘 탭으로" tone={picking || inviting || view.state === 'age' ? 'line' : 'ink'} onPress={home} />
           </View>
-        </ScrollView>
+        </FormScroll>
       </KeyboardRoom>
     </Page>
   );

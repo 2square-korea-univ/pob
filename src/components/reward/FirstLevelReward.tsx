@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FormScroll } from '@/components/common/FormScroll';
 import { KeyboardRoom } from '@/components/common/KeyboardRoom';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
@@ -101,17 +102,14 @@ export function FirstLevelReward({ level, onDone }: FirstLevelRewardProps) {
     onDone();
   };
   const later = step === 'boost' && !gift.signedIn;
-  // 친구 초대의 입력 칸은 무대 아래라 키보드가 올라오면 맨 아래로
-  const scroll = useRef<ScrollView>(null);
+  const dockBottom = Math.max(insets.bottom, fSpace.md);
 
   return (
     <Page>
-      <KeyboardRoom style={styles.room} onOpen={() => scroll.current?.scrollToEnd({ animated: !reduced })}>
-        <ScrollView
-          ref={scroll}
+      <KeyboardRoom style={styles.room}>
+        <FormScroll
+          covered={ACTION_H + dockBottom}
           contentContainerStyle={[styles.content, { paddingTop: insets.top + fSpace.sm, paddingBottom: ACTION_H + fSpace.lg + insets.bottom }]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
         >
           <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
             첫 레벨업 선물
@@ -144,10 +142,10 @@ export function FirstLevelReward({ level, onDone }: FirstLevelRewardProps) {
               <InviteCard />
             </Animated.View>
           ) : null}
-        </ScrollView>
+        </FormScroll>
       </KeyboardRoom>
 
-      <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]}>
+      <View style={[styles.dock, { paddingBottom: dockBottom }]}>
         <FButton
           label={later && opened ? '나중에' : '다음'}
           tone={later && opened ? 'line' : 'ink'}

@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Share, StyleSheet, View } from 'react-native';
 
 import { api, type InviteResponse, userMessage } from '@/api/client';
+import { useKeepVisible } from '@/components/common/FormScroll';
 import { Text, TextInput } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
@@ -47,6 +48,8 @@ function Invite() {
   const [friends, setFriends] = useState<string[]>([]);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const entry = useRef<View>(null);
+  const keepVisible = useKeepVisible(entry);
 
   const loadFriends = useCallback(() => {
     api.friends().then(
@@ -117,7 +120,7 @@ function Invite() {
         onPress={() => void send()}
       />
 
-      <View style={styles.enter}>
+      <View ref={entry} style={styles.enter}>
         <TextInput
           value={code}
           onChangeText={(v) => setCode(v.replace(/[^0-9a-zA-Z]/g, '').slice(0, 6))}
@@ -130,6 +133,7 @@ function Invite() {
           accessibilityLabel="친구 코드 넣기"
           returnKeyType="done"
           onSubmitEditing={() => void accept()}
+          {...keepVisible}
         />
         <FButton label="친구 맺기" tone="line" size="sm" disabled={code.length < 6 || busy} onPress={() => void accept()} />
       </View>
@@ -224,6 +228,8 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   input: {
     ...fType.body,
     flex: 1,
+    // 웹 입력 칸은 스스로 줄지 않아 폭 320에서 옆 버튼을 카드 밖으로 민다
+    minWidth: 0,
     height: 40,
     paddingHorizontal: fSpace.sm,
     borderRadius: fRadius.pill,

@@ -17,6 +17,11 @@ export const NICKNAME_COPY = {
   /** 입력 칸 위 */
   shownTo: '광장 글과 초대에 보여요. 실명은 빼 주세요',
   changeNote: `바꾸면 ${PERIOD_DAYS}일 동안 그대로 써요`,
+  /** 이름을 윗줄에 둔 버튼 */
+  now: '지금 닉네임',
+  keep: '그대로 쓰기',
+  before: '이전 닉네임',
+  restore: '되돌리기',
   /** 못 바꿨을 때 (서버가 까닭을 준 것은 그 말 그대로) */
   offline: '서버에 닿으면 바꿀 수 있어요',
   failed: '닉네임을 저장하지 못했어요. 잠시 뒤에 다시 해 주세요',
@@ -57,6 +62,7 @@ export function sendLabel(picking: boolean, sending: boolean): string {
 }
 
 export const keepLabel = (name: string) => `${name} 그대로 쓰기`;
+/** 화면에는 이름을 윗줄에, 버튼에는 "되돌리기"만 둔다. 읽어 주는 말에는 이름까지 */
 export const restoreLabel = (name: string) => `${toward(name)} 되돌리기`;
 
 /** "1월 24일부터 바꿀 수 있어요" (기기 날짜). 그날이 되면 시각까지 — 날짜만 쓰면 이미 되는 것처럼 읽힌다 */

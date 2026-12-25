@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, View } from 'react-native';
 
 import { api } from '@/api/client';
+import { useKeepVisible } from '@/components/common/FormScroll';
 import { Text, TextInput } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { useAppState } from '@/state/AppState';
@@ -12,6 +13,7 @@ import { nicknameKey } from '../../../packages/shared/src';
 import { fieldLine, keepLabel, NICKNAME_COPY, restoreLabel, sendLabel, waitLine } from './nicknameCopy';
 import {
   canSendNickname,
+  isTemporaryNickname,
   NICKNAME_CHECK_DELAY_MS,
   type NicknameAnswer,
   type NicknameAnswers,
@@ -42,6 +44,8 @@ export function NicknameEditor({ onDone }: { onDone?: () => void }) {
   const picking = start.mode === 'pick';
   const [input, setInput] = useState(start.input);
   const [focused, setFocused] = useState(false);
+  const entry = useRef<View>(null);
+  const keepVisible = useKeepVisible(entry);
   const [answers, setAnswers] = useState<NicknameAnswers>(() => new Map());
   /** 누른 버튼 — 보내는 동안 둘 다 잠그고 누른 쪽 글만 바꾼다 */
   const [sending, setSending] = useState<'typed' | 'other' | null>(null);
@@ -95,9 +99,11 @@ export function NicknameEditor({ onDone }: { onDone?: () => void }) {
           {refused ?? waitLine(start.from, now)}
         </Text>
         {previous ? (
-          <FButton
-            label={sending ? sendLabel(false, true) : restoreLabel(previous)}
-            tone="line"
+          <KnownName
+            title={NICKNAME_COPY.before}
+            name={previous}
+            label={sending ? sendLabel(false, true) : NICKNAME_COPY.restore}
+            spoken={sending ? undefined : restoreLabel(previous)}
             disabled={!!sending}
             onPress={() => void send(previous, 'other')}
           />
@@ -112,8 +118,8 @@ export function NicknameEditor({ onDone }: { onDone?: () => void }) {
   };
   return (
     <View style={styles.form}>
-      <View style={styles.entry}>
-        <Text style={styles.status}>{NICKNAME_COPY.shownTo}</Text>
+      <Text style={styles.status}>{NICKNAME_COPY.shownTo}</Text>
+      <View ref={entry} style={styles.entry}>
         <TextInput
           value={input}
           onChangeText={(value) => {
@@ -131,27 +137,68 @@ export function NicknameEditor({ onDone }: { onDone?: () => void }) {
           editable={!sending}
           returnKeyType="done"
           onSubmitEditing={submit}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => {
+            setFocused(true);
+            keepVisible.onFocus();
+          }}
+          onBlur={() => {
+            setFocused(false);
+            keepVisible.onBlur();
+          }}
           style={[styles.input, focused && styles.inputOn]}
         />
         <Text style={styles.status} accessibilityLiveRegion="polite">
           {refused ?? fieldLine(field)}
         </Text>
+        <FButton label={sendLabel(picking, sending === 'typed')} disabled={!canSend} onPress={submit} style={styles.send} />
       </View>
-      <View style={styles.actions}>
-        <FButton label={sendLabel(picking, sending === 'typed')} disabled={!canSend} onPress={submit} />
-        {picking ? (
-          <FButton
-            label={sending === 'other' ? sendLabel(true, true) : keepLabel(start.name)}
-            tone="line"
-            disabled={!!sending}
-            onPress={() => void send(start.name, 'other')}
-          />
-        ) : (
-          <Text style={styles.note}>{NICKNAME_COPY.changeNote}</Text>
-        )}
-      </View>
+      {!picking ? <Text style={styles.note}>{NICKNAME_COPY.changeNote}</Text> : null}
+      {picking && isTemporaryNickname(start.name) ? (
+        <FButton
+          label={sending === 'other' ? sendLabel(true, true) : keepLabel(start.name)}
+          tone="line"
+          disabled={!!sending}
+          onPress={() => void send(start.name, 'other')}
+        />
+      ) : null}
+      {picking && !isTemporaryNickname(start.name) ? (
+        <KnownName
+          title={NICKNAME_COPY.now}
+          name={start.name}
+          label={sending === 'other' ? sendLabel(true, true) : NICKNAME_COPY.keep}
+          spoken={sending === 'other' ? undefined : keepLabel(start.name)}
+          disabled={!!sending}
+          onPress={() => void send(start.name, 'other')}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** 이미 아는 닉네임을 쓰는 버튼. 12자 이름은 좁은 카드의 버튼 한 줄에 말과 같이 들지 않아 윗줄에 둔다 */
+function KnownName({
+  title,
+  name,
+  label,
+  spoken,
+  disabled,
+  onPress,
+}: {
+  title: string;
+  name: string;
+  label: string;
+  /** 버튼만 읽어도 어느 닉네임인지 알게 */
+  spoken?: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const styles = useFStyles(makeStyles);
+  return (
+    <View style={styles.known}>
+      <Text style={styles.status}>
+        {title} <Text style={styles.knownName}>{name}</Text>
+      </Text>
+      <FButton label={label} accessibilityLabel={spoken} tone="line" disabled={disabled} onPress={onPress} />
     </View>
   );
 }
@@ -161,7 +208,7 @@ const INPUT_H = 48;
 const makeStyles = ({ fColors, fType }: FLook) =>
   StyleSheet.create({
     form: {
-      gap: fSpace.sm,
+      gap: fSpace.xs,
     },
     entry: {
       gap: fSpace.xs,
@@ -192,8 +239,16 @@ const makeStyles = ({ fColors, fType }: FLook) =>
     wait: {
       ...fType.body,
     },
-    actions: {
+    send: {
+      marginTop: fSpace['2xs'],
+    },
+    known: {
       gap: fSpace.xs,
+      marginTop: fSpace['2xs'],
+    },
+    knownName: {
+      ...fType.labelBold,
+      color: fColors.ink,
     },
     note: {
       ...fType.caption,

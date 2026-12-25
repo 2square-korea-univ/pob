@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { REVEAL_GAP, revealScroll } from '../../src/components/plaza/keyboardReveal.js';
+import { REVEAL_GAP, revealBlock, revealScroll } from '../../src/components/plaza/keyboardReveal.js';
 
 /** 광장 글쓰기 (src/components/plaza/keyboardReveal.ts) — 키보드가 뜬 뒤 포커스한 칸이 가려져 있으면 그만큼 내린다 */
 describe('포커스한 칸 올리기', () => {
@@ -18,6 +18,26 @@ describe('포커스한 칸 올리기', () => {
 
   it('틈보다 조금만 가까워도 틈을 맞춘다', () => {
     expect(revealScroll(0, 555, 560)).toBe(555 + REVEAL_GAP - 560);
+  });
+});
+
+/** 가방의 닉네임·친구 코드 칸 (src/components/common/FormScroll.tsx) — 칸만이 아니라 상태 줄과 버튼까지 보이게 */
+describe('입력 묶음 보이기', () => {
+  const VIEW = { top: 110, bottom: 300 };
+
+  it('아래로 숨은 만큼, 위로 숨은 만큼만 움직이고 다 보이면 그대로다', () => {
+    expect(revealBlock(200, { top: 200, bottom: 340 }, VIEW)).toBe(200 + 40 + REVEAL_GAP);
+    expect(revealBlock(200, { top: 90, bottom: 230 }, VIEW)).toBe(200 - 20 - REVEAL_GAP);
+    expect(revealBlock(200, { top: 130, bottom: 270 }, VIEW)).toBeNull();
+    // 스크롤 맨 위보다 더 올리지 않는다
+    expect(revealBlock(5, { top: 100, bottom: 240 }, VIEW)).toBe(0);
+  });
+
+  it('묶음이 자리보다 길면 위쪽의 입력 칸을 맞추고, 다시 불러도 움직이지 않는다', () => {
+    const tall = { top: 250, bottom: 250 + 220 };
+    const y = revealBlock(0, tall, VIEW)!;
+    expect(tall.top - y).toBe(VIEW.top + REVEAL_GAP);
+    expect(revealBlock(y, { top: tall.top - y, bottom: tall.bottom - y }, VIEW)).toBeNull();
   });
 });
 
