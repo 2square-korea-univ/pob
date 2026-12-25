@@ -5,6 +5,7 @@ import { createDb, runMigrations } from '../src/db/index.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { HERO_MOOD_RULES, RECOVERY_LOOT_SLOT, TUTORIAL_STEPS } from '../../packages/shared/src/index.js';
+import { lootSlotsOf } from './helpers/loot.js';
 
 /**
  * 피로도 API — profile.fatigue(저장하지 않고 기록으로 계산)와, 생성 때 피로도가 높으면 얹는 회복 드랍.
@@ -114,8 +115,8 @@ describe('회복 드랍 (POST /adventures/generate)', () => {
     const plain = await generate(ctx, '마감 끝내고 회의');
     roll = 0;
     const dropped = await generate(ctx, '마감 끝내고 회의');
-    expect(plain.loot.map((l: any) => l.id)).not.toContain(RECOVERY_LOOT_SLOT);
-    expect(dropped.loot.map((l: any) => l.id)).toEqual([...plain.loot.map((l: any) => l.id), RECOVERY_LOOT_SLOT]);
+    expect(lootSlotsOf(plain.loot)).not.toContain(RECOVERY_LOOT_SLOT);
+    expect(lootSlotsOf(dropped.loot)).toEqual([...lootSlotsOf(plain.loot), RECOVERY_LOOT_SLOT]);
     expect(dropped.xpGained).toBe(plain.xpGained);
     expect(dropped.currencyGained).toBe(plain.currencyGained);
     expect(dropped.statDeltas).toEqual(plain.statDeltas);
@@ -128,13 +129,13 @@ describe('회복 드랍 (POST /adventures/generate)', () => {
     const nap = await generate(ctx, '퇴근하고 소파에서 낮잠');
     expect(nap.titleSlot).toBe('rest');
     const saved = (await (await ctx.app.request(`/adventures/${nap.id}/save`, { method: 'POST', headers: ctx.headers })).json()) as any;
-    expect(saved.inventoryDelta.map((d: any) => d.itemId)).toContain(RECOVERY_LOOT_SLOT);
+    expect(lootSlotsOf(saved.inventoryDelta.map((d: any) => ({ id: d.itemId })))).toContain(RECOVERY_LOOT_SLOT);
   });
 
   it('피로도가 낮으면 주사위가 맞아도 떨어지지 않는다', async () => {
     roll = 0;
     const calm = await generate(ctx, '마감 끝내고 회의');
-    expect(calm.loot.map((l: any) => l.id)).not.toContain(RECOVERY_LOOT_SLOT);
+    expect(lootSlotsOf(calm.loot)).not.toContain(RECOVERY_LOOT_SLOT);
   });
 
   it('early 생성: 늦게 오는 이야기의 전리품에도 같은 드랍이 남는다', async () => {
@@ -144,15 +145,15 @@ describe('회복 드랍 (POST /adventures/generate)', () => {
     const waited = (await (
       await ctx.app.request(`/adventures/${first.id}/wait?parts=story`, { headers: ctx.headers })
     ).json()) as any;
-    expect(waited.adventure.loot.map((l: any) => l.id)).toContain(RECOVERY_LOOT_SLOT);
+    expect(lootSlotsOf(waited.adventure.loot)).toContain(RECOVERY_LOOT_SLOT);
   });
 });
 
 describe('첫 기록 전리품 보장은 그대로', () => {
-  it('튜토리얼 첫 기록은 빈손이면 깃발 하나 (피로도 0이라 회복 드랍 없음)', async () => {
+  it('튜토리얼 첫 기록은 빈손이면 하루 조각 하나 (피로도 0이라 회복 드랍 없음)', async () => {
     roll = 0;
     const ctx = await setup();
     const first = await generate(ctx, '오늘 한 줄');
-    expect(first.loot.map((l: any) => l.id)).toEqual(['done']);
+    expect(lootSlotsOf(first.loot)).toEqual(['day']);
   });
 });

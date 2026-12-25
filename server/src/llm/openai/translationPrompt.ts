@@ -90,8 +90,8 @@ export const COMMON_TRANSLATION_RULES = `당신은 "하루던전"의 이야기�
   어느 것도 맞지 않으면 recorded. 칭호 문장은 쓰지 않아요 (key만).
 - shareCardText: 광장 공유용 한두 문장, ${LENGTH.shareCardText.target}자 이내. 그 세계의 표현만.
 - loot: 기록 속 행동에 맞는 전리품 key 1~3개. 아래 "전리품 목록"의 key만 쓰고 지어내지 마세요. 꼭 맞지 않아도 한 일의 모양
-  (몸을 썼는지, 머리를 썼는지, 사람과 부대꼈는지, 쉬거나 늘어졌는지, 먹었는지)이 가장 가까운 것을 고르세요.
-  done은 어느 것도 가깝지 않을 때만, 다른 key 없이 하나만 써요. 흔한 보상이라 자주 나오면 시시해져요.
+  (몸을 썼는지, 머리를 썼는지, 사람과 부대꼈는지, 쉬거나 늘어졌는지, 먹었는지, 길을 다녔는지, 무언가 만들었는지, 누군가를 돌봤는지)이 가장 가까운 것을 고르세요.
+  done은 해야 할 일을 끝낸 기록에, day는 어느 것도 가깝지 않을 때만, 둘 다 다른 key 없이 하나만 써요. 흔한 보상이라 자주 나오면 시시해져요.
 - heroTheme: rain(비·흐림) | sunset(저녁·마무리) | forest(쉼·회복) | night(밤·늦은 시간) | dawn(아침·시작) 중 하나.`;
 
 export function buildTranslationInstructions(themeId: ThemeId = 'normal'): string {

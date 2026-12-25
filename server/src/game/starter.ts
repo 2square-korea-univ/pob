@@ -2,8 +2,10 @@ import crypto from 'node:crypto';
 
 import type { LootSlot, TitleSlot } from '../../../packages/shared/src/index.js';
 import {
+  LOOT_IDS,
   LOOT_SLOT_DEFS,
-  LOOT_SLOTS,
+  lootRarity,
+  lootSlotOf,
   NORMAL_THEME,
   STARTER_RECORD_TAG,
 } from '../../../packages/shared/src/index.js';
@@ -133,22 +135,22 @@ function isoDaysAgo(days: number): { date: string; createdAt: string } {
 }
 
 /**
- * 전역 카탈로그(전리품 칸/월드 지역)를 시드한다. 이미 있으면 건너뜀 (멱등).
- * 전리품은 칸 행만 넣는다 — 옛 id(wet-cloak …)로 다시 넣으면 마이그레이션 0004가 지운 행이 되살아난다.
+ * 전역 카탈로그(전리품 변형/월드 지역)를 시드한다. 이미 있으면 건너뜀 (멱등) — 새 변형은 서버가 다시 뜰 때 들어간다.
+ * 전리품은 변형 행(LOOT_IDS)만 넣는다 — 옛 id(wet-cloak …)로 다시 넣으면 마이그레이션 0004가 지운 행이 되살아난다.
  */
 export async function ensureCatalog(db: DB) {
   const now = new Date().toISOString();
-  for (const slot of LOOT_SLOTS) {
-    const def = LOOT_SLOT_DEFS[slot];
-    const text = NORMAL_THEME.loot[slot];
+  for (const id of LOOT_IDS) {
+    const def = LOOT_SLOT_DEFS[lootSlotOf(id)];
+    const text = NORMAL_THEME.loot[id];
     await db
       .insert(inventoryItems)
       .values({
-        id: slot,
-        key: slot,
+        id,
+        key: id,
         name: text.name,
         description: text.description,
-        rarity: def.rarity,
+        rarity: lootRarity(id),
         icon: def.emoji,
         category: def.category,
         colorRole: def.colorRole,

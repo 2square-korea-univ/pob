@@ -5,19 +5,20 @@ import type {
   AdventureResult,
   FeedPost,
   LootItem,
-  LootSlot,
+  LootId,
   RecordPlanLink,
   UserProfile,
   WorldArea,
 } from '../../../packages/shared/src/index.js';
 import {
-  BAG_ORDER,
+  BAG_LOOT_ORDER,
   classNameFor,
   getThemeText,
   isEntryKind,
-  isLootSlot,
+  isLootId,
   isThemeId,
   LOOT_SLOT_DEFS,
+  lootSlotOf,
   ownedThemes,
   parseTutorial,
   themedLoot,
@@ -147,7 +148,7 @@ export function feedPostRowToFeedPost(
       colorRole: 'will' as const,
     })),
     lootTags: lootTags.flatMap(({ slot }) =>
-      isLootSlot(slot) ? [{ slot, label: theme.loot[slot].name, icon: LOOT_SLOT_DEFS[slot].emoji }] : [],
+      isLootId(slot) ? [{ slot, label: theme.loot[slot].name, icon: LOOT_SLOT_DEFS[lootSlotOf(slot)].emoji }] : [],
     ),
     reactions: [
       { type: 'blessing', label: '축복', count: count('blessing') },
@@ -178,8 +179,8 @@ export async function loadUserProfile(db: DB, userId: string, today = todayIso()
   const theme = getThemeText(profile.themeId);
   // 가방은 칸 행만 가리킨다 (마이그레이션 0004). 이름은 지금 테마로
   const inventory: LootItem[] = inventoryRows
-    .flatMap(({ inv, item }) => (isLootSlot(item.id) ? [themedLoot(item.id, inv.quantity, theme)] : []))
-    .sort((a, b) => BAG_ORDER.indexOf(a.id as LootSlot) - BAG_ORDER.indexOf(b.id as LootSlot));
+    .flatMap(({ inv, item }) => (isLootId(item.id) ? [themedLoot(item.id, inv.quantity, theme)] : []))
+    .sort((a, b) => BAG_LOOT_ORDER.indexOf(a.id as LootId) - BAG_LOOT_ORDER.indexOf(b.id as LootId));
 
   const worldRows = await db
     .select({ progress: userWorldProgress, area: worldAreas })

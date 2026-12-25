@@ -387,10 +387,10 @@ describe('회복 드랍 (피로도가 높을 때 회복 칸 전리품·칭호)',
     }
   });
 
-  it('첫 기록 전리품 보장 뒤에 얹어도 보장은 그대로다', () => {
+  it('한 일이 없는 첫 기록의 쉼 전리품과 겹치면 하나만 남는다', () => {
     const record = rec('2026-12-03', '21:00', '오늘 한 줄');
     const first = { loot: withFirstRecordLoot([], NORMAL_THEME), titleSlot: 'recorded' as const, titleBadge: '' };
     const dropped = withRecoveryDrop(first, NORMAL_THEME, record);
-    expect(dropped.loot.map((l) => l.id)).toEqual(['done', RECOVERY_LOOT_SLOT]);
+    expect(dropped.loot.map((l) => l.id)).toEqual([RECOVERY_LOOT_SLOT]);
   });
 });

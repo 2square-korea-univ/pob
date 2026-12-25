@@ -43,11 +43,14 @@ import {
 } from './recordQueue';
 import { forgetUnsaved, rememberUnsaved, settleUnsaved, type SettleOutcome } from './unsavedResults';
 import {
+  entryKindByRules,
   getThemeText,
   isEntryKind,
-  isLootSlot,
+  isLootId,
   isStarterRecord,
-  isUndoneRecord,
+  isUndoneKind,
+  recoversFromTired,
+  rollLoot,
   type Skill,
   skillBook,
   skillGainsFor,
@@ -767,10 +770,11 @@ export function AppStateProvider({
       const generated = generateAdventureFromEntry(entry, { streakDays: streak }, theme);
       // 숙련도는 서버와 같은 사전·규칙으로 — 이 기기의 일지 기록 위에 쌓는다
       const skillGains = skillGainsFor({ rawText, tags: moodTagIds, date: entry.date }, visibleAdventures);
+      const kind = entryKindByRules(rawText, moodTagIds);
       const result = {
         ...generated,
         skillGains,
-        ...(firstRecord ? { loot: withFirstRecordLoot(generated.loot, theme, isUndoneRecord(rawText, moodTagIds)) } : {}),
+        ...(firstRecord && isUndoneKind(kind) ? { loot: withFirstRecordLoot(generated.loot, theme) } : {}),
       };
       // 서버와 같게: 이 기록까지 센 피로도가 높으면 회복 드랍이 조금 더 잘 나온다 (기록 id 주사위)
       const record: HeroRecord = {
@@ -780,8 +784,26 @@ export function AppStateProvider({
         rawText,
         tags: moodTagIds,
       };
-      const fatigue = computeFatigue({ records: [...visibleHeroRecords, record], today: entry.date, now: Date.now() });
-      return hasRecoveryDrop(fatigue, recoveryRoll(entry.id)) ? withRecoveryDrop(result, theme, record) : result;
+      const now = Date.now();
+      const fatigue = computeFatigue({ records: [...visibleHeroRecords, record], today: entry.date, now });
+      const dropped = hasRecoveryDrop(fatigue, recoveryRoll(entry.id)) ? withRecoveryDrop(result, theme, record) : result;
+      // 마지막에 한 번 굴려 칸을 변형으로 (빈손 막기·희귀도·★3 신호). 서버와 같은 함수·같은 씨앗이라 다시 닿아 보내도 거의 같은 것이 나온다
+      const starters = new Set(visibleHeroRecords.filter(isStarterRecord).map((r) => r.id));
+      return {
+        ...dropped,
+        loot: rollLoot(dropped.loot, {
+          userId: profile.id,
+          date: entry.date,
+          minute: minuteNow(),
+          kind,
+          theme,
+          history: visibleAdventures
+            .filter((a) => !starters.has(a.entryId))
+            .map((a) => ({ date: a.date, lootIds: a.loot.map((l) => l.id) })),
+          skillGains,
+          recovered: recoversFromTired(visibleHeroRecords.filter((r) => !isStarterRecord(r)), record, now),
+        }),
+      };
     },
     [profile, visibleHeroRecords, visibleAdventures],
   );
@@ -992,7 +1014,7 @@ export function AppStateProvider({
           .slice(0, 2)
           .map((d) => ({ key: d.key, delta: d.delta, label: `${d.label} +${d.delta}`, colorRole: 'will' as const })),
         lootTags: safe.loot
-          .flatMap((l) => (isLootSlot(l.id) ? [{ slot: l.id, label: l.name, icon: l.icon }] : []))
+          .flatMap((l) => (isLootId(l.id) ? [{ slot: l.id, label: l.name, icon: l.icon }] : []))
           .slice(0, 1),
         reactions: [
           { type: 'blessing', label: '축복', count: 0 },

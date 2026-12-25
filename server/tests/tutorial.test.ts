@@ -10,7 +10,6 @@ import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import {
   applyTutorialMark,
   EMPTY_TUTORIAL,
-  FIRST_RECORD_LOOT_SLOT,
   getThemeText,
   isTutorialComplete,
   isTutorialStepOpen,
@@ -29,6 +28,7 @@ import {
   type TutorialState,
 } from '../../packages/shared/src/index.js';
 import { levelXpOf } from '../src/game/rewards.js';
+import { lootSlotsOf } from './helpers/loot.js';
 
 /**
  * 튜토리얼 "윤슬과 첫 하루" — 공용 규칙(packages/shared/src/tutorial.ts), POST /me/tutorial, 기존 계정 채우기.
@@ -346,10 +346,8 @@ describe('앱이 못 보낸 표시는 계정별로 (공용)', () => {
 describe('튜토리얼 첫 기록 전리품', () => {
   const theme = getThemeText('normal');
 
-  it('빈손이면 노말 작은 승리의 깃발 하나, 떨어진 게 있으면 그대로', () => {
-    expect(FIRST_RECORD_LOOT_SLOT).toBe('done');
-    expect(withFirstRecordLoot([], theme)).toEqual([themedLoot('done', 1, theme)]);
-    expect(withFirstRecordLoot([], theme)[0].name).toBe('작은 승리의 깃발');
+  it('한 일이 없는 첫 기록이 빈손이면 쉼의 물건 하나, 떨어진 게 있으면 그대로', () => {
+    expect(withFirstRecordLoot([], theme)).toEqual([themedLoot('rest', 1, theme)]);
     const workout = [themedLoot('workout', 1, theme)];
     expect(withFirstRecordLoot(workout, theme)).toBe(workout);
   });
@@ -372,25 +370,26 @@ describe('튜토리얼 첫 기록 전리품', () => {
       headers,
       body: JSON.stringify({ date: '2026-12-07', ...body }),
     });
-  const lootIds = (adventure: { loot: { id: string }[] }) => adventure.loot.map((l) => l.id);
+  const lootSlots = (adventure: { loot: { id: string }[] }) => lootSlotsOf(adventure.loot);
 
-  it('활동이 안 맞는 첫 한 줄에도 하나 떨어지고, 저장하면 가방에 들어간다. 둘째 한 줄은 키워드 엔진 그대로', async () => {
+  it('활동이 안 맞는 첫 한 줄에도 하루 조각이 하나 떨어지고, 저장하면 가방에 들어간다. 둘째 한 줄도 빈손이 아니다', async () => {
     const { db, app } = makeApp();
     await ensureCatalog(db);
     const { headers } = await newAccount(app);
 
     const first = (await (await generate(app, headers, { rawText: UNMATCHED })).json()) as any;
-    expect(lootIds(first.adventure)).toEqual(['done']);
+    expect(lootSlots(first.adventure)).toEqual(['day']);
     // 별가루도 늘 함께 — 발밑에 둘이 떨어져 줍는다
     expect(first.adventure.currencyGained).toBeGreaterThan(0);
-    expect(first.inventoryDelta).toEqual([{ itemId: 'done', name: '작은 승리의 깃발', quantityAdded: 1 }]);
+    const [piece] = first.adventure.loot;
+    expect(first.inventoryDelta).toEqual([{ itemId: piece.id, name: piece.name, quantityAdded: 1 }]);
     const saved = await app.request(`/adventures/${first.adventure.id}/save`, { method: 'POST', headers });
     expect(saved.status).toBe(200);
     const bag = (await (await app.request('/inventory', { headers })).json()) as any;
-    expect(bag.items.map((i: { id: string; quantity: number }) => [i.id, i.quantity])).toEqual([['done', 1]]);
+    expect(bag.items.map((i: { id: string; quantity: number }) => [i.id, i.quantity])).toEqual([[piece.id, 1]]);
 
     const second = (await (await generate(app, headers, { rawText: UNMATCHED })).json()) as any;
-    expect(second.adventure.loot).toEqual([]);
+    expect(lootSlots(second.adventure)).toEqual(['day']);
   });
 
   it('먼저 응답하고 이야기를 뒤에 채우는 길(early)에서도, 이야기가 덮어써도 남는다', async () => {
@@ -399,20 +398,20 @@ describe('튜토리얼 첫 기록 전리품', () => {
     const { headers } = await newAccount(app);
 
     const res = (await (await generate(app, headers, { rawText: UNMATCHED, early: true })).json()) as any;
-    expect(lootIds(res.adventure)).toEqual(['done']);
+    expect(lootSlots(res.adventure)).toEqual(['day']);
     const waited = (await (
       await app.request(`/adventures/${res.adventure.id}/wait?pending=story,stats&timeoutMs=2000`, { headers })
     ).json()) as any;
     expect(waited.adventure.pending ?? []).toEqual([]);
-    expect(lootIds(waited.adventure)).toEqual(['done']);
+    expect(waited.adventure.loot).toEqual(res.adventure.loot);
   });
 
-  it('활동이 맞는 첫 한 줄은 그 전리품만 — 깃발을 더 얹지 않는다', async () => {
+  it('활동이 맞는 첫 한 줄은 그 전리품만 — 하루 조각을 더 얹지 않는다', async () => {
     const { db, app } = makeApp();
     await ensureCatalog(db);
     const { headers } = await newAccount(app);
     const res = (await (await generate(app, headers, { rawText: '퇴근하고 헬스장 갔어요' })).json()) as any;
-    expect(lootIds(res.adventure)).toEqual(['workout']);
+    expect(lootSlots(res.adventure)).toEqual(['workout', 'commute']);
   });
 
   it('예시 기록으로 다시 만든 결과에는 보장하지 않는다', async () => {
@@ -420,8 +419,8 @@ describe('튜토리얼 첫 기록 전리품', () => {
     await ensureCatalog(db);
     const { headers, userId } = await newAccount(app);
     const starter = db.select().from(entries).where(eq(entries.userId, userId)).all()[0];
-    // 예시 기록의 글을 활동이 안 맞는 한 줄로 바꿔 둔다 — 그래도 첫 기록 보장은 없다
-    db.update(entries).set({ rawText: UNMATCHED }).where(eq(entries.id, starter.id)).run();
+    // 예시 기록의 글을 한 일이 없는 한 줄로 바꿔 둔다 — 그래도 첫 기록 보장은 없다
+    db.update(entries).set({ rawText: '일 해야 되는데 너무 귀찮다' }).where(eq(entries.id, starter.id)).run();
     const res = (await (await generate(app, headers, { entryId: starter.id })).json()) as any;
     expect(res.adventure.loot).toEqual([]);
   });

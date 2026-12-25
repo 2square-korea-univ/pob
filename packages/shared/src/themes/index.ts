@@ -3,10 +3,14 @@ import { HUNTER_THEME } from './hunter';
 import { MURIM_THEME } from './murim';
 import { NORMAL_THEME } from './normal';
 import {
-  isLootSlot,
+  isLootId,
   isTitleSlot,
   LOOT_SLOT_DEFS,
+  LOOT_SLOTS,
+  LootId,
+  lootRarity,
   LootSlot,
+  lootSlotOf,
   TITLE_SLOTS,
   TitleKey,
   TitleSlot,
@@ -42,15 +46,15 @@ export function titleText(key: TitleKey, theme: ThemeText): string {
   return isTitleSlot(key) ? theme.titles[key] : key;
 }
 
-/** 칸 → 화면에 그릴 전리품 (이름·설명·이야기는 테마, 나머지는 칸 정의) */
-export function themedLoot(slot: LootSlot, quantity: number, theme: ThemeText): LootItem {
-  const def = LOOT_SLOT_DEFS[slot];
-  const text = theme.loot[slot];
+/** 변형 → 화면에 그릴 전리품 (이름·설명·이야기는 테마, 나머지는 칸 정의). 칸 id를 넘기면 그 칸의 첫 ★1이다 */
+export function themedLoot(id: LootId, quantity: number, theme: ThemeText): LootItem {
+  const def = LOOT_SLOT_DEFS[lootSlotOf(id)];
+  const text = theme.loot[id];
   return {
-    id: slot,
+    id,
     name: text.name,
     description: text.description,
-    rarity: def.rarity,
+    rarity: lootRarity(id),
     icon: def.emoji,
     quantity,
     source: def.source,
@@ -60,9 +64,9 @@ export function themedLoot(slot: LootSlot, quantity: number, theme: ThemeText): 
   };
 }
 
-/** 화면에 그릴 전리품: 칸이면 그 테마 이름으로, 칸이 아닌 옛 항목(칸이 생기기 전 지어낸 것)은 저장된 그대로 */
+/** 화면에 그릴 전리품: 아는 변형이면 그 테마 이름으로, 아닌 옛 항목(칸이 생기기 전 지어낸 것)은 저장된 그대로 */
 export function lootInTheme(item: LootItem, theme: ThemeText): LootItem {
-  return isLootSlot(item.id) ? themedLoot(item.id, item.quantity, theme) : item;
+  return isLootId(item.id) ? themedLoot(item.id, item.quantity, theme) : item;
 }
 
 /** 기록의 칭호 문구: 칸이면 그 테마 문구, 칸이 없는 옛 기록이면 저장된 문장 */
@@ -99,7 +103,7 @@ export function legacyStatKey(label: string): StatKey | null {
 }
 
 const NORMAL_LOOT_SLOT: ReadonlyMap<string, LootSlot> = new Map(
-  (Object.keys(NORMAL_THEME.loot) as LootSlot[]).map((slot) => [NORMAL_THEME.loot[slot].name, slot] as const),
+  LOOT_SLOTS.map((slot) => [NORMAL_THEME.loot[slot].name, slot] as const),
 );
 
 /** 옛 전리품 이름("젖은 망토") → 칸. 모르는 이름은 null */

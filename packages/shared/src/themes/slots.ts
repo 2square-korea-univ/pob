@@ -8,7 +8,7 @@ import type { ColorRole, LootCategory, Rarity } from '../types';
  * AI에게 칸을 고르게 할 때도 뜻이 그대로 전해진다.
  */
 
-// ── 전리품 10칸 ───────────────────────────────────────────────
+// ── 전리품 15칸 ───────────────────────────────────────────────
 
 export const LOOT_SLOTS = [
   'rain',
@@ -21,12 +21,16 @@ export const LOOT_SLOTS = [
   'done',
   'study',
   'tidy',
+  'day',
+  'commute',
+  'hard',
+  'make',
+  'care',
 ] as const;
 export type LootSlot = (typeof LOOT_SLOTS)[number];
 
-/** 전리품 칸의 고정 정의. 이름·설명·이야기는 테마(ThemeText.loot)가 쓴다 */
+/** 전리품 칸의 고정 정의. 이름·설명·이야기는 변형(LootId)마다 테마(ThemeText.loot)가 쓴다 */
 export interface LootSlotDef {
-  rarity: Rarity;
   category: LootCategory;
   colorRole: ColorRole;
   /** 언제 생기는지, 현실 말로. 모든 테마가 같다 */
@@ -36,20 +40,78 @@ export interface LootSlotDef {
 }
 
 export const LOOT_SLOT_DEFS: Readonly<Record<LootSlot, LootSlotDef>> = {
-  rain: { rarity: 1, category: 'equipment', colorRole: 'mind', source: '비 오는 날 밖에 다녀오면', emoji: '🧥' },
-  meeting: { rarity: 2, category: 'memory', colorRole: 'will', source: '회의·미팅을 마치면', emoji: '💠' },
-  meal: { rarity: 2, category: 'consumable', colorRole: 'recovery', source: '끼니를 챙기면', emoji: '📜' },
-  workout: { rarity: 2, category: 'equipment', colorRole: 'health', source: '몸을 움직이면', emoji: '🔥' },
-  cafe: { rarity: 3, category: 'consumable', colorRole: 'gold', source: '카페·커피와 함께한 시간', emoji: '☕' },
-  rest: { rarity: 3, category: 'equipment', colorRole: 'fatigue', source: '충분히 쉬면', emoji: '🌙' },
-  friend: { rarity: 3, category: 'memory', colorRole: 'social', source: '친구·동료와 시간을 보내면', emoji: '💎' },
-  done: { rarity: 2, category: 'memory', colorRole: 'health', source: '해야 할 일을 해내면', emoji: '🚩' },
-  study: { rarity: 2, category: 'equipment', colorRole: 'mind', source: '공부·독서를 하면', emoji: '🪶' },
-  tidy: { rarity: 1, category: 'consumable', colorRole: 'recovery', source: '청소·정리를 마치면', emoji: '🧹' },
+  rain: { category: 'equipment', colorRole: 'mind', source: '비 오는 날 밖에 다녀오면', emoji: '🧥' },
+  meeting: { category: 'memory', colorRole: 'will', source: '회의·미팅을 마치면', emoji: '💠' },
+  meal: { category: 'consumable', colorRole: 'recovery', source: '끼니를 챙기면', emoji: '📜' },
+  workout: { category: 'equipment', colorRole: 'health', source: '몸을 움직이면', emoji: '🔥' },
+  cafe: { category: 'consumable', colorRole: 'gold', source: '카페·커피와 함께한 시간', emoji: '☕' },
+  rest: { category: 'equipment', colorRole: 'fatigue', source: '충분히 쉬면', emoji: '🌙' },
+  friend: { category: 'memory', colorRole: 'social', source: '친구·동료와 시간을 보내면', emoji: '💎' },
+  done: { category: 'memory', colorRole: 'health', source: '해야 할 일을 해내면', emoji: '🚩' },
+  study: { category: 'equipment', colorRole: 'mind', source: '공부·독서를 하면', emoji: '🪶' },
+  day: { category: 'memory', colorRole: 'gold', source: '하루를 기록하면', emoji: '🌤️' },
+  commute: { category: 'equipment', colorRole: 'health', source: '출퇴근하거나 길을 나서면', emoji: '🎫' },
+  hard: { category: 'memory', colorRole: 'will', source: '힘든 하루를 보내면', emoji: '🪔' },
+  make: { category: 'equipment', colorRole: 'mind', source: '취미를 즐기거나 무언가 만들면', emoji: '🎨' },
+  care: { category: 'memory', colorRole: 'social', source: '누군가를 돌보면', emoji: '🔔' },
+  tidy: { category: 'consumable', colorRole: 'recovery', source: '청소·정리를 마치면', emoji: '🧹' },
 };
 
+// ── 전리품 변형 51종 (출시안 B, docs/GAME_SYSTEM.md 5절) ───────────────
+
 /**
- * 가방에 놓는 차례. 칸이 생기기 전 가방은 옛 id(coffee-grail, friendship-shard, …)의 알파벳 차례로 나왔다
+ * 칸마다의 변형과 희귀도(★1~★4). 저장 키는 변형 id다 — 가방(user_inventory)·기록(loot_json)·광장 카드에 남으므로
+ * 이름을 바꾸거나 지우지 않는다. 칸 id는 그 칸의 첫 ★1 변형이라, 변형이 생기기 전 가방과 기록이 옮기지 않고 그대로 보인다.
+ * 새 변형은 `칸.뜻`으로 짓는다. AI와 키워드 엔진은 칸(LootSlot)만 고르고, 변형은 서버가 굴린다(lootRoll.ts).
+ */
+const LOOT_VARIANTS = {
+  rain: { rain: 1, 'rain.rainbow': 3 },
+  meeting: { meeting: 1, 'meeting.scroll': 1, 'meeting.orb': 2 },
+  meal: { meal: 1, 'meal.soup': 1, 'meal.rice': 1, 'meal.box': 2, 'meal.feast': 3 },
+  workout: { workout: 1, 'workout.shoe': 1, 'workout.feather': 2 },
+  cafe: { cafe: 1, 'cafe.ice': 1, 'cafe.mug': 2 },
+  rest: { rest: 1, 'rest.pillow': 1, 'rest.mask': 1, 'rest.dream': 2, 'rest.potion': 3 },
+  friend: { friend: 1, 'friend.cookie': 1, 'friend.stone': 2 },
+  done: { done: 1, 'done.scroll': 1, 'done.list': 1, 'done.silver': 2, 'done.seal': 3 },
+  study: { study: 1, 'study.mark': 1, 'study.sky': 2 },
+  tidy: { tidy: 1, 'tidy.laundry': 1, 'tidy.jar': 2 },
+  // 하루 조각 ★1 셋은 굴리지 않고 쓴 때로 고른다 — 아침(day)·낮·밤 (lootRoll.ts dayPieceAt)
+  day: { day: 1, 'day.noon': 1, 'day.night': 1, 'day.feather': 2, 'day.return': 3 },
+  commute: { commute: 1, 'commute.sign': 1, 'commute.map': 1, 'commute.compass': 2, 'commute.route': 3 },
+  hard: { hard: 1, 'hard.dawn': 3 },
+  make: { make: 1, 'make.frame': 3 },
+  care: { care: 1, 'care.lamp': 3 },
+} as const satisfies { [S in LootSlot]: Record<S, 1> & Record<string, Rarity> };
+
+/** 전리품 변형 id — 칸 id(그 칸의 첫 ★1) 또는 `칸.뜻` */
+export type LootId = { [S in LootSlot]: keyof (typeof LOOT_VARIANTS)[S] & string }[LootSlot];
+
+/** 그 칸의 변형들 (★이 낮은 것부터, 첫째가 칸 id) */
+export function lootIdsOf(slot: LootSlot): readonly LootId[] {
+  return Object.keys(LOOT_VARIANTS[slot]) as LootId[];
+}
+
+/** 모든 변형 (칸 차례, 칸 안에서는 ★ 차례) */
+export const LOOT_IDS: readonly LootId[] = LOOT_SLOTS.flatMap(lootIdsOf);
+
+const SLOT_OF_LOOT = new Map<string, LootSlot>(LOOT_SLOTS.flatMap((slot) => lootIdsOf(slot).map((id) => [id, slot] as const)));
+
+export function isLootId(value: unknown): value is LootId {
+  return typeof value === 'string' && SLOT_OF_LOOT.has(value);
+}
+
+/** 변형 → 칸 ("meal.soup" → "meal") */
+export function lootSlotOf(id: LootId): LootSlot {
+  return SLOT_OF_LOOT.get(id)!;
+}
+
+/** 변형의 희귀도 */
+export function lootRarity(id: LootId): Rarity {
+  return (LOOT_VARIANTS[lootSlotOf(id)] as Readonly<Record<string, Rarity>>)[id];
+}
+
+/**
+ * 가방에 놓는 칸 차례 — 같은 칸의 변형은 나란히 놓는다(BAG_LOOT_ORDER). 칸이 생기기 전 가방은 옛 id(coffee-grail, friendship-shard, …)의 알파벳 차례로 나왔다
  * (user_inventory 인덱스 차례). 가방 시트·캐릭터 선반이 옮기기 전과 같게 보이도록 그 차례를 그대로 적어 둔다.
  */
 export const BAG_ORDER: readonly LootSlot[] = [
@@ -63,7 +125,16 @@ export const BAG_ORDER: readonly LootSlot[] = [
   'done',
   'rain',
   'study',
+  // 2026-12-25에 생긴 칸은 뒤에 — 앞 열 칸의 차례는 그대로다
+  'commute',
+  'make',
+  'care',
+  'hard',
+  'day',
 ];
+
+/** 가방에 놓는 변형 차례 — 칸 차례대로, 칸 안에서는 ★ 차례 */
+export const BAG_LOOT_ORDER: readonly LootId[] = BAG_ORDER.flatMap(lootIdsOf);
 
 /**
  * 옛 전리품 id(케밥)와 옛 카탈로그 key(카멜) → 칸.
@@ -100,6 +171,11 @@ export function isLootSlot(value: unknown): value is LootSlot {
 export function toLootSlot(keyOrId: string): LootSlot | null {
   if (isLootSlot(keyOrId)) return keyOrId;
   return Object.hasOwn(LEGACY_LOOT_ID, keyOrId) ? LEGACY_LOOT_ID[keyOrId] : null;
+}
+
+/** 저장된 전리품 id(변형·칸·칸이 생기기 전 id) → 변형. 어느 것도 아니면 null (칸이 생기기 전 지어낸 전리품) */
+export function toLootId(id: string): LootId | null {
+  return isLootId(id) ? id : toLootSlot(id);
 }
 
 // ── 칭호 12칸 ────────────────────────────────────────────────

@@ -1,12 +1,60 @@
-import type { LootSlot, ThemeId } from '../../../packages/shared/src';
+import type { LootId, ThemeId } from '../../../packages/shared/src';
 
 /**
  * 전리품 그림 아래 빈 줄 수 (64칸 기준). 그림마다 물건 아래에 투명한 줄이 4~14칸 있어서,
  * 장면 소품처럼 바닥·선반에 놓을 때 이만큼 내려 보이는 바닥을 자리에 맞춘다.
  * 그림만 담은 표라 묶음 검사(server/tests/themePacks.test.ts)가 PNG에서 다시 재어 맞는지 본다.
  */
-export const LOOT_FOOT_CELLS: Readonly<Partial<Record<ThemeId, Record<LootSlot, number>>>> = {
-  normal: { rain: 4, meeting: 8, meal: 10, workout: 5, cafe: 5, rest: 8, friend: 11, done: 6, study: 5, tidy: 5 },
-  hunter: { rain: 6, meeting: 8, meal: 7, workout: 7, cafe: 5, rest: 11, friend: 5, done: 5, study: 5, tidy: 5 },
-  murim: { rain: 9, meeting: 11, meal: 6, workout: 12, cafe: 5, rest: 14, friend: 5, done: 7, study: 5, tidy: 5 },
+export const LOOT_FOOT_CELLS: Readonly<Partial<Record<ThemeId, Record<LootId, number>>>> = {
+  normal: {
+    rain: 4, 'rain.rainbow': 5,
+    meeting: 8, 'meeting.scroll': 9, 'meeting.orb': 5,
+    meal: 10, 'meal.soup': 5, 'meal.rice': 8, 'meal.box': 8, 'meal.feast': 10,
+    workout: 5, 'workout.shoe': 7, 'workout.feather': 5,
+    cafe: 5, 'cafe.ice': 5, 'cafe.mug': 5,
+    rest: 8, 'rest.pillow': 11, 'rest.mask': 12, 'rest.dream': 5, 'rest.potion': 5,
+    friend: 11, 'friend.cookie': 11, 'friend.stone': 6,
+    done: 6, 'done.scroll': 9, 'done.list': 5, 'done.silver': 5, 'done.seal': 5,
+    study: 5, 'study.mark': 5, 'study.sky': 11,
+    tidy: 5, 'tidy.laundry': 12, 'tidy.jar': 5,
+    day: 5, 'day.noon': 5, 'day.night': 5, 'day.feather': 5, 'day.return': 5,
+    commute: 11, 'commute.sign': 5, 'commute.map': 8, 'commute.compass': 5, 'commute.route': 11,
+    hard: 9, 'hard.dawn': 5,
+    make: 8, 'make.frame': 6,
+    care: 5, 'care.lamp': 5,
+  },
+  hunter: {
+    rain: 6, 'rain.rainbow': 5,
+    meeting: 8, 'meeting.scroll': 6, 'meeting.orb': 5,
+    meal: 7, 'meal.soup': 5, 'meal.rice': 13, 'meal.box': 8, 'meal.feast': 14,
+    workout: 7, 'workout.shoe': 12, 'workout.feather': 5,
+    cafe: 5, 'cafe.ice': 5, 'cafe.mug': 5,
+    rest: 11, 'rest.pillow': 11, 'rest.mask': 5, 'rest.dream': 5, 'rest.potion': 5,
+    friend: 5, 'friend.cookie': 12, 'friend.stone': 8,
+    done: 5, 'done.scroll': 12, 'done.list': 8, 'done.silver': 5, 'done.seal': 5,
+    study: 5, 'study.mark': 5, 'study.sky': 5,
+    tidy: 5, 'tidy.laundry': 7, 'tidy.jar': 6,
+    day: 5, 'day.noon': 5, 'day.night': 5, 'day.feather': 5, 'day.return': 5,
+    commute: 9, 'commute.sign': 5, 'commute.map': 9, 'commute.compass': 5, 'commute.route': 5,
+    hard: 8, 'hard.dawn': 8,
+    make: 8, 'make.frame': 5,
+    care: 5, 'care.lamp': 5,
+  },
+  murim: {
+    rain: 9, 'rain.rainbow': 5,
+    meeting: 11, 'meeting.scroll': 11, 'meeting.orb': 5,
+    meal: 6, 'meal.soup': 7, 'meal.rice': 9, 'meal.box': 5, 'meal.feast': 14,
+    workout: 12, 'workout.shoe': 5, 'workout.feather': 5,
+    cafe: 5, 'cafe.ice': 6, 'cafe.mug': 11,
+    rest: 14, 'rest.pillow': 13, 'rest.mask': 14, 'rest.dream': 5, 'rest.potion': 5,
+    friend: 5, 'friend.cookie': 13, 'friend.stone': 8,
+    done: 7, 'done.scroll': 8, 'done.list': 11, 'done.silver': 5, 'done.seal': 5,
+    study: 5, 'study.mark': 5, 'study.sky': 10,
+    tidy: 5, 'tidy.laundry': 10, 'tidy.jar': 5,
+    day: 7, 'day.noon': 5, 'day.night': 5, 'day.feather': 5, 'day.return': 5,
+    commute: 5, 'commute.sign': 8, 'commute.map': 13, 'commute.compass': 5, 'commute.route': 9,
+    hard: 5, 'hard.dawn': 6,
+    make: 8, 'make.frame': 5,
+    care: 5, 'care.lamp': 5,
+  },
 };

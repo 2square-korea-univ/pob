@@ -41,50 +41,255 @@ export const MURIM_THEME: ThemeText = {
       description: '빗길을 걸어간 날 얻는 삿갓',
       flavorText: '빗소리를 이고 끝까지 걸어간 이에게 남는 삿갓.',
     },
+    'rain.rainbow': {
+      name: '오색구름 수정',
+      description: '비 온 날 산길에서 만난 무지갯빛 수정',
+      flavorText: '비가 산을 다 씻고 간 자리에 구름째 솟아난 수정.',
+    },
     meeting: {
       name: '회합의 바둑돌',
       description: '긴 회합 끝에 남은 돌 한 알',
       flavorText: '끝나지 않을 것 같던 회합에서 한 수씩 버틴 끝에 남은 돌.',
+    },
+    'meeting.scroll': {
+      name: '매화 회합록',
+      description: '긴 이야기를 받아 적은 두루마리',
+      flavorText: '한 줄 적고 한 송이 그리다 보니 매화가 활짝 핀 회합록.',
+    },
+    'meeting.orb': {
+      name: '운해 구슬',
+      description: '머리를 맞댄 자리의 맑은 수정구',
+      flavorText: '말이 오갈수록 안개가 걷히고 산봉우리가 보이는 구슬.',
     },
     meal: {
       name: '객잔 찐만두',
       description: '객잔에서 챙긴 따끈한 한 끼',
       flavorText: '객잔 주인이 덤으로 얹어 준 따끈한 만두 한 판.',
     },
+    'meal.soup': {
+      name: '무쇠솥 고깃국',
+      description: '고기를 푹 고아 낸 국 한 솥',
+      flavorText: '구수한 냄새에 수련하던 이들이 줄줄이 하산하는 고깃국.',
+    },
+    'meal.rice': {
+      name: '댓잎 찰밥',
+      description: '댓잎에 싸서 챙긴 든든한 밥',
+      flavorText: '끈을 풀면 대숲 향이 훅 올라오는 봇짐 속 찰밥.',
+    },
+    'meal.box': {
+      name: '옻칠 찬합',
+      description: '층층이 정성껏 챙겨 담은 한 끼',
+      flavorText: '한 층 열 때마다 젓가락이 갈 곳을 잃는 삼단 찬합.',
+    },
+    'meal.feast': {
+      name: '주인장 한턱 접시',
+      description: '만두와 고기를 푸짐히 담은 접시',
+      flavorText: '에라 모르겠다, 하며 부엌에 있는 걸 몽땅 담아낸 접시.',
+    },
     workout: {
       name: '수련 물지게',
       description: '땀 흘린 수련터의 물지게',
       flavorText: '우물에서 수련터까지, 오늘 흘린 땀만큼 가벼워지는 물지게.',
+    },
+    'workout.shoe': {
+      name: '경공 장화',
+      description: '걷고 뛰고 움직인 날의 장화',
+      flavorText: '신으면 돌계단 앞에서 발이 먼저 들썩이는 장화.',
+    },
+    'workout.feather': {
+      name: '솔바람 깃털',
+      description: '한바탕 움직인 뒤 품에 넣은 푸른 깃털',
+      flavorText: '땀 식히는 바람에 푸른 산 한 자락이 실려 온 깃털.',
     },
     cafe: {
       name: '운무차 찻잔',
       description: '찻집에서 만난 맑은 찻잔',
       flavorText: '구름 낀 오후의 기운을 맑게 깨우는 청자 찻잔.',
     },
+    'cafe.ice': {
+      name: '설산 빙수',
+      description: '찻집 그늘에서 만난 시원한 빙수',
+      flavorText: '숟가락으로 오를수록 봉우리가 낮아지는 빙수.',
+    },
+    'cafe.mug': {
+      name: '청화 찻주전자',
+      description: '찻집의 오후를 데우는 주전자',
+      flavorText: '한 잔만 더 하자는 말에 못 이기는 척 기울어지는 주전자.',
+    },
     rest: {
       name: '달빛 비단베개',
       description: '푹 쉰 날 머리맡에 놓이는 베개',
       flavorText: '베고 누우면 대숲 바람 소리가 들리는 베개.',
+    },
+    'rest.pillow': {
+      name: '모란 방석',
+      description: '숨 고르며 쉬어 간 자리의 방석',
+      flavorText: '잠깐 앉았다 가려던 이들이 모두 눌러앉은 방석.',
+    },
+    'rest.mask': {
+      name: '폐관 수련 안대',
+      description: '눈 붙이고 푹 쉰 날의 안대',
+      flavorText: '쓰고 누웠을 뿐인데 다들 수련 중이라며 문을 닫아 주는 안대.',
+    },
+    'rest.dream': {
+      name: '단잠 향유병',
+      description: '달게 자고 난 머리맡의 보랏빛 병',
+      flavorText: '한 방울이면 베개를 베기도 전에 코부터 골게 되는 향유병.',
+    },
+    'rest.potion': {
+      name: '운기 호리병',
+      description: '쉬는 동안 맑은 기운이 고인 병',
+      flavorText: '드러누워 뒹굴수록 안에서 찰랑찰랑 차오르는 호리병.',
     },
     friend: {
       name: '인연의 매듭',
       description: '함께한 시간을 엮은 매듭',
       flavorText: '함께 웃던 시간을 한 올씩 엮어 맺은 매듭.',
     },
+    'friend.cookie': {
+      name: '반쪽 월병',
+      description: '벗과 반씩 나눠 먹은 월병',
+      flavorText: '큰 쪽을 서로 양보하다 차가 다 식어 버린 월병.',
+    },
+    'friend.stone': {
+      name: '길벗의 홍옥',
+      description: '좋은 벗과 나눈 온기가 밴 돌',
+      flavorText: '집에 와서 보니 벗이 소매에 슬쩍 넣어 둔 붉은 옥.',
+    },
     done: {
       name: '완수의 인장',
       description: '해낸 일에 찍는 붉은 인장',
       flavorText: '아무도 모르게 끝낸 일에 꾹 찍어 두는 붉은 인장.',
+    },
+    'done.scroll': {
+      name: '매듭지은 두루마리',
+      description: '할 일을 끝까지 적어 넣은 두루마리',
+      flavorText: '더 쓸 일이 없으니 붉은 끈으로 질끈 묶어 버린 두루마리.',
+    },
+    'done.list': {
+      name: '할 일 죽간',
+      description: '할 일을 한 줄씩 지워 간 대나무 책',
+      flavorText: '접을 때마다 나무쪽끼리 달그락달그락 축하해 주는 죽간.',
+    },
+    'done.silver': {
+      name: '구름 자락 깃발',
+      description: '해낸 날 처마 끝에 거는 깃발',
+      flavorText: '자랑은 쑥스러워 바람에게만 살짝 보여 주는 깃발.',
+    },
+    'done.seal': {
+      name: '금룡 도장',
+      description: '일을 마친 날 꺼내 보는 용 도장',
+      flavorText: '꾹 찍으면 용이 대신 으쓱해 주는 묵직한 도장.',
     },
     study: {
       name: '먹향 붓',
       description: '서책을 펼친 날의 붓과 벼루',
       flavorText: '한 줄 읽을 때마다 먹 향이 은은히 번지는 붓과 벼루.',
     },
+    'study.mark': {
+      name: '서책각 책갈피',
+      description: '읽던 자리에 끼워 둔 꽃 책갈피',
+      flavorText: '졸다가 책을 덮어도 읽던 줄을 콕 집어 주는 책갈피.',
+    },
+    'study.sky': {
+      name: '별 헤는 비급',
+      description: '밤하늘에 배움을 적어 둔 두루마리',
+      flavorText: '펼쳐 놓고 별을 세다 보면 막힌 대목이 술술 풀리는 비급.',
+    },
     tidy: {
       name: '마당 싸리비',
       description: '마당을 쓸고 정돈한 날의 비',
       flavorText: '새벽 마당을 쓸고 나면 마음까지 정돈되는 싸리비.',
+    },
+    'tidy.laundry': {
+      name: '도포 빨랫줄',
+      description: '깨끗이 빨아 널어 둔 옷가지',
+      flavorText: '바람이 지날 때마다 빈 도포가 저 혼자 수련하는 빨랫줄.',
+    },
+    'tidy.jar': {
+      name: '나비 유리단지',
+      description: '말끔해진 선반에 올려 둔 단지',
+      flavorText: '선반을 닦다 눈이 마주치면 나비가 반짝 인사하는 단지.',
+    },
+    day: {
+      name: '해돋이 현판',
+      description: '아침 한 줄을 적고 거는 현판',
+      flavorText: '산문에 걸어 두면 아침 해가 먼저 들렀다 가는 현판.',
+    },
+    'day.noon': {
+      name: '해 품은 옥패',
+      description: '해가 높이 뜬 낮을 새긴 옥패',
+      flavorText: '한낮의 볕이 그대로 배어 쥐고 있으면 나른해지는 옥패.',
+    },
+    'day.night': {
+      name: '조각달 노리개',
+      description: '저녁부터 밤까지를 담은 노리개',
+      flavorText: '이불 속에서 하루를 되짚을 때 은은히 흔들리는 조각달.',
+    },
+    'day.feather': {
+      name: '바람 탄 공작 깃',
+      description: '하루를 고이 적은 날의 공작 깃',
+      flavorText: '풍류객의 삿갓에서 날아와 오늘 쓴 한 줄에 내려앉은 깃.',
+    },
+    'day.return': {
+      name: '마중 등롱',
+      description: '하루를 적는 자리를 비추는 등롱',
+      flavorText: '저 멀리 발소리만 들려도 흔들흔들 반기는 등롱.',
+    },
+    commute: {
+      name: '산문 출입패',
+      description: '길을 나설 때 허리에 차는 패',
+      flavorText: '문지기 강아지가 냄새만 맡고도 꼬리를 흔드는 출입패.',
+    },
+    'commute.sign': {
+      name: '객잔 가는 팻말',
+      description: '산길 모퉁이에 선 나무 팻말',
+      flavorText: '한 고개만 넘으면 따끈한 차가 있다고 귀띔해 주는 팻말.',
+    },
+    'commute.map': {
+      name: '봇짐 속 지도',
+      description: '산과 물길을 그려 접어 둔 지도',
+      flavorText: '접은 자국마다 다녀온 길이 하나씩 배어 있는 지도.',
+    },
+    'commute.compass': {
+      name: '놋쇠 나침반',
+      description: '가고 오는 길에 품은 나침반',
+      flavorText: '뚜껑을 딸깍 열면 동네 마실도 먼 길 떠나는 기분이 나는 나침반.',
+    },
+    'commute.route': {
+      name: '강호 유람도',
+      description: '오가며 본 풍경을 펼친 두루마리',
+      flavorText: '흔한 고갯길도 그려 놓으니 절경이 된 두루마리.',
+    },
+    hard: {
+      name: '황토 등잔',
+      description: '긴 하루 끝을 밝혀 준 등잔불',
+      flavorText: '신발 벗고 앉는 자리부터 따뜻하게 비춰 주는 등잔.',
+    },
+    'hard.dawn': {
+      name: '봉황의 아침 깃',
+      description: '밤을 지나 아침을 물고 온 깃털',
+      flavorText: '한 번 흔들면 산 너머 해가 기지개를 켜는 깃털.',
+    },
+    make: {
+      name: '풍류 물감 접시',
+      description: '색색의 물감을 풀어 둔 꽃 모양 접시',
+      flavorText: '한바탕 놀고 난 흥이 알록달록 그대로 남은 접시.',
+    },
+    'make.frame': {
+      name: '매화 액자',
+      description: '흥에 겨운 한때를 담아 건 액자',
+      flavorText: '곡조든 글이든 놀이든, 좋아서 한 일이 매화로 피는 액자.',
+    },
+    care: {
+      name: '아기 호랑이 방울',
+      description: '곁을 보살핀 날 따라온 금방울',
+      flavorText: '품에 안고 토닥이면 딸랑거리다 스르르 조용해지는 방울.',
+    },
+    'care.lamp': {
+      name: '연꽃 초롱',
+      description: '돌보는 마음을 밝혀 둔 연꽃 등',
+      flavorText: '바람 부는 밤이면 꽃잎을 오므려 불씨를 감싸는 초롱.',
     },
   },
   titles: {

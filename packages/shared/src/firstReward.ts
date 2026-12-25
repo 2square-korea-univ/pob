@@ -13,7 +13,7 @@ import type { TutorialState } from './tutorial';
  * 이름·설명은 테마(ThemeText.keepsakes)가 쓰고, 여기에는 키와 숫자만 있다.
  */
 
-/** 특별한 물건 — 기록에서 떨어지지 않는 물건. 전리품 10칸(LOOT_SLOTS)과 따로다 */
+/** 특별한 물건 — 기록에서 떨어지지 않는 물건. 전리품(LootId)과 따로다 */
 export const KEEPSAKES = ['pouch', 'coat'] as const;
 export type Keepsake = (typeof KEEPSAKES)[number];
 

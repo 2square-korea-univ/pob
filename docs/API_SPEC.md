@@ -416,12 +416,14 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 }
 ```
 
-**테마 (2026-12-07, 테마 1단계)**: 저장은 키로, 이름은 그릴 때 테마에서 찾는다. `loot[].id`는 전리품 칸 id(`packages/shared/src/themes/slots.ts`의 10칸), `titleSlot`은 칭호 칸 id(12칸, 칸이 생기기 전 기록이면 `null`), `themeId`는 기록을 쓴 때의 테마다 — 지난 기록은 쓴 때의 테마로 그린다. `name`·`titleBadge`·`statDeltas[].label`은 그 테마 문구로 채워 보내는 호환 필드다(앱은 키로 다시 찾는다). 경험치·레벨·능력치 숫자·전리품 칸은 테마와 상관없이 같다.
+**테마 (2026-12-07, 테마 1단계)**: 저장은 키로, 이름은 그릴 때 테마에서 찾는다. `loot[].id`는 전리품 변형 id(`packages/shared/src/themes/slots.ts`의 `LootId` 51종 — 칸 id `meal`이거나 `칸.뜻` `meal.soup`), `titleSlot`은 칭호 칸 id(12칸, 칸이 생기기 전 기록이면 `null`), `themeId`는 기록을 쓴 때의 테마다 — 지난 기록은 쓴 때의 테마로 그린다. `name`·`titleBadge`·`statDeltas[].label`은 그 테마 문구로 채워 보내는 호환 필드다(앱은 키로 다시 찾는다). 경험치·레벨·능력치 숫자·전리품 변형·희귀도는 테마와 상관없이 같다.
 `statsDecidedBy`는 능력치를 OpenAI가 정했으면 `openai`, Jev가 정했으면 `jev`, 프로바이더 값으로 넘겼으면(결정기 꺼짐 포함) `fallback`이다. 넘김 이유와 점수는 응답에 싣지 않고 서버에만 저장한다.
 
 `early` 응답에서 아직인 부분이 있으면: `adventure.pending: ["stats", "story"]`, `generatedBy: null`(이야기가 아직), `statsDecidedBy: null`(능력치가 아직), `inventoryDelta: []`(전리품은 번역이 고른다).
 
-**튜토리얼 첫 기록 (2026-12-07)**: 아직 튜토리얼 `record`를 끝내지 않은 사용자의 내 한 줄(예시 기록 제외)이면 `adventure.loot`가 비지 않는다 — 프로바이더·키워드 엔진이 고른 전리품이 없으면 `done` 칸 하나를 더한다(한 일이 없는 기록이면 `rest`). 번역이 뒤에 채워 전리품을 다시 골라도 같다. 보상 수치는 그대로다(`docs/GAME_SYSTEM.md` 16절).
+**전리품 변형 (2026-12-25)**: 프로바이더는 칸(`LootSlot` 15개)까지만 고르고, 서버가 저장 직전에 변형과 희귀도를 굴린다. 한 일이 있는 기록(`done`·`mixed`)은 `loot`가 비지 않는다(맞는 칸이 없으면 하루 조각 `day`·`day.noon`·`day.night`…). 같은 사용자·날짜·칸·그날 몇 번째면 다시 만들어도 같은 변형이다. 요청의 `localMin`은 하루 조각의 아침·낮·밤에도 쓴다(없으면 서버가 받은 때의 한국 시각). 칸 id(`meal`)는 그 칸의 첫 ★1 변형이라 예전에 받은 가방·기록은 그대로 읽힌다. 규칙은 `docs/GAME_SYSTEM.md` 5절.
+
+**튜토리얼 첫 기록 (2026-12-07)**: 아직 튜토리얼 `record`를 끝내지 않은 사용자의 내 한 줄(예시 기록 제외)이면 `adventure.loot`가 비지 않는다 — 한 일이 있는 기록은 아래 빈손 막기로, 한 일이 없는 첫 기록은 `rest` 칸 하나로. 번역이 뒤에 채워 전리품을 다시 골라도 같다. 보상 수치는 그대로다(`docs/GAME_SYSTEM.md` 16절).
 
 **퀘스트 (2026-12-08)**: 서버가 기록을 받을 때 그 사람의 진행 중 퀘스트에 맞춰 보고(하루에 한 번까지 센다), 이 기록이 움직인 퀘스트를 `adventure.quests`에 싣는다 — `[{ "questId", "slot", "themeId", "progress", "target", "completed", "bonus": { "xp", "stardust" } }]`(움직인 것이 없으면 칸이 없다). `early`면 능력치가 뒤이어 온 때 한 번 더 맞춰 보고, 더해진 것은 `GET /adventures/:id/wait`의 `adventure.quests`로 받는다(거두지 않는다). 달성 보너스는 저장·공유 때 기록 보상과 함께 들어간다.
 
@@ -494,7 +496,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 
 응답 200: `{ "posts": [FeedPost, ...] }` — `summary`/`statTags`/`lootTags`는 항상 sanitize된 판타지 필드만. rawText는 절대 포함되지 않는다(`server/tests/api.test.ts`의 공유 테스트로 검증됨).
 
-카드는 키로 저장된다: `statTags`는 `{key, delta}`, `lootTags`는 `{slot}`, 그리고 카드의 `themeId`. `label`은 카드 테마로 채운 호환 필드다. 칸이 생기기 전 카드의 `{label: '체력 +2'}`·`{label: '젖은 망토'}`는 서버가 시작할 때 키로 옮기고(`server/src/db/themeBackfill.ts`), 노말 이름표로 키를 찾지 못한 태그('인내 +2' 같은 옛 데모 태그)는 보이지 않는다.
+카드는 키로 저장된다: `statTags`는 `{key, delta}`, `lootTags`는 `{slot}`(전리품 변형 id), 그리고 카드의 `themeId`. `label`은 카드 테마로 채운 호환 필드다. 칸이 생기기 전 카드의 `{label: '체력 +2'}`·`{label: '젖은 망토'}`는 서버가 시작할 때 키로 옮기고(`server/src/db/themeBackfill.ts`), 노말 이름표로 키를 찾지 못한 태그('인내 +2' 같은 옛 데모 태그)는 보이지 않는다.
 
 ### `POST /feed/:postId/reactions`
 인증: 필요.
@@ -546,7 +548,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 `items`는 칸 id로 저장된 가방을 가방 차례(`BAG_ORDER`)로 놓고 프로필 테마 이름으로 채운다. `titles`는 `titleKeys`를 프로필 테마 문구로 바꾼 것이다.
 
 ### `GET /inventory/:itemId`
-인증: 필요. `itemId`는 전리품 칸 id다(옛 id `wet-cloak` 등은 404). 아이템이 카탈로그(`inventory_items`)에 없으면 404. 소유하지 않은 아이템도 조회는 가능하며 `quantity: 0`으로 응답(도감 상세 뷰용).
+인증: 필요. `itemId`는 전리품 변형 id다(`meal`, `meal.soup`; 옛 id `wet-cloak` 등은 404). 아이템이 카탈로그(`inventory_items`)에 없으면 404. 소유하지 않은 아이템도 조회는 가능하며 `quantity: 0`으로 응답(도감 상세 뷰용).
 
 응답 200:
 ```json

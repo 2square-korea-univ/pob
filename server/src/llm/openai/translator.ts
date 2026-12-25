@@ -34,14 +34,14 @@ import {
 
 export const TRANSLATION_TIMEOUT_MS = 25_000;
 
-/** 어느 전리품도 맞지 않을 때의 흔한 보상. 다른 전리품과 함께 오면 뺀다 (자주 나오면 시시해진다) */
-const COMMON_LOOT_SLOT: LootSlot = 'done';
+/** 어떤 하루에도 맞는 흔한 칸 — 해낸 일과 하루 조각. 다른 전리품과 함께 오면 뺀다 (자주 나오면 시시해진다) */
+const COMMON_LOOT_SLOTS: readonly LootSlot[] = ['done', 'day'];
 
-/** 번역이 고른 전리품 칸 — 칸 밖 값·겹친 것과, 다른 전리품이 있을 때의 흔한 깃발을 뺀다 */
+/** 번역이 고른 전리품 칸 — 칸 밖 값·겹친 것과, 다른 전리품이 있을 때의 흔한 칸을 뺀다. 흔한 칸뿐이면 하나만 (해낸 일이 먼저) */
 export function pickStoryLoot(keys: readonly string[]): LootSlot[] {
   const unique = [...new Set(keys.flatMap((k) => toLootSlot(k) ?? []))];
-  const specific = unique.filter((k) => k !== COMMON_LOOT_SLOT);
-  return specific.length > 0 ? specific : unique;
+  const specific = unique.filter((k) => !COMMON_LOOT_SLOTS.includes(k));
+  return specific.length > 0 ? specific : COMMON_LOOT_SLOTS.filter((k) => unique.includes(k)).slice(0, 1);
 }
 /** effort none 모델의 온도. 무작위 장면 재료·최근 이야기와 함께 매번 다른 장면을 만든다 */
 export const TRANSLATION_TEMPERATURE = 1;

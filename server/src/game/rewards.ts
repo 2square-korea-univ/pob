@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
 import type { AdventureResult } from '../../../packages/shared/src/index.js';
-import { isLootSlot, questBonusOf, type QuestBonus } from '../../../packages/shared/src/index.js';
+import { isLootId, questBonusOf, type QuestBonus } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { profiles, userInventory, userWorldProgress } from '../db/schema.js';
 import { profileTitleKeys, type StoredStat, statsToJson, titleKeyOf } from './store.js';
@@ -160,9 +160,9 @@ function applyRewardsInTx(
   // 인벤토리 upsert
   const inventoryDelta: InventoryDelta[] = [];
   for (const item of adventure.loot) {
-    // 새 기록은 늘 칸 id다. 칸이 생기기 전 claude·local이 만든 미저장 기록은 지어낸 id를 들고 있을 수 있다 —
+    // 새 기록은 늘 변형 id(LootId)다. 칸이 생기기 전 claude·local이 만든 미저장 기록은 지어낸 id를 들고 있을 수 있다 —
     // 그런 id는 외래키에 걸려 저장 전체를 깨뜨리므로 그 한 줄만 건너뛴다.
-    if (!isLootSlot(item.id)) continue;
+    if (!isLootId(item.id)) continue;
     const itemId = item.id;
     const existing = db
       .select()
@@ -252,7 +252,7 @@ export function revokeRewardsInTx(tx: Tx, userId: string, adventure: AdventureRe
     .run();
 
   for (const item of adventure.loot) {
-    if (!isLootSlot(item.id)) continue;
+    if (!isLootId(item.id)) continue;
     const existing = tx
       .select()
       .from(userInventory)

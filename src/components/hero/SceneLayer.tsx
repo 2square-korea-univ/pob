@@ -8,7 +8,7 @@ import {
   SCENE_ASPECT,
   SCENE_FOOT_LINE,
   sceneLightOf,
-  type LootSlot,
+  type LootId,
   type ScenePlace,
   type SceneTime,
 } from '../../../packages/shared/src';
@@ -38,8 +38,8 @@ export interface SceneLayerProps {
   reachTop: number;
   /** 무대 아래 끝 — 여기서 종이색이 된다 */
   bottom: number;
-  /** 놓을 전리품 칸 (최근 것부터, 자리 수만큼) */
-  loot: readonly LootSlot[];
+  /** 놓을 전리품 (최근 것부터, 자리 수만큼) */
+  loot: readonly LootId[];
 }
 
 /** 아래 흐림: 발 줄 아래 이만큼부터 그림 끝 색으로 흐린다 */
@@ -117,12 +117,12 @@ export function SceneLayer({ look, place, time, width, footY, reachTop, bottom, 
         accessibilityIgnoresInvertColors
       />
       {info.props.slice(0, loot.length).map((spot, i) => {
-        const slot = loot[i];
+        const id = loot[i];
         const size = PROP_BOX * spot.scale;
-        const gap = (look.lootFootCells[slot] / 64) * size;
+        const gap = (look.lootFootCells[id] / 64) * size;
         return (
           <View
-            key={`${i}-${slot}`}
+            key={`${i}-${id}`}
             style={{
               position: 'absolute',
               left: artLeft + spot.x * artW - size / 2,
@@ -131,10 +131,10 @@ export function SceneLayer({ look, place, time, width, footY, reachTop, bottom, 
               height: size,
             }}
           >
-            <Image source={look.loot[slot]} style={StyleSheet.absoluteFill} contentFit="contain" />
+            <Image source={look.loot[id]} style={StyleSheet.absoluteFill} contentFit="contain" />
             {light === 'night' ? (
               <Image
-                source={look.loot[slot]}
+                source={look.loot[id]}
                 style={[StyleSheet.absoluteFill, { opacity: NIGHT_SHADE.opacity }]}
                 tintColor={NIGHT_SHADE.color}
                 contentFit="contain"
