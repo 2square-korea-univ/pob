@@ -462,8 +462,9 @@ public_gate() {
   if is_closed; then
     ready "$accepted" || { echo "아직 열 수 없어요 — 걸린 것을 고치고 다시 하세요"; return 1; }
     [ "$action" = --open ] || { echo "열 수 있어요 — 사람이 볼 것을 확인한 뒤 restore.sh --open${accepted:+ --incomplete}"; return 0; }
+    [ -f "$TUNNEL_CONFIG" ] || mv "$TUNNEL_CONFIG.closed" "$TUNNEL_CONFIG" 2>/dev/null \
+      || { echo "터널 설정이 없어 열지 못해요 — $TUNNEL_CONFIG 을 되돌려 놓고 다시 하세요"; return 1; }
     log "공개를 다시 엶 — $(closed_line 3)${accepted:+ / 확인한 것: $(closed_line 5)}" | tee -a "$POB_HOME/logs/deploy.log"
-    [ -f "$TUNNEL_CONFIG" ] || mv "$TUNNEL_CONFIG.closed" "$TUNNEL_CONFIG" || return 1
     rm -f "$CLOSED"
     write_status
   elif [ "$action" = --check ]; then

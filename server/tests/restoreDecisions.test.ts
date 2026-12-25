@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { dropOldMarks, KEEP_HOURS } from '../src/db/goneMarks.js';
 import { createDb, MIGRATIONS_FOLDER } from '../src/db/index.js';
+import { sweepOwnerless } from '../src/db/ownerless.js';
 import { seedDemoFeed } from '../src/db/seed.js';
 import { ORPHAN_PHOTO_MS, sweepPlaza } from '../src/plaza/sweep.js';
 import { JPEG, plazaApp, plazaDraft } from './helpers/plaza.js';
@@ -518,6 +519,8 @@ describe('백업 뒤에 지운 계정', () => {
     await leaves.send('DELETE', '/me');
     const whole = await saveAs(t.sqlite, 'whole.sqlite');
     const accountMark = "delete from gone_marks where kind = 'account' returning seq";
+    // 순번은 이어지는데 그 계정의 것이 아니다 — 이 DB를 믿을 수 있을 때만 "지운 것이 아니다"가 된다
+    const otherMark = "update gone_marks set mark = 'elsewhere' where kind = 'account' returning seq";
     const change = (file: string, sql: string) => () => row(file, sql);
     const cases: Record<string, [() => unknown, ...([mode: 'whole' | 'part', file?: 'replaced' | null] | [])]> = {
       '그 계정의 표식이 없음': [change(live, accountMark)],
@@ -532,9 +535,9 @@ describe('백업 뒤에 지운 계정', () => {
           db.close();
         },
       ],
-      '앱이 쓰던 파일인지 모르는 DB': [change(live, accountMark), 'whole', null],
-      '앱이 쓰던 파일이 아닌 DB': [change(live, accountMark), 'whole', 'replaced'],
-      '성하지 않은 DB': [change(live, accountMark), 'part'],
+      '앱이 쓰던 파일인지 모르는 DB': [change(live, otherMark), 'whole', null],
+      '앱이 쓰던 파일이 아닌 DB': [change(live, otherMark), 'whole', 'replaced'],
+      '성하지 않은 DB': [change(live, otherMark), 'part'],
       '백업보다 옛 DB': [change(backup, "update sqlite_sequence set seq = 1000 where name = 'gone_marks' returning seq")],
     };
     t.sqlite.close();
@@ -549,6 +552,8 @@ describe('백업 뒤에 지운 계정', () => {
       expect(result, name).toEqual({ status: 5, stdout: expect.stringContaining(`알 수 없는 계정 ${older ? 0 : 1}, 알 수 없는 사진 0`) });
       expect(row(backup, 'select id from users'), name).toHaveLength(older ? 1 : 2); // 지우지는 않는다 — 정상 계정일 수 있다
       expect(row(backup, "select seq from gone_marks where kind = 'origin'"), name).toEqual([]); // 계보를 잇지 않는다
+      const known = (db: string) => row(db, "select mark from gone_marks where kind = 'account'");
+      expect(known(backup), name).toEqual(expect.arrayContaining(known(live))); // 아는 것은 그래도 옮겨 둔다
     }
   });
 
@@ -632,7 +637,7 @@ describe('표식의 기한', () => {
     const now = Date.parse('2026-12-25T12:59:59Z');
     for (const at of [null, '2026-12-11T12:00:00Z', '2026-12-11T13:00:00Z', '2026-12-11T14:00:00Z', '2026-12-25T12:00:00Z', '2026-12-25T13:00:00Z', '2026-12-25T14:00:00Z']) put(at);
     const left = () => sqlite.prepare('select mark from gone_marks order by seq').pluck().all();
-    expect(dropOldMarks(db, now)).toBe(3);
+    expect(sweepOwnerless(db, path.join(dir, 'avatars'), now).marks).toBe(3); // 서버가 켜질 때와 한 시간마다
     expect(left()).toEqual(['line', '2026-12-11T14:00:00Z', '2026-12-25T12:00:00Z', '2026-12-25T13:00:00Z']);
     expect(dropOldMarks(db, now + 1000)).toBe(1); // 13시 정각 — 11일 14시대에 지운 것이 335시간을 채웠다
     // 한 시간마다 치우므로 가장 늦게 치우는 것도 지운 지 14일 안이다
@@ -962,7 +967,11 @@ describe('공개를 다시 열기 전에 보는 것', () => {
     expect(look(old).status).toBe(0);
     fs.writeFileSync(old, 'not a database at all, just text'.repeat(100));
     expect(look(old).status).toBe(1);
-  });
+    const busy = new Database(live);
+    busy.exec('pragma journal_mode = delete; begin exclusive');
+    expect(look(live).status).toBe(1);
+    busy.close();
+  }, 20_000);
 });
 
 describe('없는 사진 파일 채우기', () => {

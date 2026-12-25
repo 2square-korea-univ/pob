@@ -37,8 +37,8 @@
 | `data/` | 컨테이너 `/data`: `haru-dungeon.sqlite`(+WAL), 광장 사진 `plaza-photos-gated/`. 그 옆 `plaza-photos`는 막아 둔 링크이고 `plaza-photos-gated.trusted-db`는 믿는 DB 파일의 표다(아래 "되돌리기"). 셋 다 손대지 않는다. 주인은 컨테이너 node 사용자(uid 1000) |
 | `backups/` | `daily/`, `pre-deploy/`(최근 10개), `pre-restore/`(최근 10개), `photos/<때>/`. 모두 14일을 넘기 전에 지운다 |
 | `logs/` | `deploy.log`(한 줄 요약), `deploy/<배포>.log`(단계별 전체), `backup.log` |
-| `state/` | `status.json`(전체), `public/status.json`(운영 주소 `/deploy-status.json`), `compose.yaml`(지금 도는 것), `.env`(손으로 부르는 compose가 읽는 `POB_HOME`) |
-| `tunnel/` | `config.yml`, `credentials.json` (커밋 금지). 폴더째 cloudflared 컨테이너 사용자(uid 65532) 것 |
+| `state/` | `status.json`(전체), `public/status.json`(운영 주소 `/deploy-status.json`), `compose.yaml`(지금 도는 것), `.env`(손으로 부르는 compose가 읽는 `POB_HOME`), `closed`(있으면 바깥 공개를 닫아 둔 것 — 아래 "공개를 닫고 여는 길") |
+| `tunnel/` | `config.yml`, `credentials.json` (커밋 금지). 폴더째 cloudflared 컨테이너 사용자(uid 65532) 것. 공개를 닫아 둔 동안은 `config.yml`이 `config.yml.closed`다 |
 
 권한: `/opt/pob`·`backups/`는 711(다른 사용자는 지나가기만), `app.env`·백업 파일은 600, 백업 폴더는 700. 백업·마이그레이션 확인은 컨테이너 사용자(uid 1000)로 DB를 연다 — root로 열면 DB 옆에 root 것 `-wal`·`-shm`이 생겨 앱이 DB를 못 연다.
 
@@ -77,13 +77,13 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 실패하면:
 
 - 1~4단계 실패: 도는 컨테이너는 그대로다.
-- 6단계 실패: 직전 이미지(`state/live-tag`)와 직전 compose로 다시 띄운다. 직전 것도 안 뜨고 이번에 마이그레이션이 돌았으면 1단계 백업으로 DB까지 되돌린다.
+- 6단계 실패: 직전 이미지(`state/live-tag`)와 직전 compose로 다시 띄운다. 직전 것도 안 뜨고 이번에 마이그레이션이 돌았으면 1단계 백업으로 DB까지 되돌린다. **DB까지 되돌렸거나 끝내 아무것도 안 뜨면 바깥 공개를 닫아 둔다.** 운영자가 보고 `restore.sh --open`으로 열 때까지 타이머는 새 버전도 올리지 않는다(아래 "공개를 닫고 여는 길").
 - 실패한 커밋은 main이 움직일 때까지 다시 빌드하지 않는다. 고친 커밋을 머지하면 다음 확인에서 배포된다. 같은 커밋을 다시 해 보려면 `/opt/pob/bin/deploy.sh --force`.
 - 성공하면 `pob-app:live` 태그를 옮기고, `pob-app` 이미지는 지금 것·직전 것과 최근 몇 개만 남긴다. 다른 서비스의 이미지·빌드 캐시는 건드리지 않는다.
 
 **지금 버전과 실패를 보는 곳**
 
-- 운영 주소 `/deploy-status.json` — 지금 도는 커밋과 때, 마지막 배포 시도(커밋·결과·실패 단계), 마지막 백업 때. 결과는 `succeeded`·`failed`(빌드까지 실패, 도는 버전 그대로)·`rolled-back`·`rolled-back-with-db`·`failed-down`(앱이 안 뜸)
+- 운영 주소 `/deploy-status.json` — 지금 도는 커밋과 때, 마지막 배포 시도(커밋·결과·실패 단계), 마지막 백업 때. 결과는 `succeeded`·`failed`(빌드까지 실패, 도는 버전 그대로)·`rolled-back`·`rolled-back-with-db`(공개는 닫힘)·`failed-down`(앱이 안 뜸, 공개는 닫힘)
 - 운영 주소 `/version.json` — 지금 앱이 켤 때 읽은 빌드의 커밋
 - 서버에서 `/opt/pob/bin/status.sh` — 위 내용 + 컨테이너·타이머 + 앱의 자세한 상태(아래 "상태 점검") + 최근 배포 로그. 그 배포의 전체 로그는 `logs/deploy/<배포>.log`
 - `deploy.env`의 `NOTIFY_CMD`에 명령을 넣으면 실패 때 글 한 줄로 부른다(지금은 비어 있다)
@@ -92,61 +92,114 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 
 `pob-backup.timer`가 매일 04:10(KST) `backup.sh`를 부른다. 운영 DB를 온라인 백업 API로 떠서 한 파일로 접고, 무결성 검사를 하고, 사본에 남은 지운 글자를 비운 뒤(VACUUM) gzip으로 둔다. 광장 사진은 바뀌지 않은 파일을 전날 것과 하드링크로 묶어 날짜 폴더로 둔다.
 
-**백업은 14일을 넘기지 않는다**(처리방침의 "백업에 최대 14일"). 치우기(`lib.sh`의 `drop_old_backups`)는 배포 타이머가 3분마다, 매일 백업이 맨 앞에서 부르고, 파일 이름의 때로 나이를 잰다(이름에 때가 없는 파일은 고친 때로). 만든 지 13일 23시간이 지나면 지운다. 배포 타이머를 멈춰 두면 하루 한 번만 치우므로, 그동안 배포·복원 직전 백업은 12일 23시간에 지운다. 백업이 실패해도 치우기는 돈다. 예외는 하나다: 가장 새 DB 백업과 사진 폴더는 나이와 상관없이 남긴다. 백업이 14일 내리 실패하면 그 하나가 14일을 넘는데, 30시간이면 상태 점검의 `backup`이 먼저 걸린다.
+**둘이 맞을 때만 백업이다.** 먼저 `backups/tmp/`에 모아, 사본 DB의 사진 줄마다 사본 폴더에 크기가 같은 보통 파일이 있는지 본다. 모두 맞으면 제자리로 옮기고 `state/last-backup.json`에 적는다. 하나라도 모자라거나 복사가 실패하면 끝 코드 1이고, **앞의 정상 백업과 표시는 그대로다.** 30시간이 지나면 상태 점검의 `backup`이 걸린다. 까닭은 `logs/backup.log`에 있고, 모자란 사진은 `restore.sh --photos`로 채우거나 `plaza photo-no <사진>`으로 내린다.
+
+**백업은 14일을 넘기지 않는다**(처리방침의 "백업에 최대 14일"). 치우기(`lib.sh`의 `drop_old_backups`)는 배포 타이머가 3분마다, 매일 백업이 맨 앞에서 부르고, 파일 이름의 때로 나이를 잰다(이름에 때가 없는 파일은 고친 때로). 만든 지 13일 23시간이 지나면 지운다. 배포 타이머를 멈춰 두면 하루 한 번만 치우므로, 그동안 배포·복원 직전 백업은 12일 23시간에 지운다. 백업이 실패해도 치우기는 돈다. 예외는 하나다: 가장 새 DB 백업과 사진 폴더는 나이와 상관없이 남긴다. 백업이 14일 내리 실패하면 그 하나가 14일을 넘는데, 30시간이면 상태 점검의 `backup`이 먼저 걸린다. **그렇게 오래 남은 백업은 저절로 믿지 않는다** — 아래 "믿을 수 있는 백업".
 
 지운 글자를 빼고 뜨는 것은 POB-45가 운영에 올라간 뒤부터다. 그 배포의 직전 백업까지는 옛 스크립트가 떠서 전에 지운 글자가 들어 있을 수 있고, 올린 날부터 14일 뒤면 모두 지워진다.
 
-복원:
+### 복원하기
 
 ```bash
 /opt/pob/bin/restore.sh /opt/pob/backups/daily/haru-<때>.sqlite.gz [/opt/pob/backups/photos/<같은 날 때>]
+/opt/pob/bin/restore.sh --check                                   # 공개를 다시 열어도 되는지 본다 (열지는 않는다)
+/opt/pob/bin/restore.sh --open                                    # 같은 것을 보고, 모두 맞을 때만 연다
 /opt/pob/bin/restore.sh --photos [/opt/pob/backups/photos/<때>]   # DB는 두고 없는 사진 파일만 채운다
-/opt/pob/bin/restore.sh --incomplete <위와 같음>                  # 모자란 채로라도 되돌려야 할 때만 (아래 표)
+/opt/pob/bin/restore.sh --incomplete <첫 줄과 같음>                # 모자란 채로라도 되돌려야 할 때만 (아래 표)
 ```
 
-앱을 멈추고, 지금 DB와 사진을 `backups/pre-restore/`로 떠 둔다. 백업을 푼 **준비본**에 지금까지의 상태를 옮기고 없는 사진 파일을 채운 뒤, 빠진 것이 없을 때만 DB를 바꾸고 다시 켜서 상태 확인까지 한다. 배포와 겹치지 않고, 시작하면 SSH가 끊겨도 끝까지 간다.
+**복원을 시작하면 바깥 공개를 닫고, 끝나도 저절로 열지 않는다.** 차례는 이렇다: 백업 파일과 폴더를 본다 → 공개를 닫고 앱을 멈춘다 → 지금 DB와 사진을 `backups/pre-restore/`로 떠 둔다 → 백업을 푼 **준비본**에 지금까지의 상태를 옮기고 없는 사진 파일을 채운다 → 빠진 것이 없을 때만 DB를 바꾼다 → 앱을 안에서만 닿게 켠다 → 운영자가 `--check`로 보고 `--open`으로 연다. 배포와 겹치지 않고, 시작하면 SSH가 끊겨도 끝까지 간다.
 
-| 끝 코드 | 뜻 |
+| 끝 코드 | DB | 바깥 공개 | 할 일 |
+| --- | --- | --- | --- |
+| 0 끝남 | 백업 것으로 | 닫힘 | `--check` → `--open` |
+| 1 멈춤 | **그대로** | 닫힘 | 까닭을 고치고 같은 명령을 다시(아래 표). 그만두려면 `--open`. DB를 바꾼 뒤 앱만 안 뜬 때도 1인데, 그때는 `복원했는데 앱이 안 떠요`가 나온다 |
+| 4 모자란 채 복원 | 백업 것으로 | 닫힘 | **끝난 복원이 아니다.** 아래 표의 할 일을 마치고 `--open --incomplete` |
+| 2 시작하지 않음 | 그대로 | **그대로** | 경로나 백업 파일이 틀렸거나 배포가 도는 중이다. 고치고 다시 |
+
+도중에 죽어도(서버가 꺼짐, 프로세스가 끊김) 공개는 닫힌 채다.
+
+### 공개를 닫고 여는 길
+
+밖에서 앱에 닿는 길은 터널 하나다. 닫는다는 것은 `state/closed`를 적고, 터널 설정을 `tunnel/config.yml.closed`로 치우고, 터널 컨테이너를 멈추는 것이다. 설정이 없으면 cloudflared는 켜져도 바로 끝난다. 그래서 서버를 다시 켜거나, `docker compose up`을 하거나, Docker가 컨테이너를 되살리거나, 배포 타이머가 돌아도 열리지 않는다. 앱은 떠 있으면 안에서만 닿는다(`docker compose exec`, `status.sh`).
+
+- 닫히는 때: 복원을 시작한 때(위 표의 0·1·4, 도중에 죽은 때), 배포가 스스로 DB까지 되돌린 때, 배포나 `rollback.sh`에서 어느 버전도 안 뜬 때.
+- 닫힌 동안 배포 타이머는 새 버전을 올리지 않는다(닫다가 끊겼으면 마저 닫는다). `deploy.sh --force`와 `rollback.sh`는 앱만 바꾸고 공개는 닫아 둔다. 매일 백업은 그대로 돈다.
+- 닫혀 있는지는 `status.sh` 맨 위 줄에 나온다. 밖에서는 530이나 오류 화면만 보인다.
+
+`--open`이 보는 것은 모두 맞아야 한다: 모자란 채 놓인 DB가 아님, 앱이 다시 켜지고 적어 둔 버전임, DB 무결성, 사진 줄마다 파일이 있음, 닫은 뒤에 뜬 백업이 DB와 사진까지 맞음(없으면 그 자리에서 뜬다), 지운 계정·사진·글과 내린 사진이 남아 있지 않음. `--check`는 같은 것을 보기만 한다. 끝에 나오는 **사람이 볼 것**(확인 전 사진, 복원으로 숨긴 글과 카드, 처리 전 신고)은 막지 않으니 `plaza queue`로 직접 보고 연다.
+
+| `status.sh`의 단계 | 뜻 | 여는 길 |
+| --- | --- | --- |
+| `done` | 복원이나 배포의 DB 되돌리기가 끝났다 | `--check` → `--open` |
+| `stopped` | 복원이 멈췄다. DB는 그대로 | 고치고 같은 복원 명령을 다시. 복원을 그만두면 `--open` |
+| `incomplete` | 모자란 채 복원했다 | 할 일을 마치고 `--open --incomplete` |
+| `restoring` | 도중에 죽었다 | 같은 복원 명령을 다시. DB를 바꾸기 전에 죽었으면 `--open`으로 그만둘 수 있고, 바꾼 뒤면 다시 하기 전에는 `--incomplete`로도 열리지 않는다 |
+| `failed` | 배포나 되돌리기에서 앱이 안 떴다 | 앱을 살린 뒤(`rollback.sh <커밋>`, 고친 커밋으로 `deploy.sh --force`, 배포 전 DB로 복원) `--open` |
+
+터널 설정을 손으로 옮기거나 `state/closed`를 지워서 열지 않는다. 점검을 건너뛰게 된다.
+
+### 믿을 수 있는 백업
+
+**이 백업 뒤에 지운 계정과 광장 사진은 되살아나지 않는다** (2026-12-25). DB만 복원해도, 사진 폴더까지 줘도, 다른 백업으로 이어서 복원해도, 배포가 스스로 되돌려도 같다. 계정·광장 사진·기록·공유 카드의 줄이 빠질 때마다 DB가 다음 순번으로 `gone_marks`에 적고(트리거, `server/src/db/goneMarks.ts`), `restore.sh`가 그것으로 준비본에서 뺀다. 앱에서 지운 것, 운영자가 지운 것, 앞 버전 서버에서 지운 것을 가리지 않는다.
+
+- **적는 것**: 순번, 종류, 지운 때(시간까지만). 계정과 사진만 번호의 앞 18자를 함께 적는다. 기록과 카드는 번호 없이 그런 일이 있었다는 것만 적는다.
+- **두는 기간**: 13일 23시간. 앱이 켜질 때와 한 시간마다, 그리고 다음에 누가 계정이나 사진을 지울 때(앞 버전이 도는 동안에도) 치운다. 매일·배포 전·복원 전 백업 파일에는 싣지 않는다.
+- **믿는 조건**: 백업과 지금 DB의 계보(`origin` 줄)가 같고, 백업을 뜬 뒤의 순번이 하나도 비지 않고 남아 있어야 한다. 표식은 기한이 지나면 치우므로, **백업을 뜬 뒤에 지운 것 가운데 하나라도 14일이 지났으면 그 백업은 멈춘다.** 날짜는 보지 않는다 — 백업이 기간보다 오래 남았거나, 치우기가 늦었거나, 시계가 틀렸어도 같은 조건으로 가린다. 그동안 지운 것이 없었으면 오래된 백업도 된다.
+
+| 백업 뒤에 한 일 | 복원하면 |
 | --- | --- |
-| 0 | 복원이 끝났다 |
-| 1 | 멈췄다. **DB는 그대로**이고 지금 DB로 앱을 다시 켰다(DB가 없으면 꺼 둔다). 까닭을 고치고 같은 명령을 다시 부른다. 바꾼 뒤 앱이 안 뜬 때도 1인데, 그때는 `복원했는데 앱이 안 떠요`가 나온다 |
-| 2 | 앱을 멈추기 전에 끝났다. 백업이나 사진 폴더의 경로가 틀렸다 |
-| 4 | `--incomplete`로 모자란 채 복원했다. 앱은 떴지만 **끝난 복원이 아니다** — 아래 표의 할 일이 남았다 |
-
-**이 백업 뒤에 지운 계정과 광장 사진은 되살아나지 않는다** (2026-12-25). DB만 복원해도, 사진 폴더까지 줘도, 다른 백업으로 이어서 복원해도 같다. 줄이 빠질 때마다 DB가 번호의 앞 18자를 `gone_marks`에 적어 두고(트리거, `server/src/db/index.ts`), `restore.sh`가 준비본에서 그 계정의 모든 줄과 사진을 뺀다. 앱에서 지운 것, 운영자가 지운 것, 앞 버전 서버에서 지운 것을 가리지 않는다. 그 밖에 옮기는 것은 고친 글(내용·연락처·사진·마감), 내린 사진, 숨긴 글, 지운 글, 정지, 백업 뒤의 신고·처리 기록이다("준비본에 지금까지의 상태를 옮김: …").
-
-**지운 기록과 내린 공유 카드는 되살아난다.** `restore.sh`가 그 수를 찍는다("되살아나는 것: …"). 지운 기록의 번호는 `pre-restore/` 사본의 `deleted_entries`와 지금 DB의 `entries`를 견주면 나온다. 기록 하나를 지우는 운영자 명령은 아직 없다.
+| 계정 지우기, 글에서 사진 빼기 | 빼고 복원한다 |
+| 고친 글, 내린 사진, 숨긴 글, 지운 글, 정지, 마감, 신고와 처리 기록 | 지금 것으로 옮긴다("준비본에 지금까지의 상태를 옮김: …") |
+| 지운 계정의 닉네임 묶음 | 원래 기한(지운 날부터 30일) 그대로 옮긴다. 닉네임이 생기기 전(마이그레이션 0020 앞) 백업이면 옮길 표가 없어 **멈춘다** |
+| **기록 지우기, 공유 카드 내리기** | 어느 것인지 골라 빼지 못하므로, 그 뒤 한 번이라도 있었고 백업에만 있는 기록이나 카드가 있으면 **멈춘다**. 하나씩 가려 복원하는 일은 POB-53 |
+| 나이 구간, 차단, 카카오 연결 해제, 계획, 응원, 바꾼 닉네임 | **백업 때로 돌아간다.** 멈추지 않으니 열기 전에 알고 있어야 한다 |
 
 - 지금 DB에 없는 글은 그 사이에 숨겼는지 알 수 없어 숨긴 채로 돌아온다. `plaza queue`에서 보고 `plaza restore <글>`로 되살린다.
 - 확인한 사진은 그대로 보인다. 다만 "확인했던 광장 사진은 모두 다시 확인해야 보여요"가 나왔으면 전부 확인 전으로 돌아간 것이다. `plaza queue`에서 다시 확인한다.
-- **복원은 `restore.sh`로만 한다.** `cp`나 sqlite의 `.restore`로 DB 파일을 덮어쓰면 지운 것과 결정이 옮겨지지 않고, 앱이 바뀐 것을 알아채지 못해 내린 사진이 열릴 수 있다. 이미 그랬으면 앱을 멈추고 `/opt/pob/data/plaza-photos-gated.trusted-db`를 지운 뒤 켠다. 확인했던 사진이 모두 확인 전으로 돌아간다.
-- 백업을 잘못 골랐으면 `restore.sh backups/pre-restore/haru-<때>.sqlite.gz backups/pre-restore/haru-<때>-photos`로 되돌린다. 그 사이에 한 일은 남고, 잘못 고른 백업에 없던 글은 위처럼 숨은 채로, 사진은 확인 전으로 돌아온다.
+- **복원은 `restore.sh`로만 한다.** `cp`나 sqlite의 `.restore`로 DB 파일을 덮어쓰면 공개도 닫히지 않고, 지운 것과 결정이 옮겨지지 않고, 앱이 바뀐 것을 알아채지 못해 내린 사진이 열릴 수 있다. 이미 그랬으면 앱을 멈추고 `/opt/pob/data/plaza-photos-gated.trusted-db`를 지운 뒤 켠다. 확인했던 사진이 모두 확인 전으로 돌아간다.
+- 백업을 잘못 골랐으면 `restore.sh backups/pre-restore/haru-<때>.sqlite.gz backups/pre-restore/haru-<때>-photos`로 되돌린다. 그 사이에 한 일은 남고, 잘못 고른 백업에 없던 글은 위처럼 숨은 채로, 사진은 확인 전으로 돌아온다. 그 사이 누가 기록을 지웠으면 여기서도 멈춘다.
 
 **사진 파일**은 복원할 DB에 줄이 있는데 파일이 없거나 크기가 다른 것만 채운다. 준 폴더, 남은 `backups/photos/`, `backups/pre-restore/`의 사진 순으로 찾으므로 폴더를 주지 않아도 된다. 있는 파일도 백업도 지우지 않고, 파일이 없다고 줄을 지우지도 않는다. 줄이 없는 사진은 앱이 켜지며 치운다. 사진이 하나도 없는 DB면 폴더가 비었거나 없어도 정상이다.
 
-멈췄을 때:
+### 멈췄을 때
 
 | 나온 말 | 뜻 | 이어 하는 법 |
 | --- | --- | --- |
-| `이 백업의 사진이 한 장도 없는 폴더예요` | 준 폴더가 다른 것이다 | 경로를 고치거나 폴더를 뺀다 |
+| `이 백업의 사진이 한 장도 없는 폴더예요` (2) | 준 폴더가 다른 것이다 | 경로를 고치거나 폴더를 뺀다 |
+| `배포나 복원이 도는 중이에요` (2) | 60초 안에 끝나지 않았다 | `logs/deploy.log`를 보고 끝난 뒤 다시 |
+| `터널이나 앱을 멈추지 못했어요` | Docker가 답하지 않는다. DB는 건드리지 않았다 | `docker compose -p pob ps`로 보고 멈춘 뒤 다시 |
 | `지금 DB에 사진이 …장 있는데 폴더에는 … 한 장도 없어요`, `사진 폴더가 없어요`, `… 읽지 못해요`, `… 쓰지 못해요` | `data/plaza-photos-gated`가 이상하다(마운트가 빠짐, 소유자가 다름, 디스크가 참) | 마운트·소유자(1000)·디스크를 고치고 같은 명령을 다시. 폴더가 맞는데 사진이 정말 모두 없어졌으면 `restore.sh --photos`로 채우고 다시. `--incomplete`로도 넘어가지 않는다 |
-| `어디에도 없음 N: <사진>` | 폴더는 맞고 그 사진만 백업에도 없다 | 파일을 찾아 그 폴더를 준다. 못 찾으면 `plaza photo-no <사진>`으로 내리고 다시. 둘 다 안 되면 `--incomplete` — 그 사진은 확인 전으로 남아 아무에게도 안 보이고, 매일 백업은 채우거나(`--photos`) 내릴 때까지 실패로 알린다 |
-| `이 백업에만 있는 계정이나 사진이 그 뒤에 지운 것인지 알 수 없어요` | 이 백업과 지금 DB의 계보(`gone_marks`의 `origin`)가 다르다. 표식이 생기기 전의 백업이거나, 지금 DB가 `--incomplete`로 놓인 것이다 | 더 새 백업을 고른다. 없으면 아래처럼 어떤 계정인지 보고 `--incomplete` |
-| `지금 DB를 읽지 못해 …` | 지금 DB가 깨졌거나 없다 | 디스크가 찬 것이면 비우고 다시. 정말 깨졌으면 가장 새 백업으로 `--incomplete`. 깨진 파일은 `backups/pre-restore/broken-<때>.sqlite`로 옮겨진다 |
+| `어디에도 없음 N: <사진>` | 폴더는 맞고 그 사진만 백업에도 없다 | 파일을 찾아 그 폴더를 준다. 못 찾으면 `plaza photo-no <사진>`으로 내리고 다시. 둘 다 안 되면 `--incomplete` — 그 사진은 확인 전으로 남아 아무에게도 안 보이고, 매일 백업도 `--open`도 채우거나(`--photos`) 내릴 때까지 되지 않는다 |
+| `이 백업 뒤에 지운 계정이나 사진을 다 알 수 없어요` | 위 "믿는 조건"에 못 미친다: 표식을 이미 치웠거나, 표식이 생기기 전의 백업이거나, 지금 DB가 `--incomplete`로 놓인 것이거나, 지금 DB가 백업보다 옛것이다. `지금 DB가 앱이 쓰던 파일이 아니라서`가 붙으면 누가 DB 파일을 바꿔 놓은 것이다 | 더 새 백업을 고른다. 없으면 아래처럼 어떤 계정인지 보고 `--incomplete` |
+| `지웠을 수 있는 기록이나 내렸을 수 있는 공유 카드가 되살아나거나, 지운 계정의 닉네임 묶음이 풀려요` | 계정과 사진은 빠짐없이 안다. 위 표에서 멈추는 두 가지다. 수는 "준비본에 …" 줄에 나온다 | 더 새 백업을 고른다. 없으면 아래처럼 무엇인지 보고 `--incomplete` — 그 카드는 숨고, 그 기록은 쓴 사람의 일지에 다시 나타난다 |
+| `지금 DB를 읽지 못해 …` | 지금 DB가 깨졌거나 없다 | 디스크가 찬 것이면 비우고 다시. 정말 깨졌으면 가장 새 백업으로 `--incomplete`. 깨진 파일은 `backups/pre-restore/broken-<때>.sqlite`로 옮겨진다. DB가 아예 없으면 앱도 켜지 않는다(빈 DB로 시작해 버린다) |
 
-`--incomplete`는 백업 뒤에 지운 계정이 되살아날 수 있다는 뜻이다. 지금 DB에 없는 글은 모두 숨고, 사진은 모두 확인 전으로 돌아가고, 계보가 새로 시작된다. 지금 DB를 읽을 수 있으면 먼저 어떤 계정인지 본다. 지운 것으로 확인한 계정은 복원한 뒤 하나씩 지운다:
+`--incomplete`는 백업 뒤에 지운 것이 되살아날 수 있다는 뜻이다. 계정까지 모를 때는 지금 DB에 없는 글과 카드가 모두 숨고, 사진은 모두 확인 전으로 돌아가고, 계보가 새로 시작된다. 지금 DB를 읽을 수 있으면 먼저 무엇인지 본다. 번호와 때만 나온다:
 
 ```bash
 cd /opt/pob/backups/tmp && gunzip -c <고른 백업> > pick.sqlite && chown 1000:1000 pick.sqlite
 HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 pick.sqlite \
-  "ATTACH '/opt/pob/data/haru-dungeon.sqlite' AS now; SELECT id, created_at FROM users WHERE id NOT IN (SELECT id FROM now.users);"
+  "ATTACH '/opt/pob/data/haru-dungeon.sqlite' AS now;
+   SELECT '계정', id, created_at FROM users WHERE id NOT IN (SELECT id FROM now.users);
+   SELECT '기록', id, created_at FROM entries WHERE id NOT IN (SELECT id FROM now.entries);
+   SELECT '카드', id, created_at FROM feed_posts WHERE adventure_id IS NOT NULL AND id NOT IN (SELECT id FROM now.feed_posts);"
 rm -f pick.sqlite*
-docker compose -p pob -f /opt/pob/state/compose.yaml exec app node dist/account-admin.js delete <계정 번호> --yes   # 복원한 뒤에
+docker compose -p pob -f /opt/pob/state/compose.yaml exec app node dist/account-admin.js delete <계정 번호> --yes   # 복원한 뒤, 열기 전에
 ```
+
+지운 것으로 확인한 계정은 위 명령으로 하나씩 지운다. 기록 하나를 지우거나 숨긴 카드를 되돌리는 운영자 명령은 아직 없다(POB-53). 숨은 카드는 쓴 사람이 내렸다 다시 올리면 보인다.
 
 배포가 스스로 하는 DB 되돌리기도 같은 `restore.sh`를 부른다. 여기서 멈추면 배포 결과는 `failed-down`이고 까닭은 그 배포의 로그에 있다. 앱이 꺼져 있으니 표대로 고친 뒤 `restore.sh $(cat /opt/pob/state/pre-deploy-backup)`을 손으로 부른다.
 
 캐릭터 그림은 백업에 없다. 복원한 DB에 줄이 없는 그림 폴더는 앱이 `<열쇠>.gone`으로 옮겨 하루 두었다가 지운다. 백업을 잘못 골랐으면 **하루 안에** `backups/pre-restore/`의 것으로 다시 복원한다 — 그림이 저절로 돌아온다.
+
+### 이 절차가 막지 못하는 것
+
+- 이 절차가 처음 들어가는 배포에서 스스로 하는 되돌리기는 앞 배포의 스크립트가 한다. 그때는 공개를 닫지 않는다. 새 스크립트는 배포가 성공한 뒤에 깔린다.
+- 닫기를 시작한 바로 그 순간(표시를 적고 터널이 멈추기 전)에 죽으면, 배포 타이머가 다음 번(3분 안)에 마저 닫는다. 그동안 DB는 바뀌지 않은 것이다.
+- 운영자가 `cp`로 DB를 제자리에서 덮어쓰면 알아채지 못한다(위).
+- 지운 표식은 DB에서 치운 뒤에도 WAL이 비워질 때까지 파일에 남을 수 있다. 깨진 DB를 옮겨 둔 `pre-restore/broken-<때>.sqlite`에는 표식이 든 채 최대 14일 남는다.
 
 **바깥 보관**: 오너 결정으로 VPS 안에만 둔다(2026-12-10). VPS 디스크나 계정을 잃으면 같이 잃는다. 나중에 바깥에 두기로 하면 가장 단순한 방법은 오너의 맥에서 하루 한 번 받아 오는 것이다:
 
@@ -192,7 +245,7 @@ rsync -a --delete root@<VPS>:/opt/pob/backups/daily/ ~/<보관 폴더>/pob-backu
 **1. 본다.** `<공개 주소>/api/status`를 연다.
 
 - 답이 200이나 503이면 앱은 떠 있다. 서버에서 `/opt/pob/bin/status.sh`를 돌려 `issues`를 읽고 2번으로.
-- 답이 없거나 502·530이면 앱이나 터널이 죽었다(530은 터널). 서버에서 어느 쪽인지 보고, 로그를 떠 둔 뒤 그쪽만 다시 켠다. 그래도 안 뜨면 3번.
+- 답이 없거나 502·530이면 앱이나 터널이 죽었다(530은 터널). 먼저 `status.sh`를 본다. 맨 위에 `바깥 공개가 닫혀 있어요`가 나오면 고장이 아니라 닫아 둔 것이다 — 터널을 다시 켜도 열리지 않으니 위 "공개를 닫고 여는 길"대로 한다. 아니면 어느 쪽인지 보고, 로그를 떠 둔 뒤 그쪽만 다시 켠다. 그래도 안 뜨면 3번.
 
 ```bash
 docker compose -p pob ps                                   # app·tunnel이 Up인지
@@ -215,7 +268,7 @@ docker compose -p pob -f /opt/pob/state/compose.yaml restart app               #
 | 셀카 캐릭터가 말썽 | `AVATAR_SELFIE=off`. 색 고르기는 남는다 |
 | `disk` | `du -xsh /opt/pob/* /var/lib/docker`로 큰 곳을 찾는다. `docker system prune`은 쓰지 않는다. 같은 기계의 다른 서비스 것까지 지운다 |
 | `backup` | `/opt/pob/logs/backup.log`를 보고 `/opt/pob/bin/backup.sh`를 손으로 한 번 |
-| `deploy` | `failedStep`과 `logs/deploy/<배포>.log`를 보고 고친 커밋을 머지한다. 그때까지 앞 버전이 돈다. 결과가 `failed-down`이면 도는 버전이 없으니 `rollback.sh <커밋>`부터 |
+| `deploy` | `failedStep`과 `logs/deploy/<배포>.log`를 보고 고친 커밋을 머지한다. 그때까지 앞 버전이 돈다. 결과가 `failed-down`이면 도는 버전이 없고 공개도 닫혀 있으니 `rollback.sh <커밋>`부터, 앱이 뜨면 `restore.sh --open` |
 | `deploy_check` | `systemctl status pob-deploy.timer`와 `logs/deploy.log`. GitHub에 못 닿았거나 타이머가 멈췄다. 앱은 그대로 돈다 |
 | `deploy_status` | `/opt/pob/state/public/status.json`이 없거나 깨졌다. `status.sh`가 다시 쓴다 |
 | `database` | 디스크 여유를 보고 앱을 다시 켠다(1번의 명령). 그대로면 5번 |
@@ -229,7 +282,7 @@ docker compose -p pob -f /opt/pob/state/compose.yaml restart app               #
 HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /opt/pob/data/haru-dungeon.sqlite 'PRAGMA integrity_check;'
 ```
 
-배포 직후부터 잘못됐으면 `backups/pre-deploy/`, 아니면 `backups/daily/`에서 가장 가까운 것을 골라 `restore.sh`(위 "백업과 복원").
+배포 직후부터 잘못됐으면 `backups/pre-deploy/`, 아니면 `backups/daily/`에서 가장 가까운 것을 골라 `restore.sh`(위 "백업과 복원"). 끝나면 `restore.sh --check`로 보고 `restore.sh --open`으로 연다.
 
 **6. 확인한다.** 새 익명 계정으로 기록 하나가 저장되는지 본 뒤 그 계정을 지운다. `<공개 주소>/api/status`는 200이어야 한다. 되돌린 뒤라면 고친 버전이 배포될 때까지 `deploy`가, 배포 타이머를 멈췄다면 `deploy_check`가 남는 것이 맞다. 하루 넘게 기다린 신고나 사진이 있으면 `plaza_waiting`도 남는다.
 
@@ -250,7 +303,7 @@ HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /op
   - 앞 버전에서 지운 계정·글의 사진 파일은 고친 버전이 켜지고 한 시간쯤 뒤 치운다. 되돌린 동안 매일 백업은 그대로 사진을 뜬다. 첫 배포가 실패했다면 옛 `backup.sh`라 다음 배포가 될 때까지 사진 백업을 건너뛴다.
   - DB도 사진을 받지 않는다(트리거 `plaza_photos_review_guard`, `server/src/db/index.ts`). 폴더를 다른 곳에 둔 서버까지 막으려는 것이다.
 - DB 파일이 바뀌면(`restore.sh`, 배포가 스스로 하는 DB 되돌리기, 서버 옮기기) 새 버전은 거기 적힌 "확인함"을 믿지 않고 모든 사진을 확인 전으로 돌린다. 앱 로그에 `[plaza] DB가 바뀌어 확인한 사진 …장을 다시 확인 전으로 돌림`. 예외는 `restore.sh`가 지금까지의 상태를 빠짐없이 옮기고 믿는 DB로 적은 때다(위 "백업과 복원").
-- 앞 버전이 안 뜨면 원래 버전을 다시 띄운다. 바꾸기 전에 앱 로그를 `logs/app-<때>.log`로 떠 둔다(최근 10개).
+- 앞 버전이 안 뜨면 원래 버전을 다시 띄우고, 그것도 안 뜨면 바깥 공개를 닫는다. 닫혀 있던 공개는 되돌려도 닫힌 채다. 바꾸기 전에 앱 로그를 `logs/app-<때>.log`로 떠 둔다(최근 10개).
 - 직전 버전을 모른다고 하면 함께 나오는 배포 차례에서 커밋을 골라 준다.
 - 2026-12-25 이전 버전은 지운 글자를 비우지 않는다(`docs/PRIVACY_AND_SAFETY.md` 6.5). DB는 그대로 열리고, 되돌린 동안 쌓인 것은 고친 버전이 다시 켜질 때 한꺼번에 비운다.
 - 되돌린 뒤 자동 배포는 그때의 main을 다시 올리지 않는다. **main이 움직이면 다시 배포하므로**, 다른 일이 머지되기 전에 원인 커밋을 `git revert`해서 main에 넣는다. 그때까지 아예 멈추려면 `systemctl stop pob-deploy.timer && POB_HOME=/opt/pob bash -c '. /opt/pob/bin/lib.sh; drop_old_backups'`, 끝나면 `systemctl start pob-deploy.timer`. 뒤의 것은 묵은 백업을 한 번 치운다 — 멈춘 동안은 하루 한 번만 치우므로 빼면 백업이 14일을 넘길 수 있다.

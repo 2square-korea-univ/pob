@@ -162,6 +162,7 @@ manual() {
   expect 1 restore --check; said "내린 사진 1"; q "DELETE FROM plaza_photos WHERE id = '$REJECT_PHOTO';"
   mv "$H/bin/backup.sh" "$H/backup.sh"; echo '{}' > "$H/state/last-backup.json"; expect 1 restore --open; said "새 백업이 되지 않아요"; closed "백업이 안 될 때" done; mv "$H/backup.sh" "$H/bin/backup.sh"
   dc stop app > /dev/null; chmod 000 "$H/data"; expect 1 restore --open; closed "앱이 안 뜰 때" done; chmod 700 "$H/data"
+  mv "$H/tunnel/config.yml.closed" "$H/config.yml"; expect 1 restore --open; said "터널 설정이 없어"; closed "터널 설정이 없을 때" done; mv "$H/config.yml" "$H/tunnel/config.yml.closed"
 
   say "점검만으로는 열리지 않고, --open으로만 열림"
   expect 0 restore --check; said "사람이 볼 것"; closed "점검 뒤" done
