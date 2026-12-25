@@ -11,6 +11,7 @@ import { type Drop, dropsLandMs, LootDrop } from '@/components/result/LootDrop';
 import type { FirstLevelRewardProps } from '@/components/tutorial/slots/types';
 import { useAppState } from '@/state/AppState';
 import { useFirstReward } from '@/state/FirstReward';
+import { useFeature } from '@/state/Features';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { OutfitScope, useAppTheme } from '@/theme/ThemeContext';
@@ -38,6 +39,7 @@ export function FirstLevelReward({ level, onDone }: FirstLevelRewardProps) {
   const { heroMood } = useAppState();
   const { text } = useAppTheme();
   const gift = useFirstReward();
+  const social = useFeature('social');
   const { open } = gift;
 
   // 열기 (이미 열었으면 바로). null = 여는 중, false = 서버에 닿지 못함 (오늘 탭 선물 상자에서 다시)
@@ -91,7 +93,7 @@ export function FirstLevelReward({ level, onDone }: FirstLevelRewardProps) {
 
   const next = () => {
     if (step === 'pick') return toBoost();
-    if (step === 'boost' && gift.signedIn) return toInvite();
+    if (step === 'boost' && gift.signedIn && social) return toInvite();
     onDone();
   };
   const later = step === 'boost' && !gift.signedIn;
@@ -109,7 +111,7 @@ export function FirstLevelReward({ level, onDone }: FirstLevelRewardProps) {
 
         <OutfitScope outfit={coatOn ? 'coat' : null}>
           <View style={styles.stage}>
-            <Hero mood={heroMood.mood} stageHeight={STAGE_H} say={opened === false ? { text: REWARD_SAY.later, key: 9 } : say} />
+            <Hero mood={heroMood.mood} stageHeight={STAGE_H} say={opened === false ? { text: REWARD_SAY.later, key: 9 } : step === 'invite' && !social ? null : say} />
             {opened && step === 'pick' ? (
               <LootDrop
                 drops={drops}
@@ -129,7 +131,7 @@ export function FirstLevelReward({ level, onDone }: FirstLevelRewardProps) {
             <BoostTicket onSignedIn={onSignedIn} />
           </Animated.View>
         ) : null}
-        {opened && step === 'invite' ? (
+        {opened && step === 'invite' && social ? (
           <Animated.View entering={reduced ? undefined : FadeIn.duration(240)}>
             <InviteCard />
           </Animated.View>

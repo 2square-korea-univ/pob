@@ -65,6 +65,11 @@ startPlazaSweep(db, env.PLAZA_PHOTO_DIR);
 const kakaoIds = splitIds(env.KAKAO_CLIENT_IDS);
 
 const app = createApp({
+  features: {
+    social: env.FEATURE_SOCIAL === 'on',
+    party: env.FEATURE_PARTY === 'on',
+    guardian: env.FEATURE_GUARDIAN === 'on',
+  },
   db,
   jwtSecret: env.JWT_SECRET,
   corsOrigin: env.CORS_ORIGIN,

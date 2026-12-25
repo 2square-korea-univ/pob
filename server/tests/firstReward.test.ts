@@ -107,6 +107,7 @@ async function makeApp(identity: IdentityVerifier = DEV_IDENTITY) {
   // 새 계정의 스타터 팩이 전리품 칸 목록을 가리킨다
   await ensureCatalog(db);
   const app = createApp({
+    features: { social: true },
     db,
     jwtSecret: 'test-secret-1234',
     corsOrigin: '*',

@@ -44,6 +44,8 @@ import {
   users,
 } from './db/schema.js';
 import { errorResponse, parseBody } from './errors.js';
+import { readFeatures, type Features } from '../../packages/shared/src/features.js';
+import { requireFeature } from './features.js';
 import {
   ReactionCounts,
   adventureRowToResult,
@@ -137,6 +139,7 @@ function pendingParts(row: AdventureRow): AdventurePart[] {
 }
 
 export interface AppDeps {
+  features?: Partial<Features>;
   db: DB;
   jwtSecret: string;
   corsOrigin: string;
@@ -190,6 +193,7 @@ export interface AppDeps {
 }
 
 export function createApp({
+  features: configuredFeatures,
   db,
   jwtSecret,
   corsOrigin,
@@ -216,6 +220,7 @@ export function createApp({
   avatarDailyMicroUsd,
 }: AppDeps) {
   const app = new Hono<AppEnv>();
+  const features = readFeatures(configuredFeatures);
   const anonymousAuth = new AnonymousAuthProvider();
   /** early 생성의 보상 값(경험치·별가루)과 넘김 능력치·이야기 자리값 */
   const keywordEngine = new MockAdventureProvider();
@@ -277,6 +282,14 @@ export function createApp({
   app.get('/health', (c) =>
     c.json({ ok: true, service: 'haru-dungeon-api', version: SERVICE_VERSION }),
   );
+
+  app.get('/features', (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(features);
+  });
+  for (const path of ['/invites/*', '/friends/*', '/social/*']) app.use(path, requireFeature(features, 'social'));
+  for (const path of ['/party/*', '/parties/*']) app.use(path, requireFeature(features, 'party'));
+  app.use('/guardian/*', requireFeature(features, 'guardian'));
 
   if (limits) app.use('/auth/anonymous', rateLimit('auth', limits.auth, byIp));
 

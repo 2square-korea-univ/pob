@@ -15,6 +15,7 @@ import { AppStateProvider, forgetAppSnapshot, useAppState } from '@/state/AppSta
 import { AvatarProvider, forgetAvatarMemory, useAvatar } from '@/state/Avatar';
 import { readAgeConfirmed, saveAgeConfirmed } from '@/state/consent';
 import { FirstRewardProvider, useFirstReward } from '@/state/FirstReward';
+import { FeatureProvider } from '@/state/Features';
 import { finishLoginReturn, isLoginReturn, listenAccountSwitched, loginMessage, takeLoginReturn } from '@/state/login';
 import { PlansProvider } from '@/state/Plans';
 import { forgetQuestMemory, QuestsProvider } from '@/state/Quests';
@@ -88,7 +89,7 @@ export default function RootLayout() {
   const ready = (fontsLoaded || !!fontError) && lastTheme !== undefined && ageConfirmed !== undefined && scenesReady; // 글꼴을 못 불러와도 시스템 글꼴로 뜬다
 
   return (
-    <>
+    <FeatureProvider>
       {Platform.OS === 'web' ? (
         <Head>
           <title>하루던전</title>
@@ -132,7 +133,7 @@ export default function RootLayout() {
       ) : null}
       {/* 웹은 스플래시가 없다 — 첫 바탕색은 HTML 머리가 칠한다 (+html.tsx) */}
       {Platform.OS !== 'web' ? <BootSplash themeId={lastTheme} appReady={ready} /> : null}
-    </>
+    </FeatureProvider>
   );
 }
 

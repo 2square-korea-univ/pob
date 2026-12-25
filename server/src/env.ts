@@ -12,6 +12,9 @@ import { z } from 'zod';
 /** 빈 값(FOO=)은 설정하지 않은 것으로 본다 — .env에 빈 줄이 있어도 기본값이 살아 있게 */
 const blankAsUnset = (v: unknown) => (v === '' ? undefined : v);
 export const envSchema = z.object({
+  FEATURE_SOCIAL: z.string().optional(),
+  FEATURE_PARTY: z.string().optional(),
+  FEATURE_GUARDIAN: z.string().optional(),
   LLM_PROVIDER: z.enum(['mock', 'claude', 'local', 'openai', 'library']).default('mock'),
   ANTHROPIC_API_KEY: z.string().optional(),
   ANTHROPIC_MODEL: z.string().default('claude-opus-4-8'),

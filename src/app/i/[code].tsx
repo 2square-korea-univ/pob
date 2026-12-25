@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { Hero } from '@/components/hero';
 import { useAppState } from '@/state/AppState';
+import { useFeature, useFeaturesReady } from '@/state/Features';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { josa } from '../../../packages/shared/src';
@@ -24,6 +25,13 @@ type View_ =
  * 로그인하지 않아도 받는다. 친구가 되어도 보상은 그대로다.
  */
 export default function InviteScreen() {
+  const social = useFeature('social');
+  const ready = useFeaturesReady();
+  if (!ready) return null;
+  return social ? <OpenInvite /> : <Redirect href="/" />;
+}
+
+function OpenInvite() {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   const insets = useSafeAreaInsets();

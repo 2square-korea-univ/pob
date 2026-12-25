@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { useFirstReward } from '@/state/FirstReward';
+import { useFeature } from '@/state/Features';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
@@ -21,6 +22,7 @@ export function PouchSection() {
   const { fType } = useF();
   const { text } = useTheme();
   const gift = useFirstReward();
+  const social = useFeature('social');
   const [inviting, setInviting] = useState(false);
   if (!gift.reward.openedAt) return null;
   const k = text.keepsakes;
@@ -55,7 +57,7 @@ export function PouchSection() {
 
       <BoostTicket />
 
-      {gift.signedIn ? (
+      {social && gift.signedIn ? (
         inviting ? (
           <InviteCard />
         ) : (
