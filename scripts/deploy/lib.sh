@@ -248,21 +248,32 @@ PY
 
 # 보관 기간(KEEP_DAILY일)이 찬 백업을 지운다. 배포 타이머(몇 분마다)와 매일 백업이 부른다.
 # 나이는 이름의 때로 잰다 — 사진 폴더와 broken-*의 mtime은 원본 파일의 것이다. 이름에 때가 없는 파일(손으로 뜬 것)만 mtime으로. 기간보다 한 시간 일찍 지워 다음 확인까지 넘기지 않는다.
-# 배포 타이머를 멈춰 두면 하루 한 번(매일 백업)만 치우므로, 그동안은 배포·복원 직전 백업을 하루 더 일찍 지운다.
+# 배포 타이머를 멈춰 두면 매일 백업 때(install.sh의 04:10 KST = 전날 19:10 UTC)만 치운다. 그동안은 매일 백업의 DB와 사진 가운데 그다음 04:10
+# 전에 KEEP_DAILY일이 차는 것을 이번에 지운다 — 딱 그때 차는 것은 그때 지운다. 배포·복원 직전 백업은 하루 더 일찍 지운다.
 # 나이와 상관없이 남기는 것: 가장 새 DB 백업 하나, 그리고 마지막으로 검증된 매일 백업의 DB와 사진 한 쌍. 백업이 내리 실패하는 동안 더 새 배포 전
 # DB가 있어도 쌍의 한쪽만 지우지 않게. 맞는 쌍이 하나도 없으면 가장 새 사진 폴더를 남긴다.
 # 매일 백업이 사본을 놓는 동안에는 기다린다(backup.lock)
 drop_old_backups() (
   flock -w 60 8 || return 1
   local b="$POB_HOME/backups" minutes=$(( KEEP_DAILY * 1440 - 60 )) cut cut_pre newest_db pair db_at photo_at path at limit checked=""
+  local now next cut_next="" daily_at=$(( 19 * 3600 + 10 * 60 ))
   cut=$(date -u -d "-$minutes minutes" '+%Y%m%d-%H%M%S') || return 1
   cut_pre="$cut"
-  systemctl is-active --quiet pob-deploy.timer || cut_pre=$(date -u -d "-$(( minutes - 1440 )) minutes" '+%Y%m%d-%H%M%S') || return 1
+  if ! systemctl is-active --quiet pob-deploy.timer; then
+    cut_pre=$(date -u -d "-$(( minutes - 1440 )) minutes" '+%Y%m%d-%H%M%S') || return 1
+    now=$(date -u +%s) || return 1
+    next=$(( now - (now - daily_at) % 86400 + 86400 ))
+    cut_next=$(date -u -d "@$(( next - KEEP_DAILY * 86400 ))" '+%Y%m%d-%H%M%S') || return 1
+  fi
   newest_db=$(find "$b/daily" "$b/pre-deploy" -name 'haru-[0-9]*.sqlite.gz' -printf '%f %p\n' | sort | tail -n 1 | cut -d' ' -f2-)
   find "$b/daily" "$b/photos" "$b/pre-deploy" "$b/pre-restore" -mindepth 1 -maxdepth 1 | while read -r path; do
     at="${path##*/}"; at="${at#haru-}"; at="${at#broken-}"; at="${at:0:15}"
     [[ "$at" =~ ^[0-9]{8}-[0-9]{6}$ ]] || { [ -f "$path" ] && at=$(date -u -r "$path" '+%Y%m%d-%H%M%S'); } || continue
-    limit="$cut"; case "$path" in "$b"/pre-*) limit="$cut_pre" ;; esac
+    limit="$cut"
+    if [[ "$path" == "$b"/pre-* ]]; then limit="$cut_pre"
+    elif [[ "$cut_next" > "$cut" && ( ( "$path" == "$b/daily/haru-$at.sqlite.gz" && -f "$path" ) || ( "$path" == "$b/photos/$at" && -d "$path" ) ) ]]; then
+      limit="$cut_next"
+    fi
     [[ "$at" < "$limit" && "$path" != "$newest_db" ]] || continue
     if [[ -z "$checked" && ( "$path" == "$b"/daily/* || "$path" == "$b"/photos/* ) ]]; then
       pair=$(photo_snapshot latest) || return 1 # 고르지 못하면 아무것도 지우지 않는다

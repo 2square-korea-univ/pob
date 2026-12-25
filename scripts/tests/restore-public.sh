@@ -2,7 +2,7 @@
 # 복원하는 동안과 그 뒤에 밖에서 앱에 닿지 않는지, 점검을 마친 --open으로만 다시 열리는지 본다 (docs/OPERATIONS.md "백업과 복원").
 # 진짜 restore.sh·deploy.sh·rollback.sh·backup.sh를 진짜 docker compose와 앱 이미지로 돌린다. 리눅스에서 root로. 운영 서버에서는 돌리지 않는다.
 #
-#   POB_TEST_IMAGE=pob-app:<태그> scripts/tests/restore-public.sh [manual|locked|stopped|killed|auto|failed|backup|expired|first…]…   (안 주면 모두, 함께 돈다)
+#   POB_TEST_IMAGE=pob-app:<태그> scripts/tests/restore-public.sh [manual|locked|stopped|killed|auto|failed|backup|expired|paused|first…]…   (안 주면 모두, 함께 돈다)
 #   POB_TEST_OLD=<폴더>  공개를 닫을 줄 모르는 앞 버전(a1c0a05 등)의 scripts/deploy, deploy/compose.yaml, app/dist, app/drizzle.
 #                        첫 전환 묶음(first|firstfail|firstdown|firstold)은 이것이 있어야 돈다. 앞 스크립트를 bin/에, 앞 앱을 띄워 두고 시작한다
 #   POB_TEST_APP=<폴더>  이미지에 이 폴더의 dist/와 drizzle/을 얹는다 — 이미지를 새로 만들지 않고 지금 코드를 볼 때
@@ -415,13 +415,17 @@ firstold() {
   expect 0 step 4; opened "연 뒤"; kept "연 뒤"
 }
 
-# 매일 백업: 사진이 모자라면 앞의 정상 백업과 표시가 그대로다. 앱도 Docker도 없이 본다
-backup() {
+# 앱도 Docker도 없는 운영 폴더: 스크립트와 DB, 사진 두 장
+bare() {
   H="$1"; export POB_HOME="$H"; mkdir -p "$H"/{bin,data,shim}; chmod 711 "$H"; install -m 755 "$ROOT"/scripts/deploy/*.sh "$H/bin/"
   printf 'APP_UID=1000\nCOMPOSE_PROJECT=pobtest%sb\n' $$ > "$H/deploy.env"
-  chown 1000:1000 "$H/data"; local dir="$H/data/plaza-photos-gated" old="$H/data/plaza-photos"; q() { setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/tmp sqlite3 "$H/data/haru-dungeon.sqlite" "$1"; }
+  chown 1000:1000 "$H/data"; dir="$H/data/plaza-photos-gated"; old="$H/data/plaza-photos"; q() { setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/tmp sqlite3 "$H/data/haru-dungeon.sqlite" "$1"; }
   q "CREATE TABLE plaza_photos (id, mime, bytes); INSERT INTO plaza_photos VALUES ('a', 'image/jpeg', 5), ('b', 'image/png', 6);"
   mkdir "$dir"; printf first > "$dir/a.jpg"; printf second > "$dir/b.png"; ln -s closed-by-photo-review "$old"; touch -d '3 days ago' "$dir"/*; chown -R 1000:1000 "$dir"
+}
+# 매일 백업: 사진이 모자라면 앞의 정상 백업과 표시가 그대로다
+backup() {
+  local dir old; bare "$1"
   expect 0 "$H/bin/backup.sh"; both_marks "$(newest photos)"
   local good; good=$(pairs); want "사본" "$(find "$H/backups/photos" -type f | wc -l)" 2
   refuse() { tick; expect 1 "$H/bin/backup.sh"; want "앞의 DB·사진·두 표식 ($1)" "$([ "$(pairs)" = "$good" ] && echo 그대로)" 그대로; want "모으던 것" "$(find "$H/backups/tmp" -mindepth 1 | wc -l)" 0; }
@@ -502,6 +506,60 @@ expired() {
   done
 }
 
+# 배포 타이머를 멈춘 서버의 보관 기한. 그동안 치우기는 하루 한 번(04:10 KST = 19:10 UTC)이라, 다음 번 전에 14일이 찰 매일 사본은 이번에 치워야 한다.
+# 시계(CLOCK, UTC)와 타이머 상태만 흉내 내고 치우기와 백업은 진짜다
+paused() {
+  local dir old day age most least before s real; real=$(command -v date); bare "$1"; expect 0 "$H/bin/backup.sh"
+  cp "$(newest daily)" "$H/seed.gz"; cp -a "$(newest photos)" "$H/seed"
+  cat > "$H/shim/date" <<SH
+#!/bin/bash
+[ "\$1" = -u ] || exec $real "\$@"
+case "\$2 \$3" in "-d -"*) exec $real -u -d "\$CLOCK UTC \$3" "\${@:4}" ;; +*) exec $real -u -d "\$CLOCK UTC" "\${@:2}" ;; esac
+exec $real "\$@"
+SH
+  printf '#!/bin/bash\ncase "$1" in stop) echo paused > %s/timer ;; is-active) grep -q active %s/timer ;; esac\n' "$H" "$H" > "$H/shim/systemctl"; chmod 755 "$H"/shim/*; export PATH="$H/shim:$PATH" CLOCK
+  put() { for s; do ln "$H/seed.gz" "$H/backups/daily/haru-$s.sqlite.gz"; cp -al "$H/seed" "$H/backups/photos/$s"; done; echo "$s" > "$H/backups/last-photo-pair"; printf '{"at":"","db":"%s","photos":"%s"}\n' "$H/backups/daily/haru-$s.sqlite.gz" "$H/backups/photos/$s" > "$H/state/last-backup.json"; }
+  left() { local d p; d=$(ls "$H/backups/daily" | sed -n 's/^haru-\(.*\)\.sqlite\.gz$/\1/p' | xargs); p=$(ls "$H/backups/photos" | xargs); [ "$d" = "$p" ] && echo "$d" || echo "짝이 다름 — DB $d / 사진 $p"; }
+  clean() { echo "$1" > "$H/timer"; CLOCK="$2"; expect 0 bash -c ". $H/bin/lib.sh; drop_old_backups"; want "남은 쌍 ($1, $2)" "$(left)" "$3"; }
+  # KST로 2일 05:09:59·05:10:00·05:10:01·18:00, 3일 04:09:59 / 3일 04:10:00·04:10:01·05:10:00 / 새 정상 쌍
+  local a=20261201-200959 soon="20261201-201000 20261201-201001 20261202-090000 20261202-190959" keep="20261202-191000 20261202-191001 20261202-201000 20261214-191000"
+  again() { rm -rf "$H"/backups/*/*; put $a $soon $keep; }
+  say "멈춘 동안 04:10의 앞뒤 1초 — 다음 04:10 전에 14일이 차는 것은 이번에, 딱 그때 차는 것은 다음에"
+  again; clean paused "2026-12-15 19:09:59" "$a $soon $keep"; clean paused "2026-12-15 19:10:00" "$keep"; clean paused "2026-12-16 19:10:00" 20261214-191000
+  again; clean paused "2026-12-15 19:10:01" "$keep"
+  say "도는 동안은 전과 같음 — 13일 23시간을 넘긴 것만"
+  again; clean active "2026-12-15 19:10:00" "$soon $keep"; clean active "2026-12-15 19:13:00" "20261202-090000 20261202-190959 $keep"
+  say "멈춘 바로 뒤 — 문서 \"되돌리기\"의 멈추는 명령을 그대로"
+  again; clean active "2026-12-15 19:10:00" "$soon $keep"
+  before=$(grep -o "systemctl stop pob-deploy.timer && POB_HOME=[^\`]*" "$ROOT/docs/OPERATIONS.md" | sed "s#/opt/pob#$H#g"); expect 0 bash -c "$before"; want "타이머" "$(cat "$H/timer")" paused; want "남은 쌍" "$(left)" "$keep"
+  say "다시 켠 뒤 — 13일 23시간을 넘길 때까지 그대로"
+  clean active "2026-12-16 03:00:00" "$keep"; clean active "2026-12-16 18:10:00" "$keep"; clean active "2026-12-16 18:13:00" "20261202-201000 20261214-191000"
+  say "스무 날 멈춰 두고 아무 때나 뜸 — 04:10에 제때 돌면 14일을 넘긴 것이 없고, 13일이 안 된 것은 지우지 않음"
+  rm -rf "$H"/backups/*/*; echo paused > "$H/timer"; most=0 least=99999999
+  for day in $(seq 0 34); do
+    CLOCK=$($real -u -d "2026-11-01 19:10:00 UTC $day days" '+%Y-%m-%d %H:%M:%S'); before=$(left)
+    for s in $before; do age=$(( $($real -u -d "$CLOCK UTC" +%s) - $($real -u -d "${s:0:8} ${s:9:2}:${s:11:2}:${s:13:2} UTC" +%s) )); [ $age -le $most ] || most=$age; done
+    bash -c ". $H/bin/lib.sh; drop_old_backups" || want "치우기 ($CLOCK)" 1 0
+    for s in $before; do [ -e "$H/backups/photos/$s" ] || { age=$(( $($real -u -d "$CLOCK UTC" +%s) - $($real -u -d "${s:0:8} ${s:9:2}:${s:11:2}:${s:13:2} UTC" +%s) )); [ $age -ge $least ] || least=$age; }; done
+    [ "$day" -gt 20 ] || put $($real -u -d "$CLOCK UTC 2 seconds" +%Y%m%d-%H%M%S) $($real -u -d "$CLOCK UTC 1 hour" +%Y%m%d-%H%M%S) $($real -u -d "$CLOCK UTC 14 hours" +%Y%m%d-%H%M%S) $($real -u -d "$CLOCK UTC 86399 seconds" +%Y%m%d-%H%M%S)
+  done
+  want "가장 오래 남은 것 (초)" "$most" 1209598; want "가장 일찍 지운 것 (초)" "$least" 1123201; want "마지막 쌍" "$(left)" "$(cat "$H/backups/last-photo-pair")"
+  say "하나뿐인 정상 쌍 — 백업이 내리 복사하다 실패해도 두 표식까지 그대로, 새 쌍이 생긴 다음 치우기에서 지움"
+  rm -rf "$H"/backups/*/*; put 20261202-090000; ln "$H/seed.gz" "$H/backups/pre-deploy/haru-20261214-191000-next.sqlite.gz"; before=$(pairs)
+  printf '#!/bin/bash\n%s "$@"; rm "${!#}/b.png"; exit 23\n' "$(command -v rsync)" > "$H/shim/rsync"; chmod 755 "$H/shim/rsync"
+  for day in 15 16 17; do CLOCK="2026-12-$day 19:10:00"; expect 1 "$H/bin/backup.sh"; said "사진 백업 실패"; want "쌍과 두 표식 (12월 $day일)" "$([ "$(pairs)" = "$before" ] && echo 그대로)" 그대로; whole 20261202-090000; done
+  rm "$H/shim/rsync"; CLOCK="2026-12-18 19:10:00"; expect 0 "$H/bin/backup.sh"; both_marks 20261218-191000; want "치우기가 먼저라 옛 쌍은 아직" "$(left)" "20261202-090000 20261218-191000"
+  before=$(sed -n 's/^3\. `\(POB_HOME=[^`]*\)`.*/\1/p' "$ROOT/docs/OPERATIONS.md" | sed "s#/opt/pob#$H#g"); expect 0 bash -c "$before"; said 치움; want "문서 \"백업이 내리 안 될 때\"의 치우기 뒤" "$(left)" 20261218-191000
+  clean paused "2026-12-19 19:10:00" 20261218-191000; want "더 새 배포 전 DB" "$(ls "$H/backups/pre-deploy")" haru-20261214-191000-next.sqlite.gz
+  say "배포·복원 직전 백업(멈춘 동안 12일 23시간)과 이름이 다른 것은 전과 같음"
+  rest() { ls "$H"/backups/{pre-deploy,pre-restore,daily,photos} | grep '20.*1000\|0959\|0000\|notes' | grep -v ':$' | sort | xargs; }
+  rm -rf "$H"/backups/*/*; put 20261214-191000; touch "$H"/backups/pre-deploy/haru-20261202-20{0959,1000}-x.sqlite.gz "$H"/backups/pre-restore/broken-20261202-20{0959,1000}.sqlite "$H/backups/daily/haru-20261202-090000.sqlite"; mkdir "$H/backups/photos/notes"; before=$(rest)
+  echo active > "$H/timer"; CLOCK="2026-12-15 19:10:00"; expect 0 bash -c ". $H/bin/lib.sh; drop_old_backups"; want "도는 동안" "$([ "$(rest)" = "$before" ] && echo 그대로)" 그대로
+  echo paused > "$H/timer"; expect 0 bash -c ". $H/bin/lib.sh; drop_old_backups"; want "멈춘 동안" "$(rest)" "$(xargs -n 1 <<< "$before" | grep -v 200959 | xargs)"
+  say "치우기가 셈하는 때와 타이머가 도는 때가 같음"
+  want "install.sh" "$(sed -n 's/^OnCalendar=//p' "$H/bin/install.sh")" "*-*-* 04:10:00 Asia/Seoul"
+}
+
 one() { # 묶음 하나를 돌고 치운다
   local name="$1" bad=""
   "$name" "$WORK/$name"
@@ -515,9 +573,9 @@ one() { # 묶음 하나를 돌고 치운다
 
 [ "$(id -u)" = 0 ] && [ "$(uname)" = Linux ] || { echo "리눅스에서 root로 돌려 주세요" >&2; exit 2; }
 OLD="$POB_TEST_OLD"
-[ $# -gt 0 ] || set -- manual locked stopped killed auto failed backup expired ${OLD:+first firstfail firstdown firstold}
+[ $# -gt 0 ] || set -- manual locked stopped killed auto failed backup expired paused ${OLD:+first firstfail firstdown firstold}
 [[ " $*" != *" first"* || -f "$OLD/scripts/deploy/deploy.sh" ]] || { echo "POB_TEST_OLD에 앞 버전의 폴더를 주세요" >&2; exit 2; }
-[ "$*" = backup ] || docker image inspect "$IMAGE" > /dev/null 2>&1 || { echo "POB_TEST_IMAGE에 있는 앱 이미지를 주세요 (pob-app:<태그>)" >&2; exit 2; }
+[ -z "$(printf '%s\n' "$@" | grep -vx 'backup\|paused')" ] || docker image inspect "$IMAGE" > /dev/null 2>&1 || { echo "POB_TEST_IMAGE에 있는 앱 이미지를 주세요 (pob-app:<태그>)" >&2; exit 2; }
 WORK=$(mktemp -d "$DIR/pob-restore-public.XXXXXXXX") && chmod 711 "$WORK" || exit 2
 for name in "$@"; do ( one "$name" > "$WORK/$name.log" 2>&1; echo $? > "$WORK/$name.code" ) & done; wait
 code=0
