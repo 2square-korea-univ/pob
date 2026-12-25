@@ -231,5 +231,6 @@ export async function loadUserProfile(db: DB, userId: string, today = todayIso()
     skills: loadSkills(db, userId, today),
     firstReward: firstRewardOf(profile),
     linkedProviders: linkedProviders(db, userId),
+    loginLost: user.loginLostProvider,
   };
 }

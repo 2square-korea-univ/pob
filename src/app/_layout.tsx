@@ -14,6 +14,7 @@ import { Toast } from '@/components/common/Toast';
 import { AccountDeleted } from '@/components/legal/AccountDelete';
 import { AgeGate } from '@/components/legal/AgeGate';
 import { AgeSheet } from '@/components/legal/AgeSheet';
+import { LoginLostNotice } from '@/components/login/LoginLostNotice';
 import { NativeHandoff } from '@/components/login/NativeHandoff';
 import { DRAG_RESET_AFTER_CLOSE_MS } from '@/components/sheet/sheetDrag';
 import { listenAccountDeleted } from '@/state/accountDelete';
@@ -194,6 +195,7 @@ export default function RootLayout() {
                         <FreshStartNotice />
                       </AppColumn>
                       <AgeSheet />
+                      <LoginLostNotice />
                       <AgeWatch onUnder14={holdUnder14} />
                     </AppTheme>
                   </AvatarProvider>

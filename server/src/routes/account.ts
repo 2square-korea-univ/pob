@@ -1,12 +1,14 @@
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 
 import { type AuthProviderId, AUTH_PROVIDERS, type IdentityVerifier } from '../accounts/identity.js';
 import type { KakaoExchange } from '../accounts/kakao.js';
+import { readKakaoEvent } from '../accounts/kakaoEvents.js';
 import { createNativeLogins, type NativeLogins } from '../accounts/nativeLogin.js';
 import type { NonceIssuer } from '../accounts/nonce.js';
-import { identityOwner, isRecoverable, linkIdentity, linkedProviders } from '../accounts/link.js';
+import { enterIdentity, isRecoverable, linkIdentity, linkedProviders, unlinkIdentity } from '../accounts/link.js';
 import { currentUserId, type GuardianConsentCheck, issueToken } from '../auth.js';
 import type { DB } from '../db/index.js';
 import { friendships, users } from '../db/schema.js';
@@ -38,7 +40,7 @@ export interface AccountRouteDeps {
   /** 인증 미들웨어 (/auth/link·/invites·/friends에 건다) */
   auth: MiddlewareHandler;
   /** 레이트리밋 — 꺼져 있으면 null */
-  limit: { link: MiddlewareHandler; native: MiddlewareHandler; invite: MiddlewareHandler } | null;
+  limit: { link: MiddlewareHandler; native: MiddlewareHandler; invite: MiddlewareHandler; webhook: MiddlewareHandler } | null;
   loadProfile: (userId: string) => Promise<UserProfile | null>;
   /** 만 14세 미만의 보호자가 동의했는지 (auth.ts) */
   hasGuardianConsent?: GuardianConsentCheck;
@@ -232,10 +234,44 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
     if (!parsed.ok) return parsed.response;
     const account = await identified(c, parsed.data);
     if (!('subject' in account)) return account;
-    const userId = identityOwner(db, account.provider, account.subject);
+    const userId = enterIdentity(db, account.provider, account.subject);
     if (!userId) return errorResponse(c, 404, 'not_linked', '이 계정으로 이어 둔 기록이 없어요.');
     const token = await issueToken(db, deps.jwtSecret, userId, parsed.data.deviceName);
     return c.json({ token, userId, profile: await deps.loadProfile(userId) });
+  });
+
+  if (limit) app.use('/auth/kakao/events', limit.webhook);
+
+  /**
+   * 카카오가 부르는 알림 — 사용자가 카카오에서 연결을 끊었다 (accounts/kakaoEvents.ts). 그 회원번호의 연결만 지운다.
+   * 카카오 규격: 처리했으면 빈 202, 토큰이 틀리면 400 { err, description }. 그 밖의 답은 카카오가 다시 보낸다.
+   * 공개 키를 못 받은 때는 429다 — 5xx면 바깥에서 엉터리 kid를 보내 운영 상태(ops)를 실패로 만들 수 있다.
+   * 회원번호와 토큰은 로그에 남기지 않는다.
+   */
+  app.post(
+    '/auth/kakao/events',
+    bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ err: 'invalid_request', description: 'The token is too large.' }, 400) }),
+    async (c) => {
+      if (!identity.providers().includes('kakao')) return offResponse(c);
+      const event = await readKakaoEvent(await c.req.text(), identity);
+      if (!event.ok) {
+        console.warn(`[kakao] 연결 알림 거절: ${event.reason}`);
+        return event.reason === 'keys_unavailable'
+          ? errorResponse(c, 429, 'keys_unavailable', '잠시 뒤 다시 보내 주세요.')
+          : c.json({ err: event.reason, description: 'The security event token was not accepted.' }, 400);
+      }
+      if (event.unlinked) console.log(`[kakao] 연결 해제: ${unlinkIdentity(db, 'kakao', event.unlinked.subject, event.unlinked.occurredAt)}`);
+      return c.body(null, 202);
+    },
+  );
+
+  /** 로그인이 끊겼다는 알림을 닫았다 — 다시 띄우지 않는다. 방금 로그인을 권한 것이라 계정 지키기 카드도 본 것으로 친다 */
+  app.post('/me/login-lost/seen', (c) => {
+    db.update(users)
+      .set({ loginLostProvider: null, recoveryCardSeenAt: sql`coalesce(${users.recoveryCardSeenAt}, ${new Date().toISOString()})` })
+      .where(and(eq(users.id, currentUserId(c)), isNotNull(users.loginLostProvider)))
+      .run();
+    return c.json({ loginLost: null });
   });
 
   // ── 첫 레벨업 선물 (GAME_SYSTEM 24절) ─────────────────────

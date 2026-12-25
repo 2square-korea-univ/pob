@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
 import type { DB } from '../db/index.js';
-import { authIdentities } from '../db/schema.js';
+import { authIdentities, users } from '../db/schema.js';
 import type { Tx } from '../game/rewards.js';
 import type { AuthProviderId } from './identity.js';
 
@@ -20,12 +20,17 @@ export type LinkResult =
 
 export function linkIdentity(db: DB, userId: string, provider: AuthProviderId, subject: string): LinkResult {
   return db.transaction((tx): LinkResult => {
+    const now = new Date().toISOString();
     const owner = tx
-      .select({ userId: authIdentities.userId })
+      .select({ id: authIdentities.id, userId: authIdentities.userId })
       .from(authIdentities)
       .where(and(eq(authIdentities.provider, provider), eq(authIdentities.subject, subject)))
       .get();
-    if (owner) return owner.userId === userId ? { ok: true, already: true } : { ok: false, code: 'identity_taken' };
+    if (owner) {
+      if (owner.userId !== userId) return { ok: false, code: 'identity_taken' };
+      tx.update(authIdentities).set({ verifiedAt: now }).where(eq(authIdentities.id, owner.id)).run();
+      return { ok: true, already: true };
+    }
     const same = tx
       .select({ id: authIdentities.id })
       .from(authIdentities)
@@ -33,20 +38,42 @@ export function linkIdentity(db: DB, userId: string, provider: AuthProviderId, s
       .get();
     if (same) return { ok: false, code: 'provider_taken' };
     tx.insert(authIdentities)
-      .values({ id: crypto.randomUUID(), userId, provider, subject, createdAt: new Date().toISOString() })
+      .values({ id: crypto.randomUUID(), userId, provider, subject, createdAt: now, verifiedAt: now })
       .run();
+    tx.update(users).set({ loginLostProvider: null }).where(eq(users.id, userId)).run();
     return { ok: true, already: false };
   });
 }
 
-/** 이은 제공자 계정의 하루던전 계정 (없으면 null) */
-export function identityOwner(db: DB, provider: AuthProviderId, subject: string): string | null {
+/** 방금 로그인을 확인한 제공자 계정의 하루던전 계정 (없으면 null). 확인한 때를 적는다 — unlinkIdentity가 본다 */
+export function enterIdentity(db: DB, provider: AuthProviderId, subject: string): string | null {
   const row = db
-    .select({ userId: authIdentities.userId })
-    .from(authIdentities)
+    .update(authIdentities)
+    .set({ verifiedAt: new Date().toISOString() })
     .where(and(eq(authIdentities.provider, provider), eq(authIdentities.subject, subject)))
+    .returning({ userId: authIdentities.userId })
     .get();
   return row?.userId ?? null;
+}
+
+/**
+ * 제공자 쪽에서 끊긴 연결을 지운다. 계정·기록·기기 세션은 그대로다. 남은 로그인이 없으면 앱이 다음에 한 번 알린다(loginLost).
+ * 끊긴 때보다 나중에 그 로그인을 확인했으면 지우지 않는다 — 카카오는 못 받은 알림을 두 시간 넘게 다시 보내므로,
+ * 그 사이 다시 이은 연결을 늦은 알림이 끊을 수 있다.
+ */
+export function unlinkIdentity(db: DB, provider: AuthProviderId, subject: string, occurredAt: Date): 'removed' | 'unknown' | 'newer' {
+  return db.transaction((tx) => {
+    const row = tx
+      .select()
+      .from(authIdentities)
+      .where(and(eq(authIdentities.provider, provider), eq(authIdentities.subject, subject)))
+      .get();
+    if (!row) return 'unknown';
+    if (Date.parse(row.verifiedAt ?? row.createdAt) > occurredAt.getTime()) return 'newer';
+    tx.delete(authIdentities).where(eq(authIdentities.id, row.id)).run();
+    if (!isRecoverable(tx, row.userId)) tx.update(users).set({ loginLostProvider: provider }).where(eq(users.id, row.userId)).run();
+    return 'removed';
+  });
 }
 
 /** 이은 제공자 (만든 차례) — 프로필 linkedProviders */

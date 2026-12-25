@@ -33,6 +33,10 @@ export interface IdentityVerifier {
   /** 웹 로그인이 쓰는 클라이언트 id — 제공자마다 목록의 첫 id (Google 웹 클라이언트, Apple Services ID, 카카오 REST API 키) */
   webClientIds(): Partial<Record<Exclude<AuthProviderId, 'dev'>, string>>;
   verify(provider: AuthProviderId, idToken: string): Promise<VerifyResult>;
+  /** 받는 aud 목록 — 꺼진 제공자는 빈 목록 */
+  audiences(provider: Exclude<AuthProviderId, 'dev'>): readonly string[];
+  /** kid에 맞는 제공자 공개 키 (id_token과 같은 키·같은 보관). 없는 kid면 null, 키를 받지 못하면 거부된다 */
+  publicKey(provider: Exclude<AuthProviderId, 'dev'>, kid: string): Promise<HonoJsonWebKey | null>;
 }
 
 interface OidcProvider {
@@ -67,8 +71,10 @@ export function splitIds(value: string | undefined): string[] {
 }
 
 const JWKS_TTL_MS = 60 * 60 * 1000;
-/** 모르는 kid가 오면 키를 다시 받는다 — 제공자가 키를 바꾼 직후. 너무 자주 받지 않게 이 간격은 둔다 */
+/** 모르는 kid가 오면 키를 다시 받는다 — 제공자가 키를 바꾼 직후. 너무 자주 받으면 막힐 수 있어 이 간격은 둔다 */
 const JWKS_REFRESH_GAP_MS = 60 * 1000;
+/** 받지 못했을 때 다시 해 보기까지 */
+const JWKS_RETRY_GAP_MS = 5 * 1000;
 const JWKS_TIMEOUT_MS = 5000;
 
 async function fetchJwksOverHttp(uri: string): Promise<HonoJsonWebKey[]> {
@@ -92,16 +98,42 @@ export function createIdentityVerifier(config: IdentityConfig): IdentityVerifier
   const fetchJwks = config.fetchJwks ?? fetchJwksOverHttp;
   const clock = config.clock ?? Date.now;
   const cache = new Map<string, { keys: HonoJsonWebKey[]; at: number }>();
+  /** 받으러 간 요청 — 겹쳐 와도 한 번만 간다 */
+  const fetching = new Map<string, Promise<HonoJsonWebKey[]>>();
+  const nextFetchAt = new Map<string, number>();
 
+  function fetchKeys(uri: string): Promise<HonoJsonWebKey[]> {
+    const going = fetching.get(uri);
+    if (going) return going;
+    if (clock() < (nextFetchAt.get(uri) ?? 0)) return Promise.reject(new Error('공개 키를 아직 다시 받지 않는다'));
+    const started = fetchJwks(uri)
+      .then(
+        (keys) => {
+          cache.set(uri, { keys, at: clock() });
+          nextFetchAt.set(uri, clock() + JWKS_REFRESH_GAP_MS);
+          return keys;
+        },
+        (error: unknown) => {
+          nextFetchAt.set(uri, clock() + JWKS_RETRY_GAP_MS);
+          throw error;
+        },
+      )
+      .finally(() => fetching.delete(uri));
+    fetching.set(uri, started);
+    return started;
+  }
+
+  /** 이 kid를 볼 수 있는 키 목록. 모르는 kid인데 지금 다시 받을 수 없으면 던진다 — 새 키일 수도 있다 */
   async function keysFor(uri: string, kid: string | null): Promise<HonoJsonWebKey[]> {
     const cached = cache.get(uri);
-    const fresh = cached && clock() - cached.at < JWKS_TTL_MS;
-    const knowsKid = !kid || cached?.keys.some((k) => k.kid === kid);
-    const mayRefetch = !cached || clock() - cached.at > JWKS_REFRESH_GAP_MS;
-    if (cached && fresh && (knowsKid || !mayRefetch)) return cached.keys;
-    const keys = await fetchJwks(uri);
-    cache.set(uri, { keys, at: clock() });
-    return keys;
+    const known = cached && (!kid || cached.keys.some((k) => k.kid === kid)) ? cached : null;
+    if (known && clock() - known.at < JWKS_TTL_MS) return known.keys;
+    try {
+      return await fetchKeys(uri);
+    } catch (error) {
+      if (known) return known.keys;
+      throw error;
+    }
   }
 
   const enabled = (): AuthProviderId[] => [
@@ -111,6 +143,11 @@ export function createIdentityVerifier(config: IdentityConfig): IdentityVerifier
 
   return {
     providers: enabled,
+    audiences: (provider) => config.audiences[provider] ?? [],
+    async publicKey(provider, kid) {
+      const keys = await keysFor(OIDC_PROVIDERS[provider].jwksUri, kid);
+      return keys.find((k) => k.kid === kid) ?? null;
+    },
     webClientIds() {
       const ids: Partial<Record<Exclude<AuthProviderId, 'dev'>, string>> = {};
       for (const p of ['apple', 'google', 'kakao'] as const) {

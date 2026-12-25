@@ -323,7 +323,13 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 - 클라이언트 id는 비밀값이 아니다(id_token의 aud를 맞춰 볼 뿐, 웹 로그인이 `GET /api/auth/providers`로 받아 간다). client secret만 비밀값이다 — `app.env`(600)에만 두고 출력하지 않는다.
 - 바꾼 뒤 앱 컨테이너를 다시 만든다: `docker compose -p pob -f /opt/pob/state/compose.yaml up -d --force-recreate app`. 켜졌는지는 `curl -s <공개 주소>/api/auth/providers`.
 - 키가 없는 제공자는 단추가 나오지 않는다. 네이티브 앱(iOS·Android)의 Google·카카오 로그인은 시스템 브라우저로 웹 로그인을 거치므로 새 키나 새 리다이렉트 주소가 없다. 대신 `app.env`에 `PUBLIC_WEB_URL=<공개 주소>`가 있어야 앱에 단추가 나온다(친구 초대 링크도 이 값을 쓴다). 확인은 `/api/auth/providers`의 `native`. iOS 앱을 심사에 내기 전에 Apple 로그인도 켠다 — App Store 심사 지침 4.8은 Google 같은 제3자 로그인을 쓰는 앱에 조건을 갖춘 다른 로그인을 함께 요구한다.
-- 카카오 연결 끊기 웹훅(앱 > 웹훅)은 아직 없다. 사용자가 카카오 계정 설정에서 하루던전 연결을 끊어도 `auth_identities`의 회원번호 줄은 남는다 — 받는 곳을 만들면 그 줄을 지운다.
+- 카카오 연결 끊기 알림: 서버는 받을 준비가 됐고(`POST /api/auth/kakao/events`, `docs/API_SPEC.md`) **콘솔 등록이 남았다**. 새 비밀값은 없다. Kakao Developers 앱 "하루던전" → 앱 > 웹훅 > **계정 상태 변경 웹훅** > 웹훅 등록:
+  - 상태: 사용함
+  - 웹훅 URL: `<공개 주소>/api/auth/kakao/events`
+  - 변경 이벤트: 카테고리 `OAUTH`에서 `User Unlinked` 하나만. `연결 해제 웹훅`(어드민 키 방식)은 비워 둔다.
+  - 이 코드가 배포된 뒤에 등록한다. 세 시간 넘게 답을 못 받으면 카카오가 웹훅을 끈다. 그러면 같은 화면에서 다시 `사용함`으로 바꾼다.
+  - 확인: 도구 > 웹훅 테스트. 고른 계정의 카카오 상태는 바뀌지 않지만 **우리 서버는 진짜 알림으로 받아 그 계정의 연결을 지운다**(기록은 남고, 앱에서 다시 이으면 된다). 답이 202인지와 앱 로그 `[kakao] 연결 해제: removed`(이은 적 없는 계정이면 `unknown`)를 본다. 앱 로그에 아무것도 없이 403(1010)이면 Cloudflare 보안 검사가 막은 것이다 — `/api/auth/kakao/events`만 건너뛰게 한다.
+  - 콘솔에서 대표 키를 바꾸기 **전에** 새 REST API 키를 `KAKAO_CLIENT_IDS` **뒤에** 더한다. 아니면 알림이 `invalid_audience`로 거절된다. 로그인도 새 키로 옮기려면 새 키에 리다이렉트 URI를 등록한 뒤 맨 앞으로 옮기고, `KAKAO_CLIENT_SECRET`도 새 키 것으로 함께 바꾼다(맨 앞 키가 로그인에 쓰인다).
 - 운영 확인은 새 익명 계정으로 첫 하루 → 버프권 "카카오로 로그인"(또는 Google) → 버프권 받기, 저장소를 비우고 "다른 기기 기록 불러오기". 끝나면 `DELETE /api/me`로 지운다(연결 줄도 함께 지워진다).
 
 ## 광장 사진 청소
