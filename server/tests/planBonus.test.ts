@@ -11,8 +11,8 @@ import {
 } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { adventures, plans } from '../src/db/schema.js';
-import { planDoneBy } from '../src/game/planLink.js';
+import { adventures, plans, users } from '../src/db/schema.js';
+import { openPlansFor, planDoneBy } from '../src/game/planLink.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import type { ChoiceAnswer, StatDecider, StatDecision } from '../src/llm/jev/decider.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
@@ -381,6 +381,9 @@ describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
     ['러닝', '5km 러닝했다'],
     ['공부', '1시간 공부했다'],
     ['저녁 약속', '저녁 약속 다녀왔다'],
+    ['헬스', '피곤했다. 헬스장 갔다!'],
+    ['병원', '병원 다녀왔다. 약 받았다'],
+    ['회의', '회의 끝났다'],
   ])('잇는다: 계획 "%s" ← 기록 "%s"', (title, rawText) => {
     expect(linked(title, rawText)).toBe(true);
   });
@@ -448,6 +451,15 @@ describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
     ['헬스', '헬스장 갔는데 문 닫았다'],
     ['스쿼시', '스쿼시 갔는데 코트 없어서 못 쳤다'],
     ['병원', '병원 갔다. 사람이 많아서 그냥 왔다'],
+    ['헬스', '헬스장 갔다. 문 닫았다'],
+    ['러닝', '러닝 갔다. 비 와서 못 함'],
+    ['은행', '은행 갔다\n문 닫혀 있었다'],
+    ['세차', '세차장 갔다. 줄이 길어서 돌아왔다'],
+    ['헬스', '헬스장 갔다. 문 닫은 거 실화?'],
+    ['전시 보기', '전시 끝났다'],
+    ['예매하기', '예매 끝났네'],
+    ['설거지', '남편이 귀찮다더니 설거지했다'],
+    ['러닝', '토욜. 러닝했다'],
     // "했다"에서 끝나지 않는다
     ['운동', '운동했다 치고 치킨 먹었다'],
     ['운동', '운동했다 거짓말했다'],
@@ -463,6 +475,20 @@ describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
     expect(linked('오후 회의', '오전 회의 끝냈다', 15 * 60)).toBe(false);
     expect(linked('오후 회의', '오전 회의 끝냈다. 점심은 김치찌개', 15 * 60)).toBe(false);
     expect(linked('오후 회의', '오후 회의 끝냈다', 15 * 60)).toBe(true);
+  });
+
+  it('어제 계획은 새벽에 쓴 기록만 끝낸다', async () => {
+    const { db } = createDb(':memory:');
+    runMigrations(db);
+    const at = '2026-12-09T00:00:00.000Z';
+    db.insert(users).values({ id: 'u', displayName: '모험가', createdAt: at, updatedAt: at }).run();
+    db.insert(plans)
+      .values({ id: 'p', userId: 'u', date: '2026-12-09', startMin: 22 * 60, endMin: 23 * 60, title: '러닝', act: 'run', status: 'planned', createdAt: at, updatedAt: at })
+      .run();
+    const entry = { id: 'e', date: DAY, createdAt: '2026-12-10T00:00:00.000Z' };
+    expect(openPlansFor(db, 'u', entry, 18 * 60)).toEqual([]);
+    expect(openPlansFor(db, 'u', entry)).toEqual([]);
+    expect(openPlansFor(db, 'u', entry, 30).map((p) => p.id)).toEqual(['p']);
   });
 
   it('시작까지 두 시간 넘게 남은 계획은 끝내지 않는다', () => {

@@ -833,7 +833,7 @@ export function createApp({
     // 기록이다 — 보너스를 바로 정한다. 아니면 열린 계획의 이름을 기록과 견주고(서버 안에서만, 결정기에는 넘기지 않는다),
     // 할 일 기록이면 그 내용을 계획 하나로 넣는다. 보너스 경험치는 xpGained에 더한다
     const checkedPlan = db.select().from(plans).where(and(eq(plans.userId, userId), eq(plans.entryId, entryRow.id))).get();
-    const openPlans = checkedPlan ? [] : openPlansFor(db, userId, entryRow);
+    const openPlans = checkedPlan ? [] : openPlansFor(db, userId, entryRow, localMin);
     type PlanOutcome = { link: RecordPlanLink | null; bonusXp: number; info: StatDecisionRecord['planLink'] | null };
     const checkedOutcome: PlanOutcome | null = checkedPlan
       ? (() => {

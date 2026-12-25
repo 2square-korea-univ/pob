@@ -33,12 +33,21 @@ type EntryRow = typeof entries.$inferSelect;
 const OPEN_PLANS_MAX = 300;
 /** 계획이 시작하기 이보다 먼저 쓴 기록은 다른 일로 본다 (아침 11시의 "회의했다"와 오후 3시 "회의") */
 const EARLY_MIN = 120;
+/** 이보다 이른 때에 쓴 기록은 어제 한 일일 수 있다 (새벽 5시) */
+const DAWN_MIN = 5 * 60;
 
 /**
- * 이 기록이 끝낼 수 있는 열린 계획 — 기록 날짜와 그 앞 이틀의 아직 답하지 않은 계획 중 이 기록보다 먼저 넣은 것.
- * 이 기록이 넣은 계획은 뺀다. 계획은 수를 막지 않으므로 견주는 데 서버가 오래 붙잡히지 않게 OPEN_PLANS_MAX개까지만 본다.
+ * 이 기록이 끝낼 수 있는 열린 계획 — 기록 날짜의 아직 답하지 않은 계획 중 이 기록보다 먼저 넣은 것. 이 기록이 넣은 계획은 뺀다.
+ * 날을 적지 않은 "러닝했다"는 오늘 한 일이므로 지난 계획은 새벽에 쓴 기록만 끝낸다. localMin은 앱이 보낸 쓴 때(그날 0시부터 분).
+ * 계획은 수를 막지 않으므로 견주는 데 서버가 오래 붙잡히지 않게 OPEN_PLANS_MAX개까지만 본다.
  */
-export function openPlansFor(db: DB, userId: string, entry: Pick<EntryRow, 'id' | 'date' | 'createdAt'>): PlanRow[] {
+export function openPlansFor(
+  db: DB,
+  userId: string,
+  entry: Pick<EntryRow, 'id' | 'date' | 'createdAt'>,
+  localMin?: number,
+): PlanRow[] {
+  const pastMidnight = localMin !== undefined && localMin < DAWN_MIN;
   return db
     .select()
     .from(plans)
@@ -46,7 +55,7 @@ export function openPlansFor(db: DB, userId: string, entry: Pick<EntryRow, 'id' 
       and(
         eq(plans.userId, userId),
         eq(plans.status, 'planned'),
-        gte(plans.date, shiftIsoDate(entry.date, -PLAN_BONUS_RULES.lookbackDays)),
+        gte(plans.date, pastMidnight ? shiftIsoDate(entry.date, -1) : entry.date),
         lte(plans.date, entry.date),
         lt(plans.createdAt, entry.createdAt),
       ),
