@@ -56,7 +56,7 @@ export function MeetupCard({ post, me, onOpen }: { post: PlazaPost; me: PlazaMe;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[`${kind}, ${post.title}`, when ? formatWhen(when) : null, placeLabel(post), authorLabel(post)].filter(Boolean).join(', ')}
+      accessibilityLabel={[`${kind}, ${post.title}`, when ? formatWhen(when) : null, placeLabel(post), authorLabel(post), photoPillLabel(post)].filter(Boolean).join(', ')}
       onPress={onOpen}
       style={({ pressed }) => [styles.post, pressed && styles.pressed]}
     >
@@ -215,12 +215,11 @@ export function ListingTile({ post, onOpen }: { post: PlazaPost; onOpen: () => v
   const kind = PLAZA_KIND_LABEL[post.kind];
   const price = priceLabel(post.detail);
   const sub = post.detail.kind === 'lesson' ? post.detail.subject : null;
-  const state = stateLabel(post);
   const who = [post.author.isMine ? '내 글' : authorLabel(post), placeLabel(post)].filter(Boolean).join(' · ');
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[`${kind}, ${post.title}`, sub, price ? `${price.figure}${price.unit}` : null, who, state].filter(Boolean).join(', ')}
+      accessibilityLabel={[`${kind}, ${post.title}`, sub, price ? `${price.figure}${price.unit}` : null, who, photoPillLabel(post)].filter(Boolean).join(', ')}
       onPress={onOpen}
       style={({ pressed }) => [styles.post, styles.tile, pressed && styles.pressed]}
     >

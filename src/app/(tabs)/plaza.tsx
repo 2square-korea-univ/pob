@@ -126,9 +126,11 @@ export default function PlazaScreen() {
   const { text: theme } = useAppTheme();
   const [reportingAd, setReportingAd] = useState<string | null>(null);
   const [reportBusy, setReportBusy] = useState(false);
+  const [reportProblem, setReportProblem] = useState<string | null>(null);
   const reportAd = (reason: PlazaReportReason) => {
     if (!reportingAd) return;
     setReportBusy(true);
+    setReportProblem(null);
     plazaApi.report('ad', reportingAd, reason).then(
       () => {
         setReportBusy(false);
@@ -138,7 +140,7 @@ export default function PlazaScreen() {
       },
       (e: unknown) => {
         setReportBusy(false);
-        showToast(isTooFast(e) ? theme.plaza.tooFast : '신고를 보내지 못했어요. 잠시 뒤 다시 해 주세요.');
+        setReportProblem(isTooFast(e) ? theme.plaza.tooFast : '신고를 보내지 못했어요. 잠시 뒤 다시 해 주세요.');
       },
     );
   };
@@ -361,8 +363,12 @@ export default function PlazaScreen() {
         about="ad"
         visible={reportingAd !== null}
         busy={reportBusy}
+        problem={reportProblem}
         onSubmit={({ reason }) => reason && reportAd(reason)}
-        onClose={() => setReportingAd(null)}
+        onClose={() => {
+          setReportingAd(null);
+          setReportProblem(null);
+        }}
       />
     </Page>
   );

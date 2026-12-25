@@ -10,6 +10,7 @@ import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { SceneStatusBar } from '@/components/hero';
 import { KindTag, StatePill } from '@/components/plaza/parts';
+import { KEEP_WORDS } from '@/components/plaza/PlazaSheets';
 import { PlazaError, PlazaLoading } from '@/components/plaza/PlazaStates';
 import { formatWhen, ownerNotes, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
 import { useAppState } from '@/state/AppState';
@@ -112,7 +113,7 @@ export default function PlazaMineScreen() {
                         .join(' · ')}
                     </Text>
                     {notes.map((note) => (
-                      <Text key={note} style={styles.note}>
+                      <Text key={note} style={[styles.note, KEEP_WORDS]} lineBreakStrategyIOS="hangul-word">
                         {note}
                       </Text>
                     ))}

@@ -9,6 +9,7 @@ import {
   type PlazaDetail,
   type PlazaKind,
   type PlazaMe,
+  type PlazaPhoto,
   type PlazaPost,
   type Skill,
   hobbyOf,
@@ -147,11 +148,16 @@ export function stateLabel(post: PlazaPost): string | null {
 }
 
 /** 운영자가 확인하기 전 사진의 이름표 (쓴 사람에게만 — 남에게는 사진이 오지 않는다) */
-export const PHOTO_PENDING_LABEL = '확인 중';
+const PHOTO_PENDING_LABEL = '확인 중';
+
+/** 사진 한 장 위의 알약. 닫은 글의 사진은 운영자 목록에서 빠져 더 확인하지 않으니 "확인 중"이라고 하지 않는다 */
+export function photoStateLabel(post: Pick<PlazaPost, 'state'>, photo: PlazaPhoto | undefined): string | null {
+  return photo?.pending && post.state !== 'closed' ? PHOTO_PENDING_LABEL : null;
+}
 
 /** 카드 사진 위 알약은 하나 — 글의 상태가 먼저, 없으면 첫 사진이 확인 중인지 */
 export function photoPillLabel(post: PlazaPost): string | null {
-  return stateLabel(post) ?? (post.photos[0]?.pending ? PHOTO_PENDING_LABEL : null);
+  return stateLabel(post) ?? photoStateLabel(post, post.photos[0]);
 }
 
 /**
@@ -161,7 +167,7 @@ export function ownerNotes(post: PlazaPost): string[] {
   const notes: string[] = [];
   if (post.takenDown) notes.push('광장 규칙에 맞지 않아 운영자가 내렸어요. 나만 볼 수 있어요.');
   else if (post.state === 'reviewing') notes.push('신고가 쌓여 운영자가 살펴보는 중이에요. 그동안은 나만 볼 수 있어요.');
-  else if (post.photos.some((p) => p.pending)) notes.push('사진은 운영자가 확인하면 모두에게 보여요.');
+  else if (post.photos.some((p) => photoStateLabel(post, p))) notes.push('사진은 운영자가 확인하면 모두에게 보여요.');
   if (post.rejectedPhotos) notes.push(`광장에 맞지 않는 사진 ${post.rejectedPhotos}장을 내렸어요.`);
   return notes;
 }

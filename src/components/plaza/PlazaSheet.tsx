@@ -20,6 +20,7 @@ export function PlazaSheet({
   onClose,
   closeLabel = '닫기',
   footer,
+  problem,
   children,
 }: {
   visible: boolean;
@@ -28,6 +29,8 @@ export function PlazaSheet({
   closeLabel?: string;
   /** 스크롤 밖 아래에 붙는 단추 줄 */
   footer?: React.ReactNode;
+  /** 보내지 못한 까닭 — 단추 줄 바로 위. 토스트는 시트 뒤에 가려 보이지 않는다 */
+  problem?: string | null;
   children: React.ReactNode;
 }) {
   const styles = useFStyles(makeStyles);
@@ -50,6 +53,11 @@ export function PlazaSheet({
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
             {children}
           </ScrollView>
+          {problem ? (
+            <Text style={styles.problem} role="alert" accessibilityLiveRegion="polite">
+              {problem}
+            </Text>
+          ) : null}
           {footer ? <View style={styles.footer}>{footer}</View> : null}
         </Animated.View>
       </View>
@@ -57,7 +65,7 @@ export function PlazaSheet({
   );
 }
 
-const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
+const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   root: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -81,6 +89,10 @@ const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
   listContent: {
     gap: fSpace.sm,
     paddingBottom: fSpace.xs,
+  },
+  problem: {
+    ...fType.label,
+    color: fColors.ink,
   },
   footer: {
     gap: fSpace.xs,

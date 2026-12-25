@@ -306,12 +306,15 @@ export function ReportSheet({
   onSubmit,
   onClose,
   busy,
+  problem,
 }: {
   about: 'post' | 'ad';
   visible: boolean;
   onSubmit: (form: ReportForm) => void;
   onClose: () => void;
   busy: boolean;
+  /** 보내지 못한 까닭 */
+  problem: string | null;
 }) {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
@@ -321,6 +324,7 @@ export function ReportSheet({
       visible={visible}
       title={about === 'ad' ? '이 광고 신고하기' : '신고하기'}
       onClose={onClose}
+      problem={problem}
       footer={
         <>
           {/* 이유가 길어 스크롤되므로, 차단은 늘 보이는 단추 바로 위에 둔다 */}
@@ -385,6 +389,7 @@ export function ConfirmSheet({
   onConfirm,
   onClose,
   busy,
+  problem,
 }: {
   visible: boolean;
   title: string;
@@ -393,6 +398,7 @@ export function ConfirmSheet({
   onConfirm: () => void;
   onClose: () => void;
   busy?: boolean;
+  problem?: string | null;
 }) {
   const styles = useFStyles(makeStyles);
   return (
@@ -400,6 +406,7 @@ export function ConfirmSheet({
       visible={visible}
       title={title}
       onClose={onClose}
+      problem={problem}
       footer={
         <>
           <FButton label={busy ? '잠시만요' : confirmLabel} disabled={busy} onPress={onConfirm} />
@@ -415,7 +422,7 @@ export function ConfirmSheet({
 }
 
 /** 한글을 낱말 가운데서 끊지 않는다 — 웹은 keep-all, iOS는 Text의 hangul-word */
-const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextStyle) : null;
+export const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextStyle) : null;
 
 /** 보이는 높이 36 → 누르는 높이 44 */
 const CHOICE_HIT = { top: 4, bottom: 4, left: 0, right: 0 } as const;

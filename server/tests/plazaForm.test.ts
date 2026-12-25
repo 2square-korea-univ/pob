@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { PLAZA_REPORT_CHOICES, type PlazaPhoto, type PlazaPost, type PlazaProblem } from '../../packages/shared/src/index.js';
-import { ownerNotes, photoPillLabel, sentToast, stateLabel } from '../../src/components/plaza/plazaText.js';
+import { ownerNotes, photoPillLabel, photoStateLabel, sentToast, stateLabel } from '../../src/components/plaza/plazaText.js';
 import {
   type ReportForm,
   REPORT_NOTE,
@@ -117,6 +117,15 @@ describe('글의 이름표와 쓴 사람에게 하는 말', () => {
       TAKEN_DOWN_NOTE,
       '광장에 맞지 않는 사진 1장을 내렸어요.',
     ]);
+  });
+
+  it('닫은 글의 사진은 더 확인하지 않으니 기다리라고 하지 않는다', () => {
+    const waiting = photo({ pending: true });
+    const closed = post({ photos: [waiting], state: 'closed' });
+    expect(ownerNotes(closed)).toEqual([]);
+    expect(photoStateLabel(closed, waiting)).toBeNull();
+    expect(photoStateLabel(post({ photos: [waiting] }), waiting)).toBe('확인 중');
+    expect(photoStateLabel(post({ photos: [photo()] }), photo())).toBeNull();
   });
 
   it('올린 뒤의 토스트: 확인 중인 사진이 있을 때만 사진 이야기를 한다', () => {
