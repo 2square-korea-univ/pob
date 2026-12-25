@@ -44,6 +44,10 @@ export function createDb(databaseUrl: string) {
   // 동시 쓰기 시 즉시 SQLITE_BUSY로 실패하지 않고 잠시 대기했다가 재시도한다.
   sqlite.pragma('busy_timeout = 5000');
   const db = drizzle(sqlite, { schema });
+  // 트랜잭션은 처음부터 쓰기 잠금을 잡고 시작한다 (begin immediate). 기본값(deferred)은 읽다가 쓰기로 넘어갈 때 잠금을
+  // 잡는데, 그때는 busy_timeout이 듣지 않는다 — 다른 프로세스(배포의 migrate.js)가 쓰는 중이면 바로 SQLITE_BUSY로 던진다.
+  const transaction = db.transaction.bind(db);
+  db.transaction = (work, config) => transaction(work, { behavior: 'immediate', ...config });
   return { db, sqlite, dbPath };
 }
 

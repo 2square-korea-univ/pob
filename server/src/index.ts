@@ -123,7 +123,9 @@ const app = createApp({
 const web = env.WEB_DIR ? loadWebBuild(env.WEB_DIR) : null;
 const site = web ? createSite(app, web, env.DEPLOY_STATUS_FILE) : app;
 
-const server = serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST }, (info) => {
+// 쉬는 연결은 터널(cloudflared, 90초)보다 늦게 닫는다 — 기본 5초면 터널이 다시 쓰려는 순간 닫혀 그 요청이 502가 될 수 있다
+const serverOptions = { keepAliveTimeout: 95_000 };
+const server = serve({ fetch: site.fetch, port: env.PORT, hostname: env.HOST, serverOptions }, (info) => {
   console.log(`🏰 하루던전 ${web ? `웹 + API(/api)` : 'API'} — http://${env.HOST ?? 'localhost'}:${info.port}`);
   if (web) console.log(`   웹: ${web.root} (화면 ${web.pages.length}, version.json ${web.version ? '있음' : '없음'})`);
   console.log(`   DB: ${dbPath}`);

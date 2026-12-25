@@ -43,7 +43,7 @@ export class FallbackProvider implements AdventureGenerationProvider {
       const next = await generateAdventure(this.fallback, input);
       // 묶음에 맞는 씨앗이 없는 것은 실패가 아니다 — 문장표로 넘기는 보통 길이다
       if (this.primary.name === 'library') return next;
-      const kind = (error as { kind?: unknown }).kind;
+      const kind = (error as { kind?: unknown } | undefined)?.kind;
       return { ...next, failures: [{ provider: this.primary.name, kind: typeof kind === 'string' ? kind : 'failed' }, ...(next.failures ?? [])] };
     }
   }

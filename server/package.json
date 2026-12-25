@@ -21,7 +21,8 @@
     "db:backup": "tsx src/db/backup.ts",
     "smoke": "tsx scripts/smoke.ts",
     "plaza:admin": "tsx scripts/plaza-admin.ts",
-    "skills:backfill": "tsx scripts/skills-backfill.ts"
+    "skills:backfill": "tsx scripts/skills-backfill.ts",
+    "load": "tsx scripts/load.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.74.0",
