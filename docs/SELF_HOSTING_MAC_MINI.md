@@ -332,7 +332,7 @@ pm2 restart haru-dungeon-api
 
 `LLM_PROVIDER=claude`로 전환해 실제 과금이 발생하는 호출을 켜기 전 반드시 확인한다.
 
-- [ ] 처리방침("국외로 보내는 것")과 동의 글(`packages/shared/src/aiConsent.ts`)에 Anthropic을 넣고 판을 올렸는가? `ClaudeAdventureProvider.recipients`도 그 회사로 바꾼다. 그 전에는 켜도 한 건도 부르지 않는다(`docs/PRIVACY_AND_SAFETY.md` 11.2)
+- [ ] 처리방침("국외로 보내는 것")과 동의 글(`packages/shared/src/aiConsent.ts`)에 Anthropic을 넣고 판을 올렸는가? `ClaudeAdventureProvider.recipients`도 그 회사로 바꾼다. Claude 요청에는 닉네임과 기분 태그도 실리므로(`adventureGenerationPrompt.ts`) 요청에서 빼거나, "보내는 것"에 함께 적는다. 그 전에는 켜도 한 건도 부르지 않는다(`docs/PRIVACY_AND_SAFETY.md` 11.2)
 - [ ] `cd server && npm test` 통과 (mock 프로바이더만 사용, 과금 없음)
 - [ ] `npm run smoke` 통과 (21단계 자체 점검, 임시 DB, 과금 없음)
 - [ ] `server/.env`에 `LLM_PROVIDER=claude`와 `ANTHROPIC_API_KEY` **둘 다** 설정했는가? (`isClaudeEnabled()`는 두 조건이 모두 참이어야 활성화되며, 하나라도 없으면 자동으로 mock 동작)
