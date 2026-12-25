@@ -213,10 +213,26 @@ HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /op
 - 앞 버전이 안 뜨면 원래 버전을 다시 띄운다. 바꾸기 전에 앱 로그를 `logs/app-<때>.log`로 떠 둔다(최근 10개).
 - 직전 버전을 모른다고 하면 함께 나오는 배포 차례에서 커밋을 골라 준다.
 - 2026-12-25 이전 버전은 지운 글자를 비우지 않는다(`docs/PRIVACY_AND_SAFETY.md` 6.5). DB는 그대로 열리고, 되돌린 동안 쌓인 것은 고친 버전이 다시 켜질 때 한꺼번에 비운다.
-- **외부 AI 동의를 묻기 전 버전(POB-49 앞)으로 되돌리면 외부 AI가 꺼진 채 뜬다.** 그 버전은 묻지 않고 모두의 기록과 셀카를 보내기 때문이다. 스크립트가 그 커밋에 `server/src/ai/consent.ts`가 없는 것을 보고 compose 파일에 `LLM_PROVIDER: library`, `STAT_DECIDER: keyword`, `AVATAR_SELFIE: "off"`를 넣는다(`app.env`보다 앞선다). 이야기는 번역 묶음, 능력치는 키워드 엔진, 셀카는 색 고르기로 돈다. 동의를 묻는 버전이 다시 배포되면 저절로 켜진다. 손으로 `docker compose`를 부를 때도 `state/compose.yaml`을 쓴다. `git revert`로 배포할 때도 같고, 그때는 `bin/`의 스크립트를 옛것으로 바꾸지 않는다 — 옛 스크립트는 외부 AI를 끌 줄 몰라서 그다음 배포가 켠 채 띄운다. 다만 배포가 실패해 스스로 직전 버전으로 되돌린 때는 끄지 않는다 — 새 버전이 아직 동의를 받기 전이다.
+- **외부 AI 동의를 묻기 전 버전(POB-49 앞)으로 되돌리면 외부 AI가 꺼진 채 뜬다.** 그 버전은 묻지 않고 모두의 기록과 셀카를 보내기 때문이다. 스크립트가 그 커밋에 `server/src/ai/consent.ts`가 없는 것을 보고 compose 파일에 `LLM_PROVIDER: library`, `STAT_DECIDER: keyword`, `AVATAR_SELFIE: "off"`를 넣는다(`app.env`보다 앞선다). 이야기는 번역 묶음, 능력치는 키워드 엔진, 셀카는 색 고르기로 돈다. 동의를 묻는 버전이 다시 배포되면 저절로 켜진다. 어느 커밋인지 모르면 묻기 전 버전으로 본다. `git revert`로 배포할 때, 배포가 실패해 스스로 직전 버전으로 되돌릴 때, 되돌리기가 실패해 원래 버전을 다시 켤 때, 복원이 끝나거나 멈춰 앱을 다시 켤 때도 같다. **외부 AI를 끄지 못하면(compose 파일을 고칠 수 없음) 앱을 켜지 않는다** — 배포면 상태가 `failed-down`이 되고 로그에 "외부 AI를 끄지 못해"가 남는다. 디스크와 `state/` 권한을 고치고 `rollback.sh <커밋>`이나 `deploy.sh --force`로 다시 올린다. 손으로 `docker compose`를 부를 때도 `state/compose.yaml`을 쓴다 — 끈 것이 그 파일에 적혀 있다.
+- **`bin/`의 스크립트는 배포가 성공한 뒤에야 새것으로 바뀐다.** 그래서 동의를 묻는 첫 버전(POB-49)의 배포가 실패하면 아직 옛 스크립트가 되돌리고, 옛 스크립트는 외부 AI를 끌 줄 모른다. 이 배포만은 머지하기 바로 전에 새 `lib.sh`·`deploy.sh`·`rollback.sh`·`restore.sh`를 손으로 먼저 깐다(아래 "POB-49를 머지하기 바로 전에"). `git revert`로 되돌릴 때는 `bin/`의 스크립트를 옛것으로 바꾸지 않는다.
 - 되돌린 뒤 자동 배포는 그때의 main을 다시 올리지 않는다. **main이 움직이면 다시 배포하므로**, 다른 일이 머지되기 전에 원인 커밋을 `git revert`해서 main에 넣는다. 그때까지 아예 멈추려면 `systemctl stop pob-deploy.timer && POB_HOME=/opt/pob bash -c '. /opt/pob/bin/lib.sh; drop_old_backups'`, 끝나면 `systemctl start pob-deploy.timer`. 뒤의 것은 묵은 백업을 한 번 치운다 — 멈춘 동안은 하루 한 번만 치우므로 빼면 백업이 14일을 넘길 수 있다.
 - 고친 커밋을 이미 머지한 뒤에 되돌렸으면 그 커밋도 멈춰 있다. `/opt/pob/bin/deploy.sh --force`로 올린다.
 - 고친 버전이 배포되거나 `rollback.sh <main 커밋>`으로 다시 돌아갈 때까지 `/api/status`는 `deploy` 때문에 503이다.
+
+**POB-49를 머지하기 바로 전에** (한 번만). 새 배포 스크립트는 배포가 성공해야 깔린다. 먼저 깔아 두지 않으면 이 배포가 실패했을 때 옛 스크립트가 묻지 않는 버전을 외부 AI가 켜진 채로 되돌리고, 새 버전이 잠깐 떠 있는 동안 거절한 사람의 글까지 나간다. 너무 일찍 깔면 동의 코드가 없는 다른 PR이 배포될 때 외부 AI가 꺼지므로 머지 직전에 한다.
+
+```bash
+SHA=<머지할 POB-49 커밋 전체>
+systemctl stop pob-deploy.timer
+until systemctl show -p ActiveState --value pob-deploy.service | grep -qxE 'inactive|failed'; do sleep 5; done   # 도는 배포가 끝나면 옛 스크립트를 다시 깐다
+cd /opt/pob/repo && git fetch -q origin "$SHA"
+for f in lib deploy rollback restore; do git show "$SHA:scripts/deploy/$f.sh" > "/opt/pob/bin/.$f.new" && bash -n "/opt/pob/bin/.$f.new" && chmod 755 "/opt/pob/bin/.$f.new" && mv "/opt/pob/bin/.$f.new" "/opt/pob/bin/$f.sh"; done
+for f in lib deploy rollback restore; do git show "$SHA:scripts/deploy/$f.sh" | cmp - "/opt/pob/bin/$f.sh" && echo "$f 새것"; done   # 넷 다 나와야 머지한다
+# 머지하고 바로
+systemctl start pob-deploy.timer
+```
+
+머지를 그만두면 같은 명령에 `SHA=$(git rev-parse origin/main)`을 넣어 옛것으로 돌려놓고 타이머를 켠다.
 
 **나이 구간이 들어간 버전(POB-30)보다 앞으로 되돌리면 나이 보호가 풀린다.** 시행일이 지난 뒤라면 되돌리기 전에 읽는다.
 
