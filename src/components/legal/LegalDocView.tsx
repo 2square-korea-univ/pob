@@ -5,9 +5,20 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { LineIcon } from '@/components/f/LineIcon';
+import { useNewTerms } from '@/state/Features';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
-import { LEGAL_DOCS, LEGAL_DRAFT_NOTE, LEGAL_UPDATED, type LegalDocId, type LegalLine } from './legalDocs';
+import { koreanDay } from '../../../packages/shared/src';
+import { LEGAL_DOCS, LEGAL_DRAFT_NOTE, LEGAL_UPDATED, type LegalLine } from './legalDocs';
+import { DocLink } from './LegalLinks';
+import {
+  LEGAL_CHANGES,
+  LEGAL_CHANGES_TITLE,
+  legalChangesLead,
+  legalNextNote,
+  NEXT_LEGAL_DOCS,
+  type LegalPageId,
+} from './legalNext';
 
 /** 글 폭 상한 — 넓은 화면에서도 한 줄이 너무 길어지지 않게 */
 const MEASURE = 640;
@@ -15,12 +26,44 @@ const MEASURE = 640;
 /** 한글을 낱말 가운데서 끊지 않는다 — 웹은 keep-all, iOS는 Text의 hangul-word */
 const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextStyle) : null;
 
-/** 처리방침·약관 읽기. 닫기는 부르는 쪽이 정한다 (나이 확인 화면 안, 또는 쌓인 화면 legal/[doc]) */
-export function LegalDocView({ doc, onClose, closeLabel }: { doc: LegalDocId; onClose: () => void; closeLabel: string }) {
+/** 그 화면의 제목·한 문장·절 */
+function contentOf(page: LegalPageId, day: string) {
+  switch (page) {
+    case 'changes':
+      return { title: LEGAL_CHANGES_TITLE, lead: legalChangesLead(day), sections: LEGAL_CHANGES };
+    case 'privacy-next':
+      return { ...NEXT_LEGAL_DOCS.privacy, title: `바뀔 ${NEXT_LEGAL_DOCS.privacy.title}` };
+    case 'terms-next':
+      return { ...NEXT_LEGAL_DOCS.terms, title: `바뀔 ${NEXT_LEGAL_DOCS.terms.title}` };
+    default:
+      return LEGAL_DOCS[page];
+  }
+}
+
+/**
+ * 처리방침·약관 읽기. 닫기와 다른 문서 열기는 부르는 쪽이 정한다 (나이 확인 화면 안, 또는 쌓인 화면 legal/[doc]).
+ * 바뀐 약관의 시행일 전에는 지금 전문 맨 위에 바뀌는 내용으로 가는 줄이 붙는다. children은 바뀌는 내용 맨 아래 (계정 지우기)
+ */
+export function LegalDocView({
+  page,
+  onOpen,
+  onClose,
+  closeLabel,
+  children,
+}: {
+  page: LegalPageId;
+  onOpen: (page: LegalPageId) => void;
+  onClose: () => void;
+  closeLabel: string;
+  children?: React.ReactNode;
+}) {
   const styles = useFStyles(makeStyles);
-  const { fType } = useF();
+  const { fColors, fType } = useF();
   const insets = useSafeAreaInsets();
-  const content = LEGAL_DOCS[doc];
+  const newTerms = useNewTerms();
+  const day = koreanDay(newTerms.day);
+  const content = contentOf(page, day);
+  const next = page === 'privacy-next' || page === 'terms-next';
 
   return (
     <Page>
@@ -42,16 +85,29 @@ export function LegalDocView({ doc, onClose, closeLabel }: { doc: LegalDocId; on
             </Pressable>
           </View>
 
-          <Text style={fType.screenTitle} accessibilityRole="header">
+          <Text style={[fType.screenTitle, KEEP_WORDS]} accessibilityRole="header">
             {content.title}
           </Text>
           <Text style={styles.lead} lineBreakStrategyIOS="hangul-word">
             {content.lead}
           </Text>
-          <View style={styles.note}>
-            <Text style={styles.noteText}>{LEGAL_DRAFT_NOTE}</Text>
-            <Text style={styles.updated}>{`${LEGAL_UPDATED} 고침`}</Text>
-          </View>
+          {page === 'changes' ? null : (
+            <View style={styles.note}>
+              {next ? <Text style={styles.noteText}>{legalNextNote(day)}</Text> : null}
+              <Text style={next ? styles.updated : styles.noteText}>{LEGAL_DRAFT_NOTE}</Text>
+              {next ? null : <Text style={styles.updated}>{`${LEGAL_UPDATED} 고침`}</Text>}
+            </View>
+          )}
+          {(page === 'privacy' || page === 'terms') && !newTerms.inForce ? (
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => onOpen('changes')}
+              style={({ pressed }) => [styles.change, pressed && styles.pressed]}
+            >
+              <Text style={styles.changeText}>{`${day}부터 바뀝니다`}</Text>
+              <LineIcon name="chev" size={16} color={fColors.muted} />
+            </Pressable>
+          ) : null}
 
           {content.sections.map((section) => (
             <View key={section.heading} style={styles.section}>
@@ -63,6 +119,14 @@ export function LegalDocView({ doc, onClose, closeLabel }: { doc: LegalDocId; on
               ))}
             </View>
           ))}
+
+          {page === 'changes' ? (
+            <View style={styles.links}>
+              <DocLink label="바뀔 이용약관 전문" onPress={() => onOpen('terms-next')} />
+              <DocLink label="바뀔 처리방침 전문" onPress={() => onOpen('privacy-next')} />
+              {children}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
     </Page>
@@ -131,9 +195,31 @@ const makeStyles = ({ fColors, fType }: FLook) =>
     },
     noteText: {
       ...fType.labelBold,
+      ...KEEP_WORDS,
     },
     updated: {
       ...fType.caption,
+    },
+    change: {
+      minHeight: 48,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: fSpace.xs,
+      paddingHorizontal: fSpace.md,
+      borderRadius: fRadius.tile,
+      borderWidth: 1,
+      borderColor: fColors.rule,
+    },
+    changeText: {
+      ...fType.labelBold,
+      flexShrink: 1,
+    },
+    links: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      marginTop: fSpace.sm,
+      marginLeft: -fSpace.sm,
     },
     section: {
       marginTop: fSpace.md,

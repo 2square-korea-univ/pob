@@ -1,1 +1,1 @@
-export function legalPage(id: 'privacy' | 'terms'): string;
+export function legalPage(id: 'privacy' | 'terms', next?: boolean): string;

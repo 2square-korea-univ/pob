@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 
 import { request } from '@/api/client';
 import type { Feature } from '../../packages/shared/src/features';
+import { readNewTerms, type NewTerms } from '../../packages/shared/src/newTerms';
 import { FEATURE_POLL_MS, FEATURES_LOADING, settleFeatures, type FeatureFlags } from './featureFlags';
 
 /** 기능 스위치 (docs/FEATURES.md) — 시작할 때, 앱으로 돌아올 때, 쓰는 동안 1분마다 서버 값을 받는다. 못 받는 동안에는 더 자주 묻는다 */
@@ -43,6 +44,16 @@ export function FeatureProvider({ children }: React.PropsWithChildren) {
 
 export function useFeature(key: Feature): boolean {
   return useContext(FeatureContext).features[key];
+}
+
+/** 바뀐 약관의 시행일과 시행 여부 (packages/shared/src/newTerms.ts). 서버 답을 받기 전에는 시행 전이다 */
+export function useNewTerms(): NewTerms {
+  return useContext(FeatureContext).newTerms ?? readNewTerms(null);
+}
+
+/** 이번 실행에서 서버에게 시행일을 들었는지 — 미룬 날짜를 모른 채 안내를 띄우지 않게 */
+export function useNewTermsHeard(): boolean {
+  return useContext(FeatureContext).newTerms !== null;
 }
 
 /** 첫 답을 기다리는 중인지, 서버에 닿지 못한 것인지, 서버 값을 아는지 — 링크로 바로 열리는 화면이 까닭을 말할 때 */

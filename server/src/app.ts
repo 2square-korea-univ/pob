@@ -48,6 +48,7 @@ import {
 } from './db/schema.js';
 import { errorResponse, parseBody } from './errors.js';
 import { readFeatures, type Features } from '../../packages/shared/src/features.js';
+import { newTermsAt } from '../../packages/shared/src/newTerms.js';
 import { requireFeature } from './features.js';
 import { Operations } from './ops/operations.js';
 import { createOpsRoutes } from './ops/routes.js';
@@ -147,6 +148,8 @@ function pendingParts(row: AdventureRow): AdventurePart[] {
 
 export interface AppDeps {
   features?: Partial<Features>;
+  /** 바뀐 약관의 시행일을 미룬 날 (YYYY-MM-DD). 생략하면 newTerms.ts의 날짜 */
+  newTermsPostponedTo?: string;
   db: DB;
   jwtSecret: string;
   corsOrigin: string;
@@ -205,6 +208,7 @@ export interface AppDeps {
 
 export function createApp({
   features: configuredFeatures,
+  newTermsPostponedTo,
   db,
   jwtSecret,
   corsOrigin,
@@ -304,7 +308,7 @@ export function createApp({
 
   app.get('/features', (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json(features);
+    return c.json({ ...features, newTerms: newTermsAt(clock(), newTermsPostponedTo) });
   });
   for (const path of ['/invites/*', '/friends/*', '/social/*']) app.use(path, requireFeature(features, 'social'));
   for (const path of ['/party/*', '/parties/*']) app.use(path, requireFeature(features, 'party'));

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { Hero, MoodTag, SCENE_PAPER_BAND, SCENE_WALKER_BOTTOM, SceneStatusBar, useHeroScene } from '@/components/hero';
+import { TermsNotice } from '@/components/legal/TermsNotice';
 import { QuestPill } from '@/components/quest/QuestPill';
 import { GiftProp } from '@/components/reward/GiftProp';
 import { QuestSheet } from '@/components/quest/QuestSheet';
@@ -100,13 +101,14 @@ export default function TodayScreen() {
 
   // 살아 있는 장면: 윤슬 무대가 화면 위쪽을 장면으로 채운다. 날짜·레벨은 장면 위에 뜬다
   const paddingTop = Math.max(insets.top, fSpace.sm);
-  const [stageY, setStageY] = useState<number | null>(null);
+  const [headHeight, setHeadHeight] = useState<number | null>(null);
   const nominalTop = paddingTop + TODAY_TOP_HEIGHT;
   const { scene, stageHeight: sceneStage } = useHeroScene({
     mood: mood.mood,
     waiting,
-    // 무대 y는 머리말~무대 묶음 안에서 잰다 — 스크롤 내용 맨 위 여백을 더해 화면 맨 위에서의 거리로
-    reachTop: stageY !== null ? paddingTop + stageY : nominalTop,
+    // 무대는 머리말 묶음 바로 아래다. 무대의 y로 재지 않는다 — 웹의 onLayout은 크기가 바뀔 때만 와서,
+    // 약관 안내·튜토리얼 줄이 뒤늦게 나타나면 장면이 화면 맨 위에 닿지 않는다
+    reachTop: headHeight !== null ? paddingTop + headHeight : nominalTop,
     nominalTop,
   });
   const stageHeight = sceneStage ?? STAGE_HEIGHT;
@@ -139,7 +141,7 @@ export default function TodayScreen() {
           showsVerticalScrollIndicator={false}
         >
           <View onLayout={(e) => setUpperHeight(e.nativeEvent.layout.height)}>
-            <View style={styles.overScene}>
+            <View style={styles.overScene} onLayout={(e) => setHeadHeight(e.nativeEvent.layout.height)}>
               <TodayTop
                 heading={formatDayLong(today)}
                 level={profile.level}
@@ -148,9 +150,9 @@ export default function TodayScreen() {
                 onLevel={() => router.navigate('/(tabs)/character')}
                 onScene={!!scene}
               />
+              <TermsNotice style={styles.headLine} />
+              <FirstDayLine style={styles.headLine} />
             </View>
-
-            <FirstDayLine style={[styles.firstDay, styles.overScene]} />
 
             {/* 서버 기록을 받기 전에는 윤슬 없는 무대 — 푹 쉬는 중이 잠깐 비쳤다 바뀌지 않게.
                 장면이 있으면 장면은 첫 그림부터 있고(마지막 장소), 윤슬만 기록을 받은 뒤 나타난다 */}
@@ -158,7 +160,7 @@ export default function TodayScreen() {
               <View style={[styles.stage, { height: stageHeight }]} />
             ) : (
               // 모습 바뀜 연출은 기록 결과의 몫 — 결과를 닫고 돌아오면 깜박임 없이 글과 함께 새 모습이다
-              <View style={styles.stage} onLayout={(e) => setStageY(e.nativeEvent.layout.y)}>
+              <View style={styles.stage}>
                 <Hero
                   mood={mood.mood}
                   stageHeight={stageHeight}
@@ -250,11 +252,11 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   stage: {
     marginHorizontal: -fSpace.md,
   },
-  // 머리말·튜토리얼 카드는 무대 위로 올라온 장면보다 위 층
+  // 머리말·약관 안내·튜토리얼 줄은 무대 위로 올라온 장면보다 위 층
   overScene: {
     zIndex: 1,
   },
-  firstDay: {
+  headLine: {
     marginTop: fSpace.xs,
   },
   // 윤슬 오른쪽 발밑 줄 (무대 바닥 24pt 위). 가장 넓은 모습(누워 자기)의 발끝과 겹치지 않는 자리

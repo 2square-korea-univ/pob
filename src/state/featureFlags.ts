@@ -1,14 +1,17 @@
 import { readFeatures, type Features } from '../../packages/shared/src/features';
+import { readNewTerms, type NewTerms } from '../../packages/shared/src/newTerms';
 
 /** 스위치 확인 상태. unreachable = 서버에 닿지 못해 모두 꺼진 것으로 봄 */
 export interface FeatureFlags {
   status: 'loading' | 'known' | 'unreachable';
   features: Features;
+  /** 바뀐 약관의 시행일과 시행 여부. 서버가 마지막으로 알려 준 값이고, 이번 실행에서 아직 못 들었으면 null — 기기 시계로 정하지 않는다 */
+  newTerms: NewTerms | null;
   /** 내리 받지 못하기 시작한 때 (ms). 받았으면 null */
   missedSince: number | null;
 }
 
-export const FEATURES_LOADING: FeatureFlags = { status: 'loading', features: readFeatures(null), missedSince: null };
+export const FEATURES_LOADING: FeatureFlags = { status: 'loading', features: readFeatures(null), newTerms: null, missedSince: null };
 
 /** 다음에 다시 묻기까지. 첫 답을 기다리는 동안에는 자주 — 막 깨어난 폰은 첫 요청을 놓치곤 한다 */
 export const FEATURE_POLL_MS = { loading: 2_000, known: 60_000, unreachable: 15_000 } as const;
@@ -20,8 +23,8 @@ const GRACE_MS = { loading: 5_000, known: 50_000, unreachable: 0 } as const;
  * 그 사이에도 닫힌 기능은 서버가 거절한다. 서버가 껐다고 답하면 바로 꺼진다.
  */
 export function settleFeatures(prev: FeatureFlags, answer: unknown, now: number): FeatureFlags {
-  if (answer !== null) return { status: 'known', features: readFeatures(answer), missedSince: null };
+  if (answer !== null) return { status: 'known', features: readFeatures(answer), newTerms: readNewTerms(answer), missedSince: null };
   const missedSince = prev.missedSince ?? now;
   if (prev.status !== 'unreachable' && now - missedSince < GRACE_MS[prev.status]) return { ...prev, missedSince };
-  return { status: 'unreachable', features: readFeatures(null), missedSince };
+  return { ...prev, status: 'unreachable', features: readFeatures(null), missedSince };
 }
