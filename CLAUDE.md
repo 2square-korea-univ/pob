@@ -70,7 +70,7 @@ server/            # Hono API 서버 (Node, 별도 package.json)
 npm install                 # 의존성 설치 (Node >= 20 필요)
 npm run dev                 # tsx watch 개발 서버 (기본 http://localhost:8787)
 npm run build && npm run start:prod   # 프로덕션 빌드/실행
-npm run typecheck           # tsc --noEmit
+npm run typecheck           # tsc --noEmit — server와 루트 scripts/ (Node에서 도는 코드)
 npm test                    # vitest (mock 프로바이더만 사용, 과금 없음)
 npm run smoke               # 셀프체크 스모크 테스트 (mock 전용, 과금 없음)
 npm run db:migrate / db:seed / db:backup / skills:backfill
@@ -116,7 +116,7 @@ npm run db:migrate / db:seed / db:backup / skills:backfill
 npm install                # 의존성 설치
 npm start                  # Expo dev server
 npm run ios / android / web
-npx tsc --noEmit           # 타입체크
+npx tsc --noEmit           # 타입체크 — src와 packages/shared만. 서버와 scripts/는 server에서 (React Native와 Node는 setTimeout 타입이 다르다)
 npm run lint               # 린트
 ```
 
