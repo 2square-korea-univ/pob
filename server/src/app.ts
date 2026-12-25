@@ -787,7 +787,7 @@ export function createApp({
     const writtenNow = new Date();
     const withLoot = (result: AdventureResult, kind: SettledKind, planned: PlanOutcome | null): AdventureResult => {
       const settled = settleUndone(result, entryRow.rawText, tags, kind.value);
-      const lootKind = lootKindOf(entryRow.rawText, tags, kind.by === 'decider' ? kind.value : undefined);
+      const lootKind = lootKindOf(entryRow.rawText, tags, kind.by === 'rules' ? undefined : kind.value);
       const guaranteed =
         firstRecord && isUndoneKind(lootKind)
           ? { ...settled, loot: withFirstRecordLoot(settled.loot, theme) }

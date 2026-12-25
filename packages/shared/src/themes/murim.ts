@@ -38,8 +38,8 @@ export const MURIM_THEME: ThemeText = {
   loot: {
     rain: {
       name: '젖은 삿갓',
-      description: '빗길을 걸어간 날 얻는 삿갓',
-      flavorText: '빗소리를 이고 끝까지 걸어간 이에게 남는 삿갓.',
+      description: '빗소리 들리는 날 곁에 두는 삿갓',
+      flavorText: '빗방울이 떨어질 때마다 톡톡 장단을 맞추는 삿갓.',
     },
     'rain.rainbow': {
       name: '오색구름 수정',
@@ -138,7 +138,7 @@ export const MURIM_THEME: ThemeText = {
     },
     'rest.potion': {
       name: '운기 호리병',
-      description: '맑은 기운이 돌아온 날의 병',
+      description: '한숨 돌린 날 맑은 기운이 고인 병',
       flavorText: '흔들면 찰랑찰랑 맑은 소리가 나는 호리병.',
     },
     friend: {

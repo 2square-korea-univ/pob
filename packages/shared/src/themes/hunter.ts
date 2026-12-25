@@ -34,12 +34,12 @@ export const HUNTER_THEME: ThemeText = {
   loot: {
     rain: {
       name: '빗길 접이 우산',
-      description: '비 오는 날 바깥 퀘스트의 장비',
+      description: '비 오는 날 현관에서 대기하는 장비',
       flavorText: '빗방울을 막아 주는, 편의점에서 각성한 우산.',
     },
     'rain.rainbow': {
       name: '무지개 프리즘',
-      description: '비 갠 게이트 앞에서 주운 프리즘',
+      description: '빗방울 사이에서 주운 프리즘',
       flavorText: '빗방울 하나까지 알뜰하게 무지개로 바꿔 주는 프리즘.',
     },
     meeting: {
@@ -134,7 +134,7 @@ export const HUNTER_THEME: ThemeText = {
     },
     'rest.potion': {
       name: '초록 게이지 포션',
-      description: '다시 가뿐해진 날에 채워진 포션',
+      description: '한숨 돌린 날에 채워진 포션',
       flavorText: '마개만 따도 상태창 구석구석 초록불이 들어오는 포션.',
     },
     friend: {

@@ -67,7 +67,7 @@ export function LootShelf({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`최근 ${w.loot} ${names.join(', ')}${fresh > 0 ? `, 새로 들어온 것 ${fresh}개` : ''}`}
+      accessibilityLabel={[`최근 ${w.loot}`, ...names, ...(fresh > 0 ? [`새로 들어온 것 ${fresh}개`] : [])].join('. ')}
       accessibilityHint={`${josa(w.bag, '을', '를')} 열어 모은 ${josa(w.loot, '과', '와')} ${josa(w.title, '을', '를')} 모두 봐요`}
       onPress={onOpen}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}

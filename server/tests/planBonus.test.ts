@@ -121,8 +121,8 @@ async function setup(decider?: StatDecider) {
     const p = (await call('/me')).body.profile;
     return { level: p.level as number, xp: p.xp as number };
   };
-  const addPlan = async (title: string, startMin = 19 * 60) =>
-    (await call('/me/plans', { method: 'POST', body: { date: DAY, startMin, endMin: startMin + 60, act: 'run', title } })).body
+  const addPlan = async (title: string, startMin = 19 * 60, act = 'run') =>
+    (await call('/me/plans', { method: 'POST', body: { date: DAY, startMin, endMin: startMin + 60, act, title } })).body
       .plan;
   const remove = (entryId: string) => call(`/entries/${entryId}`, { method: 'DELETE' });
   return { db, call, stored, record, listPlans, planRow, backdate, xp, addPlan, remove };
@@ -231,6 +231,17 @@ describe('스쿼시 — 할 일 기록이 계획이 되고, 한 일 기록이 �
 });
 
 describe('계획 탭에서 만든 계획도 같은 보너스', () => {
+  it.each(['스쿼시 치러 갑니다', '방 청소할 거야', '엄마한테 전화할 예정'])('할 일 말투의 계획도 "그대로 했어"면 황금 인장: %s', async (title) => {
+    const s = await setup();
+    const plan = await s.addPlan(title, 19 * 60, 'other');
+    s.backdate(plan.id);
+    const res = await s.call(`/me/plans/${plan.id}/check`, { method: 'POST', body: { result: 'kept', autoSave: true } });
+    expect(s.planRow(plan.id)).toMatchObject({ status: 'kept', bonusXp: BONUS });
+    const [saved] = s.db.select().from(adventures).all().filter((a) => a.date === DAY);
+    expect(res.status).toBeLessThan(300);
+    expect(JSON.parse(saved.lootJson)[0].id).toBe(MOMENT_LOOT.planKept);
+  });
+
   it('한 일 기록이 끝내면 평소 보상 + 20', async () => {
     const d = answeringDecider();
     const s = await setup(d);

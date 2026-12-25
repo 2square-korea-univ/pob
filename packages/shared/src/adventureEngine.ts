@@ -1,5 +1,5 @@
 import { hobbiesInText, hobbyOf } from './hobbies';
-import { lootWordSlots, saysParting } from './lootWords';
+import { lootWordSlots, saysPartingOrGrief } from './lootWords';
 import { detectPrivacyWarnings } from './privacy';
 import { streakBonusXp } from './streak';
 import { getThemeText, themedLoot } from './themes';
@@ -61,6 +61,11 @@ interface ActivityDef {
   badge?: { slot: TitleSlot; priority: number };
 }
 
+/** 보고를 마친 말·보고거리 — "보고 끝", "보고 3건", "보고 준비" */
+const REPORT_ENDED = '(?:(?:잘|무사히)\\s)?(?:끝|마[치쳤침무])|완료|준비|때문|자료|\\d+\\s?건|건(?=\\s|$|이|으|도)';
+/** 앞에 윗사람이나 보고거리가 있을 때 "보고" 뒤에 올 수 있는 말 */
+const REPORTED = `$|[.,!~]|${REPORT_ENDED}|드[렸리려림]|올[렸려리림]|했|함(?![가-힣])|해[서야]?(?=\\s|$)|하[고는며러느기]`;
+
 const ACTIVITIES: ActivityDef[] = [
   {
     id: 'rain',
@@ -83,13 +88,14 @@ const ACTIVITIES: ActivityDef[] = [
     id: 'meeting',
     label: '회의',
     keywords: ['회의', '미팅', '발표'],
-    // "보고"는 일로 하는 보고만 — "영화 보고", "장 보고 옴", "함께 보고"는 아니다 (시험 lootWords.test.ts)
+    // "보고"는 일로 하는 보고만 — "영화 보고", "장 보고 옴", "함께 보고"는 아니다 (시험 lootWords.test.ts).
+    // 띄어 쓴 "보고 했다"는 "레시피 보고 했다"와 같은 꼴이라, 앞에 윗사람이나 보고거리가 있을 때만 센다
     phrases: [
-      /보고(?:서(?!\s?(?:\S{1,4}\s)?(?:울|웃|눈물|감동))|회|를|드[렸리려림]|한(?=\s|$)|할)/,
-      /보고\s?(?:했|함(?![가-힣])|해(?=[서야도]?(?:\s|$))|하[고는며러느기]|올[렸려리림])/,
-      /(?:업무|주간|월간|일일|분기|실적|성과|결산|매출|예산|출장|회의)\s?보고(?!\s?싶)|중간보고/,
-      /(?:임원|대표|팀장|부장|과장|차장|사장|상무|전무|본부장|실장|상사|고객사|거래처|결과|상황|현황|진행)님?\s?보고\s?(?=$|[.,!~]|끝|완료|준비|마[치쳤침]|들어|때문|자료|건|드)/,
-      /(?:^|[.!?\n]\s?|(?:오늘은?|오전에?|오후에?|아침에?|내내|종일)\s)보고\s?(?=끝|완료|준비|마[치쳤침]|들어|때문|자료|건|있)/,
+      /보고(?:서(?!\s?(?:\S{1,4}\s)?(?:울|웃|눈물|감동))|회|를|드[렸리려림]|한(?=\s|$)|할|했|함(?![가-힣])|해(?=[서야도]?(?:\s|$))|하[고는며러느기]|올[렸려리림])/,
+      /(?:업무|주간|월간|일일|분기|실적|성과|결산|매출|예산|출장|회의|경과|구두|서면)\s?보고(?!\s?싶)|중간보고/,
+      new RegExp(`(?:임원|대표|팀장|부장|과장|차장|사장|상무|전무|본부장|실장|상사|고객사|거래처|이사(?=님))님?\\s?보고\\s?(?=${REPORTED}|들어[갔가감])`),
+      new RegExp(`(?:결과|상황|현황|진행)\\s?보고\\s?(?=${REPORTED})`),
+      new RegExp(`(?:^|[.!?\\n]\\s?|(?:오늘은?|오전에?|오후에?|아침에?)\\s)보고\\s?(?=${REPORT_ENDED})`),
       /(?:(?<!함)께|한테|에게)\s?보고(?!\s?(?:싶|배[우운웠]))/,
       /(?<!(?:책|강의|영화|영상|드라마|유튜브|전시|뉴스|기사)(?:를|을)?\s?)보고\s?(?:내용|자료)/,
     ],
@@ -102,7 +108,7 @@ const ACTIVITIES: ActivityDef[] = [
     label: '식사',
     keywords: ['아침밥', '김밥', '맛집', '먹었', '식사', '한 끼', '야식'],
     // 약을 먹은 것은 끼니가 아니다 ("약과 먹었다"·"약밥"은 끼니다)
-    negations: [/(?:약(?![과밥간식])|소화제|진통제|해열제|영양제|비타민|유산균)(?:을|를|도|만)?\s?먹[가-힣]*/g],
+    negations: [/(?:약(?![과밥간식])|소화제|진통제|해열제|영양제|비타민|유산균)(?:을|를|도|만)?\s?(?:(?:챙겨|미리|또|잘|(?:한|두|세|\d)\s?(?:알|봉지?|포))\s)?먹[가-힣]*/g],
     // "저녁 먹고", "점심은 국밥먹엇고", "저녁은 챙겨 먹음", "점심밥" — 때 낱말 뒤 가까이에 먹는 말이 오면 식사다
     phrases: [/(?:점심|저녁)[^,.!?\n]{0,8}?(?:먹|드셨|드시|밥)/],
     timeWords: ['저녁', '점심'],
@@ -204,11 +210,11 @@ const ACTIVITIES: ActivityDef[] = [
     id: 'hardday',
     label: '힘든 하루',
     keywords: ['힘들', '울었', '눈물', '지쳤', '망했', '실패', '엉망', '포기'],
-    // 안 힘들었다 · 힘들지 않았다 · 실패 없이 · 포기 안 했다 · 웃겨서·기뻐서 난 눈물
+    // 안 힘들었다 · 힘들지 않았다 · 실패 없이 · 포기 안 했다 · 웃겨서·기뻐서 난 눈물 ("안 좋아서 울었다"는 힘든 날이다)
     negations: [
       /(?:^|\s)안\s?힘들[가-힣]*|힘들지\s?(?:는\s?|도\s?)?않[가-힣]*/g,
       /(?:실패|눈물)(?:가|이|는|도)?\s?없[가-힣]*|포기(?:는|하지)?\s?(?:안|않)[가-힣]*/g,
-      /(?:웃겨|웃다가?|기뻐|좋아|합격해|감동해|행복해)서?\s?(?:\S{1,4}\s)?(?:울었|눈물)[가-힣]*/g,
+      /(?<!안\s?)(?:웃겨|웃다가?|기뻐|좋아|합격해|감동해|행복해)서?\s?(?:\S{1,4}\s)?(?:울었|눈물)[가-힣]*/g,
     ],
     chipIds: ['tired'],
     deltas: { emotion: 2, recovery: 1 },
@@ -294,7 +300,7 @@ export function lootSlotsForActivities(hints: ActivityHint[]): LootSlot[] {
 /**
  * 한 일이 있는 기록의 전리품 칸 — 활동 → 취미 사전 → 전리품 낱말표(lootWords.ts) 차례로 넷까지.
  * 취미와 낱말표는 전리품만 고른다. 활동 표에 낱말을 더하면 경험치·능력치·칭호까지 바뀌기 때문이다.
- * 다투거나 헤어진 날에는 친구 칸을 뺀다. 어느 칸도 없으면 빈 배열이고, 하루 조각은 굴림(lootRoll.ts)이 채운다.
+ * 다투거나 헤어진 날, 누군가를 떠나보낸 날에는 친구 칸을 뺀다. 어느 칸도 없으면 빈 배열이고, 하루 조각은 굴림(lootRoll.ts)이 채운다.
  */
 export function lootSlotsForRecord(rawText: string, hints: ActivityHint[]): LootSlot[] {
   const doneText = doneTextOf(rawText);
@@ -303,7 +309,7 @@ export function lootSlotsForRecord(rawText: string, hints: ActivityHint[]): Loot
     ...hobbiesInText(rawText).map((id) => hobbyOf(id).loot),
     ...lootWordSlots(doneText),
   ])
-    .filter((slot) => slot !== 'friend' || !saysParting(doneText))
+    .filter((slot) => slot !== 'friend' || !saysPartingOrGrief(doneText))
     .slice(0, MAX_LOOT_SLOTS);
 }
 
@@ -339,12 +345,13 @@ export function isUndoneRecord(rawText: string, tags: readonly string[] = [], ki
 
 /**
  * 전리품을 굴릴 때의 종류 — 원문 규칙이 "한 일"로 본 기록 가운데 안 한 일만 적은 글("청소해야겠다", "수영 못 감")은 할 일로 친다.
- * 경험치·칭호의 종류는 그대로 두고, 빈손 채우기와 ★3만 막는다. 결정기가 정한 종류(kind)는 그대로 쓴다
+ * 경험치·칭호의 종류는 그대로 두고, 빈손 채우기와 ★3만 막는다. "약속 취소"는 그날 있었던 일이라 채운다.
+ * 결정기나 계획 답하기("그대로 했어")가 정한 종류(kind)는 그대로 쓴다
  */
 export function lootKindOf(rawText: string, tags: readonly string[] = [], kind?: EntryKind): EntryKind {
   if (kind) return kind;
   const { skipped, doneText } = recordIntent(rawText);
-  return skipped && doneText.trim() === '' && tags.length === 0 ? 'plan' : entryKindByRules(rawText, tags);
+  return skipped && doneText.trim() === '' && tags.length === 0 && !/취소/.test(rawText) ? 'plan' : entryKindByRules(rawText, tags);
 }
 
 /** 한 일이 없는 기록에서 잡힌 활동 — 날씨·힘든 하루만 남긴다 (결정기가 안 한 일로 본 "스쿼시 치러 감"의 운동은 빼고) */

@@ -16,6 +16,7 @@ import {
   lootDice,
   type LootId,
   lootIdsOf,
+  lootKindOf,
   type LootMoment,
   lootRarity,
   type LootSlot,
@@ -120,11 +121,11 @@ describe('빈손 막기', () => {
         id: `seed-${i}`, date, rawText, moodTags: [], activityTags: [], attachments: [],
         visibility: 'private' as const, createdAt: `${date}T12:00:00Z`,
       };
-      const kind = entryKindByRules(rawText);
+      const kind = lootKindOf(rawText);
       const items = rollLoot(generateAdventureFromEntry(entry, { streakDays: 0 }, theme).loot, moment({ userId: `u${i}`, theme, kind }));
       expect(items.length, rawText).toBeLessThanOrEqual(LOOT_ROLL_RULES.maxItems);
       for (const item of items) expect(item.name, item.id).toBe(theme.loot[item.id as LootId].name);
-      if (isUndoneKind(kind)) continue;
+      if (isUndoneKind(entryKindByRules(rawText))) continue;
       done += 1;
       if (items.length === 0) empty.push(rawText);
     }
@@ -237,6 +238,9 @@ describe('★3 신호', () => {
     const again = rollLoot(loot('meal'), moment({ userId, history: [past('2026-12-11', 'meal'), yesterday, past('2026-12-25', 'meal.feast')] }));
     const withoutOld = rollLoot(loot('meal'), moment({ userId, history: [past('2026-12-24', 'meal'), past('2026-12-25', 'meal.feast')] }));
     expect(ids(again)).toEqual(ids(withoutOld));
+    // 첫째를 지우고 다시 쓰면 첫째 번호이므로, 둘째가 남아 있어도 신호가 그대로다
+    const second = { date: '2026-12-25', loot: [{ id: 'meal' as const, turn: 1 }] };
+    expect(star(past('2026-12-11', 'meal'), yesterday, second)).toBe(3);
   });
 
   it('취미의 첫 기록과 숙련도 레벨 업이면 그 취미의 칸이 ★3 (★3이 없는 칸은 ★2)', () => {
@@ -279,6 +283,8 @@ describe('★3 신호', () => {
     expect(potion(yesterday)).toBe(true);
     expect(potion(past('2026-12-19', 'rest.potion'), yesterday)).toBe(false);
     expect(potion(past('2026-12-18', 'rest.potion'), yesterday)).toBe(true);
+    // 지난 날짜로 뒤이어 적어도 이레에 하나
+    expect(potion(yesterday, past('2026-12-27', 'rest.potion'))).toBe(false);
   });
 
   it('"귀찮다" 한 줄로 지쳐 보인 것은 지친 날이 아니다 — 야근이 쌓였다가 자면 개운한 회복', () => {
@@ -287,7 +293,9 @@ describe('★3 신호', () => {
     const slept = record('z', '푹 잤다', 22);
     const now = new Date(at(22));
     expect(recoversFromTired([record('a', '운동하기 귀찮다', 20)], slept, now)).toBe(false);
-    expect(recoversFromTired([record('a', '야근했다', 19), record('b', '또 야근', 20)], slept, now)).toBe(true);
+    const overtime = [record('a', '야근했다', 19), record('b', '또 야근', 20)];
+    expect(recoversFromTired(overtime, slept, now)).toBe(true);
+    expect(recoversFromTired([...overtime, record('c', '운동하기 귀찮다', 21)], slept, now)).toBe(true);
   });
 
   it('계획을 지킨 기록·개운해진 기록은 그 칸이 없어도 ★3이 붙고, 있으면 그 칸이 바뀐다 (넷까지)', () => {

@@ -35,7 +35,7 @@ export const NORMAL_THEME: ThemeText = {
     },
     'rain.rainbow': {
       name: '무지개 원석',
-      description: '빗길에서 주운 무지개 한 토막',
+      description: '비 오는 날 떨어진 무지개 한 토막',
       flavorText: '비구름이 미안했는지 슬쩍 흘리고 간 무지개 원석.',
     },
     meeting: {
@@ -130,7 +130,7 @@ export const NORMAL_THEME: ThemeText = {
     },
     'rest.potion': {
       name: '회복의 물약',
-      description: '몸이 한결 가벼워진 날의 물약',
+      description: '한숨 돌린 날에 차오르는 물약',
       flavorText: '한 모금이면 발끝까지 초록 기운이 도는 물약.',
     },
     friend: {

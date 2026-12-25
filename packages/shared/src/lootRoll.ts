@@ -1,3 +1,4 @@
+import { isUndoneRecord } from './adventureEngine';
 import { parseIsoDateLocal } from './date';
 import type { FatigueClock } from './fatigue';
 import { computeHeroMoodChange, type HeroRecord } from './heroMood';
@@ -148,11 +149,12 @@ function lastDate(records: readonly LootRecord[]): string | null {
 }
 
 /**
- * 이 기록으로 지쳐 있음 → 개운한 회복이 됐는지 — 화면의 모습 바뀜과 같은 함수로 본다.
- * "귀찮다" 한 줄로 지쳐 보인 것(reluctant)은 지친 날로 치지 않는다
+ * 이 기록으로 지쳐 있음 → 개운한 회복이 됐는지 — 화면의 모습 바뀜과 같은 함수로, 한 일이 있는 기록만 놓고 본다.
+ * "귀찮다" 한 줄은 빼고 세므로 그것만으로 지쳐 보인 날은 아니고, 야근이 쌓인 뒤 한 줄 더 적은 날은 맞다
  */
 export function recoversFromTired(records: readonly HeroRecord[], record: HeroRecord, now?: FatigueClock): boolean {
-  const { from, to } = computeHeroMoodChange({ records, today: record.date, now }, record);
+  const deeds = records.filter((r) => !isUndoneRecord(r.rawText ?? '', r.tags, r.kind));
+  const { from, to } = computeHeroMoodChange({ records: deeds, today: record.date, now }, record);
   return from.mood === 'tired' && from.rule !== 'reluctant' && to.mood === 'recover';
 }
 
@@ -189,7 +191,9 @@ export function rollLoot(items: readonly LootItem[], moment: LootMoment): LootIt
     !history.some((r) => r.date > lastBefore && hasLoot(r, MOMENT_LOOT.returned));
   const recovered =
     moment.recovered &&
-    !before.some((r) => hasLoot(r, MOMENT_LOOT.recovered) && daysBetween(r.date, date) < LOOT_ROLL_RULES.recoveredGapDays);
+    !history.some(
+      (r) => hasLoot(r, MOMENT_LOOT.recovered) && Math.abs(daysBetween(r.date, date)) < LOOT_ROLL_RULES.recoveredGapDays,
+    );
   const moments: readonly LootId[] = undone
     ? []
     : [
@@ -209,7 +213,7 @@ export function rollLoot(items: readonly LootItem[], moment: LootMoment): LootIt
     const lastDrop = lastDate(before.filter((r) => hasSlot(r, slot)));
     const away =
       lastDrop !== null &&
-      !sameDay.some((r) => hasSlot(r, slot)) &&
+      freeTurn(sameDay, slot) === 0 &&
       daysBetween(lastDrop, date) >= LOOT_ROLL_RULES.slotAwayDays;
     const rarity = away || grown.has(slot) ? signalRarity(slot) : rollRarity(slot, lootDice(`${seed}|star`));
     return pickVariant(slot, rarity, lootDice(`${seed}|art`), moment.minute);

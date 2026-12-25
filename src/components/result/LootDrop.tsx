@@ -199,7 +199,7 @@ function DropItem({
       <Animated.View style={body}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${drop.name}${drop.item ? rarityLabel(drop.item) : ''} 줍기`}
+          accessibilityLabel={`${drop.name} 줍기${drop.item ? rarityLabel(drop.item) : ''}`}
           accessibilityHint={hint}
           disabled={picked}
           onPress={pick}
