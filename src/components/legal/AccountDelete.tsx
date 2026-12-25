@@ -9,6 +9,7 @@ import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { ConfirmSheet } from '@/components/plaza/PlazaSheets';
 import { deleteAccountEverywhere } from '@/state/accountDelete';
+import { useNewTerms } from '@/state/Features';
 import { loadUnsentRecords } from '@/state/unsentRecords';
 import { SPLASH_HERO_PT } from '@/theme/firstPaint';
 import { fSpace } from '@/theme/f';
@@ -29,6 +30,7 @@ export function AccountDeleteLink() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [unsent, setUnsent] = useState(0);
+  const { inForce } = useNewTerms();
 
   const show = async () => {
     setFailed(null);
@@ -59,7 +61,7 @@ export function AccountDeleteLink() {
         title="계정을 지울까요?"
         message={
           failed ??
-          `기록·사진·광장 글·공유 카드가 모두 지워져요.${unsent > 0 ? ` 아직 보내지 못한 기록 ${unsent}개도 함께 지워져요.` : ''} 지운 계정은 되돌리지 못해요.`
+          `기록·사진·광장 글·공유 카드가 모두 지워져요.${unsent > 0 ? ` 아직 보내지 못한 기록 ${unsent}개도 함께 지워져요.` : ''} 지운 계정은 되돌리지 못해요.${inForce ? ' 쓰던 닉네임은 나도 30일 동안 다시 못 써요.' : ''}`
         }
         confirmLabel="모두 지우기"
         busy={busy}

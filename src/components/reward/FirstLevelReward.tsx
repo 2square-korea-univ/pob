@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { KeyboardRoom } from '@/components/common/KeyboardRoom';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
@@ -100,46 +101,51 @@ export function FirstLevelReward({ level, onDone }: FirstLevelRewardProps) {
     onDone();
   };
   const later = step === 'boost' && !gift.signedIn;
+  // 친구 초대의 입력 칸은 무대 아래라 키보드가 올라오면 맨 아래로
+  const scroll = useRef<ScrollView>(null);
 
   return (
     <Page>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + fSpace.sm, paddingBottom: ACTION_H + fSpace.lg + insets.bottom }]}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
-          첫 레벨업 선물
-        </Text>
+      <KeyboardRoom style={styles.room} onOpen={() => scroll.current?.scrollToEnd({ animated: !reduced })}>
+        <ScrollView
+          ref={scroll}
+          contentContainerStyle={[styles.content, { paddingTop: insets.top + fSpace.sm, paddingBottom: ACTION_H + fSpace.lg + insets.bottom }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text style={[fType.moodLine, styles.center]} accessibilityRole="header">
+            첫 레벨업 선물
+          </Text>
 
-        <OutfitScope outfit={coatOn ? 'coat' : null}>
-          <View style={styles.stage}>
-            <Hero mood={heroMood.mood} stageHeight={STAGE_H} say={opened === false ? { text: REWARD_SAY.later, key: 9 } : step === 'invite' && !social ? null : say} />
-            {opened && step === 'pick' ? (
-              <LootDrop
-                drops={drops}
-                at={DROP_AT}
-                run={!reduced}
-                floorY={STAGE_H - FLOOR_FROM_BOTTOM}
-                onPick={onPick}
-                hint="눌러서 주머니에 넣어요"
-              />
-            ) : null}
-          </View>
-        </OutfitScope>
+          <OutfitScope outfit={coatOn ? 'coat' : null}>
+            <View style={styles.stage}>
+              <Hero mood={heroMood.mood} stageHeight={STAGE_H} say={opened === false ? { text: REWARD_SAY.later, key: 9 } : step === 'invite' && !social ? null : say} />
+              {opened && step === 'pick' ? (
+                <LootDrop
+                  drops={drops}
+                  at={DROP_AT}
+                  run={!reduced}
+                  floorY={STAGE_H - FLOOR_FROM_BOTTOM}
+                  onPick={onPick}
+                  hint="눌러서 주머니에 넣어요"
+                />
+              ) : null}
+            </View>
+          </OutfitScope>
 
-        {opened && step === 'pick' ? <PouchRow picked={picked} show={ready} /> : null}
-        {opened && step === 'boost' ? (
-          <Animated.View entering={reduced ? undefined : FadeIn.duration(240)}>
-            <BoostTicket onSignedIn={onSignedIn} />
-          </Animated.View>
-        ) : null}
-        {opened && step === 'invite' && social ? (
-          <Animated.View entering={reduced ? undefined : FadeIn.duration(240)}>
-            <InviteCard />
-          </Animated.View>
-        ) : null}
-      </ScrollView>
+          {opened && step === 'pick' ? <PouchRow picked={picked} show={ready} /> : null}
+          {opened && step === 'boost' ? (
+            <Animated.View entering={reduced ? undefined : FadeIn.duration(240)}>
+              <BoostTicket onSignedIn={onSignedIn} />
+            </Animated.View>
+          ) : null}
+          {opened && step === 'invite' && social ? (
+            <Animated.View entering={reduced ? undefined : FadeIn.duration(240)}>
+              <InviteCard />
+            </Animated.View>
+          ) : null}
+        </ScrollView>
+      </KeyboardRoom>
 
       <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, fSpace.md) }]}>
         <FButton
@@ -187,6 +193,9 @@ const DROP_AT = 700;
 const ACTION_H = 52;
 
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
+  room: {
+    flex: 1,
+  },
   content: {
     paddingHorizontal: fSpace.md,
     gap: fSpace.sm,

@@ -193,7 +193,7 @@ async function completeLogin(intent: LoginIntent, proof: LoginProof): Promise<Lo
       return { kind: 'linked', linked: res.linked, profile, boostClaimed };
     }
     const res = await api.signInIdentity(proof, Platform.OS);
-    await api.adoptSession(res.token, res.userId);
+    await api.adoptSession(res.token, res.userId, { nicknames: !!res.profile?.nicknameState });
     await AsyncStorage.multiRemove([...SWITCH_CLEAR_KEYS]).catch(() => {});
     return { kind: 'signedIn', profile: res.profile };
   } catch (error) {

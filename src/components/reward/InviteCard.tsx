@@ -5,6 +5,9 @@ import { api, type InviteResponse, userMessage } from '@/api/client';
 import { Text, TextInput } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
+import { NICKNAME_COPY } from '@/components/nickname/nicknameCopy';
+import { NicknameEditor } from '@/components/nickname/NicknameEditor';
+import { useNicknameState } from '@/components/nickname/useNicknameState';
 import { useAppState } from '@/state/AppState';
 import { fFonts, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -13,8 +16,29 @@ import { josa } from '../../../packages/shared/src';
 /**
  * 친구 초대 — 내 초대 코드·링크 보내기와 친구 코드 넣기 (서버 /invites, 7일·20명). 파티는 아직 없어 보이지 않는다.
  * 친구가 되어도 보상은 그대로다 — 순위·비교도 없다.
+ * 닉네임을 고르기 전이면 서버가 초대와 친구 목록을 주지 않아(409 nickname_required) 여기서 먼저 고른다.
  */
 export function InviteCard() {
+  return useNicknameState()?.pick ? <NicknameFirst /> : <Invite />;
+}
+
+function NicknameFirst() {
+  const styles = useFStyles(makeStyles);
+  const { fColors, fType } = useF();
+  return (
+    <View style={styles.card}>
+      <View style={styles.head}>
+        <LineIcon name="people" size={18} color={fColors.ink} />
+        <Text style={[fType.section, styles.headText]} accessibilityRole="header">
+          {NICKNAME_COPY.pickForFriends}
+        </Text>
+      </View>
+      <NicknameEditor />
+    </View>
+  );
+}
+
+function Invite() {
   const styles = useFStyles(makeStyles);
   const { fColors, fType } = useF();
   const { showToast } = useAppState();
@@ -175,6 +199,9 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: fSpace.xs,
+  },
+  headText: {
+    flexShrink: 1,
   },
   codeRow: {
     alignItems: 'center',

@@ -10,6 +10,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MODAL_COLUMN, useAppWidth } from '@/components/common/AppColumn';
+import { KeyboardRoom } from '@/components/common/KeyboardRoom';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { PouchSection } from '@/components/reward/PouchSection';
@@ -64,7 +65,7 @@ export function BagSheet({
 
   return (
     <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={close}>
-      <View style={styles.root}>
+      <KeyboardRoom style={styles.root}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel={`${w.bag} 닫기`}>
           <View style={styles.backdrop} />
         </Pressable>
@@ -78,7 +79,12 @@ export function BagSheet({
             </View>
           </SheetGrab>
 
-          <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.list}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
             {/* 첫 레벨업 선물을 열었으면 맨 위에 아공간 주머니 (코트·버프권, GAME_SYSTEM 24절) */}
             <PouchSection />
             {selected ? (
@@ -156,7 +162,7 @@ export function BagSheet({
           </ScrollView>
           <FButton label="닫기" tone="line" onPress={close} />
         </Animated.View>
-      </View>
+      </KeyboardRoom>
     </Modal>
   );
 }
