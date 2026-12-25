@@ -115,7 +115,7 @@ export interface EntryResponse {
 
 /** POST /me/plans/:id/check — 묻기 답 (docs/API_SPEC.md "계획") */
 export interface PlanCheckResponse {
-  plan: Plan;
+  plan: Plan | null;
   /** 이미 답한 계획이었다 (다시 보낸 답) — 기록을 새로 만들지 않았다 */
   alreadyChecked?: boolean;
   /** 같은 날 같은 활동 기록에 이어 붙였다 — 새 기록·보상 없음 */

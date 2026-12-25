@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-import { and, desc, eq, gt, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 
 import {
   deedTextOf,
@@ -8,6 +8,7 @@ import {
   isUndoneKind,
   PLAN_BONUS_RULES,
   planFromRecordText,
+  planTitleOfText,
   type RecordPlanLink,
   shiftIsoDate,
 } from '../../../packages/shared/src/index.js';
@@ -15,7 +16,7 @@ import type { DB } from '../db/index.js';
 import { adventures, entries, plans } from '../db/schema.js';
 import { planNameMatcher } from './planName.js';
 import type { PlanRow } from './plans.js';
-import { applyQuestBonusInTx } from './rewards.js';
+import { applyQuestBonusInTx, type Tx } from './rewards.js';
 
 /**
  * 기록과 계획 (docs/GAME_SYSTEM.md 20절, 2026-12-10 오너 답).
@@ -180,6 +181,28 @@ export function madeLink(plan: PlanRow): NonNullable<RecordPlanLink['made']> {
   };
 }
 
+function sourceTitle(db: Tx, plan: PlanRow) {
+  if (!plan.sourceEntryId) return;
+  const source = db.select({ text: entries.rawText }).from(entries)
+    .where(and(eq(entries.id, plan.sourceEntryId), eq(entries.userId, plan.userId))).get();
+  if (source) return planTitleOfText(source.text);
+}
+
+function retainedPlanTitle(plan: PlanRow, original: string | undefined) {
+  return !plan.sourceEntryId || (original !== undefined && original !== plan.title) ? plan.title : NAMELESS;
+}
+
+export function doneLinkJson(userId: string, entryId: string, planId: string, bonusXp: number, missing?: 'draft' | { title: string }) {
+  const title = sql`(SELECT ${plans.title} FROM ${plans}
+    WHERE ${plans.id} = ${planId} AND ${plans.userId} = ${userId} AND ${plans.entryId} = ${entryId})`;
+  const retained = missing === 'draft'
+    ? sql`CASE WHEN ${adventures.userId} = ${userId} AND ${adventures.entryId} = ${entryId}
+        AND json_extract(${adventures.planJson}, '$.done.id') = ${planId}
+        THEN json_extract(${adventures.planJson}, '$.done.title') END`
+    : missing?.title ?? null;
+  return sql<string>`json_object('done', json_object('id', ${planId}, 'title', coalesce(${title}, ${retained}, ${NAMELESS}), 'bonusXp', ${bonusXp}))`;
+}
+
 /**
  * 이미 남긴 기록에 계획을 이었을 때(계획 탭 "그대로 했어"가 같은 날 같은 활동 기록을 찾았을 때) 그 기록에 보너스를 더한다.
  * 저장한 기록이면 프로필 경험치에도 바로 더한다 (지우면 xp_gained와 함께 빠진다). 이미 계획을 끝낸 기록이면 더하지 않는다.
@@ -210,21 +233,49 @@ export function grantPlanBonusToEntry(db: DB, userId: string, plan: PlanRow, ent
   });
 }
 
-/**
- * 기록을 지울 때 (game/recordDelete.ts): 이 기록이 넣은 계획 중 아직 끝내지 않은 것(계획됨·못 했어)은 지우고, 끝낸 것은
- * 출처와 원문에서 나온 이름을 비워 남긴다("계획") — 그 계획을 끝낸 다른 기록이 베껴 둔 이름도. 이 기록으로 끝낸 계획은 recordDelete가 답하기 전으로 돌리며 보너스도 0으로 한다.
- */
-export function forgetRecordPlansInTx(tx: Parameters<Parameters<DB['transaction']>[0]>[0], userId: string, entryId: string, now: string) {
-  const made = tx.select().from(plans).where(and(eq(plans.userId, userId), eq(plans.sourceEntryId, entryId))).all();
+function syncDoneTitleInTx(tx: Tx, plan: PlanRow, original: string | undefined, now: string) {
+  if (!plan.entryId) return;
+  const draftTitle = retainedPlanTitle(plan, original);
+  const draft = and(eq(adventures.statsPending, true), eq(adventures.isSaved, false));
+  const copied = original === undefined ? undefined : eq(sql`json_extract(${adventures.planJson}, '$.done.title')`, original);
+  tx.update(adventures)
+    .set({
+      planJson: sql`json_set(${adventures.planJson}, '$.done.title', CASE WHEN ${draft} THEN ${draftTitle} ELSE ${NAMELESS} END)`,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(adventures.userId, plan.userId),
+        eq(adventures.entryId, plan.entryId),
+        eq(sql`json_extract(${adventures.planJson}, '$.done.id')`, plan.id),
+        or(draft, copied),
+      ),
+    )
+    .run();
+}
+
+export function deletePlan(db: DB, userId: string, planId: string) {
+  return db.transaction((tx) => {
+    const owned = and(eq(plans.id, planId), eq(plans.userId, userId));
+    const plan = tx.select().from(plans).where(owned).get();
+    if (!plan) return;
+    const original = sourceTitle(tx, plan);
+    syncDoneTitleInTx(tx, plan, original, new Date().toISOString());
+    tx.delete(plans).where(owned).run();
+    return { entryId: plan.entryId, title: retainedPlanTitle(plan, original) };
+  });
+}
+
+export function forgetRecordPlansInTx(tx: Tx, entry: EntryRow, now: string) {
+  const made = tx.select().from(plans).where(and(eq(plans.userId, entry.userId), eq(plans.sourceEntryId, entry.id))).all();
   const isOpen = (p: PlanRow) => p.status === 'planned' || p.status === 'skipped';
   const open = made.filter(isOpen).map((p) => p.id);
-  const ended = made.filter((p) => !isOpen(p)).map((p) => p.id);
   if (open.length > 0) tx.delete(plans).where(inArray(plans.id, open)).run();
-  if (ended.length > 0) {
-    tx.update(plans).set({ sourceEntryId: null, title: NAMELESS, updatedAt: now }).where(inArray(plans.id, ended)).run();
-    tx.update(adventures)
-      .set({ planJson: sql`json_set(${adventures.planJson}, '$.done.title', ${NAMELESS})`, updatedAt: now })
-      .where(and(eq(adventures.userId, userId), inArray(sql`json_extract(${adventures.planJson}, '$.done.id')`, ended)))
-      .run();
+  for (const plan of made) {
+    if (isOpen(plan)) continue;
+    const original = planTitleOfText(entry.rawText);
+    const title = retainedPlanTitle(plan, original);
+    tx.update(plans).set({ sourceEntryId: null, title, updatedAt: now }).where(eq(plans.id, plan.id)).run();
+    syncDoneTitleInTx(tx, plan, original, now);
   }
 }

@@ -138,7 +138,7 @@ export function deleteEntry(
       .where(and(eq(plans.userId, userId), eq(plans.entryId, entry.id)))
       .run();
     // 이 할 일 기록이 넣은 계획: 아직 끝내지 않았으면 지우고, 끝냈으면 남긴다
-    forgetRecordPlansInTx(tx, userId, entry.id, now);
+    forgetRecordPlansInTx(tx, entry, now);
 
     tx.delete(entries).where(eq(entries.id, entry.id)).run();
     tx.insert(deletedEntries).values({ id: entry.id, userId, deletedAt: now }).run();

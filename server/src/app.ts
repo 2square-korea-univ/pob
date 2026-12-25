@@ -1,4 +1,5 @@
 import { and, desc, eq, getTableColumns, isNull, ne, notLike, or, sql } from 'drizzle-orm';
+import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import crypto from 'node:crypto';
@@ -71,6 +72,7 @@ import { entryToHeroRecord, loadFatigue } from './game/fatigue.js';
 import { type Decided, type SettledKind, settleEntryKind, statsFor, storedEntryKind } from './game/entryKind.js';
 import {
   claimPlanForEntry,
+  doneLinkJson,
   madeLink,
   makePlanFromRecord,
   openPlansFor,
@@ -93,7 +95,7 @@ import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_
 import { AGE_DENIAL_MESSAGE, ageUnasked } from './middleware/ageGate.js';
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
-import { registerPlanRoutes } from './routes/plans.js';
+import { type PendingPlanCheck, registerPlanRoutes } from './routes/plans.js';
 import { registerAccountRoutes } from './routes/account.js';
 import { type IdentityVerifier, NO_IDENTITY } from './accounts/identity.js';
 import type { KakaoExchange } from './accounts/kakao.js';
@@ -700,7 +702,7 @@ export function createApp({
   function finishPart(
     adventureId: string,
     part: AdventurePart,
-    run: () => Promise<Partial<AdventureRow>>,
+    run: () => Promise<SQLiteUpdateSetSource<typeof adventures>>,
   ): Promise<void> {
     return run()
       .catch((error: unknown) => {
@@ -781,7 +783,7 @@ export function createApp({
     entryRow: EntryRow,
     early: boolean,
     /** localMin: 앱이 보낸 쓴 때(그날 0시부터 분) — 할 일 기록이 넣는 계획의 시각에 쓴다 */
-    { localMin }: { localMin?: number } = {},
+    { localMin, check }: { localMin?: number; check?: PendingPlanCheck } = {},
   ): Promise<GenerateBody> {
     // 2) 생성 전 프라이버시 감지 (서버가 단일 진실 공급원)
     const privacyWarnings = detectPrivacyWarnings(entryRow.rawText);
@@ -893,13 +895,12 @@ export function createApp({
     // 할 일 기록이면 그 내용을 계획 하나로 넣는다. 보너스 경험치는 xpGained에 더한다
     const checkedPlan = db.select().from(plans).where(and(eq(plans.userId, userId), eq(plans.entryId, entryRow.id))).get();
     const openPlans = checkedPlan ? [] : openPlansFor(db, userId, entryRow, localMin);
-    type PlanOutcome = { link: RecordPlanLink | null; bonusXp: number; info: StatDecisionRecord['planLink'] | null };
+    type PlanOutcome = { made?: RecordPlanLink['made']; bonusXp: number; info: StatDecisionRecord['planLink'] | null };
     const checkedOutcome: PlanOutcome | null = checkedPlan
       ? (() => {
           const bonus = planBonusFor(db, userId, checkedPlan, entryRow, checkedPlan.status === 'changed' ? 'changed' : 'kept');
           db.update(plans).set({ bonusXp: bonus.xp }).where(eq(plans.id, checkedPlan.id)).run();
           return {
-            link: { done: { id: checkedPlan.id, title: checkedPlan.title, bonusXp: bonus.xp } },
             bonusXp: bonus.xp,
             info: { planId: checkedPlan.id, by: 'plan_check', bonusXp: bonus.xp, ...(bonus.noBonus ? { noBonus: bonus.noBonus } : {}) },
           };
@@ -913,25 +914,29 @@ export function createApp({
     const settlePlans = (d: Decided): PlanOutcome => (plannedOnce ??= closePlans(d));
     const closePlans = (d: Decided): PlanOutcome => {
       // 채우는 동안 기록(이나 계정)을 지웠으면 원문에서 나온 계획을 다시 만들지 않는다
-      if (!db.select({ id: entries.id }).from(entries).where(eq(entries.id, entryRow.id)).get()) return { link: null, bonusXp: 0, info: null };
+      if (!db.select({ id: entries.id }).from(entries).where(eq(entries.id, entryRow.id)).get()) return { bonusXp: 0, info: null };
       if (d.kind.value === 'plan') {
         const made = makePlanFromRecord(db, userId, entryRow, localMin);
-        return { link: { made: madeLink(made) }, bonusXp: 0, info: { planId: made.id, by: 'made', bonusXp: 0 } };
+        return { made: madeLink(made), bonusXp: 0, info: { planId: made.id, by: 'made', bonusXp: 0 } };
       }
       const done = planDoneBy(openPlans, entryRow, d.kind.value, localMin);
       if (done) {
         const bonus = planBonusFor(db, userId, done, entryRow);
         if (claimPlanForEntry(db, done.id, entryRow.id, bonus.xp)) {
           return {
-            link: { done: { id: done.id, title: done.title, bonusXp: bonus.xp } },
             bonusXp: bonus.xp,
             info: { planId: done.id, by: 'rules', bonusXp: bonus.xp, ...(bonus.noBonus ? { noBonus: bonus.noBonus } : {}) },
           };
         }
       }
-      return { link: null, bonusXp: 0, info: null };
+      return { bonusXp: 0, info: null };
     };
-    const planJsonOf = (o: PlanOutcome) => (o.link ? JSON.stringify(o.link) : null);
+    const planJsonOf = (o: PlanOutcome, write: 'insert' | 'update' = 'insert') => {
+      if (o.made) return JSON.stringify({ made: o.made });
+      if (!o.info?.planId) return null;
+      const deleted = check?.planId === o.info.planId ? check.deleted : undefined;
+      return doneLinkJson(userId, entryRow.id, o.info.planId, o.bonusXp, write === 'update' ? 'draft' : deleted);
+    };
 
     // 결정기는 기록마다 한 번 — 능력치와 기록 종류를 같은 요청에서 묻는다 (decide()는 던지지 않지만 혹시 몰라 막는다)
     const decided: Promise<Decided> = statDecider
@@ -1030,7 +1035,7 @@ export function createApp({
             boostBonusXp: boostOf(result.xpGained),
             currencyGained: result.currencyGained,
             skillGainsJson: JSON.stringify(skillGainsForEntry(db, userId, entryRow, d.kind.value)),
-            planJson: planJsonOf(planned),
+            planJson: planJsonOf(planned, 'update'),
           };
         }),
         story: finishPart(adventureId, 'story', async () => {
@@ -1095,11 +1100,10 @@ export function createApp({
       adventure.boostBonusXp = boostBonus;
     }
     adventure.xpGained += planned.bonusXp;
-    if (planned.link) adventure.plan = planned.link;
     if (planned.info) statDecision.record = { ...statDecision.record, planLink: planned.info };
 
     const now = new Date().toISOString();
-    await db.insert(adventures).values({
+    const saved = db.insert(adventures).values({
       id: adventureId,
       userId,
       entryId: entryRow.id,
@@ -1127,7 +1131,8 @@ export function createApp({
       isShared: false,
       createdAt: now,
       updatedAt: now,
-    });
+    }).returning({ planJson: adventures.planJson }).get();
+    if (saved.planJson) adventure.plan = JSON.parse(saved.planJson) as RecordPlanLink;
     markRecordStep(userId, entryRow);
     const questTouches = countQuests(userId, entryRow, adventureId, adventure.statDeltas);
     if (questTouches.length > 0) adventure.quests = questTouches;

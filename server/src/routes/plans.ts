@@ -19,13 +19,14 @@ import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, plans, quests } from '../db/schema.js';
 import { errorResponse, parseBody } from '../errors.js';
-import { grantPlanBonusToEntry, planBonusFor } from '../game/planLink.js';
+import { deletePlan, grantPlanBonusToEntry, planBonusFor } from '../game/planLink.js';
 import { listPlans, ownedPlan, planRowToPlan, sameActivityEntry, type PlanRow } from '../game/plans.js';
 import { progressPlannedQuest } from '../game/quests.js';
 import { recordTutorialMark } from '../game/tutorial.js';
 
 type EntryRow = typeof entries.$inferSelect;
 type AdventureRow = typeof adventures.$inferSelect;
+export type PendingPlanCheck = { userId: string; planId: string; deleted?: { title: string } };
 
 export interface PlanRouteDeps<G extends { adventure: AdventureResult }, S> {
   db: DB;
@@ -42,7 +43,7 @@ export interface PlanRouteDeps<G extends { adventure: AdventureResult }, S> {
     },
   ) => Promise<{ row: EntryRow }>;
   /** 보통 기록 흐름 — 번역·능력치·전리품 (POST /adventures/generate와 같은 함수) */
-  generateForEntry: (userId: string, entryRow: EntryRow, early: boolean) => Promise<G>;
+  generateForEntry: (userId: string, entryRow: EntryRow, early: boolean, options: { check: PendingPlanCheck }) => Promise<G>;
   /** 나만 보기로 저장 — 처음 저장만 보상 (POST /adventures/:id/save와 같은 함수) */
   saveAdventureOnce: (row: AdventureRow) => S;
   /** 서버 날짜 (퀘스트 판의 하루) */
@@ -196,11 +197,14 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
     return c.json({ plan: planRowToPlan({ ...row, ...next }) });
   });
 
+  const pendingChecks = new Map<string, PendingPlanCheck>();
   app.delete('/me/plans/:id', (c) => {
-    const row = ownedPlan(db, currentUserId(c), c.req.param('id'));
-    if (!row) return errorResponse(c, 404, 'not_found', '계획을 찾을 수 없어요.');
-    // 계획만 지운다 — 그 계획으로 남긴 기록은 기록이라 그대로 둔다
-    db.delete(plans).where(eq(plans.id, row.id)).run();
+    const userId = currentUserId(c);
+    const planId = c.req.param('id');
+    const deleted = deletePlan(db, userId, planId);
+    if (!deleted) return errorResponse(c, 404, 'not_found', '계획을 찾을 수 없어요.');
+    const check = deleted.entryId && pendingChecks.get(deleted.entryId);
+    if (check && check.userId === userId && check.planId === planId) check.deleted = { title: deleted.title };
     return c.json({ ok: true });
   });
 
@@ -216,8 +220,6 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
     })
     .refine((b) => b.result !== 'changed' || !!b.text, { message: '대신 한 일을 한 줄 써 주세요.' });
 
-  const loadPlan = (id: string) => planRowToPlan(db.select().from(plans).where(eq(plans.id, id)).get()!);
-
   app.post('/me/plans/:id/check', async (c) => {
     const parsed = await parseBody(c, checkSchema);
     if (!parsed.ok) return parsed.response;
@@ -225,6 +227,10 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
     const userId = currentUserId(c);
     const row = ownedPlan(db, userId, c.req.param('id'));
     if (!row) return errorResponse(c, 404, 'not_found', '계획을 찾을 수 없어요.');
+    const loadPlan = () => {
+      const current = ownedPlan(db, userId, row.id);
+      return current ? planRowToPlan(current) : null;
+    };
 
     // planned에서 한 번만 바뀐다 — 동시에 두 번 와도, 대기열이 다시 보내도 한 요청만 기록을 만든다
     const now = new Date().toISOString();
@@ -233,10 +239,10 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       .set({ status: result, checkedAt: now, updatedAt: now })
       .where(and(eq(plans.id, row.id), eq(plans.status, 'planned')))
       .run();
-    if (claimed.changes === 0) return c.json({ plan: loadPlan(row.id), alreadyChecked: true });
+    if (claimed.changes === 0) return c.json({ plan: loadPlan(), alreadyChecked: true });
 
     // 못 했어 — 기록도 보상도 깎기도 없다. 시간표에 쉰 시간으로 남는다
-    if (result === 'skipped') return c.json({ plan: loadPlan(row.id) });
+    if (result === 'skipped') return c.json({ plan: loadPlan() });
 
     if (result === 'kept') {
       const same = sameActivityEntry(db, userId, row.date, planRowToPlan(row).act);
@@ -251,7 +257,7 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
         const questTouches = row.questId
           ? progressPlannedQuest(db, userId, { questId: row.questId, entryId: same.id, date: row.date }, today())
           : [];
-        return c.json({ plan: loadPlan(row.id), linked: true, ...(questTouches.length > 0 ? { quests: questTouches } : {}) });
+        return c.json({ plan: loadPlan(), linked: true, ...(questTouches.length > 0 ? { quests: questTouches } : {}) });
       }
     }
 
@@ -268,10 +274,14 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
       });
       entryId = entryRow.id;
       db.update(plans).set({ entryId }).where(eq(plans.id, row.id)).run();
-      const generated = await generateForEntry(userId, entryRow, early && !autoSave);
-      if (!autoSave) return c.json({ plan: loadPlan(row.id), generated }, 201);
+      const check = { userId, planId: row.id };
+      pendingChecks.set(entryId, check);
+      const generated = await generateForEntry(userId, entryRow, early && !autoSave, { check });
+      const current = loadPlan();
+      const plan = current?.entryId === entryId ? current : null;
+      if (!autoSave) return c.json({ plan, generated }, 201);
       const adventureRow = db.select().from(adventures).where(eq(adventures.id, generated.adventure.id)).get()!;
-      return c.json({ plan: loadPlan(row.id), generated, saved: saveAdventureOnce(adventureRow) }, 201);
+      return c.json({ plan, generated, saved: saveAdventureOnce(adventureRow) }, 201);
     } catch (error) {
       // 기록을 못 만들었으면 답하기 전으로 — 다시 답할 수 있게. 모험이 안 생긴 기록은 지운다
       db.update(plans)
@@ -282,6 +292,8 @@ export function registerPlanRoutes<G extends { adventure: AdventureResult }, S>(
         db.delete(entries).where(eq(entries.id, entryId)).run();
       }
       throw error;
+    } finally {
+      if (entryId) pendingChecks.delete(entryId);
     }
   });
 }
