@@ -35,11 +35,11 @@ export function plazaDraft(over: Partial<PlazaPostDraft> = {}): PlazaPostDraft {
   };
 }
 
-export async function plazaApp() {
-  const { db } = createDb(':memory:');
+/** 파일 DB를 주면 그 파일로 연다 — 복원한 DB를 다시 열어 볼 때. 열쇠가 같아서 앞에서 받은 토큰이 그대로 듣는다 */
+export async function plazaApp({ file = ':memory:', photoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-plaza-test-')) } = {}) {
+  const { db, sqlite } = createDb(file);
   runMigrations(db);
   await ensureCatalog(db);
-  const photoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-plaza-test-'));
   const clock = { ms: Date.now() };
   const app = createApp({
     db,
@@ -77,6 +77,7 @@ export async function plazaApp() {
     const send = (method: string, url: string, body?: unknown) => call(token, method, url, body);
     return {
       id: user.id as string,
+      token: token as string,
       send,
       feed: async (): Promise<Json> => (await send('GET', '/plaza/feed')).json,
       upload: async () => (await send('POST', '/plaza/photos', { data: JPEG.toString('base64') })).json.photo.id as string,
@@ -87,7 +88,7 @@ export async function plazaApp() {
       },
     };
   };
-  /** 사진 폴더에 있는 파일 이름. 확인 전 사진은 `.pending`이 붙는다 */
+  /** 사진 폴더에 있는 파일 이름 */
   const files = () => fs.readdirSync(photoDir).sort();
-  return { db, app, clock, photoDir, files, call, admin, person };
+  return { db, sqlite, app, clock, photoDir, files, call, admin, person };
 }

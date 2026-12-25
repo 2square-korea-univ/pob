@@ -24,6 +24,7 @@ import { getOpenAiClient, setOpenAiCostListener } from './llm/openai/index.js';
 import { getStatDecider } from './llm/stats.js';
 import { Operations } from './ops/operations.js';
 import { errorTrace } from './ops/safeLog.js';
+import { closeOldPhotoDir, holdPhotosOfReplacedDb } from './plaza/photoGate.js';
 import { startPlazaSweep } from './plaza/sweep.js';
 import { OpenAiImageGenerator } from './avatar/imageClient.js';
 import { createSite, loadWebBuild } from './web.js';
@@ -77,8 +78,13 @@ const avatarGenerator =
       })
     : null;
 
+// 광장 사진 폴더 — 앞 버전이 쓰던 자리를 막고, DB가 바뀌었으면 확인한 사진을 다시 확인 전으로 (요청을 받기 전에)
+const plazaPhotoDir = closeOldPhotoDir(env.PLAZA_PHOTO_DIR);
+const heldPhotos = holdPhotosOfReplacedDb(db, dbPath, plazaPhotoDir);
+if (heldPhotos > 0) console.log(`[plaza] DB가 바뀌어 확인한 사진 ${heldPhotos}장을 다시 확인 전으로 돌림`);
+
 // 글에 붙지 않은 광장 사진·남은 사진 파일·지난 사용량 청소 — 지금 한 번(요청을 받기 전에), 그 뒤 한 시간마다
-startPlazaSweep(db, env.PLAZA_PHOTO_DIR);
+startPlazaSweep(db, plazaPhotoDir);
 
 // 지운 계정이 남긴 캐릭터 그림 폴더·사용량 줄 청소 — 지금 한 번, 그 뒤 한 시간마다 (아래 비우기보다 먼저)
 startOwnerlessSweep(db, env.AVATAR_DIR);
@@ -95,7 +101,7 @@ const ops = new Operations({
   dataDir,
   deployStatusFile: env.DEPLOY_STATUS_FILE,
   incidentFile: path.join(dataDir, 'ops-incidents.jsonl'),
-  plazaPhotoDir: env.PLAZA_PHOTO_DIR,
+  plazaPhotoDir,
   residueStuck: () => residue.stuck(),
 });
 ops.start();
@@ -116,7 +122,7 @@ const app = createApp({
   cappedStatDecider: getStatDecider().withoutOpenAi,
   trustProxy: env.TRUST_PROXY,
   adminToken: env.ADMIN_TOKEN,
-  plazaPhotoDir: env.PLAZA_PHOTO_DIR,
+  plazaPhotoDir,
   plazaPhotoDailyBytes: Math.round(env.PLAZA_PHOTO_DAILY_MB * 1024 * 1024),
   openAiBudget,
   cappedProvider: getBudgetCappedProvider(),

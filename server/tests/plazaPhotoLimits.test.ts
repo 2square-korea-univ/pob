@@ -134,16 +134,16 @@ describe('광장 사진 청소', () => {
     addUsage(t.db, recentDay, SERVICE, 'openai_micro_usd', 10);
 
     const result = sweepPlaza(t.db, t.photoDir, now);
-    expect(result).toEqual({ orphans: 1, held: 0, strays: 1, usageRows: 1, failed: 0 });
+    expect(result).toEqual({ orphans: 1, strays: 1, usageRows: 1, failed: 0 });
     const left = t.db.select({ id: plazaPhotos.id }).from(plazaPhotos).all().map((r) => r.id);
     expect(left.sort()).toEqual([freshPhoto, postedPhoto].sort());
     expect(fs.readdirSync(t.photoDir).sort()).toEqual(
-      [`${freshPhoto}.png.pending`, `${postedPhoto}.png.pending`, path.basename(newStray), 'README.txt'].sort(),
+      [`${freshPhoto}.png`, `${postedPhoto}.png`, path.basename(newStray), 'README.txt'].sort(),
     );
     expect(usageOf(t.db, oldDay, SERVICE, 'openai_micro_usd')).toBe(0);
     expect(usageOf(t.db, recentDay, SERVICE, 'openai_micro_usd')).toBe(10); // 30일 안
     expect(USAGE_KEEP_DAYS).toBe(30);
     // 다시 돌려도 지울 것이 없다
-    expect(sweepPlaza(t.db, t.photoDir, now)).toEqual({ orphans: 0, held: 0, strays: 0, usageRows: 0, failed: 0 });
+    expect(sweepPlaza(t.db, t.photoDir, now)).toEqual({ orphans: 0, strays: 0, usageRows: 0, failed: 0 });
   });
 });

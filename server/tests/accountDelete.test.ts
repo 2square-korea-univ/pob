@@ -132,7 +132,7 @@ describe('DELETE /me — 계정 전체 지우기', () => {
     // a의 줄은 어느 표에도 없다
     expect(rowsMentioning(t.db, a.id)).toEqual({});
     // a의 사진 파일도 없다 — b의 사진은 남는다
-    expect(fs.readdirSync(t.photoDir)).toEqual([`${bPost.photoId}.png.pending`]);
+    expect(fs.readdirSync(t.photoDir)).toEqual([`${bPost.photoId}.png`]);
     // 토큰은 더 받지 않는다 (다시 지우라고 해도 401)
     expect((await a.call('GET', '/me')).status).toBe(401);
     expect((await a.call('DELETE', '/me')).status).toBe(401);

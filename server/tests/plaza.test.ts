@@ -551,7 +551,7 @@ describe('광장 API', () => {
       expect(up.status).toBe(201);
       expect(up.json.photo).toMatchObject({ width: 48, height: 32 });
       const files = fs.readdirSync(t.photoDir);
-      expect(files).toEqual([`${up.json.photo.id}.jpg.pending`]);
+      expect(files).toEqual([`${up.json.photo.id}.jpg`]);
       const stored = fs.readFileSync(path.join(t.photoDir, files[0]));
       expect(stored.includes('SecretPhoneModel')).toBe(false);
       expect(stored.includes('Exif')).toBe(false);
@@ -586,7 +586,7 @@ describe('광장 API', () => {
       const post = (await t.call(a.token, 'POST', '/plaza/posts', draft({ photoIds: ids.slice(0, 3) }))).json.post;
       const edited = await t.call(a.token, 'PUT', `/plaza/posts/${post.id}`, draft({ photoIds: [ids[2], ids[3]] }));
       expect(edited.json.post.photos.map((p: any) => p.id)).toEqual([ids[2], ids[3]]);
-      expect(fs.readdirSync(t.photoDir).sort()).toEqual([`${ids[2]}.png.pending`, `${ids[3]}.png.pending`].sort());
+      expect(fs.readdirSync(t.photoDir).sort()).toEqual([`${ids[2]}.png`, `${ids[3]}.png`].sort());
     });
 
     it('그림이 아니거나 너무 크면 받지 않는다', async () => {

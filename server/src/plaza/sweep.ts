@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { DB } from '../db/index.js';
-import { plazaPhotos, plazaRejectedPhotos } from '../db/schema.js';
+import { plazaPhotos, plazaPosts, plazaRejectedPhotos } from '../db/schema.js';
 import { errorKind } from '../ops/safeLog.js';
 import { kstDay, pruneUsage } from '../usage.js';
 import { photoExtension } from './photos.js';
@@ -11,10 +11,8 @@ import { photoExtension } from './photos.js';
 /**
  * 광장 사진 파일과 그 청소 (2026-12-10). 청소는 서버가 켜질 때 한 번, 그 뒤 SWEEP_INTERVAL_MS마다 돈다.
  *
- * 파일 이름은 운영자가 확인한 사진만 `<id>.jpg`이고, 확인 전에는 `<id>.jpg.pending`이다. 누가 볼 수 있는지는
- * plaza_photos.review가 정한다(plaza/routes.ts). 이름은 되돌리기에 대비한 것이다 — 사진 확인을 모르는 앞 버전은
- * `<id>.jpg`를 찾아 누구에게나 주므로, 그 버전으로 되돌려도 확인 전 사진은 열리지 않는다. 내린 사진은 파일이 남아도
- * plaza_photos에 줄이 없어서, 그 버전이 새로 받는 사진은 DB가 거절해서(db/index.ts) 열리지 않는다.
+ * 누가 볼 수 있는지는 plaza_photos.review가 정한다(plaza/routes.ts). 앞 버전으로 되돌리거나 DB를 복원해도 확인하지 않은
+ * 사진이 열리지 않게 하는 것은 photoGate.ts다.
  *
  * - 글에 붙지 않은 사진: 글을 쓰다 그만두면 올린 사진이 남는다. 올린 지 ORPHAN_PHOTO_MS가 지나면 줄과 파일을 지운다.
  *   글쓰기 화면을 하루 넘게 열어 두는 일은 드물고, 그래도 지워졌으면 글을 올릴 때 사진을 다시 고르면 된다.
@@ -35,28 +33,8 @@ export const USAGE_KEEP_DAYS = 30;
 
 type PhotoRow = Pick<typeof plazaPhotos.$inferSelect, 'id' | 'mime'>;
 
-/** 확인한 사진의 자리 — 앞 버전 서버도 여기서 찾는다 */
-function shownPath(photoDir: string, row: PhotoRow): string {
+export function photoPath(photoDir: string, row: PhotoRow): string {
   return path.join(photoDir, `${row.id}.${photoExtension(row.mime as 'image/jpeg' | 'image/png')}`);
-}
-/** 확인 전 사진의 자리 */
-const heldPath = (photoDir: string, row: PhotoRow) => `${shownPath(photoDir, row)}.pending`;
-
-/** 새로 올린 사진을 확인 전 자리에 쓴다 */
-export function writePhotoFile(photoDir: string, row: PhotoRow, bytes: Uint8Array): void {
-  fs.mkdirSync(photoDir, { recursive: true });
-  fs.writeFileSync(heldPath(photoDir, row), bytes);
-}
-
-/** 사진 파일이 있는 자리. 없으면 null */
-export function findPhotoFile(photoDir: string, row: PhotoRow): string | null {
-  return [shownPath(photoDir, row), heldPath(photoDir, row)].find((file) => fs.existsSync(file)) ?? null;
-}
-
-/** 확인했다 — 확인한 자리로 옮긴다. 파일이 없으면 false */
-export function showPhotoFile(photoDir: string, row: PhotoRow): boolean {
-  if (fs.existsSync(heldPath(photoDir, row))) fs.renameSync(heldPath(photoDir, row), shownPath(photoDir, row));
-  return fs.existsSync(shownPath(photoDir, row));
 }
 
 /** 사진 파일을 지우고 못 지운 사진 수를 돌려준다. 하나가 안 지워져도 나머지는 지운다 */
@@ -64,9 +42,8 @@ export function tryRemovePhotoFiles(photoDir: string, rows: PhotoRow[]): { left:
   const errors: unknown[] = [];
   for (const row of rows) {
     try {
-      for (const file of [shownPath(photoDir, row), heldPath(photoDir, row)]) {
-        if (fs.statSync(file, { throwIfNoEntry: false })) fs.rmSync(file, { force: true });
-      }
+      const file = photoPath(photoDir, row);
+      if (fs.statSync(file, { throwIfNoEntry: false })) fs.rmSync(file, { force: true });
     } catch (error) {
       errors.push(error);
     }
@@ -82,14 +59,13 @@ export function removePhotoFiles(photoDir: string, rows: PhotoRow[]): void {
 
 /** 지웠어야 하는데 남아 있는 파일의 이름 — 내린 사진은 바로, 줄이 없는 파일은 strayMs가 지난 것만 */
 function leftoverFiles(db: DB, photoDir: string, nowMs: number, strayMs: number): string[] {
-  const names = (row: PhotoRow) => [shownPath(photoDir, row), heldPath(photoDir, row)].map((file) => path.basename(file));
   const namesIn = (table: typeof plazaPhotos | typeof plazaRejectedPhotos) =>
-    new Set(db.select({ id: table.id, mime: table.mime }).from(table).all().flatMap(names));
+    new Set(db.select({ id: table.id, mime: table.mime }).from(table).all().map((row) => path.basename(photoPath(photoDir, row))));
   const kept = namesIn(plazaPhotos);
   const rejected = namesIn(plazaRejectedPhotos);
   if (!fs.existsSync(photoDir)) return [];
   return fs.readdirSync(photoDir).filter((name) => {
-    if (kept.has(name) || !/^[0-9a-f-]{36}\.(jpg|png)(\.pending)?$/.test(name)) return false;
+    if (kept.has(name) || !/^[0-9a-f-]{36}\.(jpg|png)$/.test(name)) return false;
     const stat = fs.statSync(path.join(photoDir, name), { throwIfNoEntry: false });
     return !!stat?.isFile() && (rejected.has(name) || nowMs - stat.mtimeMs >= strayMs);
   });
@@ -108,31 +84,12 @@ export function stuckPhotoFiles(db: DB, photoDir: string, nowMs: number): string
   }
 }
 
-/** 확인 전 사진이 확인한 자리에 있으면 옮긴다 — 사진 확인이 생기기 전이나 앞 버전으로 되돌린 동안 올라온 것 */
-function holdPendingFiles(db: DB, photoDir: string): { held: number; errors: unknown[] } {
-  const errors: unknown[] = [];
-  let held = 0;
-  const rows = db.select({ id: plazaPhotos.id, mime: plazaPhotos.mime }).from(plazaPhotos).where(eq(plazaPhotos.review, 'pending')).all();
-  for (const row of rows) {
-    try {
-      if (!fs.existsSync(shownPath(photoDir, row))) continue;
-      fs.renameSync(shownPath(photoDir, row), heldPath(photoDir, row));
-      held += 1;
-    } catch (error) {
-      errors.push(error);
-    }
-  }
-  return { held, errors };
-}
-
 export interface SweepResult {
   orphans: number;
-  /** 확인 전 자리로 옮긴 사진 */
-  held: number;
   /** 지운 남은 파일 */
   strays: number;
   usageRows: number;
-  /** 옮기거나 지우지 못한 파일. 다음 청소에서 다시 한다 */
+  /** 지우지 못한 파일. 다음 청소에서 다시 한다 */
   failed: number;
   error?: unknown;
 }
@@ -148,8 +105,11 @@ export function sweepPlaza(db: DB, photoDir: string, nowMs: number = Date.now())
     db.delete(plazaPhotos).where(and(isNull(plazaPhotos.postId), inArray(plazaPhotos.id, ids))).run();
   }
   const orphanFiles = tryRemovePhotoFiles(photoDir, orphanRows);
-  const { held, errors } = holdPendingFiles(db, photoDir);
-  if (orphanFiles.left > 0) errors.push(...Array<unknown>(orphanFiles.left).fill(orphanFiles.error));
+  const errors: unknown[] = Array<unknown>(orphanFiles.left).fill(orphanFiles.error);
+
+  // 내린 사진을 모르는 앞 버전에서 운영자가 글을 지우면 그 줄이 남는다
+  const removed = db.select({ id: plazaPosts.id }).from(plazaPosts).where(eq(plazaPosts.moderation, 'removed'));
+  db.delete(plazaRejectedPhotos).where(inArray(plazaRejectedPhotos.postId, removed)).run();
 
   let strays = 0;
   for (const name of leftoverFiles(db, photoDir, nowMs, STRAY_FILE_MS)) {
@@ -162,7 +122,7 @@ export function sweepPlaza(db: DB, photoDir: string, nowMs: number = Date.now())
   }
 
   const usageRows = pruneUsage(db, kstDay(nowMs - USAGE_KEEP_DAYS * 24 * 60 * 60 * 1000));
-  return { orphans: orphanRows.length, held, strays, usageRows, failed: errors.length, ...(errors.length > 0 ? { error: errors[0] } : {}) };
+  return { orphans: orphanRows.length, strays, usageRows, failed: errors.length, ...(errors.length > 0 ? { error: errors[0] } : {}) };
 }
 
 /** 서버가 켜질 때 한 번 돌리고 한 시간마다 다시 돈다. 타이머는 프로세스를 붙잡지 않는다 */
@@ -173,8 +133,7 @@ export function startPlazaSweep(db: DB, photoDir: string, log: (message: string)
       if (r.orphans + r.strays + r.usageRows > 0) {
         log(`[sweep] 글에 붙지 않은 사진 ${r.orphans}, 남은 파일 ${r.strays}, 지난 사용량 ${r.usageRows}줄 지움`);
       }
-      if (r.held > 0) log(`[sweep] 확인 전 사진 ${r.held}장을 확인 전 자리로 옮김`);
-      if (r.failed > 0) log(`[sweep] 사진 파일 ${r.failed}개를 옮기거나 지우지 못함: ${errorKind(r.error)}`);
+      if (r.failed > 0) log(`[sweep] 사진 파일 ${r.failed}개를 지우지 못함: ${errorKind(r.error)}`);
     } catch (error) {
       log(`[sweep] 청소 실패: ${errorKind(error)}`);
     }

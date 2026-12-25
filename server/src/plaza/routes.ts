@@ -57,7 +57,7 @@ import { type RateLimitRule, rateLimit } from '../middleware/rateLimit.js';
 import { addUsage, kstDay, usageOf } from '../usage.js';
 import { moderationLog, settle, waitingAds, waitingPeople, waitingPosts } from './moderation.js';
 import { stripImageMetadata } from './photos.js';
-import { findPhotoFile, showPhotoFile, stuckPhotoFiles, tryRemovePhotoFiles, writePhotoFile } from './sweep.js';
+import { photoPath, stuckPhotoFiles, tryRemovePhotoFiles } from './sweep.js';
 
 /**
  * 광장 사용자 글 API (/plaza/*)와 운영자 검수 API (/admin/plaza/*) — docs/API_SPEC.md "광장".
@@ -433,8 +433,8 @@ export function createPlazaRoutes({
 
   /** 사진 보내기. 저장해 두더라도 볼 때마다 다시 묻게 한다 — 내린 사진이 브라우저에 남아 보이지 않게 */
   function sendPhoto(c: Context, photo: PhotoRow, cache: 'no-cache' | 'no-store') {
-    const file = findPhotoFile(photoDir, photo);
-    if (!file) return noPhoto(c);
+    const file = photoPath(photoDir, photo);
+    if (!fs.existsSync(file)) return noPhoto(c);
     const etag = `"${photo.id}"`;
     const headers = { 'Cache-Control': `private, ${cache}`, 'X-Content-Type-Options': 'nosniff', ...(cache === 'no-cache' ? { ETag: etag } : {}) };
     if (cache === 'no-cache' && c.req.header('If-None-Match') === etag) return c.body(null, 304, headers);
@@ -806,7 +806,8 @@ export function createPlazaRoutes({
       return errorResponse(c, 429, 'photo_daily_limit', '오늘은 사진을 더 올릴 수 없어요. 내일 다시 올려 주세요.');
     }
     const id = crypto.randomUUID();
-    writePhotoFile(photoDir, { id, mime: clean.mime }, clean.bytes);
+    fs.mkdirSync(photoDir, { recursive: true });
+    fs.writeFileSync(photoPath(photoDir, { id, mime: clean.mime }), clean.bytes);
     db.insert(plazaPhotos)
       .values({
         id,
@@ -1027,8 +1028,7 @@ export function createPlazaRoutes({
     if (rejectedPhoto(id)) return errorResponse(c, 409, 'rejected', '이미 내린 사진이에요.');
     const photo = attachedPhoto(id);
     if (!photo) return noPhoto(c);
-    // 파일을 먼저 옮긴다 — 옮기지 못하면 확인 전으로 남아 다시 할 수 있다
-    if (!showPhotoFile(photoDir, photo)) return errorResponse(c, 409, 'no_file', '사진 파일이 없어요.');
+    if (!fs.existsSync(photoPath(photoDir, photo))) return errorResponse(c, 409, 'no_file', '사진 파일이 없어요.');
     const now = new Date().toISOString();
     db.transaction((tx) => {
       tx.update(plazaPhotos).set({ review: 'approved', reviewedAt: now }).where(eq(plazaPhotos.id, photo.id)).run();

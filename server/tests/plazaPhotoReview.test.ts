@@ -174,6 +174,7 @@ describe('확인하기', () => {
     expect((await t.admin('POST', `/photos/${drop}/reject`)).json).toEqual({ photo: { id: drop, review: 'rejected', fileLeft: false } });
     expect(t.files()).toEqual([`${keep}.jpg`]);
     expect(await opened(drop)).toEqual({ ...NOBODY, admin: 404 });
+    expect((await t.admin('GET', `/posts/${post.id}`)).json.post.photos).toContainEqual({ id: drop, review: 'rejected' });
     const mine = (await author.send('GET', `/plaza/posts/${post.id}`)).json.post;
     expect(mine).toMatchObject({ rejectedPhotos: 1, photos: [{ id: keep }] });
     const seen = (await reader.send('GET', `/plaza/posts/${post.id}`)).json.post;
@@ -213,7 +214,7 @@ describe('확인하기', () => {
 
   it('파일이 없는 사진은 확인되지 않는다', async () => {
     const { photo } = await posted();
-    fs.rmSync(path.join(t.photoDir, `${photo}.jpg.pending`));
+    fs.rmSync(path.join(t.photoDir, `${photo}.jpg`));
     expect((await t.admin('POST', `/photos/${photo}/approve`)).json.error.code).toBe('no_file');
     expect(reviewOf(photo)).toBe('pending');
   });
@@ -236,8 +237,8 @@ describe.skipIf(asRoot)('파일을 지우지 못할 때', () => {
   ])('%s을 내리면 파일이 남아도 곧바로 아무도 못 열고, 다시 하면 파일만 지운다', async (_what, shownBefore) => {
     const { photo, address } = await posted();
     if (shownBefore) await t.admin('POST', `/photos/${photo}/approve`);
-    const file = t.files();
-    expect(file).toEqual([shownBefore ? `${photo}.jpg` : `${photo}.jpg.pending`]);
+    const file = [`${photo}.jpg`];
+    expect(t.files()).toEqual(file);
 
     lockFolder();
     const failed = await t.admin('POST', `/photos/${photo}/reject`);
@@ -317,17 +318,6 @@ describe.skipIf(asRoot)('파일을 지우지 못할 때', () => {
     expect(await opened(old)).toEqual({ ...NOBODY, admin: 404 });
   });
 
-  it('확인하다 파일을 옮기지 못하면 확인 전으로 남고, 다시 하면 된다', async () => {
-    const { photo } = await posted();
-    lockFolder();
-    expect((await t.admin('POST', `/photos/${photo}/approve`)).status).toBe(500);
-    expect(reviewOf(photo)).toBe('pending');
-    expect(await opened(photo)).toEqual({ ...NOBODY, author: 200, admin: 200 });
-    unlockFolder();
-    expect((await t.admin('POST', `/photos/${photo}/approve`)).status).toBe(200);
-    expect(await opened(photo)).toEqual(EVERYONE);
-  });
-
   it('사진 하나가 안 지워져도 나머지는 지운다', async () => {
     const photos = [await author.upload(), await author.upload(), await author.upload()];
     const post = await author.write({ photoIds: photos });
@@ -337,7 +327,7 @@ describe.skipIf(asRoot)('파일을 지우지 못할 때', () => {
       rm(file, options);
     });
     expect((await t.admin('DELETE', `/posts/${post.id}`)).json).toEqual({ ok: true, filesLeft: 1 });
-    expect(t.files()).toEqual([`${photos[0]}.jpg.pending`]);
+    expect(t.files()).toEqual([`${photos[0]}.jpg`]);
   });
 
   it('사진 폴더를 읽지 못하면 남은 것이 없다고 하지 않는다', async () => {
@@ -350,37 +340,7 @@ describe.skipIf(asRoot)('파일을 지우지 못할 때', () => {
 });
 
 describe('사진 확인을 모르는 앞 버전으로 되돌릴 때', () => {
-  /** 앞 버전(168e055)의 사진 보기: 보이는 글이면 `<id>.jpg`를 찾아 로그인도 확인 여부도 보지 않고 준다 */
-  const oldServerOpens = (photo: string) => {
-    const row = t.db.select().from(plazaPhotos).where(eq(plazaPhotos.id, photo)).get();
-    const post = row?.postId ? t.db.select().from(plazaPosts).where(eq(plazaPosts.id, row.postId)).get() : undefined;
-    return post?.moderation === 'visible' && fs.existsSync(path.join(t.photoDir, `${photo}.jpg`));
-  };
-
-  it('확인 전 사진은 앞 버전이 찾지 못하고, 확인한 사진은 그대로 열린다', async () => {
-    const { photo } = await posted();
-    expect(oldServerOpens(photo)).toBe(false);
-    await t.admin('POST', `/photos/${photo}/approve`);
-    expect(oldServerOpens(photo)).toBe(true);
-    await t.admin('POST', `/photos/${photo}/reject`);
-    expect(oldServerOpens(photo)).toBe(false);
-  });
-
-  it.skipIf(asRoot)('보이던 사진을 내렸는데 파일이 남아도 앞 버전이 열지 못하고, 쓴 사람에게 알리는 수와 남은 파일은 잃지 않는다', async () => {
-    const { photo, post } = await posted();
-    await t.admin('POST', `/photos/${photo}/approve`);
-    expect(oldServerOpens(photo)).toBe(true);
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    lockFolder();
-    expect((await t.admin('POST', `/photos/${photo}/reject`)).json.photo.fileLeft).toBe(true);
-    expect(t.files(), '앞 버전이 찾는 이름 그대로 남았다').toEqual([`${photo}.jpg`]);
-    expect(oldServerOpens(photo)).toBe(false);
-    expect((await author.send('GET', `/plaza/posts/${post.id}`)).json.post).toMatchObject({ rejectedPhotos: 1, photos: [] });
-    expect((await t.admin('GET', `/posts/${post.id}`)).json.post.photos).toEqual([{ id: photo, review: 'rejected' }]);
-    expect((await queue()).filesLeft).toEqual([`${photo}.jpg`]);
-  });
-
-  /** 앞 버전(168e055)이 사진을 올릴 때 넣는 칸 그대로 — review도 review_gate도 모른다 */
+  /** 앞 버전(36486a0)이 사진을 올릴 때 넣는 칸 그대로 — review도 review_gate도 모른다 */
   const oldServerInsert = (userId: string): unknown => {
     try {
       return t.db.run(sql`insert into plaza_photos (id, user_id, post_id, position, mime, bytes, width, height, created_at)
@@ -419,7 +379,7 @@ describe('사진 확인을 모르는 앞 버전으로 되돌릴 때', () => {
     expect(foreignKeys.map((k) => [k.table, k.on_delete]).sort()).toEqual([['plaza_posts', 'CASCADE'], ['users', 'CASCADE']]);
   });
 
-  it('내린 사진을 plaza_photos에 표시하던 DB(0018)도 옮겨서 올린다', () => {
+  it('내린 사진을 plaza_photos에 표시하던 DB(0020까지)도 옮겨서 올린다', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-migrations-'));
     fs.cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
     const journalFile = path.join(folder, 'meta/_journal.json');
@@ -443,27 +403,18 @@ describe('사진 확인을 모르는 앞 버전으로 되돌릴 때', () => {
     ]);
   });
 
-  it('확인이 생기기 전 사진은 켜질 때 확인 전 자리로 옮긴다', async () => {
-    const [old, seen] = [await author.upload(), await author.upload()];
-    await author.write({ photoIds: [old, seen] });
-    await t.admin('POST', `/photos/${seen}/approve`);
-    fs.renameSync(path.join(t.photoDir, `${old}.jpg.pending`), path.join(t.photoDir, `${old}.jpg`));
-    expect(oldServerOpens(old)).toBe(true);
-    // 옮기기 전에도 새 버전은 이름이 아니라 확인 여부로 막는다
-    expect(await opened(old)).toEqual({ ...NOBODY, author: 200, admin: 200 });
-
-    expect(sweepPlaza(t.db, t.photoDir)).toMatchObject({ held: 1, strays: 0, failed: 0 });
-    expect(t.files()).toEqual([`${old}.jpg.pending`, `${seen}.jpg`].sort());
-    expect(oldServerOpens(old)).toBe(false);
-    expect(await opened(old)).toEqual({ ...NOBODY, author: 200, admin: 200 });
-    expect(await opened(seen)).toEqual(EVERYONE);
-    expect(sweepPlaza(t.db, t.photoDir)).toMatchObject({ held: 0 });
-  });
-
-  it('앞 버전에서 계정을 지워 남은 확인 전 파일은 새 버전이 치운다', async () => {
+  it('앞 버전에서 계정을 지워 남은 파일은 새 버전이 치운다', async () => {
     const { photo } = await posted();
     t.db.delete(plazaPhotos).where(eq(plazaPhotos.id, photo)).run();
     expect(sweepPlaza(t.db, t.photoDir, Date.now() + 2 * STRAY_FILE_MS)).toMatchObject({ strays: 1 });
     expect(t.files()).toEqual([]);
+  });
+
+  it('앞 버전에서 운영자가 글을 지워 남은 내린 사진 줄은 새 버전이 치운다. 다른 글의 줄은 둔다', async () => {
+    const [gone, kept] = [await posted(), await posted()];
+    for (const { photo } of [gone, kept]) await t.admin('POST', `/photos/${photo}/reject`);
+    t.db.update(plazaPosts).set({ moderation: 'removed' }).where(eq(plazaPosts.id, gone.post.id)).run();
+    sweepPlaza(t.db, t.photoDir);
+    expect(rejectedIds()).toEqual([kept.photo]);
   });
 });

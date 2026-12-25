@@ -120,7 +120,7 @@ function reasons(reports: Report[], reportedBy?: number): string {
 const heading = (kind: string, id: string, title: string, since: string | undefined, now: number) =>
   `[${kind}] ${oneLine(title)}${since ? `  (${waited(since, now)}째 기다림)` : ''}\n  id ${id}`;
 
-/** 지웠어야 하는데 남은 사진 파일. 이름은 `<사진>.jpg`나 `<사진>.jpg.pending`이라 앞의 사진 번호만 보인다 */
+/** 지웠어야 하는데 남은 사진 파일. 이름(`<사진>.jpg`)에서 사진 번호만 보인다 */
 function filesLeftText(files: string[] | null): string {
   if (files === null) return '사진 폴더를 읽지 못해요. 지울 파일이 남았는지 알 수 없어요.';
   return [
@@ -137,7 +137,9 @@ function postText(post: AdminPost, now: number, full = false): string {
         ? '보이는 중'
         : post.hiddenReason === 'reports'
           ? '신고가 쌓여 숨음'
-          : '내림';
+          : post.hiddenReason === 'restore'
+            ? '백업을 복원해 되살아난 글 — 쓴 사람이 계정을 지웠을 수 있음'
+            : '내림';
   const body = oneLine(post.body);
   return [
     heading(`글·${PLAZA_KIND_LABEL[post.kind]}`, post.id, post.title || '(지운 글)', post.waitingSince, now),

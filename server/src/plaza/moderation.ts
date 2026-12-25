@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull, ne } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
 import type { DB } from '../db/index.js';
@@ -14,7 +14,7 @@ import {
 
 /**
  * 운영자가 처리할 것과 처리한 기록 (docs/OPERATIONS.md "운영자 (광장 검수)").
- * 처리할 것은 신고가 한 건이라도 열린 글·사람·광고, 신고로 숨은 글, 확인 전 사진이 붙은 글이다.
+ * 처리할 것은 신고가 한 건이라도 열린 글·사람·광고, 신고로 숨은 글, 복원으로 되살아난 글, 확인 전 사진이 붙은 글이다.
  */
 
 export type ModerationTarget = 'post' | 'person' | 'ad' | 'photo';
@@ -75,7 +75,7 @@ export function waitingPosts(db: DB): Waiting {
   const hidden = db
     .select({ id: plazaPosts.id, hiddenAt: plazaPosts.hiddenAt, updatedAt: plazaPosts.updatedAt })
     .from(plazaPosts)
-    .where(and(eq(plazaPosts.moderation, 'hidden'), eq(plazaPosts.hiddenReason, 'reports')))
+    .where(and(eq(plazaPosts.moderation, 'hidden'), inArray(plazaPosts.hiddenReason, ['reports', 'restore'])))
     .all()
     .map((r) => ({ id: r.id, at: r.hiddenAt ?? r.updatedAt }));
   const photos = db

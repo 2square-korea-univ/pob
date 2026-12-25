@@ -72,7 +72,7 @@ export const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
   // 광장 운영자 검수 API(/admin/plaza) 토큰 — 24자 이상 무작위 값 (openssl rand -hex 24). 비우면 그 API가 꺼진다
   ADMIN_TOKEN: z.preprocess(blankAsUnset, z.string().min(24).optional()),
-  // 광장 사진 폴더 (EXIF를 지운 사진). 백업 대상
+  // 광장 사진 폴더 (EXIF를 지운 사진). 파일은 `<이 값>-gated`에 있고 이 자리는 막아 둔다 (plaza/photoGate.ts). 백업은 -gated를
   PLAZA_PHOTO_DIR: z.preprocess(blankAsUnset, z.string().default('./data/plaza-photos')),
   // 광장 사진 사람당 하루 올리기 용량 (MB, 한국 시간 하루) — plaza/routes.ts PLAZA_PHOTO_DAILY_BYTES
   PLAZA_PHOTO_DAILY_MB: z.preprocess(blankAsUnset, z.coerce.number().min(0).default(30)),

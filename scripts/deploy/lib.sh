@@ -7,7 +7,7 @@
 #   app.env                    컨테이너 환경변수: JWT_SECRET·ADMIN_TOKEN·OpenAI 등 (600)
 #   repo/                      GitHub 공개 저장소 체크아웃 (이미지 빌드 재료)
 #   bin/                       이 스크립트들 (배포가 끝날 때 새 것으로 바꾼다 — 타이머는 여기를 부른다)
-#   data/                      컨테이너 /data: 운영 DB(haru-dungeon.sqlite)와 광장 사진(plaza-photos/) — uid 1000
+#   data/                      컨테이너 /data: 운영 DB(haru-dungeon.sqlite)와 광장 사진(plaza-photos-gated/) — uid 1000
 #   backups/{daily,pre-deploy,pre-restore,photos}/
 #   logs/                      deploy.log(한 줄 요약), deploy/<배포>.log, backup.log
 #   state/                     status.json(전체), public/status.json(운영 주소 /deploy-status.json), compose.yaml(지금 것)
@@ -40,7 +40,7 @@ export POB_HOME CLOUDFLARED_IMAGE
 REPO="$POB_HOME/repo"
 DATA_DIR="$POB_HOME/data"
 DB_FILE="$DATA_DIR/haru-dungeon.sqlite"
-PHOTO_DIR="$DATA_DIR/plaza-photos"
+PHOTO_DIR="$DATA_DIR/plaza-photos-gated"   # plaza-photos는 막아 둔 자리다 (server/src/plaza/photoGate.ts)
 STATE="$POB_HOME/state"
 LIVE_COMPOSE="$STATE/compose.yaml"
 mkdir -p "$POB_HOME/logs/deploy" "$STATE/public" "$POB_HOME/backups/daily" "$POB_HOME/backups/pre-deploy" \

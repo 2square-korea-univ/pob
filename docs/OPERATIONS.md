@@ -34,7 +34,7 @@
 | `app.env` | 컨테이너 환경변수(권한 600): `JWT_SECRET`·`ADMIN_TOKEN`·`CORS_ORIGIN`·`TRUST_PROXY`·번역 설정 |
 | `repo/` | GitHub 공개 저장소 체크아웃 (이미지 빌드 재료) |
 | `bin/` | `scripts/deploy/*.sh` 사본. 배포가 성공하면 그 커밋의 것으로 바뀐다. 타이머는 여기를 부른다 |
-| `data/` | 컨테이너 `/data`: `haru-dungeon.sqlite`(+WAL), `plaza-photos/`. 주인은 컨테이너 node 사용자(uid 1000) |
+| `data/` | 컨테이너 `/data`: `haru-dungeon.sqlite`(+WAL), 광장 사진 `plaza-photos-gated/`. 그 옆 `plaza-photos`는 막아 둔 링크이고 `plaza-photos-gated.trusted-db`는 믿는 DB 파일의 표다(아래 "되돌리기"). 셋 다 손대지 않는다. 주인은 컨테이너 node 사용자(uid 1000) |
 | `backups/` | `daily/`, `pre-deploy/`(최근 10개), `pre-restore/`(최근 10개), `photos/<때>/`. 모두 14일을 넘기 전에 지운다 |
 | `logs/` | `deploy.log`(한 줄 요약), `deploy/<배포>.log`(단계별 전체), `backup.log` |
 | `state/` | `status.json`(전체), `public/status.json`(운영 주소 `/deploy-status.json`), `compose.yaml`(지금 도는 것), `.env`(손으로 부르는 compose가 읽는 `POB_HOME`) |
@@ -70,7 +70,7 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 1. **DB 백업** — `backups/pre-deploy/`
 2. **받기** — `repo/`를 그 커밋으로
 3. **이미지 빌드** — `docker build -t pob-app:<커밋 12자리>`. 잠금 파일이 그대로면 의존성 층은 캐시에서 오고, Metro 변환 캐시(BuildKit 캐시 마운트)가 빌드 사이에 남아 바뀐 파일만 다시 변환한다. Expo 웹 내보내기는 @2x·@3x만 있는 그림(윤슬·장면)을 배율 없는 이름으로 부르므로, 빌드가 그 이름에 @3x(없으면 @2x)를 둔다
-4. **마이그레이션** — 새 이미지로 `node dist/migrate.js` (운영 DB)
+4. **마이그레이션** — 새 이미지로 `node dist/migrate.js` (운영 DB). 광장 사진 폴더도 여기서 막는다(아래 "되돌리기"). 막지 못하면 배포가 여기서 멈춘다
 5. **교체** — `docker compose up -d` (그 커밋의 `deploy/compose.yaml`)
 6. **상태 확인** — 컨테이너 안에서 `/api/health`가 답하고 `/version.json`이 새 커밋이어야 통과(60초 안)
 
@@ -102,9 +102,9 @@ POB_HOME=/opt/pob PUBLIC_URL=https://<공개 주소> /tmp/pob-install/scripts/de
 /opt/pob/bin/restore.sh /opt/pob/backups/daily/haru-<때>.sqlite.gz [/opt/pob/backups/photos/<같은 날 때>]
 ```
 
-앱을 멈추고, 지금 DB를 `backups/pre-restore/`로 떠 두고, 바꾸고, 다시 켜서 상태 확인까지 한다. 지금 DB가 깨져 뜰 수 없으면 파일째 `backups/pre-restore/broken-<때>.sqlite`로 옮기고 이어서 한다. 백업 파일이 무결성 검사를 통과하지 못하거나 앱이 멈추지 않으면 아무것도 바꾸지 않는다. 배포와 겹치지 않고, 시작하면 SSH가 끊겨도 끝까지 간다.
+앱을 멈추고, 지금 DB와 사진을 `backups/pre-restore/`로 떠 두고, 지금까지의 광장 결정을 옮기고, 바꾸고, 다시 켜서 상태 확인까지 한다. 지금 DB가 깨져 뜰 수 없으면 파일째 `backups/pre-restore/broken-<때>.sqlite`로 옮기고 이어서 한다. 백업 파일이 무결성 검사를 통과하지 못하거나 앱이 멈추지 않으면 아무것도 바꾸지 않는다. 배포와 겹치지 않고, 시작하면 SSH가 끊겨도 끝까지 간다.
 
-**복원하면 그 백업 뒤에 지운 계정과 기록이 되살아난다.** 광장에서 내린 공유 카드와 운영자가 지운 광장 글도 다시 보이고, 숨기기와 정지도 그 백업 때로 돌아간다. `restore.sh`가 계정·기록·카드·글의 수를 찍는다("되살아나는 것: 이 백업 뒤에 지운 계정 …"). 0이 아니면 다시 지우고, 숨기기와 정지는 수로 알리지 않으므로 손으로 다시 한다. 저절로 지우지 않는 까닭은, 지금 DB에 없는 것이 사용자가 지워서인지 사고로 사라져서인지 스크립트가 알 수 없어서다. 복원 직전 사본에 없는 계정을 찾아 하나씩 확인하고 지운다. `<백업의 때>`는 복원한 백업 이름의 때를 `2026-12-24T19:10:34`처럼(UTC) 적는다 — 빼면 복원한 뒤에 새로 가입한 사람까지 나온다:
+**복원하면 그 백업 뒤에 지운 계정과 기록이 되살아난다.** 광장에서 내린 공유 카드도 다시 보인다. `restore.sh`가 그 수를 찍는다("되살아나는 것: 이 백업 뒤에 지운 계정 …"). 0이 아니면 다시 지운다. 저절로 지우지 않는 까닭은, 지금 DB에 없는 것이 사용자가 지워서인지 사고로 사라져서인지 스크립트가 알 수 없어서다. 복원 직전 사본에 없는 계정을 찾아 하나씩 확인하고 지운다. `<백업의 때>`는 복원한 백업 이름의 때를 `2026-12-24T19:10:34`처럼(UTC) 적는다 — 빼면 복원한 뒤에 새로 가입한 사람까지 나온다:
 
 ```bash
 cd /opt/pob/backups/tmp && gunzip -c ../pre-restore/haru-<때>.sqlite.gz > before.sqlite && chown 1000:1000 before.sqlite
@@ -114,7 +114,15 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node dist/account-
 rm -f before.sqlite*
 ```
 
-지운 기록의 번호는 같은 방법으로 `before.sqlite`의 `deleted_entries`와 `now.entries`를 견주면 나온다. 기록 하나를 지우는 운영자 명령은 아직 없다. 광장 글은 `before.sqlite`의 `plaza_posts`에서 `moderation = 'removed'`인 번호를 `npm run plaza:admin -- delete <번호>`로 다시 지운다.
+지운 기록의 번호는 같은 방법으로 `before.sqlite`의 `deleted_entries`와 `now.entries`를 견주면 나온다. 기록 하나를 지우는 운영자 명령은 아직 없다.
+
+**광장 결정은 되돌아가지 않는다** (2026-12-25). 백업을 놓기 전에 `restore.sh`가 지금 DB에서 내린 사진·숨긴 글·지운 글·정지와 백업 뒤의 신고·처리 기록을 백업으로 옮긴다("지금까지의 광장 결정을 옮김: …"). 앱은 그 뒤에 켜진다.
+
+- 이 백업 뒤에 지운 계정의 글은 숨긴 채로 되살아나 `plaza queue`에 나온다. 위 방법으로 그 계정을 다시 지운다. 지운 것이 아니면 `plaza restore <글>`.
+- 확인한 사진은 그대로 보인다. 다만 "확인했던 광장 사진은 모두 다시 확인해야 보여요"가 나왔으면 전부 확인 전으로 돌아간 것이다. 지금 DB가 깨졌거나, 결정을 옮기지 못했거나, 지금 DB의 확인 기록을 믿을 수 없을 때다. `plaza queue`에서 다시 확인한다.
+- "광장 결정을 옮기지 못했어요"가 나왔으면 숨기기·지우기·정지는 손으로 다시 한다. 복원 전 DB의 `plaza_moderation_log`에 한 일이 차례로 있다. 사진은 이때도 열리지 않는다.
+- **복원은 `restore.sh`로만 한다.** `cp`나 sqlite의 `.restore`로 DB 파일을 덮어쓰면 결정이 옮겨지지 않고, 앱이 바뀐 것을 알아채지 못해 내린 사진이 열릴 수 있다. 이미 그랬으면 앱을 멈추고 `/opt/pob/data/plaza-photos-gated.trusted-db`를 지운 뒤 켠다. 확인했던 사진이 모두 확인 전으로 돌아간다.
+- 사진 폴더 인자는 거기 있던 사진을 더할 뿐, 지금 사진을 지우지 않는다. DB에 줄이 없는 사진은 앱이 켜지며 치운다. 백업을 잘못 골랐으면 `restore.sh backups/pre-restore/haru-<때>.sqlite.gz backups/pre-restore/haru-<때>-photos`로 되돌린다. 이때도 지금까지의 결정을 옮기므로 그 사이에 한 일은 남고, 잘못 고른 백업에 없던 사진은 다시 확인해야 보인다.
 
 캐릭터 그림은 백업에 없다. 복원한 DB에 줄이 없는 그림 폴더는 앱이 `<열쇠>.gone`으로 옮겨 하루 두었다가 지운다. 백업을 잘못 골랐으면 **하루 안에** `backups/pre-restore/`의 것으로 다시 복원한다 — 그림이 저절로 돌아온다.
 
@@ -191,7 +199,7 @@ docker compose -p pob -f /opt/pob/state/compose.yaml restart app               #
 | `database` | 디스크 여유를 보고 앱을 다시 켠다(1번의 명령). 그대로면 5번 |
 | `residue` | 앱은 그대로 돈다. 앱 로그의 `[db] 지운 글자를 비우지 못함: <종류>`를 본다. `SQLITE_FULL`이면 디스크, `SQLITE_CORRUPT`면 DB가 깨진 것이니 성한 백업으로 복원, 로그가 없으면 DB를 오래 연 다른 프로세스가 있는지. 한 시간마다, 앱을 다시 켤 때도 한 번 더 한다 |
 | `plaza_waiting` | 고장이 아니다. `plaza queue`로 보고 처리한다(아래 "운영자 (광장 검수)") |
-| `plaza_files` | 앱은 그대로 돌고 그 사진은 열리지 않는다. 앱 로그의 `[plaza] 사진 파일 …개를 못 지움: <종류>`나 `[sweep] …지우지 못함`을 본다. `EACCES`·`EPERM`이면 `/opt/pob/data/plaza-photos`의 주인이 uid 1000인지, `EROFS`·`EIO`면 디스크. 고치면 한 시간 안에 저절로 지워지고, 내린 사진은 `plaza photo-no <사진>`을 다시 하면 바로 지워진다. `plaza queue`에 남은 파일이 없어야 끝난 것이다 |
+| `plaza_files` | 앱은 그대로 돌고 그 사진은 열리지 않는다. 앱 로그의 `[plaza] 사진 파일 …개를 못 지움: <종류>`나 `[sweep] …지우지 못함`을 본다. `EACCES`·`EPERM`이면 `/opt/pob/data/plaza-photos-gated`의 주인이 uid 1000인지, `EROFS`·`EIO`면 디스크. 고치면 한 시간 안에 저절로 지워지고, 내린 사진은 `plaza photo-no <사진>`을 다시 하면 바로 지워진다. `plaza queue`에 남은 파일이 없어야 끝난 것이다 |
 
 **5. 데이터가 잘못됐을 때만 복원한다.** 백업 뒤의 기록은 사라지므로 마지막 수단이다. 먼저 정말 깨졌는지 본다. `ok`가 아니면 깨진 것이다.
 
@@ -213,13 +221,13 @@ HOME=/tmp setpriv --reuid=1000 --regid=1000 --clear-groups sqlite3 -readonly /op
 ```
 
 - DB는 건드리지 않는다. 마이그레이션은 칸과 표를 더하기만 해서 앞 버전이 새 DB를 연다(아래 연습). 칸을 지우거나 이름을 바꾸는 마이그레이션을 넣는 배포는 이 길로 못 되돌린다 — 그때는 `backups/pre-deploy/`로 복원까지 한다.
-- 사진 확인이 생긴 버전(2026-12-25, 표 `plaza_moderation_log`)보다 앞으로 되돌려도 확인하지 않은 사진과 내린 사진은 열리지 않는다. 따로 할 일은 없다. 앞 버전의 코드가 아니라 함께 쓰는 DB와 파일 이름이 막는다:
-  - 확인 전 사진: 앞 버전은 `<사진>.jpg`만 찾는데 파일은 `<사진>.jpg.pending`이다(`server/src/plaza/sweep.ts`). 그 자리는 쓴 사람에게도 깨진 그림으로 보인다.
-  - 내린 사진: 파일을 못 지웠어도 `plaza_photos`에 줄이 없어(`plaza_rejected_photos`로 옮겼다) 앞 버전이 찾지 못한다.
-  - 되돌린 동안 새로 올리는 사진: DB가 받지 않는다(트리거 `plaza_photos_review_guard`, `server/src/db/index.ts`). **되돌린 동안 광장 사진 올리기는 실패한다**("서버에서 문제가 발생했어요"). 앱 로그에는 `POST 처리 안 된 오류: SqliteError SQLITE_CONSTRAINT_TRIGGER`로 남는다. 사진 없는 글, 이미 확인한 사진, 신고·연락·계정 지우기는 그대로 된다. 고친 버전이 켜지면 저절로 다시 된다.
-  - 이 막기는 새 버전이 한 번이라도 DB를 올린 뒤부터 있다. 새 버전이 안 떠서 앞 버전으로 저절로 돌아간 때도 마이그레이션까지 갔으면 사진 올리기가 막혀 있다. 트리거를 지워 풀지 말 것 — 올라온 사진이 확인 없이 모두에게 보인다.
-  - 앞 버전에서 계정을 지우면 확인 전 사진과 못 지운 사진의 파일이 남는다. 고친 버전이 켜지고 한 시간쯤 뒤 치운다. 그동안 줄이 없어 열리지 않는다.
-- `restore.sh`로 DB를 되돌리면 그 백업 뒤에 내린 사진은 내리기 전으로 돌아간다. 파일이 아직 있으면(못 지웠거나 사진 스냅샷까지 되돌렸으면) 다시 보이므로, 복원 전 DB의 `plaza_rejected_photos`와 견주어 다시 내린다. 그 표가 없는(사진 확인이 생기기 전) 백업에는 위 막기도 없어서, 앞 버전과 함께 쓰면 사진이 확인 없이 보인다. 새 버전으로 켜면 다시 생긴다.
+- **사진 확인이 생긴 버전(2026-12-25, 표 `plaza_moderation_log`)보다 앞으로 되돌리면 광장 사진이 모두 닫힌다.** 확인하지 않은 사진과 내린 사진이 열리지 않게 하려는 것이고, 따로 할 일은 없다. 앞 버전은 확인 여부를 몰라서 닿을 수 있는 사진을 누구에게나 준다. 그 코드는 바꿀 수 없으므로 사진에 닿지 못하게 한다(`server/src/plaza/photoGate.ts`).
+  - 사진 파일은 앞 버전이 모르는 `data/plaza-photos-gated/`에 있고, 앞 버전이 찾는 `data/plaza-photos`는 아무 데도 가리키지 않는 링크다. **되돌린 동안 이미 확인한 사진까지 깨진 그림으로 보이고, 사진 올리기는 실패한다**("서버에서 문제가 발생했어요"). 글, 신고·연락, 계정 지우기는 그대로 된다. 고친 버전이 켜지면 확인한 사진은 저절로 다시 보인다.
+  - 링크는 배포의 마이그레이션 단계가 컨테이너를 바꾸기 전에 만든다. 새 버전이 한 번도 뜨지 못하고 앞 버전으로 저절로 돌아가도, DB까지 배포 전으로 돌아가도 막혀 있다. 그 단계부터 교체까지 잠깐(보통 1분 안) 돌던 앞 버전에서도 사진이 안 보인다.
+  - **링크를 지우거나 폴더를 원래 이름으로 돌리지 않는다.** 확인하지 않은 사진이 모두에게 보인다.
+  - 앞 버전에서 지운 계정·글의 사진 파일은 고친 버전이 켜지고 한 시간쯤 뒤 치운다. 되돌린 동안 매일 백업은 그대로 사진을 뜬다. 첫 배포가 실패했다면 옛 `backup.sh`라 다음 배포가 될 때까지 사진 백업을 건너뛴다.
+  - DB도 사진을 받지 않는다(트리거 `plaza_photos_review_guard`, `server/src/db/index.ts`). 폴더를 다른 곳에 둔 서버까지 막으려는 것이다.
+- DB 파일이 바뀌면(`restore.sh`, 배포가 스스로 하는 DB 되돌리기, 서버 옮기기) 새 버전은 거기 적힌 "확인함"을 믿지 않고 모든 사진을 확인 전으로 돌린다. 앱 로그에 `[plaza] DB가 바뀌어 확인한 사진 …장을 다시 확인 전으로 돌림`. 예외는 `restore.sh`가 지금까지의 결정을 옮기고 믿는 DB로 적은 때다(위 "백업과 복원").
 - 앞 버전이 안 뜨면 원래 버전을 다시 띄운다. 바꾸기 전에 앱 로그를 `logs/app-<때>.log`로 떠 둔다(최근 10개).
 - 직전 버전을 모른다고 하면 함께 나오는 배포 차례에서 커밋을 골라 준다.
 - 2026-12-25 이전 버전은 지운 글자를 비우지 않는다(`docs/PRIVACY_AND_SAFETY.md` 6.5). DB는 그대로 열리고, 되돌린 동안 쌓인 것은 고친 버전이 다시 켜질 때 한꺼번에 비운다.
