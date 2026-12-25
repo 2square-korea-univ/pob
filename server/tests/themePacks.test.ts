@@ -121,6 +121,7 @@ describe.each(PACKS)('묶음 검사: %s', (id, pack) => {
     for (const slot of TITLE_SLOTS) expect(pack.titles[slot].trim(), `titles.${slot}`).not.toBe('');
     for (const key of CURRENCY_KEYS) expect(pack.words.currency[key].trim(), `currency.${key}`).not.toBe('');
     for (const mood of HERO_MOODS) expect(pack.mood[mood].line.trim(), `mood.${mood}`).not.toBe('');
+    for (const key of ['line', 'hi'] as const) expect(pack.restAwake[key].trim(), `restAwake.${key}`).not.toBe('');
     expect(pack.words.className.length).toBeGreaterThan(0);
     expect(pack.words.className[0].fromLevel).toBe(1);
     // 숙련도 부르는 말 — "러닝 숙련도 Lv 3" 한 줄과 표 제목에 들어가야 한다

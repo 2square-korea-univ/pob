@@ -32,7 +32,7 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 
 **내 캐릭터** (2026-12-11): 첫 하루 맨 앞에서 셀카를 찍으면 서버가 OpenAI 이미지(`gpt-image-2`, 한 번 $0.064·30초)로 윤슬 그림체의 여섯 모습을 한 장에 그려 잘라 두고(`server/src/avatar/`, 견본 `server/avatar-kit/`), 앱은 여섯 장을 다 받은 뒤 노말 테마의 윤슬 그림만 바꿔 끼운다(`src/state/Avatar.tsx` → `ThemeProvider`의 `hero`). 거절·시늉·실패·상한이면 머리·옷 색 고르기. 첫 레벨업 코트를 입으면 코트 차림 여섯 모습(`coatKey`)으로 그린다 — 셀카 캐릭터는 셀카 뒤에 이어 한 번 더 그리고(같은 하루 몫, 안 되면 지금 모습), 고르기 캐릭터는 코트 차림 윤슬의 색을 바꾼다. 사진은 메모리에서만 쓰고 버린다, 셀카로 세 번까지, 셀카 몫 하루 $2(전체 $5 안). 자리 `src/components/avatar/`·`slots/selfie.tsx`, `docs/GAME_SYSTEM.md` 25절·`docs/PRIVACY_AND_SAFETY.md` 9절.
 
-**옷장**: 캐릭터 화면 위 옷장 단추 → 옷장 시트(`src/components/wardrobe/`). 튜토리얼 전에는 잠긴 모습(미리 입어 보기만), 마치면 오늘 탭에서 한 번 해금 연출. 가진 테마(노말 + `theme_entitlements`, 프로필 `ownedThemeIds`)로만 `PUT /me/theme`. 갈아입어도 숫자·칸은 그대로, 이름·그림만 바뀌고, 지난 기록·광장 카드는 쓴 때 테마로 그린다(다르면 "○○ 테마로 쓴 기록" 한 줄). `docs/GAME_SYSTEM.md` 15절.
+**옷장**: 캐릭터 화면 위 옷장 단추 → 옷장 시트(`src/components/wardrobe/`). 튜토리얼 전에는 잠긴 모습(미리 입어 보기만), 마치면 오늘 탭에서 한 번 해금 연출. 가진 테마(노말 + `theme_entitlements`, 프로필 `ownedThemeIds`)로만 `PUT /me/theme`. 갈아입어도 숫자·칸은 그대로, 이름·그림만 바뀌고, 지난 기록·광장 카드는 쓴 때 테마로 그린다(다르면 "○○ 테마로 쓴 기록" 한 줄). `docs/GAME_SYSTEM.md` 15절. **겨울옷** 칸(POB-28)에서 고른 옷은 기기에만 저장하고 오늘·캐릭터의 큰 그림만 뼈로 움직이는 캐릭터로 바꾼다. 화면에서는 `WinterFigure`로만 쓴다(1MB 자료를 필요할 때 받는다). `docs/wardrobe.md`.
 
 **살아 있는 장면** (배경 C): 오늘·캐릭터 위쪽을 테마 장면 그림이 채운다. 장소는 윤슬 모습이(활기·회복·든든 → 바깥, 쉼·지침·찌뿌둥 → 안), 때는 기기 시각이 고른다(낮·밤 그림, 아침·저녁은 빛만 덧입힘). 장면은 `Hero`의 `scene`이 그려서 모습·옷과 같은 순간에 바뀌고, 최근 주운 전리품 셋이 소품으로 놓인다. 그림은 `assets/themes/<테마>/scenes/`(원본 → `scripts/scenes/prepare_scenes.py`), 규칙은 `docs/GAME_SYSTEM.md` 17절. 모습 큰 한 줄에는 장소·때를 쓰지 않는다.
 

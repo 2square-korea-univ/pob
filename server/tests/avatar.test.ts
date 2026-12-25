@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AVATAR_SELFIE_LIMIT, AVATAR_SHEET_ORDER, todayIso } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
@@ -135,6 +135,9 @@ async function setup(options: { generator?: AvatarImageGenerator | null; avatarD
   };
   return { db, dir, app, signUp, file, budget };
 }
+
+// 1536×1024 시트를 진짜로 자르는 시험은 하나에 4~5초가 걸려, 다른 일이 겹친 컴퓨터에서는 기본 5초를 넘긴다
+vi.setConfig({ testTimeout: 20_000 });
 
 describe('그림 처리 — 생성 시트 자르기', () => {
   it('자홍 바탕을 지우고 모습 여섯을 윤슬 자리(몸 높이·발 줄)에 3px 격자로 세운다', () => {
