@@ -453,7 +453,7 @@ zod: `.refine((d) => d.entryId || d.rawText, ...)`, `date` 기본값은 오늘(�
 **계획 (2026-12-10)**: `adventure.plan`(없으면 칸이 없다, `docs/GAME_SYSTEM.md` 20절):
 - `{ "made": { "id", "title", "date", "startMin", "endMin", "part", "bonusXp": 20 } }` — 할 일 기록이 넣은 계획. `bonusXp`는 끝내면 받을 보너스. 앱은 "언제부터 언제까지"를 물어 `PATCH /me/plans/:id`로 시각을 고친다.
 - `{ "done": { "id", "title", "bonusXp": 20 } }` — 이 기록이 끝낸 계획과 받은 완수 보너스(0이면 계획만 끝냈다). 보너스는 `xpGained`에 들어 있다 — 앱은 경험치 칩에서 빼서 따로 보인다. `early`면 능력치와 함께 온다.
-- 어떤 계획을 끝냈는지: 서버가 열린 계획(기록 날짜와 그 앞 이틀, 기록보다 먼저 만든 `planned`)의 이름을 기록과 견줘, 분명히 겹치는 계획이 하나뿐일 때만 잇는다(`docs/GAME_SYSTEM.md` 20절). 계획의 이름·날짜·시각은 외부로 보내지 않는다. `stat_decision_json`에는 `planLink: { "planId", "by": "rules" | "plan_check" | "made", "bonusXp", "noBonus"?: "too_soon" | "daily_cap" | "changed" }`가 남는다(2026-12-25 전 기록에는 결정기 답 `plan`과 `by: "decider"`도 있다).
+- 어떤 계획을 끝냈는지: 서버가 열린 계획(기록 날짜와 그 앞 이틀, 기록보다 먼저 만든 `planned`)의 이름이 기록에 한 일로 적혔는지 보고, 그런 계획이 하나뿐일 때만 잇는다(`docs/GAME_SYSTEM.md` 20절). 열린 계획의 이름·날짜·시각은 외부로 보내지 않는다. `stat_decision_json`에는 `planLink: { "planId", "by": "rules" | "plan_check" | "made", "bonusXp", "noBonus"?: "too_soon" | "daily_cap" | "changed" }`가 남는다(2026-12-25 전 기록에는 결정기 답 `plan`과 `by: "decider"`도 있다).
 
 **회복 드랍 (2026-12-08)**: 이 기록까지 센 피로도(`profile.fatigue`와 같은 계산, 기준일은 요청의 `date`)가 60 이상이면 0.15~0.3 확률로 `adventure.loot`에 회복 칸(`rest`) 하나가 더해지고(없고 네 개 미만일 때), 잠·쉼·몸풀기가 든 기록(일·야근·밤샘·잠 설침이 섞이지 않은)이나 `recorded` 칭호면 `titleSlot`이 `rest`가 된다. 주사위는 entry id 해시라 `early`의 늦게 오는 이야기에도 같다. 첫 기록 전리품 보장 뒤에 얹고, 경험치·별가루·능력치는 그대로다(`docs/GAME_SYSTEM.md` 19절).
 

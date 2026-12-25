@@ -5,7 +5,6 @@ import { and, desc, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm';
 import {
   deedTextOf,
   type EntryKind,
-  hobbiesInText,
   isUndoneKind,
   PLAN_BONUS_RULES,
   planFromRecordText,
@@ -14,6 +13,7 @@ import {
 } from '../../../packages/shared/src/index.js';
 import type { DB } from '../db/index.js';
 import { adventures, entries, plans } from '../db/schema.js';
+import { planNameDone } from './planName.js';
 import type { PlanRow } from './plans.js';
 import { applyQuestBonusInTx } from './rewards.js';
 
@@ -51,24 +51,22 @@ export function openPlansFor(db: DB, userId: string, entry: Pick<EntryRow, 'id' 
     .filter((p) => p.sourceEntryId !== entry.id);
 }
 
-/** 띄어쓰기·문장부호를 뺀 글 ("방 청소" ↔ "방청소했다") */
-const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** 기록에 적은 때와 계획의 때가 어긋난다 — "아침에 러닝했다"는 저녁 러닝을 끝낸 것이 아니다 */
+function atOtherTime(plan: PlanRow, doneText: string): boolean {
+  const early = /아침|새벽|오전/.test(doneText);
+  const late = /저녁|밤|퇴근/.test(doneText);
+  if (early === late) return false;
+  return early ? plan.startMin >= 17 * 60 : plan.endMin <= 12 * 60;
+}
 
 /**
- * 이 기록이 끝낸 계획 — 계획 이름이 기록의 한 일 마디와 분명히 겹치는 열린 계획이 하나뿐일 때 그 계획, 아니면 null.
- * 겹친다: 이름에 취미가 있으면 같은 취미를 했을 때("저녁 러닝" ↔ "조깅했다"), 없으면 이름이 그대로 들어 있을 때.
- * 활동 칸(일·모임)만 같은 것은 잇지 않는다 — "회의 자료"가 "야근했다"로 끝나면 안 된다. 잇지 못한 계획은 계획 탭이 묻는다.
+ * 이 기록이 끝낸 계획 — 이름이 기록에 한 일로 적힌(planNameDone) 열린 계획이 하나뿐일 때 그 계획, 아니면 null.
+ * 잇지 못한 계획은 계획 탭이 묻고 사용자가 답한다.
  */
 export function planDoneBy(open: readonly PlanRow[], rawText: string, kind: EntryKind): PlanRow | null {
   if (isUndoneKind(kind) || open.length === 0) return null;
-  const hobbies = hobbiesInText(rawText, kind);
-  const done = bare(deedTextOf(rawText, kind));
-  const matches = open.filter((plan) => {
-    const named = hobbiesInText(plan.title);
-    if (named.length > 0) return named.some((h) => hobbies.includes(h));
-    const name = bare(plan.title);
-    return name.length >= 2 && done.includes(name);
-  });
+  const doneText = deedTextOf(rawText, kind);
+  const matches = open.filter((plan) => planNameDone(plan.title, doneText) && !atOtherTime(plan, doneText));
   return matches.length === 1 ? matches[0] : null;
 }
 

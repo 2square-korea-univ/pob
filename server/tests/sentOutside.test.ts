@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { plans } from '../src/db/schema.js';
+import { plans, users } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { FallbackProvider } from '../src/llm/index.js';
 import { OPENROUTER_DECISIONS_URL, TREG_DECIDE_URL } from '../src/llm/jev/client.js';
@@ -29,7 +29,9 @@ const PLANS = [
   { date: DAY, startMin: 19 * 60 + 7, endMin: 20 * 60 + 13, act: 'run', title: '은하코트 스쿼시' },
   { date: '2026-12-09', startMin: 8 * 60 + 21, endMin: 9 * 60 + 34, act: 'other', title: '보름달치과 예약' },
 ] as const;
-const PLAN_TRACES = ['은하코트', '보름달치과', DAY, '2026-12-09', '19:07', '20:13', '08:21', '09:34', '1147', '501'];
+const PLAN_TRACES = ['은하코트', '보름달치과', DAY, '2026-12-09', '19:07', '20:13', '08:21', '09:34', '19시', '8시', '1147', '501'];
+/** 계정에서 온 것 — 어느 요청에도 없어야 한다 */
+const NAME = '이름표시';
 /** 요청에 실리면 태그에서 온 것이다 */
 const TAG_TRACES = ['기분태그표시', '활동태그표시', 'workout', 'plan:'];
 
@@ -90,6 +92,7 @@ async function setup(jevProvider: 'treg' | 'openrouter') {
         })
       ).json()) as any
     ).adventure;
+  db.update(users).set({ displayName: NAME }).run();
   const planIds: string[] = [];
   for (const plan of PLANS) {
     const id = (await post('/me/plans', plan)).body.plan.id as string;
@@ -130,8 +133,9 @@ describe.each([
     expect(s.sent).toHaveLength(3);
     for (const { body } of s.sent) expect(body).toContain('스쿼시 치고 왔다');
 
-    expectNone(s.sent, PLAN_TRACES);
+    expectNone(s.sent, [...PLAN_TRACES, NAME]);
     expectNone(openAiInputs(s.sent), TAG_TRACES);
+    expectNone(to(s.sent, OPENAI_URL), ['기분태그표시', '활동태그표시']);
     expect(to(s.sent, jevUrl)[0].body).toContain('활동태그표시');
 
     expect(adventure.plan.done).toMatchObject({ id: s.planIds[0], title: '은하코트 스쿼시' });

@@ -12,6 +12,7 @@ import {
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { adventures, plans } from '../src/db/schema.js';
+import { planDoneBy } from '../src/game/planLink.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import type { ChoiceAnswer, StatDecider, StatDecision } from '../src/llm/jev/decider.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
@@ -348,24 +349,74 @@ describe('완수 보너스 악용 막기', () => {
 
 // ── 어떤 계획을 끝냈나 ─────────────────────────────────────────
 
+/** 종류를 한 일로 두고(결정기가 done으로 답한 것과 같다) 이름만 견준다. 계획은 저녁 7시 */
+const linked = (title: string, rawText: string, startMin = 19 * 60) => {
+  const plan = { title, startMin, endMin: startMin + 60 } as typeof plans.$inferSelect;
+  return planDoneBy([plan], rawText, 'done') === plan;
+};
+
 describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
   it.each([
-    ['방 청소', 'other', '퇴근하고 방청소했다', true],
-    ['병원', 'other', '병원 다녀왔다', true],
-    ['저녁 러닝', 'run', '한강에서 조깅했다', true],
-    // 활동 칸만 같고 이름이 다르면 사용자가 답하게 둔다
-    ['회의 자료', 'work', '야근했다', false],
-    ['운동', 'run', '러닝 5km 했다', false],
-    // 한 글자 이름은 아무 데나 들어 있다
-    ['일', 'work', '일요일이라 늦잠 잤다', false],
-    // 아직 안 했다
-    ['방 청소', 'other', '방 청소해야 하는데 귀찮다', false],
-  ])('계획 "%s"(%s) ← 기록 "%s": %s', async (title, act, rawText, linked) => {
+    ['방 청소', '퇴근하고 방청소했다'],
+    ['방 청소하기', '방 청소했다'],
+    ['방 청소할 거야', '방 청소 끝!'],
+    ['병원', '병원 다녀왔다'],
+    ['치과 가기', '치과 갔다 옴'],
+    ['영화 보기', '친구랑 영화 봤다'],
+    ['공부하기', '공부 2시간 했다'],
+    ['엄마한테 전화할 예정', '엄마한테 전화했어'],
+    ['스쿼시 치러 갑니다', '스쿼시 치고 왔다'],
+    ['저녁 러닝', '러닝하고 씻고 잤다'],
+    ['러닝 5km', '러닝 5km'],
+    ['헬스', '헬스장 갔다'],
+    ['시험', '시험 봤다'],
+  ])('잇는다: 계획 "%s" ← 기록 "%s"', (title, rawText) => {
+    expect(linked(title, rawText)).toBe(true);
+  });
+
+  it.each([
+    // 낱말 사이에 걸친 글자
+    ['은행', '오늘은 행복한 하루였다. 친구랑 밥 먹었다'],
+    ['이사', '친구들이 사줬다'],
+    ['고기', '영화 보고 기뻤다'],
+    ['전시', '오전 시간에 푹 쉬었다'],
+    ['과제', '사과 제일 맛있었다'],
+    ['시장', '다시 장을 봤다'],
+    ['일', '일요일이라 늦잠 잤다'],
+    // 준비만 했거나 못 했다
+    ['면접', '면접 준비했다'],
+    ['병원', '병원 예약했다'],
+    ['병원', '병원 문 닫아서 그냥 왔다'],
+    ['치과 예약', '치과 예약이 내일로 밀렸다'],
+    ['영화', '영화 예매했다'],
+    ['영화', '영화 보고서 썼다'],
+    ['시험', '시험 공부했다'],
+    ['회의', '회의 자료 만들었다'],
+    ['저녁 러닝', '러닝화 샀다'],
+    ['러닝', '러닝은 비 와서 취소하고 집에서 잤다'],
+    ['러닝', '러닝 했어야 했는데 잤다'],
+    ['러닝', '러닝하고 싶었다'],
+    ['러닝', '친구가 러닝했다고 자랑했다'],
+    ['스쿼시', '스쿼시 라켓 샀다'],
+    // 다른 일
+    ['요가 매트 사기', '요가 했다'],
+    ['테니스', '탁구 쳤다'],
+    ['회의 자료', '야근했다'],
+    ['운동', '러닝 5km 했다'],
+    ['방 청소', '방 청소해야 하는데 귀찮다'],
+    // 다른 때
+    ['저녁 러닝', '아침에 러닝했다'],
+  ])('잇지 않는다: 계획 "%s" ← 기록 "%s"', (title, rawText) => {
+    expect(linked(title, rawText)).toBe(false);
+  });
+
+  it('같은 이름이 둘이어도 적은 때로 하나가 남으면 잇는다', async () => {
     const s = await setup();
-    const plan = await s.addPlan(title, 19 * 60, act);
-    s.backdate(plan.id);
-    const r = await s.record(rawText);
-    expect(r.adventure.plan?.done?.id).toBe(linked ? plan.id : undefined);
-    expect(s.planRow(plan.id)?.status).toBe(linked ? 'kept' : 'planned');
+    const morning = await s.addPlan('러닝', 7 * 60);
+    const evening = await s.addPlan('러닝', 19 * 60);
+    for (const p of [morning, evening]) s.backdate(p.id);
+    const r = await s.record('아침에 러닝 5km 했다');
+    expect(r.adventure.plan.done.id).toBe(morning.id);
+    expect(s.planRow(evening.id)).toMatchObject({ status: 'planned' });
   });
 });
