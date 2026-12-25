@@ -108,6 +108,8 @@ export interface PlazaPhoto {
   path: string;
   width: number;
   height: number;
+  /** 운영자가 확인하기 전 — 쓴 사람에게만 실리고, 남에게는 사진 자체가 가지 않는다 */
+  pending?: true;
 }
 
 /** 쓴 사람에게만 'reviewing'(신고·운영자로 숨겨져 검토 중)이 보인다 */
@@ -123,12 +125,16 @@ export interface PlazaPost {
   photos: PlazaPhoto[];
   detail: PlazaDetail;
   state: PlazaPostState;
+  /** 운영자가 내린 글 ('reviewing' 가운데 살펴보기가 끝난 것). 쓴 사람에게만 */
+  takenDown?: true;
+  /** 운영자가 내린 사진 수. 쓴 사람에게만, 있을 때만 */
+  rejectedPhotos?: number;
   author: { name: string; isMine: boolean };
   createdAt: string;
   updatedAt: string;
 }
 
-/** 광장 광고 칸 — 운영자가 넣는다. 누르거나 사도 보상은 그대로 */
+/** 광장 광고 칸 — 운영자가 넣는다. 누르거나 사도 보상은 그대로. 연결할 주소가 없는 광고는 서버가 내보내지 않는다 */
 export interface PlazaAd {
   id: string;
   advertiser: string;
@@ -139,7 +145,7 @@ export interface PlazaAd {
   why: string;
   whyDetail: string;
   cta: string;
-  url: string | null;
+  url: string;
 }
 
 /** 내 광장 설정 */
@@ -192,12 +198,16 @@ const BANNED_ITEMS: Record<string, readonly string[]> = {
 const BANNED_WORDS: Record<string, readonly string[]> = {
   마약: ['마약', '대마', '필로폰', '엑스터시'],
   도박: ['도박', '스포츠토토', '사설토토', '토토 사이트', '바카라'],
-  성매매: ['조건만남', '성매매', '원조교제'],
+  성매매: ['조건만남', '조건 만남', '성매매', '원조교제', '오피걸', '출장안마'],
+  '성적인 말': ['섹스', '섹파', '포르노', '몸캠', '알몸 사진'],
+  혐오: ['한남충', '김치녀', '된장녀', '맘충', '틀딱', '급식충', '짱깨', '쪽바리', '깜둥이', '똥남아'],
+  협박: ['죽여버', '죽여 버', '칼부림'],
   욕설: ['씨발', '시발', 'ㅅㅂ', '병신', '개새끼', '좆', '지랄', '미친놈', '미친년'],
 };
 
 /** 금지 낱말을 품었지만 뜻이 다른 말 (낱말 경계가 없는 한국어라 글자 맞춤이 잘못 잡는 것만) */
 const OTHER_WORDS = [
+  '유니섹스', '섹스폰', '남양주', '양주시', '양주역',
   '와인잔', '와인 잔', '맥주잔', '맥주 잔', '소주잔', '소주 잔', '와인 오프너', '와인오프너',
   '마약김밥', '마약 김밥', '마약떡볶이', '마약 떡볶이', '마약베개', '마약 베개', '마약토스트', '마약 토스트', '마약옥수수',
   '시발점', '시발역',
@@ -241,15 +251,16 @@ function wordsIn(text: string, table: Record<string, readonly string[]>) {
 /**
  * 올릴 수 없는 까닭 — 서버가 막고(400), 앱은 쓰는 동안 같은 함수로 미리 알려 준다.
  * 전화·계좌·오픈채팅 주소는 연락 칸으로 (연락 칸은 "연락하기"를 누른 사람에게만 보인다).
- * 금지 품목은 사고파는 글(중고·과외)에만, 금지 낱말은 모든 글에.
+ * 금지 품목은 사고파는 글(중고·과외)에만, 금지 낱말은 모든 글에 — 둘 다 연락 칸까지 본다.
  */
-export function plazaProblems(kind: PlazaKind, texts: readonly string[]): PlazaProblem[] {
+export function plazaProblems(kind: PlazaKind, texts: readonly string[], contact = ''): PlazaProblem[] {
   const text = texts.join('\n');
+  const all = `${text}\n${contact}`;
   const items =
     kind === 'used' || kind === 'lesson'
-      ? wordsIn(text, BANNED_ITEMS).map((w): PlazaProblem => ({ kind: 'banned_item', ...w }))
+      ? wordsIn(all, BANNED_ITEMS).map((w): PlazaProblem => ({ kind: 'banned_item', ...w }))
       : [];
-  const words = wordsIn(text, BANNED_WORDS).map((w): PlazaProblem => ({ kind: 'banned_word', ...w }));
+  const words = wordsIn(all, BANNED_WORDS).map((w): PlazaProblem => ({ kind: 'banned_word', ...w }));
   return [...contactProblems(text), ...items, ...words];
 }
 
@@ -288,18 +299,43 @@ export function plazaPrivacyWarnings(texts: readonly string[]): PrivacyWarning[]
 
 // ── 신고 ──
 
-export const PLAZA_REPORT_REASONS = ['spam', 'scam', 'banned', 'abuse', 'minor', 'privacy', 'other'] as const;
+/** 신고하는 것: 글, 글을 쓴 사람, 광고. 신고한 사람이 누구인지는 어디에도 싣지 않는다 */
+export type PlazaReportTarget = 'post' | 'person' | 'ad';
+
+/** 앱이 보내는 이유. 저장된 신고와 옛 앱이 쓰므로 더하기만 하고 빼거나 이름을 바꾸지 않는다 */
+export const PLAZA_REPORT_REASONS = [
+  'spam',
+  'scam',
+  'banned',
+  'sexual',
+  'violence',
+  'hate',
+  'abuse',
+  'minor',
+  'privacy',
+  'other',
+] as const;
 export type PlazaReportReason = (typeof PLAZA_REPORT_REASONS)[number];
+
+/** 신고 시트에 보이는 이유 — 서버도 이것만 받는다 */
+export const PLAZA_REPORT_CHOICES = {
+  post: PLAZA_REPORT_REASONS,
+  person: ['spam', 'scam', 'sexual', 'violence', 'hate', 'abuse', 'minor', 'privacy', 'other'],
+  ad: ['scam', 'banned', 'sexual', 'violence', 'hate', 'minor', 'other'],
+} as const satisfies Record<PlazaReportTarget, readonly PlazaReportReason[]>;
 
 export const PLAZA_REPORT_LABEL: Record<PlazaReportReason, string> = {
   spam: '광고나 도배예요',
   scam: '사기가 의심돼요',
   banned: '사고팔 수 없는 물건이에요',
+  sexual: '성적인 사진이나 말이에요',
+  violence: '잔인하거나 폭력적이에요',
+  hate: '혐오나 차별이에요',
   abuse: '욕설이나 괴롭힘이 있어요',
   minor: '미성년자에게 위험해 보여요',
   privacy: '다른 사람의 개인정보가 있어요',
   other: '그 밖의 문제예요',
 };
 
-/** 서로 다른 사람의 신고가 이만큼 쌓이면 글을 숨기고 운영자 검토로 보낸다 */
+/** 서로 다른 사람의 신고가 이만큼 쌓이면 글을 숨긴다. 운영자 목록에는 첫 건부터 나온다 */
 export const PLAZA_REPORT_HIDE_AT = 3;

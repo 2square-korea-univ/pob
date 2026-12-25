@@ -387,7 +387,10 @@ describe('광장 API', () => {
     const late = await t.signUp();
     await t.call(late.token, 'POST', `/plaza/posts/${post.id}/report`, { reason: 'other' });
     expect((await t.call(viewer.token, 'GET', '/plaza/feed')).json.posts).toHaveLength(1);
-    expect((await t.call(ADMIN, 'GET', '/admin/plaza/queue')).json.posts).toEqual([]);
+    // 그래도 그 한 건은 운영자 목록에 나온다
+    const again = (await t.call(ADMIN, 'GET', '/admin/plaza/queue')).json.posts;
+    expect(again).toHaveLength(1);
+    expect(again[0].reports.filter((r: any) => !r.resolvedAt).map((r: any) => r.reason)).toEqual(['other']);
   });
 
   it('차단하면 서로의 글이 보이지 않고, 풀면 다시 보인다', async () => {
@@ -495,6 +498,8 @@ describe('광장 API', () => {
     ] as const)('%s 피드 노출 여부는 %s', async (date, visible) => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date(`${date}T12:00:00`));
+      // 씨앗 광고는 연결할 주소가 없어 나오지 않는다 (plazaReports.test.ts) — 기간만 보려고 주소를 넣는다
+      t.db.update(plazaAds).set({ url: 'https://example.com/gloves' }).run();
       const viewer = await t.signUp();
       const run = await t.call(viewer.token, 'POST', '/adventures/generate', { rawText: '한강에서 5km 뛰었다', date });
       await t.call(viewer.token, 'POST', `/adventures/${run.json.adventure.id}/save`);
@@ -519,8 +524,8 @@ describe('광장 API', () => {
     expect((await t.call(viewer.token, 'GET', '/plaza/feed')).json.ad).toBeNull();
     t.db.insert(plazaAds)
       .values([
-        { id: 'ad-all', advertiser: '모두상점', brandMark: '모두', title: '모두의 광고', meta: '', cta: '보기', createdAt: '2026-01-01' },
-        { id: 'ad-old', advertiser: '지난상점', brandMark: '지난', title: '지난 광고', meta: '', cta: '보기', endsOn: '2020-01-01', hobbyId: 'cooking', createdAt: '2026-01-02' },
+        { id: 'ad-all', advertiser: '모두상점', brandMark: '모두', title: '모두의 광고', meta: '', cta: '보기', url: 'https://example.com/all', createdAt: '2026-01-01' },
+        { id: 'ad-old', advertiser: '지난상점', brandMark: '지난', title: '지난 광고', meta: '', cta: '보기', url: 'https://example.com/old', endsOn: '2020-01-01', hobbyId: 'cooking', createdAt: '2026-01-02' },
       ])
       .run();
     await t.call(viewer.token, 'PUT', '/plaza/me', { hobbies: ['cooking'] });
@@ -529,7 +534,7 @@ describe('광장 API', () => {
   });
 
   describe('사진', () => {
-    it('올리면 EXIF가 지워진 파일만 남고, 보이는 글에 붙은 뒤에만 열린다', async () => {
+    it('올리면 EXIF가 지워진 파일만 남고, 보이는 글에 붙고 운영자가 확인한 뒤에만 열린다', async () => {
       const a = await t.signUp();
       const b = await t.signUp();
       const up = await t.call(a.token, 'POST', '/plaza/photos', { data: withExif(JPEG).toString('base64') });
@@ -547,7 +552,9 @@ describe('광장 API', () => {
       const stolen = await t.call(b.token, 'POST', '/plaza/posts', draft({ photoIds: [up.json.photo.id] }));
       expect(stolen.json.error.code).toBe('invalid_photos');
       const post = (await t.call(a.token, 'POST', '/plaza/posts', draft({ photoIds: [up.json.photo.id] }))).json.post;
-      expect(post.photos).toEqual([up.json.photo]);
+      expect(post.photos).toMatchObject([{ id: up.json.photo.id, width: 48, height: 32, pending: true }]);
+      expect((await t.call(null, 'GET', up.json.photo.path)).status).toBe(404);
+      await t.call(ADMIN, 'POST', `/admin/plaza/photos/${up.json.photo.id}/approve`);
       const served = await t.app.request(up.json.photo.path);
       expect(served.status).toBe(200);
       expect(served.headers.get('Content-Type')).toBe('image/jpeg');

@@ -1,3 +1,4 @@
+import { isNull } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 import { users } from './schema.js';
@@ -50,13 +51,18 @@ export const plazaPosts = sqliteTable(
     hiddenAt: text('hidden_at'),
     /** 마감·판매 완료 */
     closedAt: text('closed_at'),
+    /** 쓴 사람이 마지막으로 고친 시각 — 신고 뒤에 내용을 바꿨는지 운영자가 안다 (updated_at은 숨기기·닫기에도 바뀐다) */
+    editedAt: text('edited_at'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
   (t) => [index('plaza_posts_moderation_idx').on(t.moderation, t.createdAt), index('plaza_posts_user_idx').on(t.userId, t.createdAt)],
 );
 
-/** 올린 사진 — 메타데이터(EXIF·GPS)를 지운 바이트만 디스크에 남긴다. 글에 붙기 전에는 post_id가 null */
+/**
+ * 올린 사진 — 메타데이터(EXIF·GPS)를 지운 바이트만 디스크에 남긴다. 글에 붙기 전에는 post_id가 null.
+ * 운영자가 확인한 것(approved)만 남에게 보인다. rejected는 파일을 지우고 줄만 남긴다(쓴 사람에게 알리려고).
+ */
 export const plazaPhotos = sqliteTable(
   'plaza_photos',
   {
@@ -70,27 +76,99 @@ export const plazaPhotos = sqliteTable(
     bytes: integer('bytes').notNull(),
     width: integer('width').notNull(),
     height: integer('height').notNull(),
+    review: text('review').notNull().default('pending'), // pending | approved | rejected
+    reviewedAt: text('reviewed_at'),
     createdAt: text('created_at').notNull(),
   },
-  (t) => [index('plaza_photos_post_idx').on(t.postId), index('plaza_photos_user_idx').on(t.userId)],
+  (t) => [
+    index('plaza_photos_post_idx').on(t.postId),
+    index('plaza_photos_user_idx').on(t.userId),
+    index('plaza_photos_review_idx').on(t.review, t.createdAt),
+  ],
 );
 
-/** 신고 — 한 사람이 한 글에 한 번. 운영자가 복구하면 resolved_at이 찍혀 다시 세지 않는다 */
+/**
+ * 신고 셋(글·사람·광고)이 같이 쓰는 열. 운영자가 처리하면 resolved_at과 무엇을 했는지(resolution)가 남는다.
+ * 같은 사람의 같은 신고는 처리하기 전에는 하나뿐이고, 처리한 뒤 다시 신고하면 새 줄이 된다.
+ */
+const reportColumns = () => ({
+  id: text('id').primaryKey(),
+  reporterId: text('reporter_id')
+    .notNull()
+    .references(() => users.id),
+  reason: text('reason').notNull(),
+  resolvedAt: text('resolved_at'),
+  /** 그때 운영자가 한 일 (ModerationAction). 이 열이 생기기 전에 처리한 신고는 null */
+  resolution: text('resolution'),
+  createdAt: text('created_at').notNull(),
+});
+
+/** 글 신고 */
 export const plazaReports = sqliteTable(
   'plaza_reports',
   {
-    id: text('id').primaryKey(),
+    ...reportColumns(),
     postId: text('post_id')
       .notNull()
       .references(() => plazaPosts.id),
-    reporterId: text('reporter_id')
+  },
+  (t) => [
+    uniqueIndex('plaza_reports_open_idx').on(t.postId, t.reporterId).where(isNull(t.resolvedAt)),
+    index('plaza_reports_reporter_idx').on(t.reporterId),
+  ],
+);
+
+/** 사람 신고 — 광장 글에서 한다. 차단과 따로이고, 신고당한 사람에게는 알리지 않는다 */
+export const plazaPersonReports = sqliteTable(
+  'plaza_person_reports',
+  {
+    ...reportColumns(),
+    /** 신고당한 사람 */
+    userId: text('user_id')
       .notNull()
       .references(() => users.id),
-    reason: text('reason').notNull(),
-    resolvedAt: text('resolved_at'),
+    /** 신고한 자리 (그 사람의 글) */
+    postId: text('post_id')
+      .notNull()
+      .references(() => plazaPosts.id),
+  },
+  (t) => [
+    uniqueIndex('plaza_person_reports_open_idx').on(t.userId, t.reporterId, t.postId).where(isNull(t.resolvedAt)),
+    index('plaza_person_reports_reporter_idx').on(t.reporterId),
+  ],
+);
+
+/** 광고 신고 */
+export const plazaAdReports = sqliteTable(
+  'plaza_ad_reports',
+  {
+    ...reportColumns(),
+    adId: text('ad_id')
+      .notNull()
+      .references(() => plazaAds.id),
+  },
+  (t) => [
+    uniqueIndex('plaza_ad_reports_open_idx').on(t.adId, t.reporterId).where(isNull(t.resolvedAt)),
+    index('plaza_ad_reports_reporter_idx').on(t.reporterId),
+  ],
+);
+
+/**
+ * 운영자가 한 일 — 내림·되돌림·문제없음·지움·정지·사진 확인을 한 줄씩. 신고 없이 한 일도 남는다.
+ * 글 내용이나 신고한 사람은 적지 않는다. 계정을 지우면 그 사람과 그 사람 글의 줄도 지운다.
+ */
+export const plazaModerationLog = sqliteTable(
+  'plaza_moderation_log',
+  {
+    id: text('id').primaryKey(),
+    target: text('target').notNull(), // post | person | ad | photo
+    targetId: text('target_id').notNull(),
+    action: text('action').notNull(), // plaza/moderation.ts ModerationAction
+    /** 이 일로 처리한 신고 수 */
+    reports: integer('reports').notNull().default(0),
     createdAt: text('created_at').notNull(),
   },
-  (t) => [uniqueIndex('plaza_reports_unique_idx').on(t.postId, t.reporterId)],
+  (t) => [index('plaza_moderation_log_time_idx').on(t.createdAt), index('plaza_moderation_log_target_idx').on(t.targetId)],
 );
 
 /** 차단 — 한쪽이 막아도 서로의 글이 보이지 않는다 */
@@ -109,7 +187,7 @@ export const plazaBlocks = sqliteTable(
   (t) => [uniqueIndex('plaza_blocks_unique_idx').on(t.blockerId, t.blockedId), index('plaza_blocks_blocked_idx').on(t.blockedId)],
 );
 
-/** 광고 칸 — 운영자가 넣는다. 취미(hobby_id)로만 고르고, 누르거나 사도 보상은 그대로다 */
+/** 광고 칸 — 운영자가 넣는다. 취미(hobby_id)로만 고르고, 누르거나 사도 보상은 그대로다. url이 비면 내보내지 않는다 */
 export const plazaAds = sqliteTable('plaza_ads', {
   id: text('id').primaryKey(),
   advertiser: text('advertiser').notNull(),

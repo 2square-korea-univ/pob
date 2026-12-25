@@ -8,11 +8,12 @@ import {
   type HobbyId,
   LOCAL_DATE_TIME,
   PLAZA_LIMITS,
+  PLAZA_REPORT_CHOICES,
   PLAZA_REPORT_HIDE_AT,
-  PLAZA_REPORT_REASONS,
   type PlazaAd,
   type PlazaDetail,
   type PlazaMe,
+  type PlazaPhoto,
   type PlazaPost,
   type PlazaPostDraft,
   type PlazaViewer,
@@ -32,9 +33,11 @@ import {
 import { currentUserId } from '../auth.js';
 import type { DB } from '../db/index.js';
 import {
+  plazaAdReports,
   plazaAds,
   plazaBlocks,
   plazaMembers,
+  plazaPersonReports,
   plazaPhotos,
   plazaPosts,
   plazaReports,
@@ -44,6 +47,8 @@ import { errorResponse, parseBody } from '../errors.js';
 import { loadSkills } from '../game/skills.js';
 import { type RateLimitRule, rateLimit } from '../middleware/rateLimit.js';
 import { addUsage, kstDay, usageOf } from '../usage.js';
+import { moderationLog, settle, waitingAds, waitingPeople, waitingPosts } from './moderation.js';
+import { createPhotoLinks } from './photoLink.js';
 import { stripImageMetadata } from './photos.js';
 import { photoFilePath, removePhotoFiles as removeFiles } from './sweep.js';
 
@@ -52,12 +57,15 @@ import { photoFilePath, removePhotoFiles as removeFiles } from './sweep.js';
  *
  * - 연락 방법은 POST /plaza/posts/:id/contact로만 나간다. 목록·상세에는 없다.
  * - 차단은 양쪽으로: 내가 막았거나 나를 막은 사람의 글은 서로 보이지 않는다(404).
- * - 신고가 서로 다른 사람에게서 PLAZA_REPORT_HIDE_AT건 쌓이면 숨기고 운영자 검토 대기열로.
+ * - 신고(글·쓴 사람·광고)는 첫 건부터 운영자 목록에 나온다. 글은 서로 다른 사람에게서 PLAZA_REPORT_HIDE_AT건 쌓이면 먼저 숨긴다.
+ * - 신고한 사람이 누구인지는 어느 응답에도 없다 — 상대에게도, 운영자 목록에도.
+ * - 사진은 운영자가 확인하기 전까지 쓴 사람에게만 보인다 (자동으로 거르지 않는 까닭: docs/PRIVACY_AND_SAFETY.md 7.1).
  * - 글·연락·신고는 보상과 무관하다 — 이 파일은 프로필·가방을 건드리지 않는다.
  */
 
 type PlazaEnv = { Variables: { userId: string } };
 type PostRow = typeof plazaPosts.$inferSelect;
+type PhotoRow = typeof plazaPhotos.$inferSelect;
 
 /** 사진 올리기 본문 상한 (base64라 지운 뒤 상한의 4/3 + 여유). app.ts 본문 가드가 이 경로만 이만큼 받는다 */
 export const PLAZA_PHOTO_BODY_BYTES = Math.ceil((PLAZA_LIMITS.photoBytes * 4) / 3) + 1024;
@@ -94,6 +102,8 @@ const FEED_LIMIT = 100;
 
 export interface PlazaDeps {
   db: DB;
+  /** 확인 전 사진 주소에 서명하는 비밀값 (JWT 비밀에서 따로 뽑아 쓴다) */
+  secret: string;
   /** 로그인 확인 (app.ts의 requireUser) */
   auth: MiddlewareHandler;
   rateLimited: boolean;
@@ -166,12 +176,17 @@ function draftRuleError(draft: PlazaPostDraft): { code: string; message: string 
     draft.title,
     draft.body,
     draft.detail.kind === 'lesson' ? draft.detail.subject : '',
-  ]);
+  ], draft.contact);
   if (problems.length > 0) {
     const first = problems[0];
     return { code: first.kind, message: plazaProblemMessage(first) };
   }
   return null;
+}
+
+/** 누르면 열리는 웹 주소인지. 비었거나 깨진 광고는 내보내지 않는다 — 눌러도 아무 데도 가지 않는 카드가 된다 */
+function isWebLink(url: string | null): url is string {
+  return !!url && URL.canParse(url) && /^https?:$/.test(new URL(url).protocol);
 }
 
 // ── 응답 모양 ──
@@ -183,6 +198,7 @@ function postState(row: PostRow): PlazaPost['state'] {
 
 export function createPlazaRoutes({
   db,
+  secret,
   auth,
   rateLimited,
   byUserOrIp,
@@ -193,8 +209,9 @@ export function createPlazaRoutes({
 }: PlazaDeps) {
   const user = new Hono<PlazaEnv>();
   const admin = new Hono<PlazaEnv>();
+  const photoLinks = createPhotoLinks(secret, clock);
 
-  // 사진 보기는 <Image>가 머리글을 못 보내서 로그인 없이 연다 — 보이는 글에 붙은 사진만 준다
+  // 사진 보기는 <Image>가 머리글을 못 보내서 로그인 없이 연다 — 보이는 글에 붙은 확인한 사진만 준다
   user.use('*', async (c, next) => {
     if (c.req.method === 'GET' && /^\/plaza\/photos\/[^/]+$/.test(c.req.path)) return next();
     return auth(c, next);
@@ -202,7 +219,9 @@ export function createPlazaRoutes({
   if (rateLimited) {
     user.post('/posts', rateLimit('plaza-post', PLAZA_RATE_LIMITS.post, byUserOrIp, PLAZA_TOO_FAST));
     user.post('/photos', rateLimit('plaza-photo', PLAZA_RATE_LIMITS.photo, byUserOrIp, PLAZA_TOO_FAST));
-    user.post('/posts/:id/report', rateLimit('plaza-report', PLAZA_RATE_LIMITS.report, byUserOrIp, PLAZA_TOO_FAST));
+    for (const path of ['/posts/:id/report', '/posts/:id/report-author', '/ads/:id/report']) {
+      user.post(path, rateLimit('plaza-report', PLAZA_RATE_LIMITS.report, byUserOrIp, PLAZA_TOO_FAST));
+    }
     user.post('/posts/:id/block', rateLimit('plaza-block', PLAZA_RATE_LIMITS.block, byUserOrIp, PLAZA_TOO_FAST));
     user.post('/posts/:id/contact', rateLimit('plaza-contact', PLAZA_RATE_LIMITS.contact, byUserOrIp, PLAZA_TOO_FAST));
   }
@@ -259,20 +278,24 @@ export function createPlazaRoutes({
   // ── 글 ──
 
   function photosFor(postIds: string[]) {
-    if (postIds.length === 0) return new Map<string, PlazaPost['photos']>();
-    const rows = db
-      .select()
-      .from(plazaPhotos)
-      .where(inArray(plazaPhotos.postId, postIds))
-      .orderBy(plazaPhotos.position)
-      .all();
-    const byPost = new Map<string, PlazaPost['photos']>();
-    for (const r of rows) {
-      const list = byPost.get(r.postId!) ?? [];
-      list.push({ id: r.id, path: `/plaza/photos/${r.id}`, width: r.width, height: r.height });
-      byPost.set(r.postId!, list);
-    }
+    const byPost = new Map<string, PhotoRow[]>();
+    if (postIds.length === 0) return byPost;
+    const rows = db.select().from(plazaPhotos).where(inArray(plazaPhotos.postId, postIds)).orderBy(plazaPhotos.position).all();
+    for (const r of rows) byPost.set(r.postId!, [...(byPost.get(r.postId!) ?? []), r]);
     return byPost;
+  }
+
+  /** 남에게는 확인한 사진만, 쓴 사람에게는 확인 중인 것도. 확인 전이거나 숨은 글의 사진은 자기만 여는 주소로 */
+  function photoView(rows: PhotoRow[], isMine: boolean, postVisible: boolean): PlazaPhoto[] {
+    return rows
+      .filter((r) => r.review === 'approved' || (isMine && r.review === 'pending'))
+      .map((r) => ({
+        id: r.id,
+        width: r.width,
+        height: r.height,
+        path: r.review === 'approved' && postVisible ? `/plaza/photos/${r.id}` : photoLinks.sign(r.id),
+        ...(r.review === 'pending' ? { pending: true as const } : {}),
+      }));
   }
 
   function serialize(rows: PostRow[], viewerId: string): PlazaPost[] {
@@ -288,20 +311,27 @@ export function createPlazaRoutes({
             .all()
             .map((u) => [u.id, u.name]),
     );
-    return rows.map((row) => ({
-      id: row.id,
-      kind: row.kind as PlazaPost['kind'],
-      hobbyId: row.hobbyId as HobbyId,
-      region: isRegionKey(row.region) ? row.region : null,
-      title: row.title,
-      body: row.body,
-      photos: photos.get(row.id) ?? [],
-      detail: JSON.parse(row.detailJson) as PlazaDetail,
-      state: postState(row),
-      author: { name: names.get(row.userId) ?? '모험가', isMine: row.userId === viewerId },
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-    }));
+    return rows.map((row) => {
+      const isMine = row.userId === viewerId;
+      const attached = photos.get(row.id) ?? [];
+      const rejected = attached.filter((r) => r.review === 'rejected').length;
+      return {
+        id: row.id,
+        kind: row.kind as PlazaPost['kind'],
+        hobbyId: row.hobbyId as HobbyId,
+        region: isRegionKey(row.region) ? row.region : null,
+        title: row.title,
+        body: row.body,
+        photos: photoView(attached, isMine, row.moderation === 'visible'),
+        detail: JSON.parse(row.detailJson) as PlazaDetail,
+        state: postState(row),
+        ...(isMine && row.moderation === 'hidden' && row.hiddenReason === 'admin' ? { takenDown: true as const } : {}),
+        ...(isMine && rejected > 0 ? { rejectedPhotos: rejected } : {}),
+        author: { name: names.get(row.userId) ?? '모험가', isMine },
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+    });
   }
 
   /**
@@ -316,6 +346,22 @@ export function createPlazaRoutes({
     if (isSuspended(db.select().from(plazaMembers).where(eq(plazaMembers.userId, row.userId)).get())) return null;
     if (blockedWith(viewerId).has(row.userId)) return null;
     return row;
+  }
+
+  /**
+   * 신고·차단할 글: 보이는 글, 그리고 내가 신고해서 이미 숨은 글 — 숨기는 마지막 신고를 한 사람이
+   * 이어서 쓴 사람을 신고하거나 차단할 수 있게.
+   */
+  function reportablePost(id: string, viewerId: string): PostRow | null {
+    const visible = visiblePost(id, viewerId);
+    if (visible) return visible;
+    const row = db.select().from(plazaPosts).where(and(eq(plazaPosts.id, id), eq(plazaPosts.moderation, 'hidden'))).get();
+    const mine = db
+      .select({ id: plazaReports.id })
+      .from(plazaReports)
+      .where(and(eq(plazaReports.postId, id), eq(plazaReports.reporterId, viewerId)))
+      .get();
+    return row && mine ? row : null;
   }
 
   const notFound = (c: Context) => errorResponse(c, 404, 'not_found', '글을 찾을 수 없어요.');
@@ -384,15 +430,21 @@ export function createPlazaRoutes({
 
   // ── 광고 ──
 
-  function pickAd(viewer: PlazaViewer, record: readonly HobbyId[]): PlazaAd | null {
+  /** 이 사람이 신고한 광고와 연결할 주소가 없는 광고는 나오지 않는다 */
+  function pickAd(userId: string, viewer: PlazaViewer, record: readonly HobbyId[]): PlazaAd | null {
     const today = todayIso();
+    const reported = new Set(
+      db.select({ adId: plazaAdReports.adId }).from(plazaAdReports).where(eq(plazaAdReports.reporterId, userId)).all().map((r) => r.adId),
+    );
     const rows = db
       .select()
       .from(plazaAds)
       .where(eq(plazaAds.active, true))
       .orderBy(desc(plazaAds.createdAt))
       .all()
-      .filter((ad) => (!ad.startsOn || ad.startsOn <= today) && (!ad.endsOn || ad.endsOn >= today));
+      .filter((ad) => (!ad.startsOn || ad.startsOn <= today) && (!ad.endsOn || ad.endsOn >= today))
+      .filter((ad) => !reported.has(ad.id))
+      .flatMap((ad) => (isWebLink(ad.url) ? [{ ...ad, url: ad.url }] : []));
     const ad =
       rows.find((r) => r.hobbyId && isHobbyId(r.hobbyId) && viewer.hobbies.includes(r.hobbyId)) ??
       rows.find((r) => !r.hobbyId);
@@ -475,7 +527,7 @@ export function createPlazaRoutes({
       .sort((a, b) => a.tier - b.tier || a.i - b.i)
       .slice(0, FEED_LIMIT)
       .map((x) => x.post);
-    return c.json({ me, posts, ad: pickAd(viewer, me.recordHobbies) });
+    return c.json({ me, posts, ad: pickAd(userId, viewer, me.recordHobbies) });
   });
 
   user.get('/posts/mine', (c) => {
@@ -546,8 +598,9 @@ export function createPlazaRoutes({
     if (!claimablePhotos(userId, draft.photoIds, row.id)) {
       return errorResponse(c, 400, 'invalid_photos', '사진을 다시 올려 주세요.');
     }
+    const now = new Date().toISOString();
     db.update(plazaPosts)
-      .set({ ...draftValues(draft), updatedAt: new Date().toISOString() })
+      .set({ ...draftValues(draft), updatedAt: now, editedAt: now })
       .where(eq(plazaPosts.id, row.id))
       .run();
     attachPhotos(row.id, draft.photoIds);
@@ -580,24 +633,36 @@ export function createPlazaRoutes({
     return c.json({ contact: row.contact });
   });
 
+  const newReport = (reporterId: string, reason: string) => ({
+    id: crypto.randomUUID(),
+    reporterId,
+    reason,
+    createdAt: new Date().toISOString(),
+  });
+
+  /**
+   * 숨길지 셀 때의 신고자 수. 전에 한 신고를 운영자가 이미 처리한 사람은 세지 않는다 —
+   * 문제없다고 한 글을 같은 사람들이 되풀이해 숨기지 못하게. 그 신고도 운영자 목록에는 다시 나온다.
+   */
+  function newReporters(postId: string): number {
+    const rows = db
+      .select({ reporterId: plazaReports.reporterId, resolvedAt: plazaReports.resolvedAt })
+      .from(plazaReports)
+      .where(eq(plazaReports.postId, postId))
+      .all();
+    const heard = new Set(rows.filter((r) => r.resolvedAt).map((r) => r.reporterId));
+    return new Set(rows.filter((r) => !heard.has(r.reporterId)).map((r) => r.reporterId)).size;
+  }
+
   user.post('/posts/:id/report', async (c) => {
-    const parsed = await parseBody(c, z.object({ reason: z.enum(PLAZA_REPORT_REASONS) }));
+    const parsed = await parseBody(c, z.object({ reason: z.enum(PLAZA_REPORT_CHOICES.post) }));
     if (!parsed.ok) return parsed.response;
     const userId = currentUserId(c);
-    const row = visiblePost(c.req.param('id'), userId);
+    const row = reportablePost(c.req.param('id'), userId);
     if (!row) return notFound(c);
     if (row.userId === userId) return errorResponse(c, 400, 'own_post', '내 글은 신고할 수 없어요.');
-    db.insert(plazaReports)
-      .values({ id: crypto.randomUUID(), postId: row.id, reporterId: userId, reason: parsed.data.reason, createdAt: new Date().toISOString() })
-      .onConflictDoNothing()
-      .run();
-    const open =
-      db
-        .select({ n: sql<number>`count(distinct ${plazaReports.reporterId})` })
-        .from(plazaReports)
-        .where(and(eq(plazaReports.postId, row.id), isNull(plazaReports.resolvedAt)))
-        .get()?.n ?? 0;
-    if (open >= PLAZA_REPORT_HIDE_AT) {
+    db.insert(plazaReports).values({ ...newReport(userId, parsed.data.reason), postId: row.id }).onConflictDoNothing().run();
+    if (newReporters(row.id) >= PLAZA_REPORT_HIDE_AT) {
       const now = new Date().toISOString();
       db.update(plazaPosts)
         .set({ moderation: 'hidden', hiddenReason: 'reports', hiddenAt: now, updatedAt: now })
@@ -607,10 +672,35 @@ export function createPlazaRoutes({
     return c.json({ ok: true });
   });
 
+  /** 이 글을 쓴 사람 신고 — 차단과 따로다. 아무것도 숨기지 않고 운영자 목록에만 올린다 */
+  user.post('/posts/:id/report-author', async (c) => {
+    const parsed = await parseBody(c, z.object({ reason: z.enum(PLAZA_REPORT_CHOICES.person) }));
+    if (!parsed.ok) return parsed.response;
+    const userId = currentUserId(c);
+    const row = reportablePost(c.req.param('id'), userId);
+    if (!row) return notFound(c);
+    if (row.userId === userId) return errorResponse(c, 400, 'own_post', '나를 신고할 수는 없어요.');
+    db.insert(plazaPersonReports)
+      .values({ ...newReport(userId, parsed.data.reason), userId: row.userId, postId: row.id })
+      .onConflictDoNothing()
+      .run();
+    return c.json({ ok: true });
+  });
+
+  /** 광고 신고 — 신고한 사람에게는 그 광고가 더 나오지 않는다 */
+  user.post('/ads/:id/report', async (c) => {
+    const parsed = await parseBody(c, z.object({ reason: z.enum(PLAZA_REPORT_CHOICES.ad) }));
+    if (!parsed.ok) return parsed.response;
+    const ad = db.select({ id: plazaAds.id }).from(plazaAds).where(eq(plazaAds.id, c.req.param('id'))).get();
+    if (!ad) return errorResponse(c, 404, 'not_found', '광고를 찾을 수 없어요.');
+    db.insert(plazaAdReports).values({ ...newReport(currentUserId(c), parsed.data.reason), adId: ad.id }).onConflictDoNothing().run();
+    return c.json({ ok: true });
+  });
+
   /** 이 글을 쓴 사람 막기 — 서로의 글이 보이지 않는다 */
   user.post('/posts/:id/block', (c) => {
     const userId = currentUserId(c);
-    const row = visiblePost(c.req.param('id'), userId);
+    const row = reportablePost(c.req.param('id'), userId);
     if (!row) return notFound(c);
     if (row.userId === userId) return errorResponse(c, 400, 'own_post', '나를 차단할 수는 없어요.');
     db.insert(plazaBlocks)
@@ -675,16 +765,18 @@ export function createPlazaRoutes({
 
   user.get('/photos/:id', (c) => {
     const photo = db.select().from(plazaPhotos).where(eq(plazaPhotos.id, c.req.param('id'))).get();
+    const signed = !!photo && photoLinks.allows(photo.id, c.req.query('key'));
+    if (photo && !signed && photo.review !== 'approved') return errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
     const post = photo?.postId ? db.select().from(plazaPosts).where(eq(plazaPosts.id, photo.postId)).get() : undefined;
     const author = post ? db.select().from(plazaMembers).where(eq(plazaMembers.userId, post.userId)).get() : undefined;
-    if (!photo || !post || post.moderation !== 'visible' || isSuspended(author)) {
+    if (!photo || !post || (!signed && (post.moderation !== 'visible' || isSuspended(author)))) {
       return errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
     }
     const file = photoFilePath(photoDir, photo);
     if (!fs.existsSync(file)) return errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
     return c.body(fs.readFileSync(file), 200, {
       'Content-Type': photo.mime,
-      'Cache-Control': 'private, max-age=300',
+      'Cache-Control': signed ? 'private, no-store' : 'private, max-age=300',
       'X-Content-Type-Options': 'nosniff',
     });
   });
@@ -702,15 +794,30 @@ export function createPlazaRoutes({
     await next();
   });
 
+  const postRow = (id: string) => db.select().from(plazaPosts).where(eq(plazaPosts.id, id)).get();
+
   function adminView(row: PostRow) {
     const reports = db
-      .select({ reason: plazaReports.reason, resolvedAt: plazaReports.resolvedAt, createdAt: plazaReports.createdAt })
+      .select({
+        reason: plazaReports.reason,
+        createdAt: plazaReports.createdAt,
+        resolvedAt: plazaReports.resolvedAt,
+        resolution: plazaReports.resolution,
+      })
       .from(plazaReports)
       .where(eq(plazaReports.postId, row.id))
+      .orderBy(plazaReports.createdAt)
       .all();
+    const firstOpen = reports.find((r) => !r.resolvedAt)?.createdAt;
     const member = db.select().from(plazaMembers).where(eq(plazaMembers.userId, row.userId)).get();
     return {
       ...serialize([row], '')[0],
+      // 확인 전이거나 숨긴 글의 사진도 운영자는 본다 — 1~2시간 열리는 주소
+      photos: (photosFor([row.id]).get(row.id) ?? []).map((r) => ({
+        id: r.id,
+        review: r.review,
+        path: r.review === 'rejected' ? null : photoLinks.sign(r.id),
+      })),
       authorId: row.userId,
       authorSuspended: isSuspended(member),
       contact: row.contact,
@@ -718,64 +825,171 @@ export function createPlazaRoutes({
       hiddenReason: row.hiddenReason,
       hiddenAt: row.hiddenAt,
       closedAt: row.closedAt,
+      editedAt: row.editedAt,
+      /** 신고한 뒤에 쓴 사람이 고쳤다 — 지금 보이는 글이 신고한 그 글이 아닐 수 있다 */
+      editedAfterReport: !!firstOpen && !!row.editedAt && row.editedAt > firstOpen,
       reports,
     };
   }
 
-  /** 검토 대기열 — 숨긴 글 (신고로 숨겨진 것과 운영자가 숨긴 것), 오래된 순 */
-  admin.get('/queue', (c) => {
-    const rows = db
-      .select()
-      .from(plazaPosts)
-      .where(eq(plazaPosts.moderation, 'hidden'))
-      .orderBy(plazaPosts.hiddenAt)
-      .all();
-    return c.json({ posts: rows.map(adminView) });
+  function personView(userId: string) {
+    const member = db.select().from(plazaMembers).where(eq(plazaMembers.userId, userId)).get();
+    return {
+      userId,
+      suspendedUntil: isSuspended(member) ? member!.suspendedUntil : null,
+      suspendedReason: isSuspended(member) ? member!.suspendedReason : null,
+      reports: db
+        .select({
+          reason: plazaPersonReports.reason,
+          postId: plazaPersonReports.postId,
+          postTitle: plazaPosts.title,
+          createdAt: plazaPersonReports.createdAt,
+          resolvedAt: plazaPersonReports.resolvedAt,
+          resolution: plazaPersonReports.resolution,
+        })
+        .from(plazaPersonReports)
+        .innerJoin(plazaPosts, eq(plazaPersonReports.postId, plazaPosts.id))
+        .where(eq(plazaPersonReports.userId, userId))
+        .orderBy(plazaPersonReports.createdAt)
+        .all(),
+    };
+  }
+
+  function adView(ad: typeof plazaAds.$inferSelect) {
+    return {
+      id: ad.id,
+      advertiser: ad.advertiser,
+      title: ad.title,
+      meta: ad.meta,
+      url: ad.url,
+      active: ad.active,
+      startsOn: ad.startsOn,
+      endsOn: ad.endsOn,
+      reports: db
+        .select({
+          reason: plazaAdReports.reason,
+          createdAt: plazaAdReports.createdAt,
+          resolvedAt: plazaAdReports.resolvedAt,
+          resolution: plazaAdReports.resolution,
+        })
+        .from(plazaAdReports)
+        .where(eq(plazaAdReports.adId, ad.id))
+        .orderBy(plazaAdReports.createdAt)
+        .all(),
+    };
+  }
+
+  /** 처리할 것 — 신고는 첫 건부터, 오래 기다린 것이 앞 (moderation.ts) */
+  admin.get('/queue', (c) =>
+    c.json({
+      posts: [...waitingPosts(db)].map(([id, waitingSince]) => ({ ...adminView(postRow(id)!), waitingSince })),
+      people: [...waitingPeople(db)].map(([id, waitingSince]) => ({ ...personView(id), waitingSince })),
+      ads: [...waitingAds(db)].map(([id, waitingSince]) => ({
+        ...adView(db.select().from(plazaAds).where(eq(plazaAds.id, id)).get()!),
+        waitingSince,
+      })),
+    }),
+  );
+
+  /** 처리한 기록 — 무엇을 언제 했는지, 최근 것부터 */
+  admin.get('/log', (c) => {
+    const limit = Number(c.req.query('limit') ?? 50);
+    return c.json({ actions: moderationLog(db, Number.isInteger(limit) && limit > 0 ? Math.min(limit, 500) : 50) });
   });
 
   admin.get('/posts/:id', (c) => {
-    const row = db.select().from(plazaPosts).where(eq(plazaPosts.id, c.req.param('id'))).get();
+    const row = postRow(c.req.param('id'));
     if (!row) return notFound(c);
     return c.json({ post: adminView(row) });
   });
 
+  /** 내림 — 남에게 안 보이고, 쓴 사람에게는 내린 글로 보인다. 사진 파일은 남는다 */
   admin.post('/posts/:id/hide', (c) => {
-    const row = db.select().from(plazaPosts).where(eq(plazaPosts.id, c.req.param('id'))).get();
+    const row = postRow(c.req.param('id'));
     if (!row || row.moderation === 'removed') return notFound(c);
     const now = new Date().toISOString();
-    db.update(plazaPosts)
-      .set({ moderation: 'hidden', hiddenReason: 'admin', hiddenAt: now, updatedAt: now })
-      .where(eq(plazaPosts.id, row.id))
-      .run();
-    return c.json({ post: adminView(db.select().from(plazaPosts).where(eq(plazaPosts.id, row.id)).get()!) });
+    db.transaction((tx) => {
+      tx.update(plazaPosts).set({ moderation: 'hidden', hiddenReason: 'admin', hiddenAt: now, updatedAt: now }).where(eq(plazaPosts.id, row.id)).run();
+      settle(tx, 'post', row.id, 'hide', now);
+    });
+    return c.json({ post: adminView(postRow(row.id)!) });
   });
 
-  /** 복구 — 다시 보이게 하고, 지금까지의 신고는 검토 끝으로 (같은 신고로 다시 숨겨지지 않게) */
+  /** 되돌림 — 다시 보이게 하고, 지금까지의 신고는 검토 끝으로 (같은 신고로 다시 숨겨지지 않게) */
   admin.post('/posts/:id/restore', (c) => {
-    const row = db.select().from(plazaPosts).where(eq(plazaPosts.id, c.req.param('id'))).get();
+    const row = postRow(c.req.param('id'));
     if (!row || row.moderation === 'removed') return notFound(c);
+    if (row.moderation !== 'hidden') return errorResponse(c, 409, 'not_hidden', '숨긴 글이 아니에요. 문제가 없으면 clear예요.');
     const now = new Date().toISOString();
-    db.update(plazaReports)
-      .set({ resolvedAt: now })
-      .where(and(eq(plazaReports.postId, row.id), isNull(plazaReports.resolvedAt)))
-      .run();
-    db.update(plazaPosts)
-      .set({ moderation: 'visible', hiddenReason: null, hiddenAt: null, updatedAt: now })
-      .where(eq(plazaPosts.id, row.id))
-      .run();
-    return c.json({ post: adminView(db.select().from(plazaPosts).where(eq(plazaPosts.id, row.id)).get()!) });
+    db.transaction((tx) => {
+      tx.update(plazaPosts).set({ moderation: 'visible', hiddenReason: null, hiddenAt: null, updatedAt: now }).where(eq(plazaPosts.id, row.id)).run();
+      settle(tx, 'post', row.id, 'restore', now);
+    });
+    return c.json({ post: adminView(postRow(row.id)!) });
+  });
+
+  /** 문제없음 — 보이는 글은 그대로 두고 신고만 닫는다 */
+  admin.post('/posts/:id/clear', (c) => {
+    const row = postRow(c.req.param('id'));
+    if (!row || row.moderation === 'removed') return notFound(c);
+    if (row.moderation === 'hidden') return errorResponse(c, 409, 'hidden', '숨은 글이에요. 다시 보이게 하려면 restore, 내려 두려면 hide예요.');
+    db.transaction((tx) => settle(tx, 'post', row.id, 'clear', new Date().toISOString()));
+    return c.json({ post: adminView(postRow(row.id)!) });
   });
 
   /** 삭제 — 글은 removed로 남기고(신고 기록 보존) 사진 파일은 지운다 */
   admin.delete('/posts/:id', (c) => {
-    const row = db.select().from(plazaPosts).where(eq(plazaPosts.id, c.req.param('id'))).get();
+    const row = postRow(c.req.param('id'));
     if (!row) return notFound(c);
     const photos = db.select().from(plazaPhotos).where(eq(plazaPhotos.postId, row.id)).all();
-    db.delete(plazaPhotos).where(eq(plazaPhotos.postId, row.id)).run();
-    removePhotoFiles(photos);
     const now = new Date().toISOString();
-    db.update(plazaPosts).set({ moderation: 'removed', updatedAt: now }).where(eq(plazaPosts.id, row.id)).run();
+    db.transaction((tx) => {
+      tx.delete(plazaPhotos).where(eq(plazaPhotos.postId, row.id)).run();
+      tx.update(plazaPosts).set({ moderation: 'removed', updatedAt: now }).where(eq(plazaPosts.id, row.id)).run();
+      settle(tx, 'post', row.id, 'delete', now);
+    });
+    removePhotoFiles(photos);
     return c.json({ ok: true });
+  });
+
+  // 사진 확인 — 글 단위가 아니라 본 사진마다. 보는 사이 쓴 사람이 바꾼 사진이 함께 열리지 않게
+  const attachedPhoto = (id: string) => {
+    const photo = db.select().from(plazaPhotos).where(eq(plazaPhotos.id, id)).get();
+    return photo?.postId ? photo : null;
+  };
+  const noPhoto = (c: Context) => errorResponse(c, 404, 'not_found', '사진을 찾을 수 없어요.');
+
+  admin.post('/photos/:id/approve', (c) => {
+    const photo = attachedPhoto(c.req.param('id'));
+    if (!photo) return noPhoto(c);
+    if (photo.review === 'rejected') return errorResponse(c, 409, 'rejected', '이미 내린 사진이에요. 파일이 없어요.');
+    const now = new Date().toISOString();
+    db.transaction((tx) => {
+      tx.update(plazaPhotos).set({ review: 'approved', reviewedAt: now }).where(eq(plazaPhotos.id, photo.id)).run();
+      settle(tx, 'photo', photo.id, 'approve', now);
+    });
+    return c.json({ photo: { id: photo.id, review: 'approved' } });
+  });
+
+  /** 사진만 내리기 — 파일을 지우고, 쓴 사람에게는 내린 사진 수만 알린다. 글은 그대로 */
+  admin.post('/photos/:id/reject', (c) => {
+    const photo = attachedPhoto(c.req.param('id'));
+    if (!photo) return noPhoto(c);
+    const now = new Date().toISOString();
+    db.transaction((tx) => {
+      tx.update(plazaPhotos).set({ review: 'rejected', reviewedAt: now }).where(eq(plazaPhotos.id, photo.id)).run();
+      settle(tx, 'photo', photo.id, 'reject', now);
+    });
+    removePhotoFiles([photo]);
+    return c.json({ photo: { id: photo.id, review: 'rejected' } });
+  });
+
+  const knownUser = (id: string) => !!db.select({ id: users.id }).from(users).where(eq(users.id, id)).get();
+  const noUser = (c: Context) => errorResponse(c, 404, 'not_found', '사용자를 찾을 수 없어요.');
+
+  admin.get('/users/:userId', (c) => {
+    const userId = c.req.param('userId');
+    return knownUser(userId) ? c.json({ person: personView(userId) }) : noUser(c);
   });
 
   admin.post('/users/:userId/suspend', async (c) => {
@@ -788,25 +1002,50 @@ export function createPlazaRoutes({
     );
     if (!parsed.ok) return parsed.response;
     const userId = c.req.param('userId');
-    if (!db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get()) {
-      return errorResponse(c, 404, 'not_found', '사용자를 찾을 수 없어요.');
-    }
+    if (!knownUser(userId)) return noUser(c);
     memberRow(userId);
-    const until = new Date(Date.now() + parsed.data.days * 86_400_000).toISOString();
-    db.update(plazaMembers)
-      .set({ suspendedUntil: until, suspendedReason: parsed.data.reason || null, updatedAt: new Date().toISOString() })
-      .where(eq(plazaMembers.userId, userId))
-      .run();
+    const now = new Date();
+    const until = new Date(now.getTime() + parsed.data.days * 86_400_000).toISOString();
+    db.transaction((tx) => {
+      tx.update(plazaMembers)
+        .set({ suspendedUntil: until, suspendedReason: parsed.data.reason || null, updatedAt: now.toISOString() })
+        .where(eq(plazaMembers.userId, userId))
+        .run();
+      settle(tx, 'person', userId, 'suspend', now.toISOString());
+    });
     return c.json({ userId, suspendedUntil: until });
   });
 
   admin.post('/users/:userId/unsuspend', (c) => {
     const userId = c.req.param('userId');
-    db.update(plazaMembers)
-      .set({ suspendedUntil: null, suspendedReason: null, updatedAt: new Date().toISOString() })
-      .where(eq(plazaMembers.userId, userId))
-      .run();
+    if (!knownUser(userId)) return noUser(c);
+    const now = new Date().toISOString();
+    db.transaction((tx) => {
+      tx.update(plazaMembers).set({ suspendedUntil: null, suspendedReason: null, updatedAt: now }).where(eq(plazaMembers.userId, userId)).run();
+      settle(tx, 'person', userId, 'unsuspend', now);
+    });
     return c.json({ userId, suspendedUntil: null });
+  });
+
+  /** 문제없음 — 정지하지 않고 사람 신고만 닫는다 */
+  admin.post('/users/:userId/clear', (c) => {
+    const userId = c.req.param('userId');
+    if (!knownUser(userId)) return noUser(c);
+    db.transaction((tx) => settle(tx, 'person', userId, 'clear', new Date().toISOString()));
+    return c.json({ person: personView(userId) });
+  });
+
+  /** 광고: hide 내림(끄기) · restore 되돌림(켜기) · clear 문제없음 */
+  admin.post('/ads/:id/:action{hide|restore|clear}', (c) => {
+    const id = c.req.param('id');
+    const action = c.req.param('action') as 'hide' | 'restore' | 'clear';
+    const adRow = () => db.select().from(plazaAds).where(eq(plazaAds.id, id)).get();
+    if (!adRow()) return errorResponse(c, 404, 'not_found', '광고를 찾을 수 없어요.');
+    db.transaction((tx) => {
+      if (action !== 'clear') tx.update(plazaAds).set({ active: action === 'restore' }).where(eq(plazaAds.id, id)).run();
+      settle(tx, 'ad', id, action, new Date().toISOString());
+    });
+    return c.json({ ad: adView(adRow()!) });
   });
 
   return { user, admin };

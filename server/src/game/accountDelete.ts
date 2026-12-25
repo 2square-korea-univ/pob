@@ -12,8 +12,11 @@ import {
   friendships,
   invites,
   plans,
+  plazaAdReports,
   plazaBlocks,
   plazaMembers,
+  plazaModerationLog,
+  plazaPersonReports,
   plazaPhotos,
   plazaPosts,
   plazaReports,
@@ -55,6 +58,8 @@ export function deleteAccount(db: DB, userId: string): DeletedAccount {
       .map((r) => r.id);
     const onMyPosts = myPostIds.length > 0 ? inArray(plazaReports.postId, myPostIds) : undefined;
     tx.delete(plazaReports).where(or(eq(plazaReports.reporterId, userId), onMyPosts)).run();
+    tx.delete(plazaPersonReports).where(or(eq(plazaPersonReports.reporterId, userId), eq(plazaPersonReports.userId, userId))).run();
+    tx.delete(plazaAdReports).where(eq(plazaAdReports.reporterId, userId)).run();
     tx.delete(plazaBlocks).where(or(eq(plazaBlocks.blockerId, userId), eq(plazaBlocks.blockedId, userId))).run();
     const photoWhere = or(
       eq(plazaPhotos.userId, userId),
@@ -62,6 +67,8 @@ export function deleteAccount(db: DB, userId: string): DeletedAccount {
     );
     const photos = tx.select({ id: plazaPhotos.id, mime: plazaPhotos.mime }).from(plazaPhotos).where(photoWhere).all();
     tx.delete(plazaPhotos).where(photoWhere).run();
+    // 운영자가 처리한 기록에서 이 사람·이 사람 글·사진을 가리키는 줄
+    tx.delete(plazaModerationLog).where(inArray(plazaModerationLog.targetId, [userId, ...myPostIds, ...photos.map((p) => p.id)])).run();
     tx.delete(plazaPosts).where(eq(plazaPosts.userId, userId)).run();
     tx.delete(plazaMembers).where(eq(plazaMembers.userId, userId)).run();
 

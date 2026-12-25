@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { shiftIsoDate, todayIso } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { feedPosts, users } from '../src/db/schema.js';
+import { comments, feedPosts, users } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { addUsage, SERVICE, usageOf } from '../src/usage.js';
@@ -78,6 +79,10 @@ async function setup() {
   return { db, photoDir, signUp };
 }
 
+/** 댓글 쓰기 API는 닫았지만(POB-50) 전에 쓴 줄은 지워야 한다 — DB에 바로 넣는다 */
+const writeComment = (db: ReturnType<typeof createDb>['db'], userId: string, postId: string, body: string) =>
+  db.insert(comments).values({ id: crypto.randomUUID(), postId, userId, body, createdAt: new Date().toISOString() }).run();
+
 /** 모든 표에서 이 사람 id가 들어 있는 줄 수 (어느 열이든) */
 function rowsMentioning(db: ReturnType<typeof createDb>['db'], userId: string): Record<string, number> {
   const tables = db.all<{ name: string }>(
@@ -110,11 +115,14 @@ describe('DELETE /me — 계정 전체 지우기', () => {
     const bCard = await b.sharedCard();
     const bPost = await b.plazaPost();
     expect((await b.call('POST', `/feed/${aCard}/reactions`, { type: 'cheer' })).status).toBeLessThan(300);
-    expect((await b.call('POST', `/feed/${aCard}/comments`, { body: '멋져요' })).status).toBeLessThan(300);
+    writeComment(t.db, b.id, aCard, '멋져요');
     expect((await b.call('POST', `/plaza/posts/${aPost.postId}/report`, { reason: 'spam' })).status).toBeLessThan(300);
+    expect((await b.call('POST', `/plaza/posts/${aPost.postId}/report-author`, { reason: 'abuse' })).status).toBeLessThan(300);
     expect((await a.call('POST', `/feed/${bCard}/reactions`, { type: 'blessing' })).status).toBeLessThan(300);
-    expect((await a.call('POST', `/feed/${bCard}/comments`, { body: '좋아요' })).status).toBeLessThan(300);
+    writeComment(t.db, a.id, bCard, '좋아요');
     expect((await a.call('POST', `/plaza/posts/${bPost.postId}/report`, { reason: 'other' })).status).toBeLessThan(300);
+    expect((await a.call('POST', `/plaza/posts/${bPost.postId}/report-author`, { reason: 'other' })).status).toBeLessThan(300);
+    expect((await a.call('POST', '/plaza/ads/ad-winter-gloves/report', { reason: 'scam' })).status).toBeLessThan(300);
     expect((await a.call('POST', `/plaza/posts/${bPost.postId}/block`)).status).toBeLessThan(300);
     expect(Object.keys(rowsMentioning(t.db, a.id)).length).toBeGreaterThan(8);
 

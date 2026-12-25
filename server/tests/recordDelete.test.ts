@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { QUEST_BONUS, TUTORIAL_STEPS } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { profiles } from '../src/db/schema.js';
+import { comments, profiles } from '../src/db/schema.js';
 import { levelXpOf, loseXp } from '../src/game/rewards.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
@@ -80,7 +80,7 @@ const uuid = () => crypto.randomUUID();
 
 describe('광장에서 내리기 (DELETE /adventures/:id/share)', () => {
   it('광장 카드만 내리고 기록은 일지에 나만 보기로 남는다 — 보상은 그대로', async () => {
-    const { signIn } = await setup();
+    const { db, signIn } = await setup();
     const me = await signIn();
     const other = await signIn();
     const adventure = await me.record('퇴근하고 한강 5km 뛰었다');
@@ -88,7 +88,8 @@ describe('광장에서 내리기 (DELETE /adventures/:id/share)', () => {
     expect(shared.status).toBe(200);
     const postId = shared.body.post.id;
     expect((await other.post(`/feed/${postId}/reactions`, { type: 'cheer' })).status).toBeLessThan(300);
-    expect((await other.post(`/feed/${postId}/comments`, { body: '멋져요' })).status).toBeLessThan(300);
+    // 댓글 쓰기 API는 닫았지만(POB-50) 전에 쓴 줄이 있어도 내려가야 한다
+    db.insert(comments).values({ id: crypto.randomUUID(), postId, userId: other.userId, body: '멋져요', createdAt: new Date().toISOString() }).run();
     // 남의 광장에는 기록 id가 실리지 않는다
     const seen = (await other.get('/feed')).body.posts.find((p: Json) => p.id === postId);
     expect(seen).toBeTruthy();

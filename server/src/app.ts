@@ -111,7 +111,7 @@ const TITLE_EFFECTS: Record<string, string> = {
 
 type AppEnv = { Variables: { userId: string } };
 
-type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'comment' | 'link' | 'invite';
+type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'link' | 'invite';
 
 /** 기본 레이트리밋 규칙 — 셀프호스팅 규모에 맞춘 관대한 상한이다. */
 const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
@@ -119,7 +119,6 @@ const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
   refresh: { windowMs: 5 * 60 * 1000, max: 60 }, // 5분당 IP 60회 — 기기마다 하루 한 번쯤이라 한 와이파이에 여럿이어도 넉넉하게
   generate: { windowMs: 60 * 1000, max: 8 }, // 1분당 유저 8회 — 모험 생성(LLM 호출) 남발 방지
   reaction: { windowMs: 60 * 1000, max: 60 }, // 1분당 유저 60회
-  comment: { windowMs: 60 * 1000, max: 20 }, // 1분당 유저 20회
   link: { windowMs: 5 * 60 * 1000, max: 20 }, // 5분당 IP 20회 — 로그인 잇기·들어가기
   invite: { windowMs: 10 * 60 * 1000, max: 20 }, // 10분당 유저 20회 — 초대 코드 보기·받기 (코드 맞혀 보기 막기)
 };
@@ -348,12 +347,12 @@ export function createApp({
     // 계획 "그대로 했어·바꿔서 했어"도 기록을 만든다 — 같은 상한을 나눠 쓴다
     app.post('/me/plans/:id/check', rateLimit('generate', limits.generate, byUserOrIp));
     app.post('/feed/:postId/reactions', rateLimit('reaction', limits.reaction, byUserOrIp));
-    app.post('/feed/:postId/comments', rateLimit('comment', limits.comment, byUserOrIp));
   }
 
   // 광장 사용자 글과 운영자 검수 — server/src/plaza/routes.ts
   const plaza = createPlazaRoutes({
     db,
+    secret: jwtSecret,
     auth,
     rateLimited: limits !== null,
     byUserOrIp,
@@ -1407,6 +1406,7 @@ export function createApp({
     });
   });
 
+  // 댓글은 읽기만 있다. 쓰기는 앱이 부른 적이 없고 거르기·신고가 없어 닫았다 (POB-50) — 다시 열려면 그 둘부터
   app.get('/feed/:postId/comments', async (c) => {
     const postId = c.req.param('postId');
     const rows = await db
@@ -1424,23 +1424,6 @@ export function createApp({
         createdAt: comment.createdAt,
       })),
     });
-  });
-
-  app.post('/feed/:postId/comments', async (c) => {
-    const parsed = await parseBody(c, z.object({ body: z.string().min(1).max(300) }));
-    if (!parsed.ok) return parsed.response;
-    const postId = c.req.param('postId');
-    const post = await db.select().from(feedPosts).where(eq(feedPosts.id, postId)).get();
-    if (!post) return errorResponse(c, 404, 'not_found', '게시물을 찾을 수 없어요.');
-    const id = crypto.randomUUID();
-    await db.insert(comments).values({
-      id,
-      postId,
-      userId: currentUserId(c),
-      body: parsed.data.body,
-      createdAt: new Date().toISOString(),
-    });
-    return c.json({ id }, 201);
   });
 
   // ── 캐릭터 / 인벤토리 / 월드 ────────────────────────────────

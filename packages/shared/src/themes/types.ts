@@ -48,7 +48,7 @@ export interface ThemeText {
   words: {
     /** '전리품' — "최근 전리품", "모은 전리품" */
     loot: string;
-    /** '칭호' — "모은 칭호", "새 칭호", "대표 칭호" */
+    /** '칭호' — "모은 칭호", "새 칭호" */
     title: string;
     /** '가방' — 가방 시트 제목, "가방 열기" */
     bag: string;

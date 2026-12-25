@@ -21,7 +21,7 @@ interface Bucket {
 
 const MAX_MAP_SIZE_BEFORE_SWEEP = 1000;
 
-/** bucket 이름별로 별도의 카운터 맵을 둔다 (auth/generate/reaction/comment 등). */
+/** bucket 이름별로 별도의 카운터 맵을 둔다 (auth/generate/reaction 등). */
 const stores = new Map<string, Map<string, Bucket>>();
 
 function getStore(bucket: string): Map<string, Bucket> {

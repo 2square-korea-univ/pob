@@ -8,6 +8,7 @@ import { adventures } from '../db/schema.js';
 import type { OpenAiBudget } from '../llm/budget.js';
 import type { StatDecisionRecord } from '../llm/jev/decider.js';
 import type { AdventureGeneration } from '../llm/provider.js';
+import { plazaWaiting } from '../plaza/moderation.js';
 import { usageSince } from '../usage.js';
 import { errorKind } from './safeLog.js';
 
@@ -34,6 +35,8 @@ export const OPS_LIMITS = {
   backupMaxAgeMs: 30 * 60 * 60_000,
   /** 배포 확인은 3분마다, 빌드 중에는 10분쯤 멈춘다 */
   deployCheckMaxAgeMs: 60 * 60_000,
+  /** 광장 신고·확인 전 사진이 운영자를 기다린 시간 */
+  plazaMaxWaitMs: 24 * 60 * 60_000,
 } as const;
 
 /** 한 번만 나도 그 뒤 호출이 계속 실패하는 종류 — 키 거절, 잔액 소진, 그 뒤 쉬는 중 */
@@ -216,7 +219,18 @@ export class Operations {
       if (aiFailing(calls, now)) issues.push(`ai_${route}`);
     }
 
-    return this.settle(now, issues, { http: { windowMin: OPS_LIMITS.windowMin, requests, errors, errorRate }, ai, cost: this.checkCost(issues), disk: this.checkDisk(issues), host: this.checkHost(now, issues) });
+    return this.settle(now, issues, { http: { windowMin: OPS_LIMITS.windowMin, requests, errors, errorRate }, ai, cost: this.checkCost(issues), disk: this.checkDisk(issues), host: this.checkHost(now, issues), plaza: this.checkPlaza(now, issues) });
+  }
+
+  /** 운영자를 기다리는 광장 신고와 사진 — 따로 알림이 없어, 하루 넘게 못 보면 여기서 걸린다 */
+  private checkPlaza(now: number, issues: string[]) {
+    try {
+      const waiting = plazaWaiting(this.db);
+      if (waiting.oldestAt && now - Date.parse(waiting.oldestAt) > OPS_LIMITS.plazaMaxWaitMs) issues.push('plaza_waiting');
+      return waiting;
+    } catch {
+      return null; // DB가 안 되는 것은 checkCost가 issues에 적는다
+    }
   }
 
   private checkCost(issues: string[]) {
