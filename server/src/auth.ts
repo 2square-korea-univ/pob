@@ -125,6 +125,14 @@ function isIssuedSession(session: SessionRow | undefined, claims: TokenClaims, t
   return !!session && session.userId === claims.sub && session.tokenHash === sha256(token) && !session.revokedAt;
 }
 
+/** 본문에 실려 온 토큰의 계정 — 지금 쓰는 토큰만. 끝났거나 자리를 넘겼거나 거둔 토큰이면 null */
+export async function tokenOwner(db: DB, jwtSecret: string, token: string): Promise<string | null> {
+  const claims = await readToken(token, jwtSecret, false);
+  if (!claims || claims === 'expired') return null;
+  const session = db.select().from(sessions).where(eq(sessions.id, claims.sid)).get();
+  return isIssuedSession(session, claims, token) && !session.replacedBy ? claims.sub : null;
+}
+
 export type RefreshResult =
   | { ok: true; token: string; userId: string }
   | { ok: false; code: 'invalid_token' | 'token_replaced'; message: string };

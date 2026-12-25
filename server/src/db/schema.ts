@@ -25,6 +25,8 @@ export const users = sqliteTable('users', {
   nicknameChangedAt: text('nickname_changed_at'),
   /** 아직 고르지 않은 까닭 — first(새 계정)·moved(옮기면서 바뀜), 골랐으면 null */
   nicknamePick: text('nickname_pick'),
+  /** 처음 고른 뒤 아직 바꾸지 않았다 — 앱이 답을 못 받고 고르기 화면에서 한 번 더 고르면 바꾸기로 세지 않는다 */
+  nicknameRepick: integer('nickname_repick', { mode: 'boolean' }).notNull().default(false),
   avatarKey: text('avatar_key').notNull().default('🧑‍🎓'),
   authProvider: text('auth_provider').notNull().default('anonymous'),
   createdAt: createdAt(),
@@ -34,7 +36,7 @@ export const users = sqliteTable('users', {
 /**
  * 묶어 둔 닉네임 — 아무도 가져가지 못한다.
  * 운영·NPC 이름은 user_id와 until이 비어 계속 묶인다. 바꾸기 전 닉네임은 그 사람만 until까지 되돌릴 수 있다 —
- * 임시 닉네임과 되돌리면서 놓은 닉네임은 name을 비워 묶어만 둔다.
+ * 임시 닉네임과 되돌리면서 놓은 닉네임, 빈 익명 계정이 놓은 닉네임은 name을 비워 묶어만 둔다.
  * 지운 계정의 것은 user_id·name을 비우고 nickname_key도 비교값(HMAC)으로 바꿔, 누구 것이었는지도 무슨 이름이었는지도 남지 않는다.
  */
 export const nicknameHolds = sqliteTable('nickname_holds', {

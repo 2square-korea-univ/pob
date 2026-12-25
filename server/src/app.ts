@@ -394,6 +394,7 @@ export function createApp({
       ? { link: rateLimit('link', limits.link, byIp), invite: rateLimit('invite', limits.invite, byUserOrIp) }
       : null,
     loadProfile: (userId) => loadUserProfile(db, userId, today(), clock()),
+    clock,
     publicWebUrl,
     // 겨울 코트를 받았거나 입으면 — 내 캐릭터의 코트 차림이 없으면 그리기 시작한다
     onCoat: avatar.coatFor,
@@ -437,16 +438,17 @@ export function createApp({
   });
 
   /** 거절이면 그 응답, 됐으면 null */
-  const rename = (c: Context, nickname: string) => {
-    const error = changeNickname(db, currentUserId(c), nickname, clock(), jwtSecret);
+  const rename = (c: Context, nickname: string, from?: string) => {
+    const error = changeNickname(db, currentUserId(c), nickname, clock(), jwtSecret, from);
     return error && errorResponse(c, error.status, error.code, error.message);
   };
 
   app.put('/me/nickname', async (c) => {
     // 자모로 풀린 한글(NFD)은 한 글자가 세 글자까지 늘어나서 넉넉히 받는다
-    const parsed = await parseBody(c, z.object({ nickname: z.string().max(NICKNAME_MAX * 4) }));
+    const name = z.string().max(NICKNAME_MAX * 4);
+    const parsed = await parseBody(c, z.object({ nickname: name, from: name.optional() }));
     if (!parsed.ok) return parsed.response;
-    const refused = rename(c, parsed.data.nickname);
+    const refused = rename(c, parsed.data.nickname, parsed.data.from);
     if (refused) return refused;
     return c.json({ profile: await loadUserProfile(db, currentUserId(c), today(), clock()) });
   });

@@ -5,7 +5,7 @@ import { type AuthProviderId, AUTH_PROVIDERS, type IdentityVerifier } from '../a
 import type { KakaoExchange } from '../accounts/kakao.js';
 import type { NonceIssuer } from '../accounts/nonce.js';
 import { identityOwner, linkIdentity, linkedProviders } from '../accounts/link.js';
-import { currentUserId, issueToken, requireNickname } from '../auth.js';
+import { currentUserId, issueToken, requireNickname, tokenOwner } from '../auth.js';
 import type { DB } from '../db/index.js';
 import { errorResponse, parseBody } from '../errors.js';
 import {
@@ -15,6 +15,7 @@ import {
   wearCoatFor,
 } from '../game/firstReward.js';
 import { acceptInvite, ensureInvite, type InviteError, listFriends, normalizeInviteCode, previewInvite } from '../social/invites.js';
+import { passNickname } from '../social/nicknames.js';
 import type { UserProfile } from '../../../packages/shared/src/index.js';
 
 /**
@@ -35,6 +36,7 @@ export interface AccountRouteDeps {
   /** 레이트리밋 — 꺼져 있으면 null */
   limit: { link: MiddlewareHandler; invite: MiddlewareHandler } | null;
   loadProfile: (userId: string) => Promise<UserProfile | null>;
+  clock: () => number;
   /** 초대 링크 앞부분 (운영 웹 주소). 없으면 앱이 자기 주소로 만든다 */
   publicWebUrl?: string;
   /** 겨울 코트가 들어왔거나 입었을 때 (내 캐릭터의 코트 차림 그리기, avatar/routes.ts) */
@@ -116,15 +118,20 @@ export function registerAccountRoutes(app: Hono<{ Variables: { userId: string } 
     return c.json({ linked: linkedProviders(db, userId), already: result.already, profile: await deps.loadProfile(userId) });
   });
 
-  /** 이은 계정으로 들어가기 (새 기기) — 그 계정의 새 토큰. 이은 적 없는 계정이면 404 */
+  /**
+   * 이은 계정으로 들어가기 (새 기기) — 그 계정의 새 토큰. 이은 적 없는 계정이면 404.
+   * leaving은 이 기기가 지금까지 쓴 계정의 토큰 — 빈 익명 계정이면 고른 닉네임을 놓고 간다. 받을 수 없는 토큰이면 그냥 들어간다
+   */
   app.post('/auth/signin', async (c) => {
-    const parsed = await parseBody(c, tokenBody.extend({ deviceName: z.string().max(100).optional() }));
+    const parsed = await parseBody(c, tokenBody.extend({ deviceName: z.string().max(100).optional(), leaving: z.string().max(2048).optional() }));
     if (!parsed.ok) return parsed.response;
     const subject = await verified(c, parsed.data);
     if (typeof subject !== 'string') return subject;
     const userId = identityOwner(db, parsed.data.provider, subject);
     if (!userId) return errorResponse(c, 404, 'not_linked', '이 계정으로 이어 둔 기록이 없어요.');
     const token = await issueToken(db, deps.jwtSecret, userId, parsed.data.deviceName);
+    const leavingId = parsed.data.leaving && (await tokenOwner(db, deps.jwtSecret, parsed.data.leaving));
+    if (leavingId) passNickname(db, leavingId, userId, deps.clock(), deps.jwtSecret);
     return c.json({ token, userId, profile: await deps.loadProfile(userId) });
   });
 

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, lte, notLike, or } from 'drizzle-orm';
 import { createHmac, randomInt } from 'node:crypto';
 
 import {
@@ -12,8 +12,19 @@ import {
   NPC_NAMES,
   RESERVED_NICKNAMES,
 } from '../../../packages/shared/src/nickname.js';
+import { STARTER_RECORD_TAG } from '../../../packages/shared/src/starterRecord.js';
 import type { DB } from '../db/index.js';
-import { feedPosts, nicknameHolds, users } from '../db/schema.js';
+import {
+  authIdentities,
+  comments,
+  entries,
+  feedPosts,
+  friendships,
+  invites,
+  nicknameHolds,
+  plazaPosts,
+  users,
+} from '../db/schema.js';
 import type { Tx } from '../game/rewards.js';
 
 /**
@@ -148,8 +159,20 @@ export function canUseNickname(db: DB, userId: string, input: string, now: numbe
 
 type NicknameError = { status: 400 | 404 | 409; code: string; message: string };
 
-/** 정하기·바꾸기·되돌리기. 됐으면 null */
-export function changeNickname(db: DB, userId: string, input: string, now: number, secret: string): NicknameError | null {
+/**
+ * 정하기·바꾸기·되돌리기. 됐으면 null.
+ *
+ * from은 고르기 화면이 보여 주던 닉네임이다. 그 화면에서 왔는데 이미 고른 계정이면 답이 끊겨 다시 눌렀거나 다른 기기에서
+ * 먼저 고른 것이다. 그때 "그대로 쓰기"는 고른 닉네임을 건드리지 않고, 다른 닉네임은 한 번만 바꾸기로 세지 않는다.
+ */
+export function changeNickname(
+  db: DB,
+  userId: string,
+  input: string,
+  now: number,
+  secret: string,
+  from?: string,
+): NicknameError | null {
   const nickname = input.normalize('NFC');
   const problem = nicknameProblem(nickname);
   if (problem) return { status: 400, code: 'invalid_nickname', message: problem };
@@ -159,7 +182,9 @@ export function changeNickname(db: DB, userId: string, input: string, now: numbe
   return db.transaction((tx): NicknameError | null => {
     const user = tx.select().from(users).where(eq(users.id, userId)).get();
     if (!user) return { status: 404, code: 'not_found', message: '계정을 찾지 못했어요' };
-    if (user.nickname === nickname && !user.nicknamePick) return null;
+    const again = from !== undefined && !user.nicknamePick;
+    if (!user.nicknamePick && (user.nickname === nickname || (again && key === nicknameKey(from)))) return null;
+    const uncounted = !!user.nicknamePick || (again && user.nicknameRepick);
 
     const hold = activeHold(tx, key, at, secret);
     const mine = hold?.userId === userId;
@@ -190,8 +215,9 @@ export function changeNickname(db: DB, userId: string, input: string, now: numbe
         nickname,
         nicknameKey: key,
         nicknamePick: null,
+        nicknameRepick: !!user.nicknamePick,
         displayName: nickname,
-        nicknameChangedAt: user.nicknamePick || restoring ? user.nicknameChangedAt : at,
+        nicknameChangedAt: uncounted || restoring ? user.nicknameChangedAt : at,
         updatedAt: at,
       })
       .where(eq(users.id, userId))
@@ -199,6 +225,53 @@ export function changeNickname(db: DB, userId: string, input: string, now: numbe
     // 카드에 적어 둔 이름도 — 옛 닉네임이 기한 없이 남지 않고, 앞 버전으로 되돌려도 다시 보이지 않게
     tx.update(feedPosts).set({ authorName: nickname }).where(eq(feedPosts.userId, userId)).run();
     return null;
+  }, IMMEDIATE);
+}
+
+/** 계정을 두고 떠나도 되는 빈 익명 계정인가 — 로그인도, 직접 쓴 기록도, 이름이 남에게 보인 자리도 없다 */
+function isBlankAccount(tx: Tx, user: typeof users.$inferSelect): boolean {
+  const { id } = user;
+  if (user.authProvider !== 'anonymous') return false;
+  return ![
+    tx.select().from(authIdentities).where(eq(authIdentities.userId, id)).get(),
+    tx
+      .select()
+      .from(entries)
+      .where(and(eq(entries.userId, id), notLike(entries.activityTagsJson, `%"${STARTER_RECORD_TAG}"%`)))
+      .get(),
+    tx.select().from(feedPosts).where(eq(feedPosts.userId, id)).get(),
+    tx.select().from(comments).where(eq(comments.userId, id)).get(),
+    tx.select().from(plazaPosts).where(eq(plazaPosts.userId, id)).get(),
+    tx.select().from(invites).where(eq(invites.inviterId, id)).get(),
+    tx.select().from(friendships).where(or(eq(friendships.userA, id), eq(friendships.userB, id))).get(),
+  ].some(Boolean);
+}
+
+/**
+ * 새 기기에서 닉네임을 고른 뒤 로그인해 전 계정으로 돌아갈 때 — 두고 가는 계정이 비었으면 그 닉네임을 놓는다.
+ * 아니면 아무도 열지 않을 계정이 그 닉네임을 끝없이 쥔다. 놓은 닉네임은 돌아간 계정만 30일 안에 고를 수 있다.
+ */
+export function passNickname(db: DB, leavingId: string, enteringId: string, now: number, secret: string): void {
+  if (leavingId === enteringId) return;
+  db.transaction((tx) => {
+    const user = tx.select().from(users).where(eq(users.id, leavingId)).get();
+    if (!user?.nicknameKey || user.nicknamePick || !isBlankAccount(tx, user)) return;
+    dropExpiredHolds(tx, now);
+    tx.update(users)
+      .set({
+        ...temporaryNickname(tx, 'first', now, secret),
+        nicknameRepick: false,
+        nicknameChangedAt: null,
+        displayName: NICKNAME_FALLBACK,
+        updatedAt: new Date(now).toISOString(),
+      })
+      .where(eq(users.id, leavingId))
+      .run();
+    const row = { name: null, userId: enteringId, until: new Date(now + NICKNAME_PERIOD_MS).toISOString() };
+    tx.insert(nicknameHolds)
+      .values({ nicknameKey: user.nicknameKey, ...row })
+      .onConflictDoUpdate({ target: nicknameHolds.nicknameKey, set: row, setWhere: isNotNull(nicknameHolds.until) })
+      .run();
   }, IMMEDIATE);
 }
 

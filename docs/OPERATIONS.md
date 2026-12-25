@@ -199,7 +199,7 @@ docker compose -p pob -f /opt/pob/state/compose.yaml exec app node -e "const D=r
 
 ## 닉네임 옮기기와 되돌리기 (2026-12-25)
 
-마이그레이션 `0018_nicknames.sql`이 `users`에 칸 넷(`nickname`·`nickname_key`·`nickname_changed_at`·`nickname_pick`)과 표 `nickname_holds`를 더하고, `backfillNicknames`(`server/src/social/nicknames.ts`)가 닉네임이 빈 계정을 채운다. 자동 배포가 아래 차례로 하고, 손으로 할 일은 없다.
+마이그레이션 `0018_nicknames.sql`이 `users`에 칸 다섯(`nickname`·`nickname_key`·`nickname_changed_at`·`nickname_pick`·`nickname_repick`)과 표 `nickname_holds`를 더하고, `backfillNicknames`(`server/src/social/nicknames.ts`)가 닉네임이 빈 계정을 채운다. 자동 배포가 아래 차례로 하고, 손으로 할 일은 없다.
 
 1. DB 백업 — `backups/pre-deploy/haru-<때>-<새 커밋 12자리>.sqlite.gz`
 2. 새 이미지로 `node dist/migrate.js` — 0018과 닉네임 채우기. 이때까지는 앞 버전이 돌고 있다
@@ -229,7 +229,7 @@ systemctl stop pob-deploy.timer
 /opt/pob/bin/deploy.sh --ref <앞 커밋>
 ```
 
-- 새 칸은 모두 비어도 되는 칸이라 앞 버전이 모른 채로 돈다. 옮기기는 `display_name`을 고치지 않아 이름이 옮기기 전 그대로 보이고, 새로 고른 닉네임은 `display_name`에도 들어 있어 고른 대로 보인다. 새 버전에서 생기고 아직 고르지 않은 계정은 "모험가"로 보인다.
+- 새 칸은 모두 비어도 되거나 기본값이 있는 칸이라 앞 버전이 모른 채로 돈다. 옮기기는 `display_name`을 고치지 않아 이름이 옮기기 전 그대로 보이고, 새로 고른 닉네임은 `display_name`에도 들어 있어 고른 대로 보인다. 새 버전에서 생기고 아직 고르지 않은 계정은 "모험가"로 보인다.
 - 앞 버전은 공유 카드에 `author_name`을 보인다. 옮긴 뒤 닉네임을 고르거나 바꾼 사람의 카드는 그 닉네임이고, 나머지는 올린 때 이름이다.
 - 고친 커밋을 머지하고 `systemctl start pob-deploy.timer`로 다시 올린다. 그사이 앞 버전에서 생긴 계정은 켜질 때 닉네임을 받는다. 앞 버전에서 바꾼 이름은 닉네임에 옮겨지지 않는다.
 - 앞 버전으로 도는 동안 지운 계정의 닉네임은 묶이지 않아 다시 올리면 누구나 쓸 수 있다. 기한이 지난 묶음은 다시 올릴 때 지워진다.

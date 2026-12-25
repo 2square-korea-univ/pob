@@ -9,6 +9,7 @@ import {
   RESERVED_NICKNAMES,
 } from '../../packages/shared/src/nickname.js';
 import { shiftIsoDate, todayIso } from '../../packages/shared/src/index.js';
+import { createIdentityVerifier } from '../src/accounts/identity.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { nicknameHolds, users } from '../src/db/schema.js';
@@ -95,6 +96,7 @@ async function setup({ limited = false, quiet = true } = {}) {
     features: { social: true },
     clock: () => now,
     rateLimits: limited ? {} : false,
+    identity: createIdentityVerifier({ audiences: {}, devLogin: true }),
   });
 
   async function account(nickname?: string) {
@@ -137,6 +139,8 @@ async function setup({ limited = false, quiet = true } = {}) {
     },
   };
 }
+
+type Account = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['account']>>;
 
 const refusal = (res: { status: number; json: Json }) => [res.status, res.json.error?.code];
 
@@ -302,6 +306,154 @@ describe('PUT /me/nickname', () => {
     expect((await rename('햇빛')).json.profile).toMatchObject({ name: '햇빛', nicknameState: { pick: null, changedAt: null } });
     expect((await rename('달빛')).status).toBe(200);
     expect(refusal(await rename('노을빛'))).toEqual([409, 'nickname_cooldown']);
+  });
+});
+
+// 앱은 고르기 화면이 보여 주던 닉네임을 from으로 같이 보낸다
+describe('고르기 화면에서 다시 온 요청', () => {
+  const pickFrom = (me: Pick<Account, 'call'>, from: string) => (nickname: string) => me.call('PUT', '/me/nickname', { nickname, from });
+
+  it('답이 끊겨 같은 닉네임을 다시 보내면 된 것이고, 바꾸기로 세지 않는다', async () => {
+    const { account } = await setup();
+    const me = await account();
+    const pick = pickFrom(me, me.profile.name);
+    expect((await pick('별빛')).status).toBe(200);
+    const again = await pick('별빛');
+    expect(again.status).toBe(200);
+    expect(again.json.profile).toMatchObject({ name: '별빛', nicknameState: { pick: null, changedAt: null } });
+  });
+
+  it('이미 고른 뒤의 "그대로 쓰기"는 고른 닉네임을 건드리지 않는다', async () => {
+    const { account } = await setup();
+    const me = await account();
+    const pick = pickFrom(me, me.profile.name);
+    await pick('별빛');
+    const kept = await pick(me.profile.name);
+    expect(kept.status).toBe(200);
+    expect(kept.json.profile).toMatchObject({ name: '별빛', nicknameState: { pick: null, changedAt: null } });
+  });
+
+  it.each(['별빛', null])('먼저 고른 것이 %s(null은 그대로 쓰기)여도 다른 닉네임으로 한 번은 바꾸기로 세지 않는다', async (first) => {
+    const { account, at } = await setup();
+    const me = await account();
+    const pick = pickFrom(me, me.profile.name);
+    const picked = first ?? me.profile.name;
+    await pick(picked);
+    const again = await pick('달빛');
+    expect(again.status).toBe(200);
+    expect(again.json.profile).toMatchObject({ name: '달빛', nicknameState: { pick: null, changedAt: null } });
+    // 놓은 닉네임은 남이 못 가져간다
+    expect((await (await account()).name(picked)).status).toBe(409);
+
+    // 그다음부터는 from을 보내도 센다
+    at(1);
+    expect((await pick('햇빛')).json.profile.nicknameState.changedAt).toBe(iso(START + 1));
+    expect(refusal(await pick('물결'))).toEqual([409, 'nickname_cooldown']);
+  });
+
+  it('한 번 바꾼 뒤나 30일을 기다리는 동안에는 from으로 피해 가지 못한다', async () => {
+    const { account, at } = await setup();
+    const me = await account('별빛');
+    at(1);
+    await me.name('햇빛');
+    for (const from of ['별빛', '햇빛', me.profile.name]) {
+      expect(refusal(await pickFrom(me, from)('달빛'))).toEqual([409, 'nickname_cooldown']);
+    }
+    // 되돌린 뒤에도
+    await me.name('별빛');
+    expect(refusal(await pickFrom(me, '햇빛')('달빛'))).toEqual([409, 'nickname_cooldown']);
+  });
+
+  it('남이 쓰는 닉네임과 규칙은 그대로 본다', async () => {
+    const { account } = await setup();
+    await account('달빛');
+    const me = await account();
+    const pick = pickFrom(me, me.profile.name);
+    await pick('별빛');
+    expect(refusal(await pick('달빛'))).toEqual([409, 'nickname_taken']);
+    expect(refusal(await pick('운영자'))).toEqual([400, 'invalid_nickname']);
+    expect((await me.loadProfile()).name).toBe('별빛');
+  });
+});
+
+describe('새 기기에서 고른 닉네임', () => {
+  /** 로그인을 이은 전 계정과, 새 기기에서 닉네임을 고른 빈 계정 */
+  async function twoDevices() {
+    const made = await setup();
+    const old = await made.account('옛이름');
+    const login = { provider: 'dev', idToken: 'my-login' };
+    expect((await old.call('POST', '/auth/link', login)).status).toBe(200);
+    const fresh = await made.account('별빛');
+    const signIn = async (leaving?: string) => {
+      const res = await made.app.request('/auth/signin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...login, leaving }),
+      });
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as Json).userId).toBe(old.id);
+    };
+    return { ...made, old, fresh, signIn };
+  }
+
+  it('전 계정으로 들어가면 빈 계정이 놓아서, 전 계정이 그 닉네임을 쓴다', async () => {
+    const { account, at, old, fresh, signIn } = await twoDevices();
+    await signIn(fresh.token);
+    const left = await fresh.loadProfile();
+    expect(left.name).toMatch(TEMPORARY);
+    expect(left.nicknameState).toEqual({ pick: 'first', changedAt: null, previous: null });
+
+    // 30일 동안은 전 계정만
+    const other = await account();
+    expect(refusal(await other.name('별빛'))).toEqual([409, 'nickname_taken']);
+    expect(await old.canUse('별빛')).toBe(true);
+    at(1);
+    const got = await old.name('별빛');
+    expect(got.json.profile).toMatchObject({ name: '별빛', nicknameState: { changedAt: iso(START + 1) } });
+  });
+
+  it('전 계정이 쓰지 않으면 30일 뒤 누구나 쓰고, 30일 제한을 피하는 길이 되지는 않는다', async () => {
+    const { account, at, old, fresh, signIn } = await twoDevices();
+    at(1);
+    await old.name('새이름');
+    await signIn(fresh.token);
+    expect(refusal(await old.name('별빛'))).toEqual([409, 'nickname_cooldown']);
+    at(1 + NICKNAME_PERIOD_MS);
+    expect((await (await account()).name('별빛')).status).toBe(200);
+  });
+
+  it.each<[string, (made: Awaited<ReturnType<typeof twoDevices>>) => Promise<string | undefined> | string | undefined]>([
+    ['토큰을 보내지 않으면', () => undefined],
+    ['토큰이 아니면', () => 'not-a-token'],
+    ['고친 토큰이면', ({ fresh }) => fresh.token.slice(0, -4) + 'AAAA'],
+    ['자리를 넘긴 옛 토큰이면', async ({ fresh }) => {
+      expect((await fresh.call('POST', '/auth/refresh')).status).toBe(200);
+      return fresh.token;
+    }],
+    ['직접 쓴 기록이 있으면', async ({ fresh }) => {
+      const res = await fresh.call('POST', '/adventures/generate', { rawText: '동네를 걸었다', moodTags: [], activityTags: [] });
+      expect(res.status).toBe(201);
+      return fresh.token;
+    }],
+    ['로그인을 이은 계정이면', async ({ fresh }) => {
+      await fresh.call('POST', '/auth/link', { provider: 'dev', idToken: 'another-login' });
+      return fresh.token;
+    }],
+    ['초대를 보냈으면', async ({ fresh }) => {
+      expect((await fresh.call('POST', '/invites')).status).toBe(200);
+      return fresh.token;
+    }],
+  ])('%s 그 계정의 닉네임은 그대로다', async (_when, leaving) => {
+    const made = await twoDevices();
+    await made.signIn(await leaving(made));
+    const row = made.db.select().from(users).where(eq(users.id, made.fresh.id)).get()!;
+    expect(row).toMatchObject({ nickname: '별빛', nicknamePick: null });
+  });
+
+  it('같은 계정으로 다시 들어가면 아무것도 바뀌지 않는다', async () => {
+    const { old, signIn } = await twoDevices();
+    await signIn(old.token);
+    expect((await old.loadProfile()).name).toBe('옛이름');
   });
 });
 

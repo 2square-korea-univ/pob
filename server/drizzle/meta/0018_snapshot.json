@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6dcba157-de7c-49b3-90c2-73155834859a",
+  "id": "6a34f778-4cbc-4682-96cc-1cd92220a330",
   "prevId": "5cdd5f00-5c78-46e4-ada6-d5d60ed1760b",
   "tables": {
     "adventures": {
@@ -2151,6 +2151,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "nickname_repick": {
+          "name": "nickname_repick",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "avatar_key": {
           "name": "avatar_key",

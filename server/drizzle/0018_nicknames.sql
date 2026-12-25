@@ -12,4 +12,5 @@ ALTER TABLE `users` ADD `nickname` text;--> statement-breakpoint
 ALTER TABLE `users` ADD `nickname_key` text;--> statement-breakpoint
 ALTER TABLE `users` ADD `nickname_changed_at` text;--> statement-breakpoint
 ALTER TABLE `users` ADD `nickname_pick` text;--> statement-breakpoint
+ALTER TABLE `users` ADD `nickname_repick` integer DEFAULT false NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX `users_nickname_key` ON `users` (`nickname_key`);
