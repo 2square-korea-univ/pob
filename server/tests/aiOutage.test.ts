@@ -244,7 +244,7 @@ async function openServer() {
   });
 
   const newPhone = async () => {
-    const auth = (await drive(send('/auth/anonymous', { method: 'POST', body: {} }))) as Json;
+    const auth = (await drive(send('/auth/anonymous', { method: 'POST', body: { ageBand: 'adult' } }))) as Json;
     const call = (url: string, init: SendInit = {}): Promise<Json> => drive(send(url, { ...init, token: auth.token }));
     const generate = (rawText: string, early = true): Promise<Json> =>
       call('/adventures/generate', {

@@ -11,6 +11,7 @@ import {
   WorldArea,
 } from '@/types';
 import type {
+  AgeBand,
   FirstReward,
   NewPlan,
   Plan,
@@ -51,6 +52,8 @@ const WAIT_HOLD_MS = 20_000;
 const WAIT_TIMEOUT_MS = WAIT_HOLD_MS + 8_000;
 /** 번역을 채우는 중에 저장·공유하면 서버가 번역이 끝날 때까지(최대 25초) 기다렸다가 보상한다 */
 const SETTLE_TIMEOUT_MS = 35_000;
+/** 네이티브 로그인 마치기 — 서버가 카카오 코드 바꾸기(8초)와 공개 키 받기(5초)를 이어서 할 수 있다 */
+const NATIVE_FINISH_TIMEOUT_MS = 15_000;
 
 /** 서버에 한 번 보낸다 (시간 초과·닿지 않음은 NetworkError, 오류 응답은 ApiError — http.ts). 인증과 토큰 갱신은 session.ts가 한다 */
 const send = createSend({ baseUrl: BASE_URL, fetch: (url, init) => fetch(url, init), timeoutMs: REQUEST_TIMEOUT_MS });
@@ -131,7 +134,12 @@ export interface AuthProvidersResponse {
   providers: AuthProvider[];
   /** 웹 로그인이 제공자 화면에 싣는 클라이언트 id (Google 웹 클라이언트, Apple Services ID, 카카오 REST API 키) */
   webClientIds?: Partial<Record<Exclude<AuthProvider, 'dev'>, string>>;
+  /** 네이티브 앱에서 되는 제공자 (브라우저로 다녀온다) */
+  native?: AuthProvider[];
 }
+
+/** 로그인했다는 증거 — 제공자가 준 토큰(웹·개발용), 또는 브라우저가 들고 온 표와 이 앱의 secret(네이티브) */
+export type LoginProof = { provider: AuthProvider; idToken: string; nonce?: string } | { ticket: string; secret: string };
 
 export interface SignInResponse {
   token: string;
@@ -168,9 +176,23 @@ export const api = {
   /**
    * 기기의 토큰으로 이어 가고(묵었으면 미리 새로 받는다), 토큰이 없거나 서버가 다시 받지 않는다고 할 때만 익명 계정을 만든다.
    * 단일 비행(single-flight): 동시 호출이 겹쳐도 익명 계정은 하나만 만들어진다.
+   * ageBand는 이 기기에서 고른 나이 구간 — 새 계정을 만들 때만 싣는다 (state/consent.ts)
    */
-  ensureSession(deviceName?: string): Promise<UserProfile> {
-    return session.ensure(deviceName);
+  ensureSession(deviceName?: string, ageBand?: Exclude<AgeBand, 'under14'>): Promise<UserProfile> {
+    return session.ensure(deviceName, ageBand);
+  },
+
+  /** 이 기기에 계정(토큰)이 있는지. 서버에 묻지 않는다 */
+  hasSession: async () => !!(await session.token()),
+
+  /** 나이 구간 고르기·올리기. 내리면 403 age_downgrade */
+  setAge(ageBand: AgeBand) {
+    return request<{ ageBand: AgeBand; ageBandSetAt: string }>('/me/age', { method: 'PUT', body: { ageBand } });
+  },
+
+  /** 계정 지키기 카드를 지금 띄울지 — 서버가 계정마다 한 번만 true를 준다 */
+  claimRecoveryCard() {
+    return request<{ show: boolean }>('/me/recovery-card', { method: 'POST' });
   },
 
   me() {
@@ -346,19 +368,38 @@ export const api = {
     return request<{ idToken: string }>('/auth/kakao/token', { method: 'POST', body: { code, redirectUri }, auth: false });
   },
 
+  /** 네이티브 앱의 로그인 시작 — state는 브라우저로 보내고 secret은 이 앱만 가진다 */
+  startNativeLogin(provider: AuthProvider) {
+    return request<{ state: string; secret: string; expiresAt: string }>('/auth/native/start', {
+      method: 'POST',
+      body: { provider },
+      auth: false,
+    });
+  },
+
+  /** 네이티브 앱이 시작한 로그인을 웹 페이지가 마친다 — 앱에 넘길 표를 받는다 */
+  finishNativeLogin(state: string, carried: { idToken: string } | { code: string }) {
+    return request<{ ticket: string }>('/auth/native/finish', {
+      method: 'POST',
+      body: { state, ...carried },
+      auth: false,
+      timeoutMs: NATIVE_FINISH_TIMEOUT_MS,
+    });
+  },
+
   /** 지금 계정에 로그인을 잇는다 (기기를 잃어도 그 로그인으로 되찾는다) */
-  linkIdentity(provider: AuthProvider, idToken: string, nonce?: string) {
+  linkIdentity(proof: LoginProof) {
     return request<{ linked: string[]; already: boolean; profile: UserProfile | null }>('/auth/link', {
       method: 'POST',
-      body: { provider, idToken, nonce },
+      body: proof,
     });
   },
 
   /** 이어 둔 로그인으로 그 계정에 들어간다 (다른 기기) — 그 계정의 새 토큰. 이어 둔 적 없으면 404 not_linked */
-  signInIdentity(provider: AuthProvider, idToken: string, nonce?: string, deviceName?: string) {
+  signInIdentity(proof: LoginProof, deviceName?: string) {
     return request<SignInResponse>('/auth/signin', {
       method: 'POST',
-      body: { provider, idToken, nonce, deviceName },
+      body: { ...proof, deviceName },
       auth: false,
     });
   },

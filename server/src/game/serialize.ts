@@ -207,6 +207,8 @@ export async function loadUserProfile(db: DB, userId: string, today = todayIso()
 
   return {
     id: user.id,
+    ageBand: user.ageBand,
+    ageBandSetAt: user.ageBandSetAt,
     name: user.displayName,
     avatar: user.avatarKey,
     themeId: storedThemeId(profile.themeId),

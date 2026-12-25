@@ -44,13 +44,13 @@ describe('하루던전 API', () => {
 
     const resA = await app.request('/auth/anonymous', {
       method: 'POST',
-      body: JSON.stringify({ deviceName: 'test-device-A' }),
+      body: JSON.stringify({ deviceName: 'test-device-A', ageBand: 'adult' }),
       headers: { 'Content-Type': 'application/json' },
     });
     tokenA = (await json(resA)).token;
     const resB = await app.request('/auth/anonymous', {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ ageBand: 'teen' }),
       headers: { 'Content-Type': 'application/json' },
     });
     tokenB = (await json(resB)).token;

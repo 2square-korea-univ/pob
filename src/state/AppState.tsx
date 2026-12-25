@@ -28,6 +28,7 @@ import {
 import { sanitizeForSharing } from '@/services/privacy';
 import { AdventureResult, DailyEntry, FeedPost, ThemeId, UserProfile } from '@/types';
 import { todayIso } from '@/utils/date';
+import { ageForNewAccount, isAgeDenied, isRejected, noteProfileAge, saveAge, sendPickedAge, shareOrKeep } from './consent';
 import {
   newRecordId,
   parsePendingRecordJobs,
@@ -43,6 +44,7 @@ import {
 } from './recordQueue';
 import { forgetUnsaved, rememberUnsaved, settleUnsaved, type SettleOutcome } from './unsavedResults';
 import {
+  type AgeBand,
   getThemeText,
   isEntryKind,
   isLootSlot,
@@ -171,6 +173,8 @@ interface AppState {
    * 다시 보낸다. 서버가 거절하면(잠김) 되돌리고 false
    */
   changeTheme: (themeId: ThemeId) => Promise<boolean>;
+  /** 나이 구간 고르기·올리기 (서버에 닿아야 한다). 안 되면 던진다 */
+  chooseAge: (band: AgeBand) => Promise<void>;
   showToast: (message: string) => void;
   dismissToast: () => void;
 }
@@ -184,10 +188,15 @@ const RECONNECT_MS = 60_000;
 /** 다시 닿았는지 보는 GET /health의 시간 초과 — 오프라인에서 기록을 쓸 때도 먼저 본다 */
 const PROBE_TIMEOUT_MS = 3000;
 
-/** 서버가 받지 않는 요청 (다시 보내도 소용없다) — 닿지 못함·세션·시간 초과·몰림은 빼고 */
-function isRejected(error: unknown): boolean {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status);
-}
+/** 광장 이야기. 나이로 닫힌 광장이면 빈 목록 — 그것 때문에 앱이 오프라인으로 넘어가지 않게 */
+const loadFeed = () =>
+  api.feed().catch((error: unknown) => {
+    if (isAgeDenied(error)) return { posts: [] };
+    throw error;
+  });
+
+/** 세션을 잇는다. 새 계정을 만들어야 하면 이 기기에서 고른 나이 구간을 싣는다 */
+const ensureSession = async () => api.ensureSession(undefined, await ageForNewAccount(AsyncStorage));
 
 type RetryJob = { adventureId: string; action: 'save' | 'share' };
 
@@ -222,15 +231,14 @@ export function forgetAppSnapshot() {
 
 /**
  * 저장 전으로 남은 기록 하나를 나만 보기로 저장한다 (unsavedResults). 서버 save는 처음 한 번만 보상하므로
- * profileDelta가 있으면 이번에 저장한 것이다. 4xx(없는 기록·남의 기록)는 다시 보내도 소용없어 'done'.
+ * profileDelta가 있으면 이번에 저장한 것이다. 받지 않는 요청(없는 기록·남의 기록)은 다시 보내도 소용없어 'done'.
  */
 async function saveOnServer(id: string): Promise<SettleOutcome> {
   try {
     const res = await api.saveAdventure(id);
     return res.profileDelta ? 'saved' : 'done';
   } catch (error) {
-    const retryable = !(error instanceof ApiError) || error.status >= 500 || [401, 408, 429].includes(error.status);
-    return retryable ? 'unreached' : 'done';
+    return isRejected(error) ? 'done' : 'unreached';
   }
 }
 
@@ -421,6 +429,7 @@ export function AppStateProvider({
       sendingRecords.current = (async () => {
         await loadRecordQueue();
         const sent: string[] = [];
+        let kept = 0;
         for (const { job } of pendingRecordJobsFor(recordQueueRef.current, owner)) {
           if (job.adventure.id === openResultId.current) continue;
           try {
@@ -432,8 +441,9 @@ export function AppStateProvider({
               writtenAt: job.createdAt,
               localMin: minuteNow(new Date(job.createdAt)),
             });
-            if (job.action === 'share') await api.shareAdventure(res.adventure.id);
-            else await api.saveAdventure(res.adventure.id);
+            const save = () => api.saveAdventure(res.adventure.id);
+            if (job.action !== 'share') await save();
+            else if ((await shareOrKeep(() => api.shareAdventure(res.adventure.id), save)) === 'kept') kept += 1;
             sent.push(job.entryId);
           } catch (error) {
             if (!isRejected(error)) break;
@@ -445,7 +455,7 @@ export function AppStateProvider({
           const [me, advRes, feedRes, entryRes] = await Promise.all([
             api.me(),
             api.listAdventures(),
-            api.feed(),
+            loadFeed(),
             api.listEntries().catch(() => null),
           ]);
           setProfile(me.profile);
@@ -460,7 +470,11 @@ export function AppStateProvider({
           return;
         }
         setRecordQueue((prev) => prev.filter((p) => !sent.includes(p.job.entryId)));
-        showToast(`연결되어 못 보낸 기록 ${sent.length}개를 일지에 보냈어요`);
+        showToast(
+          kept > 0
+            ? '못 보낸 기록을 일지에 보냈어요. 광장에는 올리지 않고 나만 보기로 남겼어요'
+            : `연결되어 못 보낸 기록 ${sent.length}개를 일지에 보냈어요`,
+        );
       })().finally(() => {
         sendingRecords.current = null;
       });
@@ -474,13 +488,14 @@ export function AppStateProvider({
    * 같이 쓴다. 닿지 못하면 던진다. 이 기기에서 쓴 기록(recordQueue)은 화면을 바꾼 뒤에 보낸다(applyConnected)
    */
   const connect = useCallback(async () => {
-    let serverProfile = await api.ensureSession();
+    let serverProfile = await sendPickedAge(AsyncStorage, await ensureSession(), api.setAge);
+    await noteProfileAge(AsyncStorage, serverProfile);
     const owner = await loadStoredAccount().catch(() => null);
     const settled = owner ? await settleUnsaved(AsyncStorage, owner, saveOnServer, withUnsaved).catch(() => 0) : 0;
     if (settled > 0) serverProfile = (await api.me()).profile;
     const [advRes, feedRes, entryRes] = await Promise.all([
       api.listAdventures(),
-      api.feed(),
+      loadFeed(),
       api.listEntries().catch(() => null), // 모습 계산용 — 실패해도 앱은 뜬다
     ]);
     return { owner, serverProfile, advRes, feedRes, entryRes, settled };
@@ -601,6 +616,12 @@ export function AppStateProvider({
     }
   }, []);
 
+  /** 화면에서 광장 카드를 거두고 그 기록을 나만 보기로 */
+  const dropCard = useCallback((adventureId: string) => {
+    setAdventures((prev) => prev.map((a) => (a.id === adventureId ? { ...a, visibility: 'private' } : a)));
+    setFeedPosts((prev) => prev.filter((p) => p.adventureId !== adventureId && p.id !== `post-${adventureId}`));
+  }, []);
+
   /** 큐에 쌓인 테마·save/share를 순서대로 재시도 — 성공하면 제거, 실패하면 큐에 남긴다 */
   const flushRetryQueue = useCallback(async () => {
     await sendTheme();
@@ -608,11 +629,9 @@ export function AppStateProvider({
     const remaining: RetryJob[] = [];
     for (const job of retryQueue.current) {
       try {
-        if (job.action === 'save') {
-          await api.saveAdventure(job.adventureId);
-        } else {
-          await api.shareAdventure(job.adventureId);
-        }
+        const save = () => api.saveAdventure(job.adventureId);
+        if (job.action === 'save') await save();
+        else if ((await shareOrKeep(() => api.shareAdventure(job.adventureId), save)) === 'kept') dropCard(job.adventureId);
         markSettled(job.adventureId);
       } catch (error) {
         // 서버가 받지 않는 것(지운 기록 404 등)은 다시 보내도 소용없다
@@ -620,7 +639,7 @@ export function AppStateProvider({
       }
     }
     retryQueue.current = remaining;
-  }, [sendTheme, markSettled]);
+  }, [sendTheme, markSettled, dropCard]);
 
   const enqueueRetry = useCallback((adventureId: string, action: 'save' | 'share') => {
     const exists = retryQueue.current.some(
@@ -636,7 +655,7 @@ export function AppStateProvider({
       const [me, advRes, feedRes, entryRes] = await Promise.all([
         api.me(),
         api.listAdventures(),
-        api.feed(),
+        loadFeed(),
         api.listEntries().catch(() => null),
       ]);
       setProfile(me.profile);
@@ -829,7 +848,7 @@ export function AppStateProvider({
   const generateAdventure = useCallback(
     async (rawText: string, moodTagIds: string[], attachmentCount: number, options?: { firstRecord?: boolean }) => {
       const generateOnServer = async () => {
-        await api.ensureSession(); // connecting 중이어도 세션을 보장 (single-flight라 중복 계정 없음)
+        await ensureSession(); // connecting 중이어도 세션을 보장 (single-flight라 중복 계정 없음)
         const res = await api.generateAdventure({
           rawText,
           moodTags: moodTagIds,
@@ -1042,9 +1061,22 @@ export function AppStateProvider({
             }
             return refreshFromServer();
           })
-          .catch(() => {
-            enqueueRetry(id, 'share');
-            showToast('광장에 올리지 못했어요. 연결되면 다시 보낼게요');
+          .catch(async (error: unknown) => {
+            if (!isAgeDenied(error)) {
+              enqueueRetry(id, 'share');
+              showToast('광장에 올리지 못했어요. 연결되면 다시 보낼게요');
+              return;
+            }
+            // 나이로 막혔다 — 미리 놓은 카드를 거두고 나만 보기로 남긴다
+            dropCard(id);
+            showToast('광장에는 올리지 않고 나만 보기로 남겼어요');
+            try {
+              await api.saveAdventure(id);
+              markSettled(id);
+            } catch {
+              enqueueRetry(id, 'save');
+            }
+            await refreshFromServer();
           });
       } else {
         applyRewardsLocally(result);
@@ -1062,6 +1094,7 @@ export function AppStateProvider({
       enqueueRetry,
       markFreshWhenStory,
       markSettled,
+      dropCard,
     ],
   );
 
@@ -1082,13 +1115,12 @@ export function AppStateProvider({
         }
       }
       retryQueue.current = retryQueue.current.filter((j) => !(j.adventureId === adventureId && j.action === 'share'));
-      setAdventures((prev) => prev.map((a) => (a.id === adventureId ? { ...a, visibility: 'private' } : a)));
-      setFeedPosts((prev) => prev.filter((p) => p.adventureId !== adventureId && p.id !== `post-${adventureId}`));
+      dropCard(adventureId);
       showToast('광장에서 내렸어요. 일지에는 나만 보기로 남아요');
       if (!queued) void refreshFromServer();
       return true;
     },
-    [setRecordQueue, showToast, refreshFromServer],
+    [setRecordQueue, showToast, refreshFromServer, dropCard],
   );
 
   const deleteRecord = useCallback(
@@ -1143,6 +1175,15 @@ export function AppStateProvider({
       return true;
     },
     [profile.themeId, mode, sendTheme, setProfile, showToast, refreshCharacter],
+  );
+
+  const chooseAge = useCallback(
+    async (band: AgeBand) => {
+      const chosen = await api.setAge(band);
+      await saveAge(AsyncStorage, profile.id, chosen.ageBand);
+      setProfile((prev) => ({ ...prev, ...chosen }));
+    },
+    [profile.id, setProfile],
   );
 
   /** 서버 인벤토리를 새로고침해 profile.inventory에 반영 — 오프라인이면 안전한 no-op */
@@ -1222,6 +1263,7 @@ export function AppStateProvider({
       refreshCharacter,
       refreshInventory,
       changeTheme,
+      chooseAge,
       showToast,
       dismissToast,
     }),
@@ -1253,6 +1295,7 @@ export function AppStateProvider({
       refreshCharacter,
       refreshInventory,
       changeTheme,
+      chooseAge,
       showToast,
       dismissToast,
     ],

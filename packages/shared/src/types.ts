@@ -1,3 +1,4 @@
+import type { AgeBand } from './age';
 import type { FirstReward } from './firstReward';
 import type { LootSlot, TitleKey, TitleSlot } from './themes/slots';
 import type { ThemeId } from './themes/types';
@@ -124,6 +125,9 @@ export interface UserProfile {
   firstReward?: FirstReward;
   /** 로그인(계정 지키기)으로 이은 곳 — apple·google·kakao (개발용 dev). 비었으면 익명 계정 */
   linkedProviders?: string[];
+  /** 고른 나이 구간 (age.ts). null이면 아직 고르지 않았다. 옛 서버면 없음 */
+  ageBand?: AgeBand | null;
+  ageBandSetAt?: string | null;
 }
 
 export type Visibility = 'private' | 'shared';

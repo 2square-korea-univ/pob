@@ -42,6 +42,7 @@ export class StatDeciderChain implements StatDecider {
     const surest = <T extends { confidence: number }>(list: T[]) =>
       list.reduce<T | null>((best, k) => (!best || k.confidence > best.confidence ? k : best), null);
     for (const [i, decider] of this.deciders.entries()) {
+      if (i > 0 && input.stillOverseas?.() === false) break;
       const result = await decider.decide(input);
       if (result.kind) kinds.push(result.kind);
       if (result.plan) plans.push(result.plan);

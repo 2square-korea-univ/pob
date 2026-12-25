@@ -121,7 +121,7 @@ async function setup() {
     return { status: res.status, json, raw: text };
   };
   const signUp = async () => {
-    const res = await call(null, 'POST', '/auth/anonymous', {});
+    const res = await call(null, 'POST', '/auth/anonymous', { ageBand: 'adult' });
     const token = res.json.token as string;
     // 가입 7일이 지난 계정으로 둔다 (하루 상한 시험만 새 계정을 쓴다)
     db.update(users)
@@ -226,7 +226,7 @@ describe('광장 API', () => {
   });
 
   it('지역을 처음 고르기 전에는 null, 고르면 그 값', async () => {
-    const res = await t.call(null, 'POST', '/auth/anonymous', {});
+    const res = await t.call(null, 'POST', '/auth/anonymous', { ageBand: 'adult' });
     const me = await t.call(res.json.token, 'GET', '/plaza/me');
     expect(me.json.me).toMatchObject({ region: null, hobbies: [], suspended: false });
     const bad = await t.call(res.json.token, 'PUT', '/plaza/me', { region: '서울 마포구 망원동 12' });
@@ -442,7 +442,7 @@ describe('광장 API', () => {
   });
 
   it('새 계정은 하루 3개까지, 오래된 계정은 10개까지', async () => {
-    const fresh = await t.call(null, 'POST', '/auth/anonymous', {});
+    const fresh = await t.call(null, 'POST', '/auth/anonymous', { ageBand: 'adult' });
     await t.call(fresh.json.token, 'PUT', '/plaza/me', { region: '서울 마포구' });
     for (let i = 0; i < PLAZA_DAILY_POSTS.newAccount; i++) {
       expect((await t.call(fresh.json.token, 'POST', '/plaza/posts', draft({ title: `모임 ${i + 1}` }))).status).toBe(201);

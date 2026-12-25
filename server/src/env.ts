@@ -83,7 +83,7 @@ export const envSchema = z.object({
     .string()
     .default('false')
     .transform((v) => v === 'true'),
-  // 친구 초대 링크 앞부분 (운영 웹 주소, 예: https://haru.example). 비우면 앱이 자기 주소로 만든다
+  // 운영 웹 주소 (예: https://haru.example) — 친구 초대 링크와 네이티브 앱의 로그인. 비우면 초대 링크는 앱이 자기 주소로 만들고 네이티브 로그인은 꺼진다
   PUBLIC_WEB_URL: z.preprocess(blankAsUnset, z.string().url().optional()),
   // 내 캐릭터 (셀카 → 이미지 생성, avatar/). 비우면 OPENAI_API_KEY가 있을 때 openai, 없으면 off(고르기만, 과금 없음)
   AVATAR_SELFIE: z.preprocess(blankAsUnset, z.enum(['openai', 'off']).optional()),

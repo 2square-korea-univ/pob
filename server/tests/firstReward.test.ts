@@ -126,7 +126,7 @@ type App = Made['app'];
 async function newAccount(app: App) {
   const res = await app.request('/auth/anonymous', {
     method: 'POST',
-    body: '{}',
+    body: JSON.stringify({ ageBand: 'teen' }),
     headers: { 'Content-Type': 'application/json' },
   });
   const body = (await res.json()) as Json;

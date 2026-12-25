@@ -82,6 +82,8 @@ export interface AvatarDeps {
   budget?: OpenAiBudget;
   /** 셀카 캐릭터 하루 비용 상한 (µ$, 한국 시간 하루) — 전체 상한 안의 셀카 몫. 생략하면 셀카 몫이 따로 없다 */
   dailyMicroUsd?: number;
+  /** 이 사람의 그림을 해외 AI로 보내도 되는지 (만 14세 미만은 안 된다). 색 고르기는 서버 안에서 그려 상관없다 */
+  overseasOk?: (userId: string) => boolean;
   rateLimited: boolean;
   byUserOrIp: (c: Context) => string;
   clock?: () => number;
@@ -113,6 +115,7 @@ export function createAvatarRoutes({
   generator,
   budget,
   dailyMicroUsd,
+  overseasOk = () => true,
   rateLimited,
   byUserOrIp,
   clock = Date.now,
@@ -153,9 +156,9 @@ export function createAvatarRoutes({
     db.update(avatars).set({ ...values, updatedAt: now() }).where(eq(avatars.userId, userId)).run();
   }
 
-  /** 지금 셀카로 만들 수 있는지 (사람과 상관없는 것만) */
-  function selfieOpen(): boolean {
-    if (!generator || !generator.available()) return false;
+  /** 지금 이 사람이 셀카로 만들 수 있는지 (다시 찍은 횟수는 따로 본다) */
+  function selfieOpen(userId: string): boolean {
+    if (!generator || !generator.available() || !overseasOk(userId)) return false;
     if (budget && budget.spentToday() >= budget.limits.dailyMicroUsd) return false;
     if (dailyMicroUsd !== undefined && usageOf(db, kstDay(clock()), SERVICE, 'avatar_micro_usd') >= dailyMicroUsd) return false;
     return true;
@@ -165,7 +168,7 @@ export function createAvatarRoutes({
     const row = rowOf(userId);
     const selfiesLeft = Math.max(0, AVATAR_SELFIE_LIMIT - (row?.selfieCount ?? 0));
     const coatMaking = coatJobs.has(userId);
-    if (!row) return { current: null, job: null, selfiesLeft, selfieOpen: selfieOpen(), coatMaking };
+    if (!row) return { current: null, job: null, selfiesLeft, selfieOpen: selfieOpen(userId), coatMaking };
     let job: AvatarView['job'] = null;
     if (row.jobState === 'making' && row.jobAt) {
       const stale = !jobs.has(userId) && clock() - Date.parse(row.jobAt) > STALE_JOB_MS;
@@ -185,7 +188,7 @@ export function createAvatarRoutes({
             coatKey: row.coatKey,
           }
         : null;
-    return { current, job, selfiesLeft, selfieOpen: selfieOpen(), coatMaking };
+    return { current, job, selfiesLeft, selfieOpen: selfieOpen(userId), coatMaking };
   }
 
   /** 셀카 한 번의 비용 — 그 사람 줄과 오늘 셀카 몫에 더한다 (전체 상한에는 그림 생성 쪽 onCost가 더한다) */
@@ -260,7 +263,7 @@ export function createAvatarRoutes({
     if (row.source !== 'selfie' && row.source !== 'picked') return;
     if (row.coatFailedAt && kstDay(Date.parse(row.coatFailedAt)) === kstDay(clock())) return;
     if (!coatWanted(userId)) return;
-    if (row.source === 'selfie' && !selfieOpen()) return;
+    if (row.source === 'selfie' && !selfieOpen(userId)) return;
     const picks = parsePicks(row.picksJson);
     if (row.source === 'picked' && !picks) return;
     const forKey = row.imageKey;
@@ -382,7 +385,7 @@ export function createAvatarRoutes({
     if (row.selfieCount >= AVATAR_SELFIE_LIMIT) {
       return errorResponse(c, 403, 'selfie_limit', '셀카 다시 찍기는 다 썼어요. 색을 골라 주세요.', { avatar: viewOf(userId) });
     }
-    if (!selfieOpen()) {
+    if (!selfieOpen(userId)) {
       patch(userId, { jobState: 'failed', jobReason: 'closed', jobAt: now() });
       return errorResponse(c, 503, 'selfie_closed', '지금은 셀카로 못 그려요. 색을 골라 주세요.', { avatar: viewOf(userId) });
     }

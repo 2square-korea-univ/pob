@@ -10,6 +10,7 @@ import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
 import { SceneStatusBar } from '@/components/hero';
 import { KindTag, StatePill } from '@/components/plaza/parts';
+import { PlazaDoor } from '@/components/plaza/PlazaDoor';
 import { PlazaError, PlazaLoading } from '@/components/plaza/PlazaStates';
 import { formatWhen, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
 import { useAppState } from '@/state/AppState';
@@ -30,6 +31,14 @@ function blockedOn(iso: string): string {
  * 차단한 사람은 이름 없이 날짜로만 보여 준다 (광장 이름은 모두 같은 "모험가"일 수 있어서).
  */
 export default function PlazaMineScreen() {
+  return (
+    <PlazaDoor>
+      <PlazaMine />
+    </PlazaDoor>
+  );
+}
+
+function PlazaMine() {
   const styles = useFStyles(makeStyles);
   const { fType } = useF();
   const { showToast } = useAppState();

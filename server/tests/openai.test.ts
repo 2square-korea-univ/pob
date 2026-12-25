@@ -446,6 +446,16 @@ describe('능력치 결정 경로 (STAT_DECIDER)', () => {
     expect(record.previous![0]).toMatchObject({ decidedBy: 'fallback', route: 'openai', fallbackReason: 'call_failed' });
   });
 
+  it('기다리는 사이 만 14세 미만을 고르면 다음 결정기에 원문을 보내지 않는다', async () => {
+    const { impl, calls } = fakeFetch(errorReply(500, null));
+    const openai = new OpenAiStatDecider({ client: client(impl).c, model: 'gpt-6-luna', log: () => {} });
+    const chain = new StatDeciderChain([jevDecider(503), openai]);
+    const { statDeltas } = await chain.decide({ ...input('학교 끝나고 놀았다'), stillOverseas: () => false });
+    expect([statDeltas, calls.length]).toEqual([null, 0]);
+    await chain.decide({ ...input('학교 끝나고 놀았다'), stillOverseas: () => true });
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
   it('둘 다 넘기면 마지막 넘김 기록과 previous를 남기고 프로바이더 값으로 간다', async () => {
     const openai = new OpenAiStatDecider({ client: client(fakeFetch(errorReply(500, null)).impl).c, model: 'gpt-6-luna', log: () => {} });
     const { statDeltas, record } = await new StatDeciderChain([openai, jevDecider(503)]).decide(input('출근함'));
@@ -642,7 +652,7 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
     runMigrations(db);
     await ensureCatalog(db);
     const app = createApp({ db, jwtSecret: 'test-secret-1234', corsOrigin: '*', provider, statDecider, quiet: true, rateLimits: false });
-    const auth = await app.request('/auth/anonymous', { method: 'POST' });
+    const auth = await app.request('/auth/anonymous', { method: 'POST', body: JSON.stringify({ ageBand: 'adult' }) });
     const { token } = (await auth.json()) as { token: string };
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
     const generate = async (rawText: string, early = true) => {

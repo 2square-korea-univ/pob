@@ -1,22 +1,35 @@
-import { Stack, useGlobalSearchParams } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Stack, useGlobalSearchParams, useNavigationContainerRef } from 'expo-router';
 import Head from 'expo-router/head';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { api, loadStoredAccount } from '@/api/client';
 import { AppColumn } from '@/components/common/AppColumn';
 import { BootSplash } from '@/components/common/BootSplash';
 import { FreshStartNotice } from '@/components/common/FreshStartNotice';
+import { Page } from '@/components/common/Page';
 import { Toast } from '@/components/common/Toast';
 import { AccountDeleted } from '@/components/legal/AccountDelete';
 import { AgeGate } from '@/components/legal/AgeGate';
+import { AgeSheet } from '@/components/legal/AgeSheet';
+import { NativeHandoff } from '@/components/login/NativeHandoff';
+import { DRAG_RESET_AFTER_CLOSE_MS } from '@/components/sheet/sheetDrag';
 import { listenAccountDeleted } from '@/state/accountDelete';
 import { AppStateProvider, forgetAppSnapshot, useAppState } from '@/state/AppState';
 import { AvatarProvider, forgetAvatarMemory, useAvatar } from '@/state/Avatar';
-import { readAgeConfirmed, saveAgeConfirmed } from '@/state/consent';
+import { type AgeStep, createAgeConsent } from '@/state/consent';
 import { FirstRewardProvider, useFirstReward } from '@/state/FirstReward';
 import { FeatureProvider } from '@/state/Features';
-import { finishLoginReturn, isLoginReturn, listenAccountSwitched, loginMessage, takeLoginReturn } from '@/state/login';
+import {
+  finishLoginReturn,
+  isLoginReturn,
+  isNativeHandoff,
+  listenAccountSwitched,
+  loginMessage,
+  takeLoginReturn,
+} from '@/state/login';
 import { PlansProvider } from '@/state/Plans';
 import { forgetQuestMemory, QuestsProvider } from '@/state/Quests';
 import { forgetTutorialMemory, TutorialProvider } from '@/state/Tutorial';
@@ -26,12 +39,20 @@ import { getThemePack } from '@/theme/packs';
 import { preloadScenes, readLastScenePlace } from '@/theme/sceneArt';
 import { parseDevHour, sceneTimeNow, setSceneHourForDev } from '@/theme/sceneClock';
 import { readLastThemeId, ThemeProvider } from '@/theme/ThemeContext';
-import { sceneLightOf, type ThemeId } from '../../packages/shared/src';
+import { needsGuardianConsent, sceneLightOf, type ThemeId } from '../../packages/shared/src';
 
 void SplashScreen.preventAutoHideAsync();
 
 /** 장면 그림 풀기를 스플래시가 기다리는 최대 시간 (그 뒤에도 풀기는 이어진다) */
 const SCENE_PRELOAD_LIMIT_MS = 1200;
+
+const consent = createAgeConsent({
+  store: AsyncStorage,
+  hasSession: api.hasSession,
+  account: loadStoredAccount,
+  me: api.me,
+  setAge: api.setAge,
+});
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFFonts();
@@ -40,26 +61,35 @@ export default function RootLayout() {
   // 스플래시는 네이티브(기기 모드만 안다) → BootSplash(테마·때를 안다) → 앱 순으로 이어진다 (src/theme/firstPaint.ts)
   const [lastTheme, setLastTheme] = useState<ThemeId | null | undefined>(undefined);
   const [scenesReady, setScenesReady] = useState(false);
-  // 첫 실행 나이 확인 (undefined = 아직 읽는 중). 확인 전에는 계정을 만들지 않는다 — AppStateProvider가 확인 뒤에 뜬다
-  const [ageConfirmed, setAgeConfirmed] = useState<boolean | undefined>(undefined);
-  // 웹 로그인에서 돌아왔는데 들어가지 못했다 (나이 확인 화면의 "다른 기기 기록 불러오기"에서 시작) — 그 화면에 알린다
+  // 나이 구간으로 정한 첫 화면 (undefined = 아직 정하는 중). 앱은 'ready'일 때만 뜬다 — 계정은 그 뒤 AppStateProvider가 만든다
+  const [age, setAge] = useState<AgeStep>();
+  // 웹 로그인에서 돌아왔는데 들어가지 못했다 (나이 카드의 "다른 기기 기록 불러오기"에서 시작) — 그 화면에 알린다
   const [loginNotice, setLoginNotice] = useState<string | null>(null);
+  /** 웹: 네이티브 앱이 연 브라우저의 로그인 자리 — 앱을 올리지 않고(계정도 만들지 않고) 앱으로 돌려보내기만 한다 */
+  const [handoff, setHandoff] = useState(false);
   useEffect(() => {
     void (async () => {
+      if (isNativeHandoff()) {
+        setHandoff(true);
+        setLastTheme(await readLastThemeId());
+        setScenesReady(true);
+        return;
+      }
       // 웹 로그인에서 돌아왔으면 계정을 올리기 전에 마저 한다 — 기록 불러오기면 여기서 그 계정의 세션으로 바뀐다 (src/state/login.ts)
       const back = isLoginReturn() ? await finishLoginReturn() : null;
-      const signedIn = back?.kind === 'signedIn' ? back : null;
-      const [stored, confirmed] = await Promise.all([readLastThemeId(), readAgeConfirmed(), readLastScenePlace()]);
-      const theme = signedIn?.profile?.themeId ?? stored;
-      // 이어 둔 계정은 만들 때 나이를 확인했다 — 이 기기에도 확인으로 적는다
-      if (signedIn && !confirmed) saveAgeConfirmed();
-      if (back && !signedIn && !confirmed) {
+      const signedIn = back?.kind === 'signedIn' ? back.profile : null;
+      const deciding = signedIn ? consent.fromProfile(signedIn) : consent.boot();
+      const [stored] = await Promise.all([readLastThemeId(), readLastScenePlace()]);
+      const theme = signedIn?.themeId ?? stored;
+      setLastTheme(theme);
+      const preloading = preloadScenes(getThemePack(theme).look, sceneLightOf(sceneTimeNow()), SCENE_PRELOAD_LIMIT_MS);
+      const step = await deciding;
+      if (back && back.kind !== 'signedIn' && step === 'new') {
         setLoginNotice(loginMessage(back));
         takeLoginReturn();
       }
-      setLastTheme(theme);
-      setAgeConfirmed(confirmed || !!signedIn);
-      await preloadScenes(getThemePack(theme).look, sceneLightOf(sceneTimeNow()), SCENE_PRELOAD_LIMIT_MS);
+      setAge(step);
+      await preloading;
       setScenesReady(true);
     })();
   }, []);
@@ -74,19 +104,44 @@ export default function RootLayout() {
       }),
     [],
   );
-  const restart = useCallback(() => {
-    // 이번 실행에서 붙잡아 둔 지운 계정의 상태(스냅숏)를 버리고 새로 올린다 — 새 익명 계정으로 처음부터
+  /** 앱을 새로 올린다 — 이번 실행에서 붙잡아 둔 앞 계정의 상태(스냅숏)는 버린다 */
+  const openStep = useCallback((step: AgeStep | undefined) => {
     forgetAppSnapshot();
     forgetQuestMemory();
     forgetTutorialMemory();
     forgetAvatarMemory();
+    setLoginNotice(null);
     setAccountGone(false);
     setAppKey((k) => k + 1);
+    setAge(step);
   }, []);
+  const restart = useCallback(() => {
+    openStep(undefined);
+    void consent.boot().then(setAge);
+  }, [openStep]);
   // 다른 계정으로 들어가면(개발용 로그인처럼 넘어가지 않은 기록 불러오기) 그 계정으로 앱을 새로 올린다
   useEffect(() => listenAccountSwitched(restart), [restart]);
+  // 앱을 쓰다가 만 14세 미만이 되면(나이 시트에서 고름, 다른 기기에서 고름) 앱을 내리고 멈춤 화면으로
+  const holdUnder14 = useCallback(
+    (themeId: ThemeId) => {
+      setLastTheme(themeId);
+      openStep('under14');
+    },
+    [openStep],
+  );
   useDevSceneHour();
-  const ready = (fontsLoaded || !!fontError) && lastTheme !== undefined && ageConfirmed !== undefined && scenesReady; // 글꼴을 못 불러와도 시스템 글꼴로 뜬다
+  const booted = (fontsLoaded || !!fontError) && lastTheme !== undefined && scenesReady; // 글꼴을 못 불러와도 시스템 글꼴로 뜬다
+  // 처음 켤 때는 장면보다 나이가 먼저 정해진다 — 'wait'는 앱을 새로 올리는 사이(계정 바꾸기)
+  const screen = !booted ? null : handoff ? 'handoff' : accountGone ? 'gone' : (age ?? 'wait');
+  // 웹: 앱을 내리면 라우터가 주소를 /continue로 적는다 — 그대로 새로 고치면 그 화면이 열리므로 첫 주소로 되돌린다
+  const navigation = useNavigationContainerRef();
+  const appClosed = screen === 'under14' || screen === 'gone';
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !appClosed) return;
+    return navigation.addListener('state', () => {
+      setTimeout(() => globalThis.history.replaceState(null, '', '/'), 0);
+    });
+  }, [navigation, appClosed]);
 
   return (
     <FeatureProvider>
@@ -95,21 +150,35 @@ export default function RootLayout() {
           <title>하루던전</title>
         </Head>
       ) : null}
-      {ready && !ageConfirmed ? (
+      {screen === 'new' || screen === 'existing' || screen === 'under14' ? (
         <ThemeProvider themeId={lastTheme}>
           <AppColumn>
-            <AgeGate onConfirm={() => setAgeConfirmed(true)} notice={loginNotice} />
+            <AgeGate key={screen} step={screen} consent={consent} onChange={openStep} notice={loginNotice} />
           </AppColumn>
         </ThemeProvider>
       ) : null}
-      {ready && accountGone ? (
+      {screen === 'handoff' ? (
+        <ThemeProvider themeId={lastTheme}>
+          <AppColumn>
+            <NativeHandoff />
+          </AppColumn>
+        </ThemeProvider>
+      ) : null}
+      {screen === 'wait' ? (
+        <ThemeProvider themeId={lastTheme}>
+          <AppColumn>
+            <Page />
+          </AppColumn>
+        </ThemeProvider>
+      ) : null}
+      {screen === 'gone' ? (
         <ThemeProvider themeId={null}>
           <AppColumn>
             <AccountDeleted onRestart={restart} />
           </AppColumn>
         </ThemeProvider>
       ) : null}
-      {ready && ageConfirmed && !accountGone ? (
+      {screen === 'ready' ? (
         <AppStateProvider key={appKey} initialThemeId={lastTheme}>
           <TutorialProvider>
             <QuestsProvider>
@@ -123,6 +192,8 @@ export default function RootLayout() {
                         <Toast />
                         <FreshStartNotice />
                       </AppColumn>
+                      <AgeSheet />
+                      <AgeWatch onUnder14={holdUnder14} />
                     </AppTheme>
                   </AvatarProvider>
                 </FirstRewardProvider>
@@ -132,9 +203,22 @@ export default function RootLayout() {
         </AppStateProvider>
       ) : null}
       {/* 웹은 스플래시가 없다 — 첫 바탕색은 HTML 머리가 칠한다 (+html.tsx) */}
-      {Platform.OS !== 'web' ? <BootSplash themeId={lastTheme} appReady={ready} /> : null}
+      {Platform.OS !== 'web' ? <BootSplash themeId={lastTheme} appReady={booted} /> : null}
     </FeatureProvider>
   );
+}
+
+function AgeWatch({ onUnder14 }: { onUnder14: (themeId: ThemeId) => void }) {
+  const { mode, profile } = useAppState();
+  const hold = mode === 'online' && needsGuardianConsent(profile.ageBand ?? null);
+  const themeId = profile.themeId;
+  useEffect(() => {
+    if (!hold) return;
+    // 나이 시트가 닫힌 뒤에 내린다 — iOS는 시트 둘(가방 위의 나이 시트)을 한꺼번에 닫으면 아래 시트를 남긴다
+    const timer = setTimeout(() => onUnder14(themeId), DRAG_RESET_AFTER_CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [hold, themeId, onUnder14]);
+  return null;
 }
 
 /** 쌓인 화면. 화면 뒤 바탕은 테마 바탕 (상태 막대 글자는 SurfaceProvider가 맞춘다) */

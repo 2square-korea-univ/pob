@@ -1,4 +1,5 @@
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { AGE_BANDS } from '../../../packages/shared/src/age.js';
 
 /**
  * 하루던전 SQLite 스키마 (Drizzle).
@@ -19,6 +20,9 @@ export const users = sqliteTable('users', {
   displayName: text('display_name').notNull(),
   avatarKey: text('avatar_key').notNull().default('🧑‍🎓'),
   authProvider: text('auth_provider').notNull().default('anonymous'),
+  ageBand: text('age_band', { enum: AGE_BANDS }),
+  ageBandSetAt: text('age_band_set_at'),
+  recoveryCardSeenAt: text('recovery_card_seen_at'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
