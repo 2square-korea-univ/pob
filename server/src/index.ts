@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createApp } from './app.js';
 import { appLinksOf } from './appLinks.js';
 import { createDb, runMigrations } from './db/index.js';
+import { startOwnerlessSweep } from './db/ownerless.js';
 import { ResidueCleaner } from './db/residue.js';
 import { seedDemoFeed } from './db/seed.js';
 import { backfillThemeKeys } from './db/themeBackfill.js';
@@ -77,6 +78,9 @@ const avatarGenerator =
 
 // 글에 붙지 않은 광장 사진·지난 사용량 청소 — 지금 한 번, 그 뒤 한 시간마다
 startPlazaSweep(db, env.PLAZA_PHOTO_DIR);
+
+// 지운 계정이 남긴 캐릭터 그림 폴더·사용량 줄 청소 — 지금 한 번, 그 뒤 한 시간마다 (아래 비우기보다 먼저)
+startOwnerlessSweep(db, env.AVATAR_DIR);
 
 // 지운 자료의 글자를 DB 파일에서 비운다 — 지금 한 번, 무엇인가 지울 때마다, 매일 새벽
 const residue = new ResidueCleaner(sqlite);

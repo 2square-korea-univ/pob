@@ -419,9 +419,14 @@ export function createApp({
     const userId = currentUserId(c);
     const avatarKeys = avatar.keysOf(userId);
     const { photos } = deleteAccount(db, userId);
-    removePlazaPhotoFiles(plazaPhotoDir, photos);
-    // 내 캐릭터 줄은 계정과 함께 지워진다 (외래 키 cascade) — 그림 파일(지금 모습·코트 차림)만 남았다
-    for (const key of avatarKeys) avatar.removeKey(key);
+    try {
+      removePlazaPhotoFiles(plazaPhotoDir, photos);
+      // 내 캐릭터 줄은 계정과 함께 지워진다 (외래 키 cascade) — 그림 파일(지금 모습·코트 차림)만 남았다
+      for (const key of avatarKeys) avatar.removeKey(key);
+    } catch (error) {
+      // 계정은 이미 지워졌다 — 남은 파일은 한 시간마다 도는 청소가 치운다 (plaza/sweep.ts, db/ownerless.ts)
+      console.error(`[api] 지운 계정의 파일을 못 지움: ${errorTrace(error)}`);
+    }
     return c.json({ deleted: true });
   });
 
@@ -859,6 +864,8 @@ export function createApp({
     let plannedOnce: PlanOutcome | null = checkedOutcome;
     const settlePlans = (d: Decided): PlanOutcome => (plannedOnce ??= closePlans(d));
     const closePlans = (d: Decided): PlanOutcome => {
+      // 채우는 동안 기록(이나 계정)을 지웠으면 원문에서 나온 계획을 다시 만들지 않는다
+      if (!db.select({ id: entries.id }).from(entries).where(eq(entries.id, entryRow.id)).get()) return { link: null, bonusXp: 0, info: null };
       if (d.kind.value === 'plan') {
         const made = makePlanFromRecord(db, userId, entryRow, localMin);
         return { link: { made: madeLink(made) }, bonusXp: 0, info: { planId: made.id, by: 'made', bonusXp: 0 } };

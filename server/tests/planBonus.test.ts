@@ -19,6 +19,7 @@ import { buildJevRequest, JEV_PLAN_KEY, JEV_STAT_KEYS, PLAN_NONE } from '../src/
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { statJsonSchema } from '../src/llm/openai/statDecider.js';
 import type { AdventureGenerationInput } from '../src/llm/provider.js';
+import { Operations } from '../src/ops/operations.js';
 
 /**
  * 계획 완수 보너스 (docs/GAME_SYSTEM.md 20절, server/src/game/planLink.ts).
@@ -76,8 +77,10 @@ async function setup(decider?: StatDecider) {
   const { db } = createDb(':memory:');
   runMigrations(db);
   await ensureCatalog(db);
+  const ops = new Operations({ db, log: () => {} });
   const app = createApp({
     db,
+    ops,
     jwtSecret: 'test-secret-1234',
     corsOrigin: '*',
     provider: new MockAdventureProvider(),
@@ -125,7 +128,7 @@ async function setup(decider?: StatDecider) {
     (await call('/me/plans', { method: 'POST', body: { date: DAY, startMin, endMin: startMin + 60, act, title } })).body
       .plan;
   const remove = (entryId: string) => call(`/entries/${entryId}`, { method: 'DELETE' });
-  return { db, call, stored, record, listPlans, planRow, backdate, xp, addPlan, remove };
+  return { db, ops, call, stored, record, listPlans, planRow, backdate, xp, addPlan, remove };
 }
 
 /** 같은 글의 평소 경험치 (계획이 없는 새 계정) */
@@ -321,7 +324,25 @@ describe('기록 지우기와 계획', () => {
     await s.remove(a.adventure.entryId);
     expect(s.planRow(madeA)).toBeUndefined();
     await s.remove(b.adventure.entryId);
-    expect(s.planRow(madeB)).toMatchObject({ status: 'kept', sourceEntryId: null });
+    // 남긴 계획에는 지운 기록에서 나온 이름이 없다
+    expect(s.planRow(madeB)).toMatchObject({ status: 'kept', sourceEntryId: null, title: '계획' });
+  });
+
+  it('이야기를 채우는 동안 할 일 기록을 지우면 그 계획이 다시 생기지 않는다', async () => {
+    const decider = answeringDecider();
+    decider.answers = { kind: 'plan' };
+    const decide = decider.decide;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    decider.decide = (input) => gate.then(() => decide(input));
+    const s = await setup(decider);
+    const made = await s.call('/adventures/generate', { method: 'POST', body: { rawText: '스쿼시 치러 갑니다', date: DAY, early: true } });
+    expect(made.body.adventure.pending).toContain('stats');
+    expect((await s.remove(made.body.adventure.entryId)).status).toBe(200);
+    release();
+    await s.ops.drain(5000);
+    expect(decider.inputs).toHaveLength(1);
+    expect(await s.listPlans()).toEqual([]);
   });
 });
 

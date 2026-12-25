@@ -238,13 +238,16 @@ export function grantPlanBonusToEntry(db: DB, userId: string, plan: PlanRow, ent
 
 /**
  * 기록을 지울 때 (game/recordDelete.ts): 이 기록이 넣은 계획 중 아직 끝내지 않은 것(계획됨·못 했어)은 지우고, 끝낸 것은
- * 출처만 비워 남긴다. 이 기록으로 끝낸 계획은 recordDelete가 답하기 전으로 돌리며 보너스도 0으로 한다.
+ * 출처와 원문에서 나온 이름을 비워 남긴다("계획"). 이 기록으로 끝낸 계획은 recordDelete가 답하기 전으로 돌리며 보너스도 0으로 한다.
  */
 export function forgetRecordPlansInTx(tx: Parameters<Parameters<DB['transaction']>[0]>[0], userId: string, entryId: string, now: string) {
   const made = tx.select().from(plans).where(and(eq(plans.userId, userId), eq(plans.sourceEntryId, entryId))).all();
   const open = made.filter((p) => p.status === 'planned' || p.status === 'skipped').map((p) => p.id);
   if (open.length > 0) tx.delete(plans).where(inArray(plans.id, open)).run();
   if (made.length > open.length) {
-    tx.update(plans).set({ sourceEntryId: null, updatedAt: now }).where(and(eq(plans.userId, userId), eq(plans.sourceEntryId, entryId))).run();
+    tx.update(plans)
+      .set({ sourceEntryId: null, title: '계획', updatedAt: now })
+      .where(and(eq(plans.userId, userId), eq(plans.sourceEntryId, entryId)))
+      .run();
   }
 }

@@ -766,7 +766,7 @@ export function createPlazaRoutes({
     return c.json({ post: adminView(db.select().from(plazaPosts).where(eq(plazaPosts.id, row.id)).get()!) });
   });
 
-  /** 삭제 — 글은 removed로 남기고(신고 기록 보존) 사진 파일은 지운다 */
+  /** 삭제 — 사진과 쓴 내용(제목·글·연락처·값과 때)은 지우고, 신고 기록이 딸린 빈 줄만 removed로 남긴다 */
   admin.delete('/posts/:id', (c) => {
     const row = db.select().from(plazaPosts).where(eq(plazaPosts.id, c.req.param('id'))).get();
     if (!row) return notFound(c);
@@ -774,7 +774,19 @@ export function createPlazaRoutes({
     db.delete(plazaPhotos).where(eq(plazaPhotos.postId, row.id)).run();
     removePhotoFiles(photos);
     const now = new Date().toISOString();
-    db.update(plazaPosts).set({ moderation: 'removed', updatedAt: now }).where(eq(plazaPosts.id, row.id)).run();
+    db.update(plazaPosts)
+      .set({
+        moderation: 'removed',
+        title: '',
+        body: '',
+        contact: '',
+        region: null,
+        startsAt: null,
+        detailJson: JSON.stringify({ kind: row.kind }),
+        updatedAt: now,
+      })
+      .where(eq(plazaPosts.id, row.id))
+      .run();
     return c.json({ ok: true });
   });
 
