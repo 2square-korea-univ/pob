@@ -96,6 +96,23 @@ healthy() {
   return 1
 }
 
+# 동의를 묻기 전 버전(POB-49 앞)은 묻지 않고 모두의 기록과 셀카를 외부 AI로 보낸다. 그런 커밋을 띄울 때는 compose 파일에서 외부로
+# 가는 길을 끈다 — 번역 묶음, 키워드 엔진, 색 고르기로 돈다. app.env는 그대로라 동의를 묻는 버전이 다시 올라오면 저절로 켜진다.
+# 이 파일의 자리를 옮기면 여기도 고친다 (server/tests/deployConsent.test.ts가 본다)
+CONSENT_CODE=server/src/ai/consent.ts
+asks_consent() { git -C "$REPO" cat-file -e "$1:$CONSENT_CODE" 2>/dev/null; } # 커밋
+stay_home_without_consent() { # 커밋, compose 파일
+  local off="$2.off"
+  asks_consent "$1" && return 0
+  if awk '{ print } /^      DEPLOY_STATUS_FILE:/ { print "      LLM_PROVIDER: library"; print "      STAT_DECIDER: keyword"; print "      AVATAR_SELFIE: \"off\"" }' "$2" > "$off" \
+    && grep -q '^      LLM_PROVIDER: library$' "$off"; then
+    mv "$off" "$2"
+    log "동의를 묻지 않는 버전이라 외부 AI를 끄고 띄워요 (번역 묶음·키워드 엔진·색 고르기)"
+  else
+    rm -f "$off"; echo "외부 AI로 가는 길을 끄지 못했어요: $2" >&2; return 1
+  fi
+}
+
 # 파일 하나의 무결성 검사 (컨테이너 사용자로)
 intact() { [ "$(as_app sqlite3 "$1" 'PRAGMA integrity_check;')" = "ok" ]; }
 

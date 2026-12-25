@@ -9,7 +9,7 @@
 main() {
   # shellcheck source=lib.sh
   . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
-  local src="$1" photos="$2" tmp safety broken="" ext compose_file="$LIVE_COMPOSE" back users entries cards posts new_users new_entries
+  local src="$1" photos="$2" tmp safety="" broken="" lost_age="" ext compose_file="$LIVE_COMPOSE" back users entries cards posts new_users new_entries
   [ -f "$src" ] || { echo "사용: restore.sh <백업 .sqlite.gz> [사진 스냅샷 폴더]" >&2; return 2; }
   [ -z "$photos" ] || [ -d "$photos" ] || { echo "사진 스냅샷 폴더가 없어요: $photos" >&2; return 2; }
   [ -f "$compose_file" ] || { echo "도는 배포가 없어요 ($compose_file)" >&2; return 2; }
@@ -61,6 +61,59 @@ main() {
       for ext in "" -wal -shm; do
         [ ! -f "$DB_FILE$ext" ] || mv "$DB_FILE$ext" "$broken$ext" || { log "옮기지 못했어요 — 여기서 멈춰요. 앱은 꺼져 있어요"; return 1; }
       done
+    fi
+  fi
+  # 나이 구간은 백업이 아니라 지금 것이 맞다 — 만 14세 미만을 고른 사람이 고르기 전으로 돌아가면 보호가 풀린다
+  if [ -n "$safety" ] && as_app sqlite3 -bail "$tmp" "ATTACH '$DB_FILE' AS cur;
+      UPDATE main.users SET (age_band, age_band_set_at) = (SELECT c.age_band, c.age_band_set_at FROM cur.users c WHERE c.id = main.users.id)
+        WHERE id IN (SELECT c.id FROM cur.users c WHERE c.age_band IS NOT NULL);" 2>/dev/null; then
+    log "나이 구간은 백업 것 대신 지금 것을 남겼어요"
+  else
+    lost_age=1
+    log "지금 나이 구간을 옮기지 못했어요 — 이 백업 뒤에 고른 사람은 고르지 않은 것으로 돌아가요"
+  fi
+  # 외부 AI 동의도 지금 것이 맞다 — 백업 뒤에 거둔 동의가 되살아나면 묻지 않고 보내게 된다. 지금 것이나 나이를 옮길 수 없으면
+  # 비운다. 답한 적이 없는 것이 되어 다음에 보내기 전에 다시 묻는다. 지금 답이 없는 자료(기록, 셀카)는 백업의 마지막 답이 거절일 때만 남긴다
+  if [ -n "$(as_app sqlite3 "$tmp" "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ai_consents';")" ]; then
+    if [ -n "$safety" ] && [ -z "$lost_age" ] && as_app sqlite3 -bail "$tmp" "ATTACH '$DB_FILE' AS cur; BEGIN;
+        DELETE FROM main.ai_consents WHERE granted = 1 OR (user_id, scope) IN (SELECT user_id, scope FROM cur.ai_consents)
+          OR id NOT IN (SELECT max(id) FROM main.ai_consents GROUP BY user_id, scope);
+        INSERT INTO main.ai_consents (user_id, scope, granted, version, created_at)
+          SELECT user_id, scope, granted, version, created_at FROM cur.ai_consents WHERE user_id IN (SELECT id FROM main.users) ORDER BY id;
+        COMMIT;" 2>/dev/null; then
+      log "외부 AI 동의는 백업 것 대신 지금 것을 남겼어요 — 지금 답이 없는 사람에게는 다시 물어요"
+    elif as_app sqlite3 "$tmp" 'DELETE FROM ai_consents;'; then
+      log "지금 동의를 옮기지 못해 비웠어요 — 모두 다음에 보내기 전에 다시 물어요"
+    else
+      rm -f "$tmp"*; log "백업의 동의를 비우지 못했어요 — 복원하지 않아요"
+      [ -z "$broken" ] || { log "지금 DB는 $broken 에 있어요. 앱은 꺼져 있어요"; return 1; }
+      app_compose start app; return 1
+    fi
+  else
+    log "외부 AI 동의를 묻기 전의 백업이에요 — 동의와 이상한 결과 알림은 남지 않아요. 모두 다음에 보내기 전에 다시 물어요"
+  fi
+  # 이상한 AI 결과 알림은 둘을 합친다 — 백업 뒤에 온 것도, 백업을 잘못 골라 pre-restore로 다시 되돌릴 때 지금 DB에 없는 것도
+  # 남게. 둘 다 있으면 처리한 것은 지금 것을 따르되, 지금 DB에 이야기나 그림이 없어 닫은 것은 열어 둔다. 내린 이야기의 옛 글이 백업에
+  # 있으면 다시 연다. 닫은 알림에는 어느 것이었는지를 남기지 않는다 (server/src/ai/reports.ts)
+  if [ -n "$safety" ] && [ -n "$(as_app sqlite3 "$tmp" "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ai_reports';")" ]; then
+    if back=$(as_app sqlite3 -bail "$tmp" "ATTACH '$DB_FILE' AS cur; BEGIN;
+        UPDATE main.ai_reports SET (status, handled_at) = (SELECT status, handled_at FROM cur.ai_reports WHERE id = main.ai_reports.id)
+          WHERE id IN (SELECT id FROM cur.ai_reports)
+            AND id NOT IN (SELECT r.id FROM main.ai_reports r JOIN main.adventures a ON a.id = r.adventure_id
+              WHERE (r.status = 'removed' AND a.generated_by = 'mock') OR (r.status = 'open' AND a.id NOT IN (SELECT id FROM cur.adventures)))
+            AND id NOT IN (SELECT r.id FROM main.ai_reports r JOIN main.avatars a ON r.image_key IN (a.image_key, a.coat_key)
+              WHERE r.status = 'open' AND NOT EXISTS (SELECT 1 FROM cur.avatars c WHERE r.image_key IN (c.image_key, c.coat_key)));
+        INSERT INTO main.ai_reports SELECT * FROM cur.ai_reports
+          WHERE user_id IN (SELECT id FROM main.users) AND id NOT IN (SELECT id FROM main.ai_reports);
+        UPDATE main.ai_reports SET adventure_id = NULL WHERE adventure_id NOT IN (SELECT id FROM main.adventures);
+        UPDATE main.ai_reports SET status = 'open', handled_at = NULL WHERE status = 'removed'
+          AND adventure_id IN (SELECT id FROM main.adventures WHERE generated_by <> 'mock');
+        SELECT changes();
+        UPDATE main.ai_reports SET adventure_id = NULL WHERE status = 'closed';
+        UPDATE main.ai_reports SET image_key = NULL WHERE status <> 'open'; COMMIT;" 2>/dev/null); then
+      [ "$back" = 0 ] || log "내렸던 AI 이야기 ${back}개가 옛 글로 돌아왔어요 — 이상한 AI 결과 알림에 다시 열어 두었으니 다시 내려 주세요"
+    else
+      log "이상한 AI 결과 알림을 옮기지 못했어요 — 백업의 알림이 보여요"
     fi
   fi
   rm -f "$DB_FILE-wal" "$DB_FILE-shm" # 옛 WAL이 새 DB에 섞이지 않게 먼저 지운다 (내용은 위 사본에 있다)

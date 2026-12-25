@@ -26,6 +26,7 @@ build_release() {
   log "받기 $target"
   git -C "$REPO" checkout --quiet --detach --force "$target" && git -C "$REPO" clean -fdxq || return 1
   cp "$REPO/deploy/compose.yaml" "$STATE/compose.next.yaml" || return 1
+  stay_home_without_consent "$target" "$STATE/compose.next.yaml" || return 1
 
   step=build
   log "이미지 빌드 pob-app:$tag"
@@ -103,7 +104,9 @@ main() {
     set_live "$target" "$tag"
     [ -z "$live" ] || [ "$live" = "$target" ] || echo "$live" > "$STATE/prev-commit"   # rollback.sh가 돌아갈 곳
     rm -f "$STATE/failed-commit"
-    install -m 755 "$REPO"/scripts/deploy/*.sh "$POB_HOME/bin/"
+    # 동의를 묻지 않는 버전(git revert)의 스크립트로는 바꾸지 않는다 — 외부 AI를 끌 줄 몰라서 다음 배포가 켠 채 띄운다
+    if asks_consent "$target"; then install -m 755 "$REPO"/scripts/deploy/*.sh "$POB_HOME/bin/"
+    else say "스크립트는 지금 것을 그대로 둠 (외부 AI를 끄고 띄운 버전)"; fi
     step=done
     say "배포 끝 ${target:0:7}"
     attempt succeeded
