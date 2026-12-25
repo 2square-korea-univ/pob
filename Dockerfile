@@ -22,7 +22,7 @@ RUN --mount=type=cache,id=pob-metro,target=/tmp/metro-cache \
  && node --no-warnings scripts/pwa/legal-pages.mjs dist \
  && printf '{"commit":"%s","builtAt":"%s"}\n' "$COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/version.json
 
-# ── 서버: 번들(서버·마이그레이션·광장 검수). 타입 검사는 머지 전 PR 검사에서 한다 ──
+# ── 서버: 번들(서버·마이그레이션·광장 검수·계정 삭제 요청). 타입 검사는 머지 전 PR 검사에서 한다 ──
 FROM node:24-bookworm-slim AS server
 WORKDIR /src/server
 COPY server/package.json server/package-lock.json ./

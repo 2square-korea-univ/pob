@@ -11,7 +11,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "build": "tsc --noEmit && npm run bundle",
-    "bundle": "esbuild index=src/index.ts migrate=src/db/migrate.ts plaza-admin=scripts/plaza-admin.ts --bundle --platform=node --format=esm --packages=external --outdir=dist",
+    "bundle": "esbuild index=src/index.ts migrate=src/db/migrate.ts plaza-admin=scripts/plaza-admin.ts account-admin=scripts/account-admin.ts --bundle --platform=node --format=esm --packages=external --outdir=dist",
     "start:prod": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -21,6 +21,7 @@
     "db:backup": "tsx src/db/backup.ts",
     "smoke": "tsx scripts/smoke.ts",
     "plaza:admin": "tsx scripts/plaza-admin.ts",
+    "account:admin": "tsx scripts/account-admin.ts",
     "skills:backfill": "tsx scripts/skills-backfill.ts",
     "load": "tsx scripts/load.ts"
   },

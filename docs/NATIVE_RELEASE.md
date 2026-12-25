@@ -14,7 +14,7 @@
 | 언어 | 한국어 | iOS 개발 언어가 `ko`라 사진 고르기 같은 시스템 화면도 한국어로 뜬다 |
 | 수출 규정 | `usesNonExemptEncryption: false` | HTTPS와 기기 키체인만 쓴다. 따로 만든 암호화를 넣으면 다시 본다 |
 | 주소 스킴 | `pob` | |
-| API 주소 | 배포용 빌드는 `https://pob.nobaprotocol.com/api` | `src/api/client.ts`. 개발은 `localhost:8787`, `EXPO_PUBLIC_API_BASE_URL`이 있으면 그 값 |
+| API 주소 | 배포용 빌드는 `https://pob.nobaprotocol.com/api` | `src/api/client.ts`. 개발은 `localhost:8787`, `EXPO_PUBLIC_API_BASE_URL`이 있으면 그 값. **배포용 묶음도 저장소 뿌리의 `.env`를 읽으므로** 빌드할 때 이 값을 직접 준다(아래) |
 
 아이콘은 `python3 scripts/pwa/make_icons.py`가 윤슬 원본에서 만든다(웹 아이콘과 같은 그림).
 
@@ -38,16 +38,22 @@
 
 ```bash
 npm ci && CI=1 npx expo prebuild        # ios/·android/를 만든다. package.json의 ios·android 줄이 바뀌면 되돌린다
+export EXPO_PUBLIC_API_BASE_URL=https://pob.nobaprotocol.com/api   # 셸 값이 .env보다 먼저다. CI는 켜지 않는다(묶음 캐시를 비우지 않게 된다)
 
 # 아이폰 시뮬레이터 (임시 서명 "-". 서명을 아예 끄면 키체인을 못 써서 로그인 토큰이 저장되지 않는다)
 xcodebuild -workspace ios/app.xcworkspace -scheme app -configuration Release -sdk iphonesimulator \
-  -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
+  -derivedDataPath ios/build -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
 
-# 안드로이드 에뮬레이터 (틀에 든 debug 서명. JDK 17)
-cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+# 안드로이드 에뮬레이터 (틀에 든 debug 서명. JDK 17). Gradle은 주소가 바뀐 것을 모르니 앞 묶음을 지우고 만든다
+rm -rf android/app/build/generated/assets
+(cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a)
+
+# 앱에 들어간 서버 주소 확인. 운영 주소 한 줄만 나와야 한다
+grep -aoE 'https?://[a-z0-9.:]+/api|http://localhost:(8787|18344)' ios/build/Build/Products/Release-iphonesimulator/app.app/main.jsbundle | sort -u
+unzip -p android/app/build/outputs/apk/release/app-release.apk assets/index.android.bundle | grep -aoE 'https?://[a-z0-9.:]+/api|http://localhost:(8787|18344)' | sort -u
 ```
 
-배포용 안드로이드 앱은 `http://` 서버에 붙지 않는다. 로컬 서버로 볼 때만 만들어진 `android/app/src/main/AndroidManifest.xml`에 `android:usesCleartextTraffic="true"`를 넣는다(커밋되지 않는 폴더다).
+배포용 안드로이드 앱은 `http://` 서버에 붙지 않는다. 로컬 서버로 볼 때만 만들어진 `android/app/src/main/AndroidManifest.xml`에 `android:usesCleartextTraffic="true"`를 넣는다(커밋되지 않는 폴더다). 로컬 주소로 만든 뒤에는 배포용을 꼭 다시 만들고 주소를 확인한다.
 
 ## 초대 링크를 앱으로 열기
 
@@ -70,8 +76,23 @@ cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8
 
 | 주소 | 내용 |
 | --- | --- |
-| `/delete-account` | 앱을 지운 사람이 웹에서 로그인해 계정을 지우는 순서, 이메일 요청 |
+| `/delete-account` | 계정 지우는 순서 셋: 앱 안, 웹에서 로그인한 적이 있으면 웹, 둘 다 안 되면 메일 |
 | `/support` | 문의 메일 |
 | `/privacy`, `/terms` | 처리방침, 약관. 웹 빌드 때 `scripts/pwa/legal-pages.mjs`가 앱과 같은 글(`legalDocs.ts`)에서 뽑는다. 앱 화면 `/legal/privacy`는 처음 온 사람에게 나이 확인을 먼저 띄우므로 스토어에는 이 주소를 쓴다 |
 
-`/delete-account`의 단추 이름은 앱 화면의 이름을 그대로 적은 것이다. `AgeGate`·`ContinueView`·`AccountDelete`의 이름을 바꾸면 같이 고친다(`server/tests/helpPages.test.ts`가 견준다).
+`/delete-account`의 단추 이름은 앱 화면의 이름을 그대로 적은 것이다. 이름을 바꾸면 같이 고친다(`server/tests/helpPages.test.ts`가 견준다). 아이폰·안드로이드 앱에는 아직 로그인이 없어, 앱만 쓴 사람이 앱을 지우면 웹으로는 지울 수 없고 메일이 길이다. 네이티브 로그인을 넣으면 두 페이지의 글을 고친다.
+
+### 메일로 온 계정 삭제 요청
+
+처음 쓴 날과 기록 속 낱말로 계정을 찾는다. 기록 원문은 보여 주지 않는다. 운영 컨테이너 안에서 돌린다.
+
+```bash
+docker compose -p pob exec app node dist/account-admin.js find 2026-12-20 한강 자전거
+docker compose -p pob exec app node dist/account-admin.js delete <계정 번호> --yes   # 되돌릴 수 없다
+```
+
+하나로 좁혀지지 않으면 지우지 말고 낱말을 더 묻는다. 지운 뒤 답장한다.
+
+## 제출 전에 고칠 글
+
+처리방침과 약관은 법무 확인 전 초안이라 두 페이지와 앱 화면에 "출시 전 초안", 약관에 "시험 운영 중"이라고 나온다. App Store 심사 지침 2.1·2.2는 임시 글과 시험판을 받지 않는다. 법무 확인이 끝나면 `legalDocs.ts`의 `LEGAL_DRAFT_NOTE`와 약관의 "시험 운영 중" 두 문장, `LEGAL_UPDATED`를 고친 다음 제출한다.
