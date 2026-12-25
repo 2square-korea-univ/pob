@@ -2,7 +2,9 @@
 # 복원하는 동안과 그 뒤에 밖에서 앱에 닿지 않는지, 점검을 마친 --open으로만 다시 열리는지 본다 (docs/OPERATIONS.md "백업과 복원").
 # 진짜 restore.sh·deploy.sh·rollback.sh·backup.sh를 진짜 docker compose와 앱 이미지로 돌린다. 리눅스에서 root로. 운영 서버에서는 돌리지 않는다.
 #
-#   POB_TEST_IMAGE=pob-app:<태그> scripts/tests/restore-public.sh [manual|locked|stopped|killed|auto|failed|backup]…   (안 주면 모두, 함께 돈다)
+#   POB_TEST_IMAGE=pob-app:<태그> scripts/tests/restore-public.sh [manual|locked|stopped|killed|auto|failed|backup|expired|first…]…   (안 주면 모두, 함께 돈다)
+#   POB_TEST_OLD=<폴더>  공개를 닫을 줄 모르는 앞 버전(a1c0a05 등)의 scripts/deploy, deploy/compose.yaml, app/dist, app/drizzle.
+#                        첫 전환 묶음(first|firstfail|firstdown|firstold)은 이것이 있어야 돈다. 앞 스크립트를 bin/에, 앞 앱을 띄워 두고 시작한다
 #   POB_TEST_APP=<폴더>  이미지에 이 폴더의 dist/와 drizzle/을 얹는다 — 이미지를 새로 만들지 않고 지금 코드를 볼 때
 #   POB_TEST_DIR=<폴더>  임시 운영 폴더를 둘 곳. Docker도 같은 경로로 보는 곳이어야 한다 (기본 /tmp)
 #
@@ -35,6 +37,8 @@ inode() { stat -c '%i' "$H/data/haru-dungeon.sqlite"; }
 api() { curl -s -m 10 -X "$2" -H 'content-type: application/json' ${1:+-H "authorization: Bearer $1"} ${4:+-d "$4"} "http://$(address app):8080/api$3"; }
 field() { python3 -I -c 'import functools, json, sys; print(functools.reduce(lambda v, k: v[k], sys.argv[1:], json.load(sys.stdin)))' "$@"; }
 newest() { find "$H/backups/$1" -mindepth 1 -maxdepth 1 | sort | tail -n 1; }
+# 다음 백업의 때가 앞의 것과 겹치지 않게 (때는 초까지이고, 가상 머신의 시계는 뒤로 맞춰지기도 한다)
+tick() { until [[ "$(date -u +%Y%m%d-%H%M%S)" > "$(find "$H"/backups/{daily,photos} -mindepth 1 -maxdepth 1 -printf '%f\n' 2>/dev/null | sed 's/^haru-//' | cut -c1-15 | sort | tail -n 1)" ]]; do sleep 0.2; done; }
 restore() { "$H/bin/restore.sh" "$@"; }
 
 install_app() {
@@ -129,7 +133,8 @@ try_to_open() {
   wait_app; docker exec "$PROJECT-app-1" node -e 'process.kill(1, "SIGTERM")'; sleep 1; wait_app
   want "Docker가 저절로 다시 켠 수" "$(docker inspect -f '{{.RestartCount}}' "$PROJECT-app-1")" 1; closed "앱이 끝났다 다시 뜸" "$phase"
   expect 0 "$H/bin/deploy.sh"; closed "배포 타이머" "$phase"
-  want "타이머 뒤 터널" "$(running tunnel)" 멈춤
+  # 앞 스크립트의 타이머는 터널을 멈출 줄 모른다 — 설정이 없어 켜지자마자 끝나기를 되풀이할 뿐이다
+  ! grep -q POB_CAN_CLOSE "$H/bin/lib.sh" || want "타이머 뒤 터널" "$(running tunnel)" 멈춤
   wait_app; expect 0 "$H/bin/backup.sh"; closed "매일 백업" "$phase"
 }
 
@@ -155,7 +160,7 @@ manual() {
 
   say "점검 — 걸리면 열리지 않음"
   mv "$H/data/plaza-photos-gated/$KEEP_PHOTO.jpg" "$H/kept.jpg"
-  expect 1 restore --open; said "어디에도 없음 1"; closed "사진이 없을 때" done; mv "$H/kept.jpg" "$H/data/plaza-photos-gated/$KEEP_PHOTO.jpg"
+  expect 1 restore --open; said "걸림  사진 .*어디에도 없음 1"; closed "사진이 없을 때" done; mv "$H/kept.jpg" "$H/data/plaza-photos-gated/$KEEP_PHOTO.jpg"
   q "INSERT INTO plaza_photos (id, user_id, post_id, mime, bytes, width, height, position, created_at, review, review_gate)
      SELECT id, user_id, post_id, mime, 339, 48, 32, 5, '2026-12-25', 'approved', 1 FROM plaza_rejected_photos;"
   want "되살린 것으로 한 내린 사진" "$(q "SELECT count(*) FROM plaza_photos WHERE id = '$REJECT_PHOTO'")" 1
@@ -180,7 +185,8 @@ manual() {
 locked() {
   install_app "$1" l; person KEEP; expect 0 "$H/bin/backup.sh"
   ( flock 9; sleep 70 ) 9> "$H/state/deploy.lock" & sleep 0.3
-  expect 2 restore "$(newest daily)"; said "배포나 복원이 도는 중"; opened "잠긴 뒤"; wait
+  ( "$H/bin/restore.sh" --close > /dev/null 2>&1; echo $? > "$H/close.code" ) &
+  expect 2 restore "$(newest daily)"; said "배포나 복원이 도는 중"; wait; want "restore.sh --close 끝 코드" "$(cat "$H/close.code")" 2; opened "잠긴 뒤"
 }
 
 stopped() {
@@ -248,7 +254,7 @@ repository() {
   git init -q --bare "$H/origin.git"; git -C "$H/origin.git" symbolic-ref HEAD refs/heads/main
   git clone -q "$H/origin.git" "$H/work" 2>/dev/null; mkdir -p "$H/work/deploy" "$H/work/scripts"; cp -r "$ROOT/scripts/deploy" "$H/work/scripts/"
   # 마이그레이션은 되는데 새 버전도 앞 버전도 못 뜨는 것 — 켤 때 읽는 표의 이름이 바뀐다
-  cp -r "$ROOT/server/drizzle" "$H/drizzle-bad"
+  cp -rL "$ROOT/server/drizzle" "$H/drizzle-bad"
   python3 -I - "$H/drizzle-bad" <<'PY'
 import json, sys
 d = sys.argv[1]; path = f'{d}/meta/_journal.json'; journal = json.load(open(path)); last = journal['entries'][-1]
@@ -310,6 +316,105 @@ failed() {
   expect 4 restore --incomplete "$backup"; expect 1 restore --open; expect 0 restore --open --incomplete; opened "확인한 뒤"
 }
 
+# ── 첫 전환 ── bin/에는 공개를 닫을 줄 모르는 앞 스크립트($POB_TEST_OLD)가, 컨테이너에는 앞 앱이 있다. 새 스크립트는 문서의 명령으로만 놓는다
+before() {
+  ROOT="$OLD" APP="$OLD/app" install_app "$1" "$2"; repository
+  rm -rf "$H/work/scripts/deploy"; cp -r "$OLD/scripts/deploy" "$H/work/scripts/"; ROOT="$OLD" APP="$OLD/app" commit first
+  git -C "$H/work" rev-parse HEAD > "$H/state/live-commit"; dc restart app > /dev/null; wait_app; person KEEP; person LEAVE; expect 0 "$H/bin/backup.sh"; expect 0 "$H/bin/deploy.sh"
+  want "앞 스크립트로 시작" "$(cd "$H/bin" && grep -c POB_CAN_CLOSE lib.sh), $(same "$OLD")" "0, 같음"; opened "시작"; want "정상 사진" "$(photo outside "$KEEP_PHOTO")" 200
+  cp -r "$APP" "$H/dead"; echo 'process.exit(1)' > "$H/dead/dist/index.js"; cp -r "$APP" "$H/stuck"; echo 'process.exit(1)' > "$H/stuck/dist/migrate.js"
+  STARTED="$(facts)"
+}
+same() { diff -rq "$1/scripts/deploy" "$H/bin" > /dev/null && echo 같음 || echo 다름; }
+# 사람·기록·글·사진 줄과 사진 파일의 내용. 전환이 어디서 멈추든 그대로여야 한다
+facts() { q "SELECT id FROM users; SELECT id, raw_text FROM entries; SELECT id, title, body FROM plaza_posts; SELECT id, bytes FROM plaza_photos; SELECT id FROM feed_posts;" | sort | sha256sum; find "$H/data" -name '*.jpg' -exec sha256sum {} + | sed 's# .*/# #' | sort; }
+kept() { want "자료 ($1)" "$([ "$(facts)" = "$STARTED" ] && echo 그대로)" 그대로; }
+# main에 넣는다: merge <이름> [앱 폴더] [마이그레이션 폴더]. SHA에 그 커밋이 남는다
+merge() { rm -rf "$H/work/scripts/deploy"; cp -r "$ROOT/scripts/deploy" "$H/work/scripts/"; APP="${2:-$APP}" commit "$1" "$3"; SHA=$(git -C "$H/work" rev-parse HEAD); }
+# 문서 "첫 전환"의 N째 명령 묶음을 그대로 돌린다 (자리와 커밋만 바꿔서)
+step() { bash -c "$(awk -v n="$1" '/^## /{on=($0=="## 첫 전환")} on&&/^```$/{p=0} on&&p{print} on&&/^```bash$/{i++; p=(i==n)}' "$ROOT/docs/OPERATIONS.md" | sed -E "s#/opt/pob#$H#g; s#<[^<>]*전체 SHA>#$SHA#g")"; }
+# 닫혀 있는 동안 밖에서 계속 불러 본다. 무엇이든 답이 오면(502도) 닿은 것이다
+watch() { : > "$H/watch"; ( while [ -e "$H/watch" ]; do curl -s -o /dev/null -w '%{http_code}\n' -m 2 "http://$PROJECT-tunnel-1:8090/api/health" >> "$H/watch.log"; sleep 0.2; done ) & }
+unwatch() { rm -f "$H/watch"; sleep 0.5; want "닫힌 동안 밖에서 받은 답" "$(grep -vc '^000$' "$H/watch.log")" 0; want "불러 본 수가 20을 넘음" "$([ "$(wc -l < "$H/watch.log")" -gt 20 ] && echo 예)" 예; rm -f "$H/watch.log"; }
+switch() { merge "$@"; tick; expect 0 step 1; said 같음; expect 0 step 2; said "공개를 닫았어요"; closed "바꾼 뒤" manual; want "새 스크립트" "$(same "$ROOT")" 같음; watch; }
+
+first() {
+  before "$1" 1; local at; at=$(inode)
+  say "그냥 머지 — 앞 스크립트로는 올라가지 않고 아무것도 바뀌지 않음"
+  merge one; expect 1 "$H/bin/deploy.sh"; want "배포" "$(result result) $(result failedStep)" "failed migrate"; opened "거절 뒤"; want DB "$(inode)" "$at"; kept "거절 뒤"
+  want "마이그레이션" "$(q 'SELECT count(*) FROM __drizzle_migrations')" "$(ls "$OLD/app/drizzle" | grep -c 'sql$')"; want "정상 사진" "$(photo outside "$KEEP_PHOTO")" 200
+  expect 0 "$H/bin/deploy.sh"; tick; expect 0 "$H/bin/backup.sh"; want "앞 백업의 사진" "$(ls "$(newest photos)" | wc -l)" 2; opened "타이머와 매일 백업 뒤"
+
+  say "꺼내기: 모자라면 알아챔"
+  expect 0 step 1; said 같음; want "아직" "$(same "$OLD")" 같음; opened "꺼낸 뒤"; truncate -s 900 "$H/bin.next/lib.sh"; expect 1 step 1; want "같다고 함" "$(grep -c '^같음' <<< "$OUT")" 0; rm -r "$H/bin.next"; expect 0 step 1; said 같음
+
+  say "닫다가 죽음 — 닫았다는 말이 없고, 같은 명령을 다시 하면 닫힘"
+  OUT=$(KILL_AT="docker stop" "$H/bin.next/restore.sh" --close 2>&1); want "죽음" $? 137; want "닫았다는 말" "$(grep -c '공개를 닫았어요' <<< "$OUT")" 0
+  expect 0 "$H/bin.next/restore.sh" --close "첫 전환"; closed "다시" manual; expect 0 "$H/bin.next/restore.sh" --close 다른까닭; want "처음 까닭" "$(sed -n 3p "$H/state/closed")" "운영자가 닫음"; watch
+  say "닫았고 스크립트는 아직 앞의 것 — 다시 켜지는 길과 앞 타이머·백업"
+  try_to_open manual; merge early; expect 1 "$H/bin/deploy.sh"; want "배포" "$(result result)" failed; closed "앞 스크립트가 새 커밋을 받음" manual; want DB "$(inode)" "$at"; kept "닫힌 동안"
+  say "바꾸다 끊김 — bin이 없음"
+  mv -T "$H/bin" "$H/bin.before"; dc restart > /dev/null; closed "bin 없이 다시 켬" manual; mv -T "$H/bin.next" "$H/bin"; try_to_open manual; want "새 백업의 사진 (옛 자리에서)" "$(ls "$(newest photos)" | wc -l)" 2; kept "바꾼 뒤"; unwatch
+
+  say "머지 전에 그만두기 — 앞 버전을 그대로 열고, 원래 스크립트로"
+  expect 0 "$H/bin/restore.sh" --open; opened "그만둠"; want "정상 사진" "$(photo outside "$KEEP_PHOTO")" 200; want DB "$(inode)" "$at"; kept "그만둔 뒤"
+  mv -T "$H/bin" "$H/bin.next" && mv -T "$H/bin.before" "$H/bin"; want "원래 스크립트" "$(same "$OLD")" 같음; expect 0 "$H/bin/deploy.sh"; tick; expect 0 "$H/bin/backup.sh"; opened "원래대로"; rm -r "$H/bin.next"
+
+  say "처음부터 끝까지"
+  switch two; expect 0 "$H/bin/deploy.sh"; want "타이머는 올리지 않음" "$(cat "$H/state/live-commit")" "$(git -C "$H/work" rev-list --max-parents=0 HEAD)"
+  local b; b=$(newest daily); expect 0 step 3; said "적어 둔 버전임 ($SHA)"; said "열 수 있어요"; want "배포" "$(result result)" succeeded; closed "올린 뒤" manual; try_to_open manual; kept "올린 뒤"; want "새 백업" "$([[ "$(newest daily)" > "$b" ]] && echo 예)" 예
+  want "사진 (확인 전)" "$(photo inside "$KEEP_PHOTO")" 404; api "$ADMIN" POST "/admin/plaza/photos/$KEEP_PHOTO/approve" > /dev/null; api "$LEAVE_TOKEN" DELETE /me > /dev/null; unwatch
+  expect 0 step 4; opened "연 뒤"; want "확인한 사진" "$(photo outside "$KEEP_PHOTO")" 200; want "확인하지 않은 사진" "$(photo outside "$LEAVE_PHOTO")" 404
+  want "연 때의 백업: 확인한 사진, 지운 계정" "$(gunzip -c "$(newest daily)" > "$H/seen.sqlite"; sqlite3 "$H/seen.sqlite" "SELECT (SELECT count(*) FROM plaza_photos WHERE review = 'approved'), (SELECT count(*) FROM users WHERE id = '$LEAVE_ID')")" "1|0"
+  want "남긴 원래 스크립트" "$(diff -rq "$OLD/scripts/deploy" "$H/bin.before" > /dev/null && echo 같음)" 같음
+
+  say "revert를 머지해 앞 버전을 다시 올려도 스크립트는 그대로 — 닫고 여는 길이 남음"
+  expect 0 "$H/bin/restore.sh" --close 되돌림; rm -rf "$H/work/scripts/deploy"; cp -r "$OLD/scripts/deploy" "$H/work/scripts/"; ROOT="$OLD" APP="$OLD/app" commit revert
+  expect 0 "$H/bin/deploy.sh" --force; want "배포" "$(result result)" succeeded; closed "되돌린 뒤" manual; want "새 스크립트" "$(same "$ROOT")" 같음; expect 0 "$H/bin/restore.sh" --open; opened "되돌리고 연 뒤"; want "사진" "$(photo outside "$KEEP_PHOTO")" 404
+  want "백업의 사진" "$(ls "$(newest photos)" | wc -l)" 1
+}
+
+firstfail() {
+  before "$1" 2; local at; at=$(inode)
+  say "마이그레이션이 시작하지 못함 → 닫힌 채 앞 버전"
+  switch stuck "$H/stuck"; expect 0 step 3; said '"failed"'; want "배포" "$(result result) $(result failedStep)" "failed migrate"; closed "실패 뒤" manual; want "안에서" "$(photo inside "$KEEP_PHOTO")" 200; want DB "$(inode)" "$at"; kept "실패 뒤"; try_to_open manual
+  say "새 버전만 안 뜸 → 닫힌 채 앞 버전"
+  merge dead "$H/dead"; expect 0 step 3; said '"rolled-back"'; want "배포" "$(result result)" rolled-back; closed "실패 뒤" manual; want "안에서" "$(inside)" 200; want DB "$(inode)" "$at"; kept "실패 뒤"; try_to_open manual; want "백업의 사진 (옮긴 자리에서)" "$(ls "$(newest photos)" | wc -l)" 2; unwatch
+  say "앞 버전으로 열기 → 사진은 막힌 채 → 다시 닫고 고친 커밋"
+  expect 0 step 4; opened "앞 버전으로"; want "사진" "$(photo outside "$KEEP_PHOTO")" 404; expect 0 "$H/bin/restore.sh" --close "첫 전환"; watch; merge good
+  local when; for when in "KILL_AT=docker run" "KILL_AT=docker up" "KILL_AFTER=mv $H/state/compose.yaml" "KILL_AT=mv $H/bin/" "KILL_AFTER=mv $H/bin/"; do
+    say "올리다 죽음 — $(sed "s#$H/##" <<< "$when")"
+    OUT=$(env "$when" "$H/bin/deploy.sh" --force --ref "$SHA" 2>&1); want "죽음" $? 137; closed "죽은 뒤" manual; want "온전한 새 스크립트" "$(same "$ROOT")" 같음; dc restart > /dev/null; expect 0 "$H/bin/deploy.sh"; closed "다시 켜고 타이머" manual; wait_app; kept "죽은 뒤"
+    case "$when" in *compose.yaml) expect 1 step 4; said "앱이 안 떠요"; closed "적어 둔 버전과 다르면" manual ;; esac
+  done
+  expect 0 step 3; want "배포" "$(result result)" succeeded; want "남은 것" "$(ls -d "$H/bin.new" 2>/dev/null)" ""; kept "올린 뒤"; api "$ADMIN" POST "/admin/plaza/photos/$KEEP_PHOTO/approve" > /dev/null; unwatch
+  expect 0 step 4; opened "연 뒤"; want "정상 사진" "$(photo outside "$KEEP_PHOTO")" 200
+}
+
+firstdown() {
+  before "$1" 3
+  say "이번 마이그레이션 때문에 새 버전도 앞 버전도 안 뜸 → 새 스크립트가 DB까지 되돌림 — 닫힌 채"
+  switch bad "" "$H/drizzle-bad"; expect 0 step 3; want "배포" "$(result result)" rolled-back-with-db; closed "실패 뒤" done; want "안에서" "$(inside)" 200; kept "실패 뒤"; want "닫은 까닭이 복원" "$(sed -n 3p "$H/state/closed" | grep -c '^복원 ')" 1
+  want "배포 전·되돌리기 전 백업" "$(ls "$H/backups/pre-deploy" | wc -l), $(ls "$H/backups/pre-restore" | grep -c gz)" "1, 1"; try_to_open done
+  say "아무것도 안 뜸 → 까닭이 풀려 앱이 저절로 떠도 닫힌 채"
+  printf '#!/bin/bash\nchmod 000 "%s/data"\n' "$H" > "$H/on-up"; chmod 755 "$H/on-up"; merge good
+  expect 0 step 3; want "배포" "$(result result)" failed-down; closed "실패 뒤" stopped; rm "$H/on-up"; chmod 700 "$H/data"; for _ in $(seq 40); do [ "$(inside)" != 200 ] || break; sleep 1; done
+  want "저절로 뜬 앱" "$(inside)" 200; closed "저절로 뜬 뒤" stopped; kept "저절로 뜬 뒤"; try_to_open stopped; unwatch
+  say "고친 커밋으로 이어 해서 엶"
+  expect 0 step 3; want "배포" "$(result result)" succeeded; kept "올린 뒤"; api "$ADMIN" POST "/admin/plaza/photos/$KEEP_PHOTO/approve" > /dev/null; expect 0 step 4; opened "연 뒤"; want "정상 사진" "$(photo outside "$KEEP_PHOTO")" 200; want "새 스크립트" "$(same "$ROOT")" 같음
+}
+
+# 닫기만 하고 스크립트는 못 바꾼 채 앞 스크립트가 배포를 끝까지 한 때. 새 버전의 거절도 없다고 친다(표시를 손으로 넣음)
+firstold() {
+  before "$1" 4; merge bad "" "$H/drizzle-bad"; expect 0 step 1; said 같음; expect 0 "$H/bin.next/restore.sh" --close "첫 전환"; closed "닫은 뒤" manual; watch
+  say "앞 스크립트가 배포하다 새 버전도 앞 버전도 안 뜸 → 앞 restore.sh가 DB까지 되돌림"
+  POB_CAN_CLOSE=1 expect 1 "$H/bin/deploy.sh"; want "앞 스크립트" "$(same "$OLD")" 같음; want "배포" "$(result result)" rolled-back-with-db; want "되돌린 것" "$(grep -c '복원 끝 — 앱이 떴어요' "$(find "$H/logs/deploy" -name '*.log' | sort | tail -n 1)")" 1
+  closed "되돌린 뒤" manual; want "안에서" "$(inside)" 200; kept "되돌린 뒤"; try_to_open manual
+  say "스크립트를 마저 바꾸고, 점검한 뒤 따로 엶"
+  mv -T "$H/bin" "$H/bin.before"; mv -T "$H/bin.next" "$H/bin"; try_to_open manual; expect 0 "$H/bin/restore.sh" --check; said "열 수 있어요"; closed "점검 뒤" manual; kept "점검 뒤"; both_marks "$(newest photos)"; unwatch
+  expect 0 step 4; opened "연 뒤"; kept "연 뒤"
+}
+
 # 매일 백업: 사진이 모자라면 앞의 정상 백업과 표시가 그대로다. 앱도 Docker도 없이 본다
 backup() {
   H="$1"; export POB_HOME="$H"; mkdir -p "$H"/{bin,data,shim}; chmod 711 "$H"; install -m 755 "$ROOT"/scripts/deploy/*.sh "$H/bin/"
@@ -317,27 +422,84 @@ backup() {
   chown 1000:1000 "$H/data"; local dir="$H/data/plaza-photos-gated" old="$H/data/plaza-photos"; q() { setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/tmp sqlite3 "$H/data/haru-dungeon.sqlite" "$1"; }
   q "CREATE TABLE plaza_photos (id, mime, bytes); INSERT INTO plaza_photos VALUES ('a', 'image/jpeg', 5), ('b', 'image/png', 6);"
   mkdir "$dir"; printf first > "$dir/a.jpg"; printf second > "$dir/b.png"; ln -s closed-by-photo-review "$old"; touch -d '3 days ago' "$dir"/*; chown -R 1000:1000 "$dir"
-  sum() { ( cd "$H" && find backups/daily backups/photos backups/last-photo-pair state/last-backup.json -printf '%p %i %s %T@\n' | sort | sha256sum; find backups/photos backups/daily -type f -exec sha256sum {} + | sort ) 2>/dev/null; }
-  expect 0 "$H/bin/backup.sh"; echo 20260101-000000 > "$H/backups/last-photo-pair" # PR 99의 성공 표식 — 이 스크립트는 만지지 않는다
-  local good; good=$(sum); want "사본" "$(find "$H/backups/photos" -type f | wc -l)" 2
-  refuse() { sleep 1.1; expect 1 "$H/bin/backup.sh"; want "앞의 DB·사진·두 표식 ($1)" "$([ "$(sum)" = "$good" ] && echo 그대로)" 그대로; want "모으던 것" "$(find "$H/backups/tmp" -mindepth 1 | wc -l)" 0; }
+  expect 0 "$H/bin/backup.sh"; both_marks "$(newest photos)"
+  local good; good=$(pairs); want "사본" "$(find "$H/backups/photos" -type f | wc -l)" 2
+  refuse() { tick; expect 1 "$H/bin/backup.sh"; want "앞의 DB·사진·두 표식 ($1)" "$([ "$(pairs)" = "$good" ] && echo 그대로)" 그대로; want "모으던 것" "$(find "$H/backups/tmp" -mindepth 1 | wc -l)" 0; }
   say "모자란 사진"
   mv "$dir/b.png" "$H/b.png"; refuse 없음
   rm "$old"; mkdir "$old"; cp "$H/b.png" "$old/b.png"; refuse "옛 자리에만 있음"; rm -r "$old"; ln -s closed-by-photo-review "$old"
   printf seco > "$dir/b.png"; refuse "크기가 다름"; rm "$dir/b.png"
   ln -s "$H/b.png" "$dir/b.png"; refuse "링크"; rm "$dir/b.png"; mkdir "$dir/b.png"; refuse "폴더"; rmdir "$dir/b.png"
   mv "$dir" "$dir.away"; refuse "사진 폴더가 없음"; mv "$dir.away" "$dir"; mv "$H/b.png" "$dir/b.png"
+  rm "$old"; mkdir "$old"; tick; expect 0 "$H/bin/backup.sh"; both_marks "$(newest photos)"; want "옛 자리가 다시 생겨도 옮긴 자리를" "$(ls "$(newest photos)" | wc -l)" 2; rmdir "$old"; ln -s closed-by-photo-review "$old"; good=$(pairs)
   say "복사 실패와 이상한 줄"
   printf '#!/bin/bash\n%s "$@"; exit 23\n' "$(command -v rsync)" > "$H/shim/rsync"; chmod 755 "$H/shim/rsync"; PATH="$H/shim:$PATH" refuse "복사가 실패로 끝남"
   q "INSERT INTO plaza_photos VALUES ('../photos/a', 'image/jpeg', 5);"; refuse "폴더 밖을 거쳐 가리키는 번호"; q "DELETE FROM plaza_photos WHERE id = '../photos/a';"
   q "INSERT INTO plaza_photos VALUES ('c', 'image/gif', 5);"; cp "$dir/a.jpg" "$dir/c.jpg"; refuse "모르는 종류"; q "DELETE FROM plaza_photos WHERE id = 'c';"; rm "$dir/c.jpg"
-  say "모으는 사이 타이머가 치워도(사진의 mtime은 사흘 전) 온전하고, 한 번만 놓인다"
-  printf '#!/bin/bash\n%s "$@" || exit; bash -c ". %s/bin/lib.sh; drop_old_backups"\n' "$(command -v rsync)" "$H" > "$H/shim/rsync"
-  sleep 1.1; PATH="$H/shim:$PATH" expect 0 "$H/bin/backup.sh"; want "사본 (DB, 사진 폴더)" "$(find "$H/backups/daily" -type f | wc -l), $(find "$H/backups/photos" -mindepth 1 -maxdepth 1 | wc -l)" "2, 2"
-  want "바뀌지 않은 사진은 하드링크" "$(find "$H/backups/photos" -name b.png -printf '%i\n' | sort -u | wc -l)" 1; want "표시" "$(grep -c "$(newest daily)" "$H/state/last-backup.json")" 1
-  want "PR 99의 표식" "$(cat "$H/backups/last-photo-pair")" 20260101-000000
+  say "모으는 사이 타이머가 치우려 해도(사진의 mtime은 사흘 전) 다 놓일 때까지 기다린다"
+  printf '#!/bin/bash\n%s "$@" || exit; ( bash -c ". %s/bin/lib.sh; drop_old_backups"; echo $? $(ls %s/backups/photos | wc -l) > %s/dropped ) 8>&- > /dev/null 2>&1 & sleep 1\n[ ! -e %s/dropped ]\n' "$(command -v rsync)" "$H" "$H" "$H" "$H" > "$H/shim/rsync"
+  tick; PATH="$H/shim:$PATH" expect 0 "$H/bin/backup.sh"; for _ in $(seq 30); do [ ! -s "$H/dropped" ] || break; sleep 0.2; done; want "기다렸다 치움 (끝 코드, 그때 사진 폴더)" "$(cat "$H/dropped")" "0 3"; want "사본 (DB, 사진 폴더)" "$(find "$H/backups/daily" -type f | wc -l), $(find "$H/backups/photos" -mindepth 1 -maxdepth 1 | wc -l)" "3, 3"
+  want "바뀌지 않은 사진은 하드링크" "$(find "$H/backups/photos" -name b.png -printf '%i\n' | sort -u | wc -l)" 1; both_marks "$(newest photos)"
+  say "기한(13일 23시간)의 앞뒤 1분 — 더 새 배포 전 DB가 있고 새 사본은 복사에 실패"
+  rm -r "$H"/backups/photos/* "$H"/backups/daily/*; tick; expect 0 "$H/bin/backup.sh"; printf '#!/bin/bash\n%s "$@"; exit 23\n' "$(command -v rsync)" > "$H/shim/rsync"
+  q "INSERT INTO plaza_photos VALUES ('d', 'image/jpeg', 5);"; bash -c ". $H/bin/lib.sh; snapshot_db pre-deploy next" > /dev/null
+  local age pair; for age in 20099 20101; do
+    pair=$(age $age); good=$(pairs); bash -c ". $H/bin/lib.sh; drop_old_backups"; want "$age분: 치운 뒤 쌍과 두 표식" "$([ "$(pairs)" = "$good" ] && echo 그대로)" 그대로
+    PATH="$H/shim:$PATH" refuse "$age분, 복사 실패"; whole "$pair"
+  done
+  say "남길 쌍을 고르지 못하면 아무것도 지우지 않고, 매일 백업도 실패로 알린다"
+  printf '#!/bin/bash\n[ "${3}" != latest ] || exit 1\nexec %s "$@"\n' "$(command -v python3)" > "$H/shim/python3"; chmod 755 "$H/shim/python3"
+  PATH="$H/shim:$PATH" refuse "고르지 못함"; said "묵은 백업을 치우지 못함"; rm "$H/shim/python3"
+  say "표식이 가리키는 쌍이 깨졌거나 표식이 없으면 남은 것에서 맞는 쌍을 찾아 남긴다"
+  local lost="$H/backups/photos/20260101-000000"; mkdir "$lost"; cp "$(newest daily)" "$H/backups/daily/haru-20260101-000000.sqlite.gz"; echo 20260101-000000 > "$H/backups/last-photo-pair"; echo '{}' > "$H/state/last-backup.json"
+  bash -c ". $H/bin/lib.sh; drop_old_backups"; whole "$pair"; want "깨진 쌍" "$(ls -d "$lost" "$H/backups/daily/haru-20260101-000000.sqlite.gz" 2>/dev/null)" ""
+  say "맞는 쌍이 없으면 가장 새 사진 폴더를 남긴다. 가장 새 DB도 기한이 지났어도 남는다"
+  mv "$(newest pre-deploy)" "$H/backups/pre-deploy/haru-$(date -u -d '-20100 minutes -30 seconds' +%Y%m%d-%H%M%S)-next.sqlite.gz"
+  rm "$H/backups/photos/$pair/a.jpg"; mkdir "$lost"; bash -c ". $H/bin/lib.sh; drop_old_backups"; want "사진 폴더" "$(ls "$H/backups/photos")" "$pair"; want "매일 DB, 배포 전 DB" "$(ls "$H/backups/daily" | wc -l), $(ls "$H/backups/pre-deploy" | wc -l)" "0, 1"
+  say "다음에 백업이 되면 새 쌍으로"
+  q "DELETE FROM plaza_photos WHERE id = 'd';"; expect 0 "$H/bin/backup.sh"; both_marks "$(newest photos)"; bash -c ". $H/bin/lib.sh; drop_old_backups"; want "사진 폴더" "$(ls "$H/backups/photos")" "$(cat "$H/backups/last-photo-pair")"
   say "사진 표가 없는 옛 DB"
-  q "DROP TABLE plaza_photos;"; sleep 1.1; expect 0 "$H/bin/backup.sh"
+  q "DROP TABLE plaza_photos;"; tick; expect 0 "$H/bin/backup.sh"
+  say "사진 폴더가 아직 없는 서버 — 사진이 없으면 빈 폴더와 한 쌍"
+  rm -r "$dir" "$old"; tick; expect 0 "$H/bin/backup.sh"; both_marks "$(newest photos)"; want "빈 폴더" "$(ls "$(newest photos)" | wc -l)" 0
+}
+
+# ── 마지막 정상 쌍 ── 매일 백업의 DB와 사진, 그것을 가리키는 두 표식
+pairs() { ( cd "$H" && find backups/daily backups/photos backups/last-photo-pair state/last-backup.json -printf '%p %i %s %T@\n' | sort | sha256sum; find backups/photos backups/daily -type f -exec sha256sum {} + | sort ) 2>/dev/null; }
+both_marks() { local at="${1##*/}"; want "두 표식이 가리키는 쌍" "$(cat "$H/backups/last-photo-pair"), $(grep -c "\"db\":\"$H/backups/daily/haru-$at.sqlite.gz\",\"photos\":\"$H/backups/photos/$at\"" "$H/state/last-backup.json")" "$at, 1"; }
+whole() { want "쌍 $1" "$(bash -c ". $H/bin/lib.sh; photo_snapshot verify $H/backups/daily/haru-$1.sqlite.gz $H/backups/photos/$1" && echo 온전)" 온전; }
+# 마지막 쌍을 몇 분 전에 뜬 것으로 바꾼다 (이름의 때와 두 표식). 새 이름을 찍는다
+age() {
+  local was new; was=$(cat "$H/backups/last-photo-pair"); new=$(date -u -d "-$1 minutes" +%Y%m%d-%H%M%S)
+  mv "$H/backups/daily/haru-$was.sqlite.gz" "$H/backups/daily/haru-$new.sqlite.gz"; mv "$H/backups/photos/$was" "$H/backups/photos/$new"
+  sed -i "s/$was/$new/g" "$H/state/last-backup.json" "$H/backups/last-photo-pair"; echo "$new"
+}
+# 매일 백업이 보름 내리 실패했고 더 새 배포 전 DB가 있다. 남은 것은 마지막 정상 쌍뿐이다
+expired() {
+  install_app "$1" e; repository; person KEEP; person LEAVE; commit one; expect 0 "$H/bin/deploy.sh"; expect 0 "$H/bin/backup.sh"
+  local pair good; pair=$(age 21600); person LATER; commit two; expect 0 "$H/bin/deploy.sh"; good=$(pairs)
+  want "더 새 배포 전 DB" "$([[ "$(newest pre-deploy)" > "$H/backups/pre-deploy/haru-$pair" ]] && echo 예)" 예
+  same_pairs() { want "쌍과 두 표식 ($1)" "$([ "$(pairs)" = "$good" ] && echo 그대로)" 그대로; }
+  say "타이머가 도는 서버: 치운 바로 뒤에, 그리고 한 장만 옮기고 실패한 매일 백업 뒤에"
+  printf '#!/bin/bash\nexit 0\n' > "$H/shim/systemctl"; printf '#!/bin/bash\n%s "$@"; rm "${!#}/%s.jpg"; exit 23\n' "$(command -v rsync)" "$KEEP_PHOTO" > "$H/shim/rsync"; chmod 755 "$H/shim/systemctl" "$H/shim/rsync"
+  expect 0 "$H/bin/deploy.sh"; same_pairs "배포 타이머 뒤"; expect 1 "$H/bin/backup.sh"; said "사진 백업 실패"; same_pairs "한 장만 옮긴 뒤"
+  say "타이머를 멈춘 서버: 매일 백업만"
+  printf '#!/bin/bash\nexit 3\n' > "$H/shim/systemctl"; expect 1 "$H/bin/backup.sh"; same_pairs "한 장만 옮긴 뒤"; rm "$H/shim/systemctl"
+  printf '#!/bin/bash\nkill -9 $PPID\n' > "$H/shim/rsync"; expect 137 "$H/bin/backup.sh"; same_pairs "옮기다 죽은 뒤"; rm "$H/shim/rsync"
+  mv "$H/data/plaza-photos-gated/$LATER_PHOTO.jpg" "$H/later.jpg"; expect 1 "$H/bin/backup.sh"; said "불일치"; same_pairs "사진이 모자란 뒤"; both_marks "$pair"; mv "$H/later.jpg" "$H/data/plaza-photos-gated/$LATER_PHOTO.jpg"
+  say "그 쌍으로 복원 — 그 뒤에 지운 계정은 돌아오지 않음"
+  api "$LEAVE_TOKEN" DELETE /me > /dev/null; expect 0 restore "$H/backups/daily/haru-$pair.sqlite.gz" "$H/backups/photos/$pair"; closed "복원 뒤" done; want "지운 계정" "$(q "SELECT count(*) FROM users WHERE id = '$LEAVE_ID'")" 0
+  want "정상 사진 (안에서)" "$(photo inside "$KEEP_PHOTO")" 200; same_pairs "복원 뒤"; want "복원 전 DB" "$(gunzip -t "$(find "$H/backups/pre-restore" -name '*.gz')" && echo 온전)" 온전
+  say "다음 백업이 되면 표식이 새 쌍으로 옮겨 가고 그때 옛 쌍을 치움"
+  expect 0 restore --check; said "DB 무결성"; said "가리키는 줄이 없는 줄 0"; closed "점검 뒤" done; both_marks "$(newest photos)"; whole "$pair"
+  say "이 쌍 뒤에 올린 사진: 줄이 없으니 아무에게도 안 보이고, 앱이 치우기 전(한 시간)까지만 파일과 새 사본에 남음"
+  want "그 사진 (안에서)" "$(photo inside "$LATER_PHOTO")" 404; want "새 사본의 사진" "$(ls "$(newest photos)" | sort | xargs)" "$(printf '%s.jpg\n' "$KEEP_PHOTO" "$LATER_PHOTO" | sort | xargs)"
+  touch -d '2 hours ago' "$H/data/plaza-photos-gated/$LATER_PHOTO.jpg"; expect 0 restore --open; opened "연 뒤"; want "다음 사본의 사진" "$(ls "$(newest photos)")" "$KEEP_PHOTO.jpg"; want "그 사진 (밖에서)" "$(photo outside "$LATER_PHOTO")" 404
+  expect 0 "$H/bin/deploy.sh"; want "옛 쌍" "$(find "$H/backups" -name "*$pair*")" ""; whole "$(cat "$H/backups/last-photo-pair")"; want "정상 사진" "$(photo outside "$KEEP_PHOTO")" 200
+  say "새 쌍을 놓다가 죽음 — 어디서 죽어도 표식이 가리키는 쌍은 온전하고, 다음 백업이 됨"
+  local when; for when in daily/ photos/ last-photo-pair; do
+    tick; OUT=$(KILL_AFTER="mv $H/backups/$when" "$H/bin/backup.sh" 2>&1); want "죽음 ($when)" $? 137; whole "$(cat "$H/backups/last-photo-pair")"; expect 0 "$H/bin/deploy.sh"; whole "$(cat "$H/backups/last-photo-pair")"; tick; expect 0 "$H/bin/backup.sh"; both_marks "$(newest photos)"
+  done
 }
 
 one() { # 묶음 하나를 돌고 치운다
@@ -352,7 +514,9 @@ one() { # 묶음 하나를 돌고 치운다
 }
 
 [ "$(id -u)" = 0 ] && [ "$(uname)" = Linux ] || { echo "리눅스에서 root로 돌려 주세요" >&2; exit 2; }
-[ $# -gt 0 ] || set -- manual locked stopped killed auto failed backup
+OLD="$POB_TEST_OLD"
+[ $# -gt 0 ] || set -- manual locked stopped killed auto failed backup expired ${OLD:+first firstfail firstdown firstold}
+[[ " $*" != *" first"* || -f "$OLD/scripts/deploy/deploy.sh" ]] || { echo "POB_TEST_OLD에 앞 버전의 폴더를 주세요" >&2; exit 2; }
 [ "$*" = backup ] || docker image inspect "$IMAGE" > /dev/null 2>&1 || { echo "POB_TEST_IMAGE에 있는 앱 이미지를 주세요 (pob-app:<태그>)" >&2; exit 2; }
 WORK=$(mktemp -d "$DIR/pob-restore-public.XXXXXXXX") && chmod 711 "$WORK" || exit 2
 for name in "$@"; do ( one "$name" > "$WORK/$name.log" 2>&1; echo $? > "$WORK/$name.code" ) & done; wait
