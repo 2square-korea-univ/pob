@@ -4,6 +4,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import type { AppLinks } from './appLinks.js';
 import { errorTrace } from './ops/safeLog.js';
 
 /**
@@ -18,6 +19,7 @@ import { errorTrace } from './ops/safeLog.js';
  *   운영자 토큰은 서버 안에서만 쓴다(컨테이너 안에서 node dist/plaza-admin.js, docs/OPERATIONS.md).
  * - /deploy-status.json: 배포 스크립트가 쓰는 상태 파일(DEPLOY_STATUS_FILE)을 부를 때마다 읽어 낸다 — 지금 도는 커밋,
  *   마지막 배포 시도와 실패 단계, 마지막 백업 때. 경로·비밀값은 넣지 않는다(scripts/deploy/deploy.sh).
+ * - /.well-known/…: 초대 링크를 설치된 앱으로 여는 확인 파일 (appLinks.ts). 설정이 없으면 404.
  */
 
 export interface WebBuild {
@@ -120,7 +122,7 @@ export function resolveWebPath(build: WebBuild, urlPath: string): string | null 
 type FetchHandler = (request: Request, env?: unknown) => Response | Promise<Response>;
 
 /** 웹 빌드 + /api 아래 API 하나의 주소. deployStatusFile을 주면 /deploy-status.json으로 그 파일을 낸다 */
-export function createSite(api: { fetch: FetchHandler }, build: WebBuild, deployStatusFile?: string) {
+export function createSite(api: { fetch: FetchHandler }, build: WebBuild, deployStatusFile?: string, links?: AppLinks) {
   const site = new Hono();
   site.use('*', secureHeaders());
   site.onError((error, c) => {
@@ -146,6 +148,13 @@ export function createSite(api: { fetch: FetchHandler }, build: WebBuild, deploy
     const text = deployStatusFile ? await fs.promises.readFile(deployStatusFile, 'utf8').catch(() => null) : null;
     return text ? c.body(text, 200, { 'Content-Type': TYPES['.json'] }) : c.notFound();
   });
+
+  const wellKnown = (body: object | null | undefined) => (c: Context) => {
+    c.header('Cache-Control', 'no-store');
+    return body ? c.json(body) : c.text('Not Found', 404);
+  };
+  site.get('/.well-known/apple-app-site-association', wellKnown(links?.apple));
+  site.get('/.well-known/assetlinks.json', wellKnown(links?.android));
 
   site.use('*', compress());
   site.on(['GET', 'HEAD'], '*', (c) => serveFile(c, build));

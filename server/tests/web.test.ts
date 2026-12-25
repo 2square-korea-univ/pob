@@ -4,6 +4,8 @@ import path from 'node:path';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { expo } from '../../app.json';
+import { appLinksOf } from '../src/appLinks';
 import { createSite, loadWebBuild } from '../src/web';
 
 /** 운영 한 주소 (src/web.ts): expo export 모양의 폴더 + 가짜 API로 주소마다 무엇이 나가는지 본다 */
@@ -45,6 +47,59 @@ beforeAll(() => {
 });
 
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe('초대 링크로 앱 열기', () => {
+  const apple = '/.well-known/apple-app-site-association';
+  const android = '/.well-known/assetlinks.json';
+  const print = (byte: string) => Array(32).fill(byte).join(':');
+  const ask = async (url: string, team?: string, sha256s?: string) => {
+    const res = await createSite(new Hono(), loadWebBuild(dir), undefined, appLinksOf(team, sha256s)).request(url);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    return res;
+  };
+
+  it.each([undefined, '', '아직', 'ab12cd34ef', print('zz')])('값이 없거나 꼴이 틀리면 404 (%s)', async (value) => {
+    expect((await ask(apple, value, value)).status).toBe(404);
+    expect((await ask(android, value, value)).status).toBe(404);
+  });
+
+  it('설정 없이 만든 주소도 404', async () => {
+    const plain = createSite(new Hono(), loadWebBuild(dir));
+    expect((await plain.request(apple)).status).toBe(404);
+    expect((await plain.request(android)).status).toBe(404);
+  });
+
+  it('iOS는 이 앱에 초대 주소만 맡긴다', async () => {
+    const res = await ask(apple, ' AB12CD34EF ');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('application/json');
+    expect(await res.json()).toEqual({
+      applinks: { details: [{ appIDs: [`AB12CD34EF.${expo.ios.bundleIdentifier}`], components: [{ '/': '/i/*' }] }] },
+    });
+  });
+
+  it('Android는 서명 지문과 패키지를 묶고, 꼴이 틀린 지문은 뺀다', async () => {
+    const res = await ask(android, undefined, `${print('ab')}, 틀린값,${print('0C')}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('application/json');
+    expect(await res.json()).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: expo.android.package,
+          sha256_cert_fingerprints: [print('AB'), print('0C')],
+        },
+      },
+    ]);
+  });
+
+  it('앱 설정이 같은 주소의 초대 경로를 듣는다', () => {
+    const [filter] = expo.android.intentFilters;
+    expect(filter!.data).toEqual([{ scheme: 'https', host: 'pob.nobaprotocol.com', pathPrefix: '/i/' }]);
+    expect(expo.ios.associatedDomains).toEqual(['applinks:pob.nobaprotocol.com']);
+  });
+});
 
 async function get(url: string, init?: RequestInit) {
   seen = [];

@@ -85,6 +85,10 @@ export const envSchema = z.object({
     .transform((v) => v === 'true'),
   // 친구 초대 링크 앞부분 (운영 웹 주소, 예: https://haru.example). 비우면 앱이 자기 주소로 만든다
   PUBLIC_WEB_URL: z.preprocess(blankAsUnset, z.string().url().optional()),
+  // 초대 링크를 설치된 앱으로 여는 확인 파일 (appLinks.ts). Apple Team ID, 안드로이드 서명 인증서 SHA-256(쉼표로 여럿).
+  // 비밀값이 아니다. 비우거나 꼴이 틀리면 그 파일은 404
+  APPLE_TEAM_ID: z.preprocess(blankAsUnset, z.string().optional()),
+  ANDROID_APP_SHA256: z.preprocess(blankAsUnset, z.string().optional()),
   // 내 캐릭터 (셀카 → 이미지 생성, avatar/). 비우면 OPENAI_API_KEY가 있을 때 openai, 없으면 off(고르기만, 과금 없음)
   AVATAR_SELFIE: z.preprocess(blankAsUnset, z.enum(['openai', 'off']).optional()),
   // 기본 모델·품질은 2026-12-11 시안(5명)으로 골랐다: gpt-image-2 medium, 한 번에 약 27초·$0.064
