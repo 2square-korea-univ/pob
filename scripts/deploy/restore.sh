@@ -421,13 +421,18 @@ say({'확인 전 사진': count('plaza_photos', "review = 'pending' AND post_id 
 LOOK
 }
 
-# 마지막으로 성공한 매일 백업의 때 (파일 이름의 것)
-last_backup() { sed -n 's/.*"db":"[^"]*\/haru-\([0-9]*-[0-9]*\)\.sqlite\.gz".*/\1/p' "$STATE/last-backup.json" 2>/dev/null; }
+# 두 표식이 함께 가리키고 DB와 사진이 그 자리에 있는 쌍의 때. 어긋나거나 없으면 빈 줄
+last_pair() {
+  local b="$POB_HOME/backups" at
+  at=$(cat "$b/last-photo-pair" 2>/dev/null)
+  [[ "$at" =~ ^[0-9]{8}-[0-9]{6}$ && -f "$b/daily/haru-$at.sqlite.gz" && -d "$b/photos/$at" ]] || return 0
+  [ "$(sed -n 's/.*"db":"[^"]*\/haru-\([0-9]*-[0-9]*\)\.sqlite\.gz".*/\1/p' "$STATE/last-backup.json" 2>/dev/null)" != "$at" ] || echo "$at"
+}
 
 # 공개를 다시 열어도 되는지 하나씩 본다. 걸린 것이 있으면 1. 앱은 안에서만 다시 켠다.
 # 백업은 부를 때마다 새로 뜬다 — 닫은 뒤에 올린 버전과 마이그레이션, 그 사이의 삭제와 사진 확인이 모두 든 것을 두고 연다
 ready() {
-  local accepted="$1" phase at gap out bad=""
+  local accepted="$1" phase at gap out was pair bad=""
   ok() { printf '  맞음  %s\n' "$1"; }
   no() { printf '  걸림  %s\n' "$1"; bad=1; }
   phase=$(closed_line 1); at=$(closed_line 2); gap=$(closed_line 5)
@@ -449,9 +454,11 @@ ready() {
   if intact "$DB_FILE"; then ok "DB 무결성"; else no "DB가 깨졌어요"; fi
   if out=$(fill_photos fill "$DB_FILE" "$PHOTO_DIR" "$APP_UID" ''); then ok "$out"
   else no "${out:-사진 파일을 보지 못했어요} — restore.sh --photos <폴더>로 채우거나 plaza photo-no <사진>으로 내리세요"; fi
-  at=$(stamp)
+  # 이번에 부른 백업이 0으로 끝나고 앞의 것과 다른 쌍을 놓아야 한다. 표식의 때로는 견주지 않는다 — 같은 초에 뜬 앞 백업이나 시계가 뒤로 맞춰지기 전의
+  # 표식이 있으면, 백업이 실패해도 새것으로 보인다. 그러면 닫아 둔 동안 확인하거나 내린 것이 사본에 없는 채 열린다
+  was=$(last_pair)
   "$(dirname "$0")/backup.sh" 9>&- | sed 's/^/        /'
-  if [[ ! "$(last_backup)" < "$at" ]]; then ok "지금 뜬 백업이 DB와 사진까지 맞음 ($(last_backup))"
+  if [ "${PIPESTATUS[0]}" = 0 ] && pair=$(last_pair) && [[ -n "$pair" && "$pair" != "$was" ]]; then ok "지금 뜬 백업이 DB와 사진까지 맞음 ($pair)"
   else no "새 백업이 되지 않아요 — 위의 까닭을 고치세요"; fi
   if out=$(look_over "$DB_FILE"); then ok "지운 계정·사진·글과 내린 사진이 남아 있지 않음"; printf '  사람이 볼 것: %s\n' "$out"
   else no "지우거나 내린 것이 남아 있어요: ${out:-DB를 읽지 못함}"; fi

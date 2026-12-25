@@ -2,7 +2,7 @@
 # 복원하는 동안과 그 뒤에 밖에서 앱에 닿지 않는지, 점검을 마친 --open으로만 다시 열리는지 본다 (docs/OPERATIONS.md "백업과 복원").
 # 진짜 restore.sh·deploy.sh·rollback.sh·backup.sh를 진짜 docker compose와 앱 이미지로 돌린다. 리눅스에서 root로. 운영 서버에서는 돌리지 않는다.
 #
-#   POB_TEST_IMAGE=pob-app:<태그> scripts/tests/restore-public.sh [manual|locked|stopped|killed|auto|failed|backup|expired|paused|first…]…   (안 주면 모두, 함께 돈다)
+#   POB_TEST_IMAGE=pob-app:<태그> scripts/tests/restore-public.sh [manual|locked|stopped|killed|auto|failed|backup|expired|paused|reopen|first…]…   (안 주면 모두, 함께 돈다)
 #   POB_TEST_OLD=<폴더>  공개를 닫을 줄 모르는 앞 버전(a1c0a05 등)의 scripts/deploy, deploy/compose.yaml, app/dist, app/drizzle.
 #                        첫 전환 묶음(first|firstfail|firstdown|firstold)은 이것이 있어야 돈다. 앞 스크립트를 bin/에, 앞 앱을 띄워 두고 시작한다
 #   POB_TEST_APP=<폴더>  이미지에 이 폴더의 dist/와 drizzle/을 얹는다 — 이미지를 새로 만들지 않고 지금 코드를 볼 때
@@ -70,6 +70,7 @@ case "\$1 \$2" in
   "build "*) while [ "\$1" != -t ]; do shift; done; [ ! -x "$H/on-build" ] || "$H/on-build"; echo "\$2" >> "$H/tags"; exec $(command -v docker) tag "$IMAGE" "\$2" ;;
   "image ls"|"rmi "*) exit 0 ;;
 esac
+echo "\$*" >> "$H/calls"
 [ "\$KILL_AT" != "docker \$6" ] || { kill -9 \$PPID; exit 1; }
 [[ ! -x "$H/on-up" || " \$* " != *" up -d "* ]] || "$H/on-up"
 exec $(command -v docker) "\$@"
@@ -560,6 +561,59 @@ SH
   want "install.sh" "$(sed -n 's/^OnCalendar=//p' "$H/bin/install.sh")" "*-*-* 04:10:00 Asia/Seoul"
 }
 
+# 공개를 다시 여는 점검의 백업. 이번에 부른 것이 실패했으면 앞 표식이 같은 초에 있거나 더 새것이어도 --check와 --open이 모두 걸린다
+reopen() {
+  install_app "$1" o; person KEEP; person LATER; local held last act when future
+  q "UPDATE plaza_photos SET review = 'pending', reviewed_at = NULL;"
+  # 앱 말고 무엇이든 켜려 한 수. 터널을 켜는 것은 --open뿐이다
+  starts() { grep -E ' (up|start|restart)( |$)' "$H/calls" | grep -vc ' app$'; }
+  saved() { gunzip -c "$H/backups/daily/haru-$(cat "$H/backups/last-photo-pair").sqlite.gz" > "$H/saved.sqlite"; sqlite3 -readonly "$H/saved.sqlite" "SELECT count(*) FROM plaza_photos WHERE review = 'approved'"; rm "$H/saved.sqlite"; }
+  # 때(stamp)만 멈춘다. 둘째 값을 주면 backup.sh에서만 그 때다 — 점검이 시작한 초와 백업이 뜬 초가 다른 경우
+  freeze() {
+    printf '#!/bin/bash\n[ "$*" != "-u +%%Y%%m%%d-%%H%%M%%S" ] || { grep -qa backup.sh /proc/$PPID/cmdline && echo %s || echo %s; exit; }\nexec %s "$@"\n' "${2:-$1}" "$1" "$real" > "$H/shim/date"
+    chmod 755 "$H/shim/date"
+  }
+  moved() { "$real" -u -d "${held:0:8} ${held:9:2}:${held:11:2}:${held:13:2} UTC $1" '+%Y%m%d-%H%M%S'; }
+  local real; real=$(command -v date)
+  # 실패한 채로 --check와 --open을 부른다: 둘 다 1, 닫힌 채, 터널을 켜려 하지 않고, 앞의 쌍과 두 표식이 그대로
+  shut() {
+    last=$(pairs); for act in --check --open; do : > "$H/calls"; expect 1 restore $act; said "걸림  새 백업이 되지 않아요"; said "$2"; closed "$1, $act" manual; want "터널을 켜려 한 수" "$(starts)" 0; done
+    want "앞의 쌍과 두 표식" "$([ "$(pairs)" = "$last" ] && echo 그대로)" 그대로; want "사본의 확인한 사진 (지금 $(q "SELECT count(*) FROM plaza_photos WHERE review = 'approved'"))" "$(saved)" 0
+  }
+  say "닫고 점검한 뒤에 사진 두 장을 확인함"
+  expect 0 restore --close "첫 전환"; : > "$H/calls"; expect 0 restore --check; closed "점검 뒤" manual; want "터널을 켜려 한 수" "$(starts)" 0; want "사본의 확인한 사진" "$(saved)" 0
+  for held in "$KEEP_PHOTO" "$LATER_PHOTO"; do api "$ADMIN" POST "/admin/plaza/photos/$held/approve" > /dev/null; done
+  held=$(cat "$H/backups/last-photo-pair")
+  say "여는 백업이 점검의 백업과 같은 초"
+  freeze "$held"; shut "같은 초" "같은 시각의 백업이 이미 있어요"
+  say "복사하다 실패 — 앞 표식이 같은 초, 1초 뒤, 하루 뒤(시계가 뒤로 맞춰진 서버)"
+  printf '#!/bin/bash\n%s "$@"; rm "${!#}/%s.jpg"; exit 23\n' "$(command -v rsync)" "$KEEP_PHOTO" > "$H/shim/rsync"; chmod 755 "$H/shim/rsync"
+  freeze "$held" "$(moved "+1 second")"; shut "점검이 앞 표식과 같은 초에 시작" "사진 백업 실패"
+  for when in "1 second" "1 day"; do freeze "$(moved "-$when")"; shut "앞 표식이 $when 뒤" "사진 백업 실패"; done
+  rm "$H/shim/rsync"
+  say "종료값과 놓인 쌍 가운데 하나만 맞음"
+  mv "$H/bin/backup.sh" "$H/backup.sh"; mkdir "$H/marks"; cp "$H/backups/last-photo-pair" "$H/state/last-backup.json" "$H/marks/"
+  # $2: 가짜 백업이 하는 일(따로 끝내지 않으면 0으로 끝난다). 보고 나면 놓은 것을 치우고 두 표식을 돌려 둔다
+  hollow() {
+    printf '#!/bin/bash\ncd %s/backups && n=20300101-000000\n%s\nexit 0\n' "$H" "$2" > "$H/bin/backup.sh"; chmod 755 "$H/bin/backup.sh"
+    : > "$H/calls"; expect 1 restore --open; said "걸림  새 백업이 되지 않아요"; closed "$1" manual; want "터널을 켜려 한 수" "$(starts)" 0
+    rm -rf "$H/backups/daily/haru-20300101-000000.sqlite.gz" "$H/backups/photos/20300101-000000"; cp "$H/marks/last-photo-pair" "$H/backups/"; cp "$H/marks/last-backup.json" "$H/state/"
+  }
+  local db="cp daily/haru-$held.sqlite.gz daily/haru-\$n.sqlite.gz" files="cp -r photos/$held photos/\$n" mark='echo $n > last-photo-pair' status="sed -i s/$held/\$n/g ../state/last-backup.json"
+  hollow "아무것도 놓지 않음" ":"
+  hollow "성공 표식(last-backup.json)이 앞의 것" "$db; $files; $mark"
+  hollow "쌍 표식(last-photo-pair)이 앞의 것" "$db; $files; $status"
+  hollow "사진이 없음" "$db; $mark; $status"
+  hollow "DB가 없음" "$files; $mark; $status"
+  hollow "다 놓았지만 실패로 끝남" "$db; $files; $mark; $status; exit 1"
+  mv "$H/backup.sh" "$H/bin/backup.sh"
+  say "시계가 하루 뒤로 간 채여도 백업이 되면 점검을 지나고, --open만 엶"
+  future=$held; : > "$H/calls"; expect 0 restore --check; closed "다시 한 점검" manual; want "터널을 켜려 한 수" "$(starts)" 0; held=$(cat "$H/backups/last-photo-pair"); want "앞 표식보다 앞의 때" "$([[ "$held" < "$future" ]] && echo 예)" 예; both_marks "$held"; whole "$held"; want "사본의 확인한 사진" "$(saved)" 2
+  rm "$H/shim/date"; : > "$H/calls"; expect 0 restore --open; opened "다시 연 뒤"; want "터널을 켜려 한 수" "$(starts)" 1; want "여는 백업은 또 새것" "$([ "$(cat "$H/backups/last-photo-pair")" != "$held" ] && echo 예)" 예
+  held=$(cat "$H/backups/last-photo-pair"); both_marks "$held"; whole "$held"; want "사본의 확인한 사진" "$(saved)" 2; whole "$future"
+  want "사진 두 장 (밖에서)" "$(photo outside "$KEEP_PHOTO") $(photo outside "$LATER_PHOTO")" "200 200"
+}
+
 one() { # 묶음 하나를 돌고 치운다
   local name="$1" bad=""
   "$name" "$WORK/$name"
@@ -573,7 +627,7 @@ one() { # 묶음 하나를 돌고 치운다
 
 [ "$(id -u)" = 0 ] && [ "$(uname)" = Linux ] || { echo "리눅스에서 root로 돌려 주세요" >&2; exit 2; }
 OLD="$POB_TEST_OLD"
-[ $# -gt 0 ] || set -- manual locked stopped killed auto failed backup expired paused ${OLD:+first firstfail firstdown firstold}
+[ $# -gt 0 ] || set -- manual locked stopped killed auto failed backup expired paused reopen ${OLD:+first firstfail firstdown firstold}
 [[ " $*" != *" first"* || -f "$OLD/scripts/deploy/deploy.sh" ]] || { echo "POB_TEST_OLD에 앞 버전의 폴더를 주세요" >&2; exit 2; }
 [ -z "$(printf '%s\n' "$@" | grep -vx 'backup\|paused')" ] || docker image inspect "$IMAGE" > /dev/null 2>&1 || { echo "POB_TEST_IMAGE에 있는 앱 이미지를 주세요 (pob-app:<태그>)" >&2; exit 2; }
 WORK=$(mktemp -d "$DIR/pob-restore-public.XXXXXXXX") && chmod 711 "$WORK" || exit 2
