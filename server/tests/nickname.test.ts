@@ -12,7 +12,7 @@ import { shiftIsoDate, todayIso } from '../../packages/shared/src/index.js';
 import { createIdentityVerifier } from '../src/accounts/identity.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { nicknameHolds, users } from '../src/db/schema.js';
+import { comments, nicknameHolds, users } from '../src/db/schema.js';
 import { seedDemoFeed } from '../src/db/seed.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
@@ -437,9 +437,11 @@ describe('새 기기에서 고른 닉네임', () => {
       const { json } = await (await account('친구')).call('POST', '/invites');
       return left.call('POST', `/invites/${json.code}/accept`);
     }],
-    ['남긴 댓글', async ({ left }) => {
+    // 댓글 쓰기는 닫혔다 — 전에 남긴 것
+    ['남긴 댓글', async ({ db, left }) => {
       const feed = await left.call('GET', '/feed');
-      return left.call('POST', `/feed/${feed.json.posts[0].id}/comments`, { body: '좋아요' });
+      db.insert(comments).values({ id: 'c', postId: feed.json.posts[0].id, userId: left.profile.id, body: '좋아요', createdAt: iso(START) }).run();
+      return feed;
     }],
   ])('두고 온 계정에 %s(이)가 있으면 풀지 않는다', async (_what, leave) => {
     const made = await twoDevices();
@@ -590,7 +592,7 @@ describe('다른 사람에게 보이는 이름', () => {
     // 고르기 전(임시 닉네임)에 올려 둔다
     const { adventure } = (await me.call('POST', '/adventures/generate', { rawText: '공원에서 걸었다' })).json;
     const card = (await me.call('POST', `/adventures/${adventure.id}/share`)).json.post;
-    expect((await me.call('POST', `/feed/${card.id}/comments`, { body: '오늘도 걸었어요' })).status).toBe(201);
+    db.insert(comments).values({ id: 'c', postId: card.id, userId: me.id, body: '오늘도 걸었어요', createdAt: iso(START) }).run();
     await me.call('PUT', '/plaza/me', { region: '서울 마포구' });
     const written = await me.call('POST', '/plaza/posts', {
       hobbyId: 'running',

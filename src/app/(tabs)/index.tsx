@@ -54,7 +54,6 @@ export default function TodayScreen() {
     heroRecords,
     heroRecordsStatus,
     pendingAdventure,
-    showToast,
   } = useAppState();
   const { worn, ready: closetReady } = useWinter();
   /** 겨울옷이 늦거나 받지 못해 원래 모습이 서 있다 */
@@ -240,7 +239,6 @@ export default function TodayScreen() {
           <SayLine
             busy={busy}
             onSend={send}
-            onMic={() => showToast('말로 남기기는 아직 준비 중이에요. 지금은 한 줄로 적어 주세요')}
           />
         </View>
       </View>

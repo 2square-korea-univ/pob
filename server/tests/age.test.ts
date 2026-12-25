@@ -11,13 +11,13 @@ import { type PlazaPostDraft, shiftIsoDate, todayIso } from '../../packages/shar
 import { createIdentityVerifier } from '../src/accounts/identity.js';
 import { type AppDeps, createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
-import { users } from '../src/db/schema.js';
+import { comments, plazaAds, plazaPhotos, users } from '../src/db/schema.js';
 import { seedDemoFeed } from '../src/db/seed.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { ageDenial, type AgeDenial } from '../src/middleware/ageGate.js';
 import { createSite } from '../src/web.js';
-import { afterTerms } from './helpers/terms.js';
+import { afterTerms, TERMS_START } from './helpers/terms.js';
 
 /**
  * 나이 구간 규칙과 서버 게이트 (파티 기획 6.4·6.5). 기대값은 코드가 아니라 구현 계약에서 옮겨 적었다.
@@ -34,6 +34,7 @@ const BANDS: readonly Band[] = [null, 'under14', 'teen', 'adult'];
 const CONTEXTS: readonly FriendContext[] = ['search', 'party', 'guild'];
 const TODAY = todayIso();
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ADMIN_TOKEN = 'test-admin-token-0123456789abcdef';
 const PHOTO = fs.readFileSync(path.join(HERE, 'fixtures/plaza-48x32.jpg')).toString('base64');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'haru-age-'));
 afterAll(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -153,7 +154,15 @@ describe('서버 게이트 (ageDenial)', () => {
     'GET /social/search',
   ];
   const PLAZA_READ = ['GET /plaza/me', 'GET /plaza/feed', 'GET /plaza/posts/mine', 'GET /plaza/posts/p1', 'GET /plaza/blocks', 'GET /feed', 'GET /feed/f1/comments'];
-  const PLAZA_LIGHT = ['PUT /plaza/me', 'POST /plaza/posts/p1/close', 'POST /plaza/posts/p1/report', 'POST /plaza/posts/p1/block', 'POST /feed/f1/reactions'];
+  const PLAZA_LIGHT = [
+    'PUT /plaza/me',
+    'POST /plaza/posts/p1/close',
+    'POST /plaza/posts/p1/report',
+    'POST /plaza/posts/p1/report-author',
+    'POST /plaza/ads/a1/report',
+    'POST /plaza/posts/p1/block',
+    'POST /feed/f1/reactions',
+  ];
   const PLAZA_WRITE = [
     'POST /plaza/posts',
     'PUT /plaza/posts/p1',
@@ -165,6 +174,8 @@ describe('서버 게이트 (ageDenial)', () => {
     'PATCH /plaza/posts/p1',
     'PUT /feed/f1',
     'PUT /plaza/posts/p1/close/again',
+    'POST /plaza/ads/a1',
+    'POST /plaza/ads/a1/report/again',
   ];
   const SHARE = ['POST /adventures/a1/share'];
 
@@ -237,8 +248,8 @@ async function make(over: Partial<AppDeps> = {}, mount = '') {
     const { status, json } = await call(null, 'POST', '/auth/anonymous', { ageBand });
     expect(status).toBe(201);
     const token = String(json.token);
-    // 받은 임시 닉네임을 그대로 쓴다 — 고르기 전이면 친구 길이 나이 다음에 닉네임을 묻는다
-    expect((await call(token, 'PUT', '/me/nickname', { nickname: json.profile.name })).status).toBe(200);
+    // 받은 임시 닉네임을 그대로 쓴다 — 고르기 전이면 친구 길이 나이 다음에 닉네임을 묻는다 (시행 전에는 닉네임이 없다)
+    if (json.profile.nicknameState) expect((await call(token, 'PUT', '/me/nickname', { nickname: json.profile.name })).status).toBe(200);
     return { id: String(json.profile.id), token, call: (method: string, url: string, body?: unknown) => call(token, method, url, body) };
   };
   const names = (sqlite.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite!_%' escape '!'").all() as { name: string }[]).map((r) => r.name);
@@ -310,6 +321,7 @@ async function record(who: Account, rawText: string) {
 
 /**
  * 기록·계획·공유 카드·광장 글·사진·댓글·초대가 모두 있는 두 사람. me의 나이 구간을 시험이 바꾼다.
+ * 사진은 운영자가 확인한 것으로, 댓글은 쓰기가 닫히기 전에 남긴 것으로 DB에 바로 넣는다.
  * draftId는 만들기만 하고 아직 저장하지 않은 기록이다.
  */
 async function lived(t: Made) {
@@ -319,6 +331,8 @@ async function lived(t: Made) {
     const shared = await who.call('POST', `/adventures/${made.id}/share`);
     const photo = await who.call('POST', '/plaza/photos', { data: PHOTO });
     const post = await who.call('POST', '/plaza/posts', draft({ photoIds: [String(photo.json.photo.id)] }));
+    const photoId = String(photo.json.photo.id);
+    t.db.update(plazaPhotos).set({ review: 'approved' }).where(eq(plazaPhotos.id, photoId)).run();
     const invite = await who.call('POST', '/invites');
     expect([shared.status, photo.status, post.status, invite.status]).toEqual([200, 201, 201, 200]);
     return {
@@ -328,7 +342,7 @@ async function lived(t: Made) {
       entryId: made.entryId,
       cardId: String(shared.json.post.id),
       postId: String(post.json.post.id),
-      photoId: String(photo.json.photo.id),
+      photoId,
       code: String(invite.json.code),
     };
   };
@@ -336,13 +350,19 @@ async function lived(t: Made) {
   const other = await make1('퇴근하고 동네 한 바퀴 걸었다', '남이 남긴 댓글');
   const plan = await me.call('POST', '/me/plans', { date: TODAY, startMin: 1200, endMin: 1260, act: 'walk', title: '산책' });
   const { id: draftId } = await record(me, '늦잠 자고 푹 쉬었다');
+  const createdAt = new Date().toISOString();
+  t.db
+    .insert(comments)
+    .values([
+      { id: 'comment-of-me', postId: other.cardId, userId: me.id, body: me.comment, createdAt },
+      { id: 'comment-of-other', postId: me.cardId, userId: other.id, body: other.comment, createdAt },
+    ])
+    .run();
   await expectWorks(me, [
-    ['POST', `/feed/${other.cardId}/comments`, { body: me.comment }],
     ['POST', `/feed/${other.cardId}/reactions`, { type: 'cheer' }],
     ['PUT', '/plaza/me', { region: '서울 마포구' }],
   ]);
   await expectWorks(other, [
-    ['POST', `/feed/${me.cardId}/comments`, { body: other.comment }],
     ['POST', `/feed/${me.cardId}/reactions`, { type: 'blessing' }],
   ]);
   return { me: { ...me, planId: String(plan.json.plan.id), draftId }, other };
@@ -394,8 +414,18 @@ const plazaWriteRows = ({ me, other }: Lived): Row[] => [
   ['PUT', `/plaza/posts/${me.postId}`, draft({ title: '시간 바꿨어요' })],
   ['POST', '/plaza/photos', { data: PHOTO }],
   ['POST', `/plaza/posts/${other.postId}/contact`],
-  ['POST', `/feed/${other.cardId}/comments`, { body: '한 번 더 응원해요' }],
 ];
+
+const reportRows = ({ other }: Lived): Row[] => [
+  ['POST', `/plaza/posts/${other.postId}/report`, { reason: 'other' }],
+  ['POST', `/plaza/posts/${other.postId}/report-author`, { reason: 'other' }],
+  ['POST', '/plaza/ads/test-ad/report', { reason: 'other' }],
+];
+const withAd = (t: Made) =>
+  t.db
+    .insert(plazaAds)
+    .values({ id: 'test-ad', advertiser: '러닝 가게', brandMark: '런', title: '러닝화', meta: '', cta: '보기', url: 'https://ad.example', createdAt: '2026-12-01T00:00:00.000Z' })
+    .run();
 
 const socialRows = ({ other }: Lived): Row[] => [
   ['POST', '/invites'],
@@ -518,6 +548,7 @@ describe.each([
     const t = await make({}, mount);
     const w = await lived(t);
     const { me, other } = w;
+    withAd(t);
     t.forget(me.id);
     await expectWorks(me, [
       ...readRows(w),
@@ -527,7 +558,7 @@ describe.each([
       ['POST', `/plaza/posts/${me.postId}/close`],
       ['POST', `/feed/${other.cardId}/reactions`, { type: 'potion' }],
       ['DELETE', `/feed/${other.cardId}/reactions/potion`],
-      ['POST', `/plaza/posts/${other.postId}/report`, { reason: 'other' }],
+      ...reportRows(w),
       ['POST', `/plaza/posts/${other.postId}/block`],
     ]);
     const { blocks } = (await me.call('GET', '/plaza/blocks')).json;
@@ -539,6 +570,24 @@ describe.each([
       ['POST', '/auth/link', { provider: 'dev', idToken: `device-key-${mount}` }],
       ['DELETE', '/me'],
     ]);
+  });
+
+  it.each([
+    ['시행 전', () => TERMS_START - 1],
+    ['시행 뒤', afterTerms],
+  ])('글·사람·광고 신고가 모두 운영자 목록에 올라간다 — %s', async (_when, clock) => {
+    const t = await make({ clock, adminToken: ADMIN_TOKEN }, mount);
+    const w = await lived(t);
+    withAd(t);
+    t.forget(w.me.id);
+    await expectWorks(w.me, reportRows(w));
+    const { json } = await t.call(ADMIN_TOKEN, 'GET', '/admin/plaza/queue');
+    expect([idsOf(json.posts), Array.from(json.people as unknown as { userId: string }[], (p) => p.userId), idsOf(json.ads)]).toEqual([
+      [w.other.postId],
+      [w.other.id],
+      ['test-ad'],
+    ]);
+    expect(JSON.stringify(json), '신고한 사람은 싣지 않는다').not.toContain(w.me.id);
   });
 
   it('광장 쓰기와 친구·초대는 403 age_required이고 아무것도 남기지 않는다. 구간을 고르면 같은 요청이 된다', async () => {
@@ -636,6 +685,7 @@ describe('쓰던 계정이 만 14세 미만이 되면', () => {
   ])('새 기록·사진·저장·공유·계획·친구는 guardian_required, 광장 보기는 plaza_closed — %s', async (_name, mount) => {
     const t = await make({}, mount);
     const w = await lived(t);
+    withAd(t);
     await becomesUnder14(t, w.me);
     await expectDenied(
       t,
@@ -652,6 +702,8 @@ describe('쓰던 계정이 만 14세 미만이 되면', () => {
         ['PUT', '/plaza/me', { region: '서울 강남구' }],
         ['POST', `/plaza/posts/${w.me.postId}/close`],
         ['POST', `/feed/${w.other.cardId}/reactions`, { type: 'potion' }],
+        ['POST', `/feed/${w.other.cardId}/comments`, { body: '한 번 더 응원해요' }],
+        ...reportRows(w),
         ...socialRows(w),
       ],
       'guardian_required',
@@ -726,7 +778,6 @@ describe('만 14세 미만이 전에 공개한 것', () => {
       photo: (await t.request(`/plaza/photos/${me.photoId}`)).status,
       card: cards.some((card) => card.id === me.cardId),
       reaction: await status('POST', `/feed/${me.cardId}/reactions`, { type: 'cheer' }),
-      commentOnCard: await status('POST', `/feed/${me.cardId}/comments`, { body: '잘 봤어요' }),
       myComment: bodiesOf(comments.json.comments).includes(me.comment),
       commentCount: cards.find((card) => card.id === other.cardId)?.commentsCount,
       invitePreview: await status('GET', `/invites/${me.code}`),
@@ -739,7 +790,6 @@ describe('만 14세 미만이 전에 공개한 것', () => {
     photo: 200,
     card: true,
     reaction: 200,
-    commentOnCard: 201,
     myComment: true,
     commentCount: 1,
     invitePreview: 200,
@@ -751,7 +801,6 @@ describe('만 14세 미만이 전에 공개한 것', () => {
     photo: 404,
     card: false,
     reaction: 404,
-    commentOnCard: 404,
     myComment: false,
     commentCount: 0,
     invitePreview: 404,
@@ -842,6 +891,7 @@ describe('과외 글은 쓰기도 고치기도 성인만', () => {
     const photo = String((await who.call('POST', '/plaza/photos', { data: PHOTO })).json.photo.id);
     const id = String((await who.call('POST', '/plaza/posts', { ...lesson('통기타 알려 드려요'), photoIds: [photo] })).json.post.id);
     const meetup = String((await who.call('POST', '/plaza/posts', draft())).json.post.id);
+    t.db.update(plazaPhotos).set({ review: 'approved' }).where(eq(plazaPhotos.id, photo)).run();
     const seenBy = async (viewer: Account) => ({
       feed: idsOf((await viewer.call('GET', '/plaza/feed')).json.posts).filter((post) => post === id || post === meetup).length,
       lesson: (await viewer.call('GET', `/plaza/posts/${id}`)).status,
@@ -862,6 +912,8 @@ describe('과외 글은 쓰기도 고치기도 성인만', () => {
     const mine = (await who.call('GET', '/plaza/posts/mine')).json.posts as unknown as { id: string; hiddenForAge?: true }[];
     expect(mine.map((post) => [post.id, post.hiddenForAge]).sort()).toEqual([[id, true], [meetup, undefined]].sort());
     expect((await who.call('GET', `/plaza/posts/${id}`)).json.post.hiddenForAge).toBe(true);
+    const ownPhoto = (token: string) => t.request(`/plaza/photos/${photo}`, { headers: { Authorization: `Bearer ${token}` } });
+    expect([(await ownPhoto(who.token)).status, (await ownPhoto(other.token)).status], '감춘 글의 사진은 쓴 사람만').toEqual([200, 404]);
     // 닫을 수는 있다
     await expectWorks(who, [['POST', `/plaza/posts/${id}/close`]]);
 

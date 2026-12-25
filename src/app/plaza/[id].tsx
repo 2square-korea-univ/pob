@@ -1,11 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
-import { plazaApi, plazaPhotoUrl } from '@/api/plaza';
+import { plazaApi } from '@/api/plaza';
 import { useAppWidth } from '@/components/common/AppColumn';
 import { Page } from '@/components/common/Page';
 import { Text } from '@/components/common/ScaledText';
@@ -15,10 +14,12 @@ import { SceneBand, sceneBandHeight, SceneStatusBar, useBanded } from '@/compone
 import { useRequireAge } from '@/components/legal/AgeSheet';
 import { KindTag, PhotoFrame, StatePill } from '@/components/plaza/parts';
 import { PlazaDoor } from '@/components/plaza/PlazaDoor';
-import { ConfirmSheet, ContactSheet, ReportSheet } from '@/components/plaza/PlazaSheets';
+import { PlazaPhotoImage } from '@/components/plaza/PlazaPhotoImage';
+import { ConfirmSheet, ContactSheet, KEEP_WORDS, ReportSheet } from '@/components/plaza/PlazaSheets';
 import { isTooFast } from '@/components/plaza/plazaMessage';
 import { PlazaLoading } from '@/components/plaza/PlazaStates';
-import { authorLabel, formatWhen, HIDDEN_FOR_AGE, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
+import { authorLabel, formatWhen, ownerNotes, photoStateLabel, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
+import { type ReportForm, reportDone } from '@/components/plaza/reportForm';
 import { useAppState } from '@/state/AppState';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -26,7 +27,6 @@ import { useAppTheme } from '@/theme/ThemeContext';
 import {
   PLAZA_KIND_LABEL,
   type PlazaPost,
-  type PlazaReportReason,
   hobbyOf,
   josa,
   plazaArt,
@@ -66,8 +66,14 @@ function PlazaPostView() {
   const width = useAppWidth();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [sheet, setSheet] = useState<Sheet>(null);
+  const [sheet, setOpenSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState(false);
+  /** 열린 시트에 보이는, 보내지 못한 까닭 */
+  const [problem, setProblem] = useState<string | null>(null);
+  const setSheet = (next: Sheet) => {
+    setProblem(null);
+    setOpenSheet(next);
+  };
   const [page, setPage] = useState(0);
 
   useEffect(() => {
@@ -94,19 +100,31 @@ function PlazaPostView() {
     if (await requireAge()) setSheet('contact');
   };
 
-  const report = (reason: PlazaReportReason) => {
+  const report = ({ target, reason, block: alsoBlock }: ReportForm) => {
     if (!post) return;
+    if (!reason) {
+      block();
+      return;
+    }
     setBusy(true);
-    plazaApi.report(post.id, reason).then(
-      () => {
+    setProblem(null);
+    plazaApi.report(target, post.id, reason).then(
+      async () => {
+        const blocked = alsoBlock
+          ? await plazaApi.block(post.id).then(
+              () => 'done' as const,
+              () => 'failed' as const,
+            )
+          : 'none';
+        const { toast, leave } = reportDone(target, blocked);
         setBusy(false);
         setSheet(null);
-        showToast('신고를 받았어요. 운영자가 살펴볼게요.');
-        back();
+        showToast(toast);
+        if (leave) back();
       },
       (e: unknown) => {
         setBusy(false);
-        showToast(isTooFast(e) ? theme.plaza.tooFast : '신고를 보내지 못했어요. 잠시 뒤 다시 해 주세요.');
+        setProblem(isTooFast(e) ? theme.plaza.tooFast : '신고를 보내지 못했어요. 잠시 뒤 다시 해 주세요.');
       },
     );
   };
@@ -114,6 +132,7 @@ function PlazaPostView() {
   const block = () => {
     if (!post) return;
     setBusy(true);
+    setProblem(null);
     plazaApi.block(post.id).then(
       () => {
         setBusy(false);
@@ -123,7 +142,7 @@ function PlazaPostView() {
       },
       (e: unknown) => {
         setBusy(false);
-        showToast(isTooFast(e) ? theme.plaza.tooFast : '차단하지 못했어요. 잠시 뒤 다시 해 주세요.');
+        setProblem(isTooFast(e) ? theme.plaza.tooFast : '차단하지 못했어요. 잠시 뒤 다시 해 주세요.');
       },
     );
   };
@@ -131,6 +150,7 @@ function PlazaPostView() {
   const close = () => {
     if (!post) return;
     setBusy(true);
+    setProblem(null);
     plazaApi.close(post.id).then(
       ({ post: closed }) => {
         setBusy(false);
@@ -140,7 +160,7 @@ function PlazaPostView() {
       },
       () => {
         setBusy(false);
-        showToast('바꾸지 못했어요. 잠시 뒤 다시 해 주세요.');
+        setProblem('바꾸지 못했어요. 잠시 뒤 다시 해 주세요.');
       },
     );
   };
@@ -215,20 +235,25 @@ function PlazaPostView() {
                 showsHorizontalScrollIndicator={false}
                 onMomentumScrollEnd={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / photoW))}
               >
-                {post.photos.map((photo, i) => (
-                  <Image
-                    key={photo.id}
-                    source={{ uri: plazaPhotoUrl(photo) }}
-                    style={{
-                      width: photoW,
-                      aspectRatio: Math.min(ASPECT_MAX, Math.max(ASPECT_MIN, photo.width / photo.height)),
-                    }}
-                    contentFit="cover"
-                    accessible
-                    accessibilityRole="image"
-                    accessibilityLabel={`${post.title} 사진 ${i + 1}/${post.photos.length}`}
-                  />
-                ))}
+                {post.photos.map((photo, i) => {
+                  const pill = photoStateLabel(post, photo);
+                  return (
+                    <View key={photo.id}>
+                      <PlazaPhotoImage
+                        photo={photo}
+                        style={{
+                          width: photoW,
+                          aspectRatio: Math.min(ASPECT_MAX, Math.max(ASPECT_MIN, photo.width / photo.height)),
+                        }}
+                        contentFit="cover"
+                        accessible
+                        accessibilityRole="image"
+                        accessibilityLabel={`${post.title} 사진 ${i + 1}/${post.photos.length}`}
+                      />
+                      {pill ? <StatePill label={pill} onPhoto /> : null}
+                    </View>
+                  );
+                })}
               </ScrollView>
               {post.photos.length > 1 ? (
                 <View style={styles.dots} accessibilityElementsHidden>
@@ -271,10 +296,11 @@ function PlazaPostView() {
           </Text>
         </View>
 
-        {post.hiddenForAge ? <Text style={styles.note}>{HIDDEN_FOR_AGE}</Text> : null}
-        {post.state === 'reviewing' ? (
-          <Text style={styles.note}>신고가 쌓여 운영자가 살펴보는 중이에요. 그동안은 나만 볼 수 있어요.</Text>
-        ) : null}
+        {ownerNotes(post).map((note) => (
+          <Text key={note} style={[styles.note, KEEP_WORDS]} lineBreakStrategyIOS="hangul-word">
+            {note}
+          </Text>
+        ))}
 
         {mine ? (
           <View style={styles.ownerRow}>
@@ -286,7 +312,7 @@ function PlazaPostView() {
                 style={styles.grow}
               />
             ) : null}
-            {post.state !== 'closed' ? (
+            {post.state !== 'closed' && !post.takenDown ? (
               <FButton tone="line" label={`${plazaCloseLabel(post.kind)}하기`} onPress={() => setSheet('close')} style={styles.grow} />
             ) : null}
           </View>
@@ -306,13 +332,14 @@ function PlazaPostView() {
       <SceneStatusBar />
 
       <ContactSheet key={`contact-${sheet === 'contact'}`} post={sheet === 'contact' ? post : null} onClose={() => setSheet(null)} />
-      <ReportSheet key={`report-${sheet === 'report'}`} visible={sheet === 'report'} busy={busy} onSubmit={report} onClose={() => setSheet(null)} />
+      <ReportSheet key={`report-${sheet === 'report'}`} about="post" visible={sheet === 'report'} busy={busy} problem={problem} onSubmit={report} onClose={() => setSheet(null)} />
       <ConfirmSheet
         visible={sheet === 'block'}
         title="이 사람을 차단할까요?"
         message="차단하면 이 사람의 글이 내 광장에서 사라지고, 내 글도 이 사람에게 보이지 않아요. 광장 > 내 글에서 언제든 풀 수 있어요."
         confirmLabel="차단하기"
         busy={busy}
+        problem={problem}
         onConfirm={block}
         onClose={() => setSheet(null)}
       />
@@ -322,6 +349,7 @@ function PlazaPostView() {
         message="바꾸면 광장 목록에서 빠지고 연락도 더 받지 않아요. 내 글에는 그대로 남아요."
         confirmLabel={`${josa(plazaCloseLabel(post.kind), '으로', '로')} 바꾸기`}
         busy={busy}
+        problem={problem}
         onConfirm={close}
         onClose={() => setSheet(null)}
       />

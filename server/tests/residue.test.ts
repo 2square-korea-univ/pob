@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -127,7 +128,10 @@ async function world({ fixed, clock }: { fixed: boolean; clock?: () => number })
     const { posts } = await p.call('GET', '/feed');
     for (const card of posts.slice(0, 3)) {
       await p.call('POST', `/feed/${card.id}/reactions`, { type: 'cheer' });
-      await p.call('POST', `/feed/${card.id}/comments`, { body: `좋아요 표식댓글${tag}끝` });
+      // 댓글 쓰기는 닫혔다(POB-50). 전에 남긴 댓글도 지워져야 하므로 줄을 직접 넣는다
+      sqlite
+        .prepare('insert into comments (id, post_id, user_id, body, created_at) values (?, ?, ?, ?, ?)')
+        .run(randomUUID(), card.id, p.id, `좋아요 표식댓글${tag}끝`, new Date().toISOString());
     }
     return post.id as string;
   };

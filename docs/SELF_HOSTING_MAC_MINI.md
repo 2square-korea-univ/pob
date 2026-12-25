@@ -47,7 +47,7 @@ cp .env.example .env
 | `PORT` | 기본 `8787` |
 | `CORS_ORIGIN` | 개발 중 `*`, 배포 시 실제 클라이언트 오리진으로 제한. **프로덕션에서 `*`로 두면 부팅 로그에 강한 경고가 출력된다**(하드 실패는 아니지만 반드시 제한 권장) |
 | `ADMIN_TOKEN` | 광장 운영자 검수 API(`/admin/plaza/*`)와 `npm run plaza:admin`의 토큰(24자 이상, `openssl rand -hex 32`). 비우면 운영자 API가 꺼진다(404). **서버에만** 둔다 |
-| `PLAZA_PHOTO_DIR` | 광장 글 사진 폴더. 기본 `./data/plaza-photos`. 서버가 EXIF·GPS를 지운 사진만 여기 저장한다 |
+| `PLAZA_PHOTO_DIR` | 광장 글 사진 폴더. 기본 `./data/plaza-photos`. 서버가 EXIF·GPS를 지운 사진만 저장하고, 파일은 이 이름 뒤에 `-gated`를 붙인 폴더에 있다(이 자리는 앞 버전이 열지 못하게 막은 링크) |
 
 `JWT_SECRET`은 아래 명령으로 생성한 값을 붙여넣는다:
 
@@ -166,7 +166,7 @@ launchctl load ~/Library/LaunchAgents/com.haru.api.plist
 - launchd로 대체하려면 `StartCalendarInterval`을 쓰는 별도 plist(`com.haru.backup.plist`)를 만들어 `db:backup` 스크립트만 주기 실행하게 구성한다.
 - 오프사이트 보관: `data/backups/`를 `rclone`(예: `rclone sync data/backups remote:haru-backups`)이나 iCloud Drive 동기화 폴더에 복사해 로컬 디스크 장애에 대비한다. 백업 파일에는 사용자의 원본 기록(rawText)이 포함되므로 오프사이트 저장소도 신뢰할 수 있는 곳으로 제한한다.
 - 백업 파일이 실제로 쌓이고 있는지, 용량이 비정상적으로 커지지 않는지 주기적으로 확인한다.
-- **광장 사진은 DB 밖에 있다**: `db:backup`은 SQLite만 뜬다. `PLAZA_PHOTO_DIR`(기본 `data/plaza-photos/`)도 같은 주기로 복사한다(예: `rsync -a --delete data/plaza-photos/ data/backups/plaza-photos/` — `--delete`가 없으면 지운 사진이 계속 남는다). 사진 행은 DB에 있으므로, DB만 되돌리고 사진을 안 되돌리면 깨진 사진이, 그 반대면 쓰이지 않는 파일이 남는다.
+- **광장 사진은 DB 밖에 있다**: `db:backup`은 SQLite만 뜬다. 사진 폴더(기본 `data/plaza-photos-gated/`)도 같은 주기로 복사한다(예: `rsync -a --delete data/plaza-photos-gated/ data/backups/plaza-photos/` — `--delete`가 없으면 지운 사진이 계속 남는다). 사진 행은 DB에 있으므로, DB만 되돌리고 사진을 안 되돌리면 깨진 사진이, 그 반대면 쓰이지 않는 파일이 남는다. DB 파일을 손으로 되돌렸으면 서버를 켜기 전에 `data/plaza-photos-gated.trusted-db`를 지운다. 백업 뒤에 내린 사진이 다시 열리지 않게 확인했던 사진을 모두 확인 전으로 돌리는 것이다.
 
 ## 7. Cloudflare Tunnel로 외부 노출 (선택)
 

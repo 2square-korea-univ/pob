@@ -108,6 +108,8 @@ export interface PlazaPhoto {
   path: string;
   width: number;
   height: number;
+  /** 운영자가 확인하기 전 — 쓴 사람에게만 실린다. 열 때도 쓴 사람의 로그인 토큰을 함께 보내야 한다 */
+  pending?: true;
 }
 
 /** 쓴 사람에게만 'reviewing'(신고·운영자로 숨겨져 검토 중)이 보인다 */
@@ -123,6 +125,10 @@ export interface PlazaPost {
   photos: PlazaPhoto[];
   detail: PlazaDetail;
   state: PlazaPostState;
+  /** 운영자가 내린 글 ('reviewing' 가운데 살펴보기가 끝난 것). 쓴 사람에게만 */
+  takenDown?: true;
+  /** 운영자가 내린 사진 수. 쓴 사람에게만, 있을 때만 */
+  rejectedPhotos?: number;
   author: { name: string; isMine: boolean };
   /** 내 글인데 내 나이 구간으로는 올릴 수 없는 종류라 남에게 감췄다 (age.ts showsPlazaPost) */
   hiddenForAge?: true;
@@ -130,7 +136,17 @@ export interface PlazaPost {
   updatedAt: string;
 }
 
-/** 광장 광고 칸 — 운영자가 넣는다. 누르거나 사도 보상은 그대로 */
+/** 누르면 열리는 웹 주소인지 */
+export function isWebLink(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  try {
+    return /^https?:$/.test(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
+/** 광장 광고 칸 — 운영자가 넣는다. 누르거나 사도 보상은 그대로. 연결할 주소가 없는 광고는 서버가 내보내지 않는다 */
 export interface PlazaAd {
   id: string;
   advertiser: string;
@@ -141,7 +157,7 @@ export interface PlazaAd {
   why: string;
   whyDetail: string;
   cta: string;
-  url: string | null;
+  url: string;
 }
 
 /** 내 광장 설정 */
@@ -205,6 +221,25 @@ export const OTHER_WORDS = [
   '시발점', '시발역',
 ];
 
+/** 글에서만 더 막는 낱말. 닉네임은 nicknameWords.ts가 앞뒤 글자까지 보고 따로 막는다 — 여기 더해도 닉네임 판정은 그대로다 */
+const POST_WORDS: Record<string, readonly string[]> = {
+  ...BANNED_WORDS,
+  성매매: [...BANNED_WORDS.성매매!, '조건 만남', '오피걸', '출장안마'],
+  '성적인 말': ['섹스', '섹파', '포르노', '몸캠', '알몸 사진'],
+  혐오: ['한남충', '김치녀', '된장녀', '맘충', '틀딱', '급식충', '짱깨', '쪽바리', '깜둥이', '똥남아'],
+  협박: ['죽여버', '죽여 버', '칼부림'],
+};
+
+/** 글에서 뜻이 다른 말로 보는 것. 마약·도박 낱말은 풀지 않는다 — "대마도"를 풀면 "대마도매 문의"가 통과한다 */
+const OTHER_IN_POSTS = [
+  ...OTHER_WORDS,
+  '유니섹스', '섹스폰', '남양주', '양주시', '양주역',
+  '현장검', '공장검', '사진검', '최소주', '총기간', '한남충전', '맘충전', '조건 만남 장소',
+];
+
+/** 연락 칸에서는 다른 뜻으로 쓰는 말 ("개인정보 보호를 위해 오픈채팅으로", "양주에서 만나요") — 본문에서만 막는다 */
+const PLAIN_IN_CONTACT: readonly string[] = ['개인정보', '양주'];
+
 const ACCOUNT_NEAR_BANK =
   /(?:계좌|입금|송금|은행|뱅크|농협|국민|신한|우리|하나|기업|새마을|우체국|카카오뱅크|토스뱅크)[^\n\d]{0,12}(\d[\d\s-]{8,}\d)/;
 const DASHED_DIGITS = /(?<![\d-])\d{2,6}-\d{2,6}-\d{2,8}(?:-\d{1,3})?(?![\d-])/g;
@@ -233,25 +268,34 @@ function contactProblems(text: string): PlazaProblem[] {
   return out;
 }
 
-function wordsIn(text: string, table: Record<string, readonly string[]>) {
-  const cleaned = OTHER_WORDS.reduce((t, w) => t.split(w).join(' '), text);
+/** 보이는 글자만 견준다 — 풀어쓴 한글은 모으고, 사이에 끼운 폭 없는 문자는 뺀다 */
+const visibleText = (text: string) => text.normalize('NFC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '');
+
+const withoutOtherWords = (text: string) => OTHER_IN_POSTS.reduce((t, w) => t.split(w).join(' '), text);
+
+function wordsIn(text: string, contact: string, table: Record<string, readonly string[]>) {
+  const inText = withoutOtherWords(text);
+  const inContact = withoutOtherWords(contact);
   return Object.entries(table).flatMap(([category, words]) =>
-    words.filter((word) => cleaned.includes(word)).map((word) => ({ category, word })),
+    words
+      .filter((word) => inText.includes(word) || (inContact.includes(word) && !PLAIN_IN_CONTACT.includes(word)))
+      .map((word) => ({ category, word })),
   );
 }
 
 /**
  * 올릴 수 없는 까닭 — 서버가 막고(400), 앱은 쓰는 동안 같은 함수로 미리 알려 준다.
  * 전화·계좌·오픈채팅 주소는 연락 칸으로 (연락 칸은 "연락하기"를 누른 사람에게만 보인다).
- * 금지 품목은 사고파는 글(중고·과외)에만, 금지 낱말은 모든 글에.
+ * 금지 품목은 사고파는 글(중고·과외)에만, 금지 낱말은 모든 글에 — 둘 다 연락 칸까지 본다.
  */
-export function plazaProblems(kind: PlazaKind, texts: readonly string[]): PlazaProblem[] {
-  const text = texts.join('\n');
+export function plazaProblems(kind: PlazaKind, texts: readonly string[], contact = ''): PlazaProblem[] {
+  const text = visibleText(texts.join('\n'));
+  const contactText = visibleText(contact);
   const items =
     kind === 'used' || kind === 'lesson'
-      ? wordsIn(text, BANNED_ITEMS).map((w): PlazaProblem => ({ kind: 'banned_item', ...w }))
+      ? wordsIn(text, contactText, BANNED_ITEMS).map((w): PlazaProblem => ({ kind: 'banned_item', ...w }))
       : [];
-  const words = wordsIn(text, BANNED_WORDS).map((w): PlazaProblem => ({ kind: 'banned_word', ...w }));
+  const words = wordsIn(text, contactText, POST_WORDS).map((w): PlazaProblem => ({ kind: 'banned_word', ...w }));
   return [...contactProblems(text), ...items, ...words];
 }
 
@@ -290,18 +334,43 @@ export function plazaPrivacyWarnings(texts: readonly string[]): PrivacyWarning[]
 
 // ── 신고 ──
 
-export const PLAZA_REPORT_REASONS = ['spam', 'scam', 'banned', 'abuse', 'minor', 'privacy', 'other'] as const;
+/** 신고하는 것: 글, 글을 쓴 사람, 광고. 신고한 사람이 누구인지는 어디에도 싣지 않는다 */
+export type PlazaReportTarget = 'post' | 'person' | 'ad';
+
+/** 앱이 보내는 이유. 저장된 신고와 옛 앱이 쓰므로 더하기만 하고 빼거나 이름을 바꾸지 않는다 */
+export const PLAZA_REPORT_REASONS = [
+  'spam',
+  'scam',
+  'banned',
+  'sexual',
+  'violence',
+  'hate',
+  'abuse',
+  'minor',
+  'privacy',
+  'other',
+] as const;
 export type PlazaReportReason = (typeof PLAZA_REPORT_REASONS)[number];
+
+/** 신고 시트에 보이는 이유 — 서버도 이것만 받는다 */
+export const PLAZA_REPORT_CHOICES = {
+  post: PLAZA_REPORT_REASONS,
+  person: ['spam', 'scam', 'sexual', 'violence', 'hate', 'abuse', 'minor', 'privacy', 'other'],
+  ad: ['scam', 'banned', 'sexual', 'violence', 'hate', 'minor', 'other'],
+} as const satisfies Record<PlazaReportTarget, readonly PlazaReportReason[]>;
 
 export const PLAZA_REPORT_LABEL: Record<PlazaReportReason, string> = {
   spam: '광고나 도배예요',
   scam: '사기가 의심돼요',
   banned: '사고팔 수 없는 물건이에요',
+  sexual: '성적인 사진이나 말이에요',
+  violence: '잔인하거나 폭력적이에요',
+  hate: '혐오나 차별이에요',
   abuse: '욕설이나 괴롭힘이 있어요',
   minor: '미성년자에게 위험해 보여요',
   privacy: '다른 사람의 개인정보가 있어요',
   other: '그 밖의 문제예요',
 };
 
-/** 서로 다른 사람의 신고가 이만큼 쌓이면 글을 숨기고 운영자 검토로 보낸다 */
+/** 서로 다른 사람의 신고가 이만큼 쌓이면 글을 숨긴다. 운영자 목록에는 첫 건부터 나온다 */
 export const PLAZA_REPORT_HIDE_AT = 3;

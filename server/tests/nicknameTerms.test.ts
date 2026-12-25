@@ -108,11 +108,11 @@ const NICKNAME_ROUTES: [method: string, url: string, body?: unknown][] = [
   ['POST', '/me/nickname/release', { token: 'x' }],
 ];
 
-/** 기록을 남겨 카드로 올리고 거기 댓글을 단다. 다른 사람이 그 이름들을 어떻게 보나 */
-async function publish(who: Who) {
+/** 기록을 남겨 카드로 올리고, 거기 댓글이 있던 것으로 한다(댓글 쓰기는 닫혔다). 다른 사람이 그 이름들을 어떻게 보나 */
+async function publish(s: Server, who: Who) {
   const { adventure } = (await who.call('POST', '/adventures/generate', { rawText: '공원에서 걸었다' })).body;
   const card = (await who.call('POST', `/adventures/${adventure.id}/share`)).body.post;
-  expect((await who.call('POST', `/feed/${card.id}/comments`, { body: '오늘도 걸었어요' })).status).toBe(201);
+  s.sqlite.prepare("insert into comments (id, post_id, user_id, body, created_at) values (?, ?, ?, '오늘도 걸었어요', '2026-12-25')").run(`c-${card.id}`, card.id, who.id);
   const { code } = (await who.call('POST', '/invites')).body;
   return async (viewer: Who) => ({
     card: (await viewer.call('GET', '/feed')).body.posts.find((p: Json) => p.id === card.id).author.name,
@@ -130,7 +130,7 @@ describe('시행 1ms 전까지 — 예전과 똑같다', () => {
       expect((await who.me()).name).toBe('🌙 하늘');
       expect(await who.me()).not.toHaveProperty('nicknameState');
     }
-    const seen = await publish(me);
+    const seen = await publish(s, me);
     expect(await seen(viewer)).toEqual({ card: '🌙 하늘', comment: '🌙 하늘', invite: '🌙 하늘' });
     // 이름을 고르지 않은 사람도 친구가 된다
     const { code } = (await me.call('POST', '/invites')).body;
@@ -192,7 +192,7 @@ describe('시행되는 순간 — 서버를 다시 켜지 않아도 첫 요청�
   it('겹친 사람은 모두 새로 고르고, 혼자 쓰던 이름은 그대로다. 보이는 이름이 한꺼번에 닉네임이 된다', async () => {
     const s = await server(TERMS_START - 1);
     const [sky, twin, alone, viewer] = [await s.signUp('하늘'), await s.signUp('하늘'), await s.signUp('별빛'), await s.signUp()];
-    const [seenSky, seenAlone] = [await publish(sky), await publish(alone)];
+    const [seenSky, seenAlone] = [await publish(s, sky), await publish(s, alone)];
     for (const who of [sky, twin, alone, viewer]) s.adult(who);
     expect(await seenSky(alone)).toEqual({ card: '하늘', comment: '하늘', invite: '하늘' });
     expect(s.collected()).toEqual(NOTHING);
@@ -422,7 +422,7 @@ describe('시행일 미루기 (NEW_TERMS_POSTPONED_TO)', () => {
   it('켜진 뒤에 미루면 앞 동작으로 돌아가고, 다시 켜지면 고른 닉네임이 그대로 있다', async () => {
     const s = await server(TERMS_START - 1);
     const [sky, twin] = [await s.signUp('하늘'), await s.signUp('하늘')];
-    const seen = await publish(sky);
+    const seen = await publish(s, sky);
     s.clock.now = TERMS_START;
     expect((await sky.call('PUT', '/me/nickname', { nickname: '새벽길' })).status).toBe(200);
     const temporary = (await twin.me()).name;

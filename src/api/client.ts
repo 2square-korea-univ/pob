@@ -71,6 +71,11 @@ export function loadStoredAccount(): Promise<string | null> {
   return session.account();
 }
 
+/** 지금 토큰 — 요청 함수를 거치지 않는 것(확인 중인 내 광장 사진)에 실을 때만 */
+export function sessionToken(): Promise<string | null> {
+  return session.token();
+}
+
 const nicknames = createNicknameGuard();
 /** 서버에서 받은 프로필을 화면 상태에 올리기 직전에 — 닉네임을 정하기 전에 보낸 요청의 것이면 닉네임만 지금 것으로 */
 export const withLatestNickname = nicknames.latest;

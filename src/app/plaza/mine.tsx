@@ -11,8 +11,9 @@ import { LineIcon } from '@/components/f/LineIcon';
 import { SceneStatusBar } from '@/components/hero';
 import { KindTag, StatePill } from '@/components/plaza/parts';
 import { PlazaDoor } from '@/components/plaza/PlazaDoor';
+import { KEEP_WORDS } from '@/components/plaza/PlazaSheets';
 import { PlazaError, PlazaLoading } from '@/components/plaza/PlazaStates';
-import { formatWhen, HIDDEN_FOR_AGE, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
+import { formatWhen, ownerNotes, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
 import { useAppState } from '@/state/AppState';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -101,11 +102,12 @@ function PlazaMine() {
                 const when = startsAtOf(post.detail);
                 const price = priceLabel(post.detail);
                 const state = stateLabel(post) ?? (post.hiddenForAge ? '나만 보기' : '모집 중');
+                const notes = ownerNotes(post);
                 return (
                   <Pressable
                     key={post.id}
                     accessibilityRole="button"
-                    accessibilityLabel={`${PLAZA_KIND_LABEL[post.kind]}, ${post.title}, ${state}`}
+                    accessibilityLabel={[PLAZA_KIND_LABEL[post.kind], post.title, state, ...notes].join(', ')}
                     onPress={() => router.push({ pathname: '/plaza/[id]', params: { id: post.id } })}
                     style={({ pressed }) => [styles.card, pressed && styles.pressed]}
                   >
@@ -119,10 +121,11 @@ function PlazaMine() {
                         .filter(Boolean)
                         .join(' · ')}
                     </Text>
-                    {post.hiddenForAge ? <Text style={styles.note}>{HIDDEN_FOR_AGE}</Text> : null}
-                    {post.state === 'reviewing' ? (
-                      <Text style={styles.note}>신고가 쌓여 운영자가 살펴보는 중이에요. 그동안은 나만 볼 수 있어요.</Text>
-                    ) : null}
+                    {notes.map((note) => (
+                      <Text key={note} style={[styles.note, KEEP_WORDS]} lineBreakStrategyIOS="hangul-word">
+                        {note}
+                      </Text>
+                    ))}
                   </Pressable>
                 );
               })

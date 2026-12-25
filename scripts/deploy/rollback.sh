@@ -7,7 +7,8 @@
 #
 # 되돌린 뒤 자동 배포는 main이 움직일 때까지 지금 main을 다시 올리지 않는다. 고친 커밋(또는 revert)을 머지하면 배포된다.
 # 고친 커밋을 먼저 머지하고 불렀으면 그것도 멈춰 있다 — 끝에 나오는 안내대로 deploy.sh --force.
-# 앞 버전이 안 뜨면 원래 버전을 다시 띄운다. 바꾸기 전에 앱 로그를 logs/app-<때>.log로 떠 둔다(컨테이너와 함께 사라진다).
+# 앞 버전이 안 뜨면 원래 버전을 다시 띄우고, 그것도 안 뜨면 바깥 공개를 닫는다. 공개가 닫혀 있었으면 닫힌 채다(restore.sh --open).
+# 바꾸기 전에 앱 로그를 logs/app-<때>.log로 떠 둔다(컨테이너와 함께 사라진다).
 
 main() {
   # shellcheck source=lib.sh
@@ -17,6 +18,7 @@ main() {
   exec 9> "$STATE/deploy.lock"
   flock -w 60 9 || { echo "배포가 도는 중이에요 — 끝난 뒤 다시 ($POB_HOME/logs/deploy.log)" >&2; return 1; }
 
+  ! lost_db || { echo "DB가 없어요 — 복원부터 하세요 (restore.sh)" >&2; return 1; }
   bad=$(live_commit); bad_tag=$(live_tag)
   want="${1:-$(cat "$STATE/prev-commit" 2>/dev/null)}"
   [ -n "$want" ] || {
@@ -45,12 +47,16 @@ main() {
     rm -f "$next"
     if [ -n "$held" ]; then echo "$held" > "$STATE/failed-commit"; else rm -f "$STATE/failed-commit"; fi
     POB_TAG="$bad_tag" compose "$LIVE_COMPOSE" up -d --no-deps app
-    healthy "$LIVE_COMPOSE" "$bad" || log "원래 버전도 안 떠요 — restore.sh로 배포 전 DB를 되돌려 보세요"
+    healthy "$LIVE_COMPOSE" "$bad" || {
+      is_closed || close_public failed "되돌리기 ${commit:0:7} 실패, 원래 버전도 안 뜸" || log "터널을 멈추지 못했어요"
+      write_status
+      log "원래 버전도 안 떠서 공개를 닫아 둬요 — restore.sh로 배포 전 DB를 되돌려 보세요" | tee -a "$POB_HOME/logs/deploy.log"; }
     return 1
   fi
   mv "$next" "$LIVE_COMPOSE"
   set_live "$commit" "$tag"
   log "되돌림 끝 ${commit:0:7} ($(( $(date +%s) - started ))초)" | tee -a "$POB_HOME/logs/deploy.log"
+  ! is_closed || log "공개는 닫혀 있어요 — restore.sh --check 뒤 --open"
   if [ "$commit" = "$head" ]; then # 다시 main으로 — 멈춰 둘 것이 없다
     rm -f "$STATE/failed-commit"; echo "$bad" > "$STATE/prev-commit"
     record_attempt "$commit" "$tag" succeeded null "$POB_HOME/logs/deploy.log"

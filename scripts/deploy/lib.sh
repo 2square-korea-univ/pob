@@ -7,11 +7,12 @@
 #   app.env                    컨테이너 환경변수: JWT_SECRET·ADMIN_TOKEN·OpenAI 등 (600)
 #   repo/                      GitHub 공개 저장소 체크아웃 (이미지 빌드 재료)
 #   bin/                       이 스크립트들 (배포가 끝날 때 새 것으로 바꾼다 — 타이머는 여기를 부른다)
-#   data/                      컨테이너 /data: 운영 DB(haru-dungeon.sqlite)와 광장 사진(plaza-photos/) — uid 1000
+#   data/                      컨테이너 /data: 운영 DB(haru-dungeon.sqlite)와 광장 사진(plaza-photos-gated/) — uid 1000
 #   backups/{daily,pre-deploy,pre-restore,photos}/
 #   logs/                      deploy.log(한 줄 요약), deploy/<배포>.log, backup.log
-#   state/                     status.json(전체), public/status.json(운영 주소 /deploy-status.json), compose.yaml(지금 것)
-#   tunnel/                    config.yml + credentials.json (Cloudflare 터널, 커밋 금지)
+#   state/                     status.json(전체), public/status.json(운영 주소 /deploy-status.json), compose.yaml(지금 것),
+#                              closed(있으면 공개를 닫은 것 — 아래 close_public)
+#   tunnel/                    config.yml + credentials.json (Cloudflare 터널, 커밋 금지). 공개를 닫은 동안은 config.yml.closed
 
 set -o pipefail
 umask 022
@@ -36,13 +37,19 @@ fi
 : "${COMPOSE_PROJECT:=pob}"
 : "${CLOUDFLARED_IMAGE:=cloudflare/cloudflared:2026.6.0}"
 export POB_HOME CLOUDFLARED_IMAGE
+# 실패하면 공개를 닫는 스크립트라는 표시. compose가 앱에 넘기고, 이것이 없으면 새 버전의 마이그레이션이 시작하지 않는다 (server/src/db/migrate.ts)
+export POB_CAN_CLOSE=1
 
 REPO="$POB_HOME/repo"
 DATA_DIR="$POB_HOME/data"
 DB_FILE="$DATA_DIR/haru-dungeon.sqlite"
-PHOTO_DIR="$DATA_DIR/plaza-photos"
+PHOTO_DIR="$DATA_DIR/plaza-photos-gated"   # plaza-photos는 막아 둔 자리다 (server/src/plaza/photoGate.ts)
+# 사진 확인이 든 버전을 아직 올리지 않은 서버면 사진은 막기 전의 자리에 있다 (docs/OPERATIONS.md "첫 전환")
+[ -d "$PHOTO_DIR" ] || [ ! -d "$DATA_DIR/plaza-photos" ] || PHOTO_DIR="$DATA_DIR/plaza-photos"
 STATE="$POB_HOME/state"
 LIVE_COMPOSE="$STATE/compose.yaml"
+CLOSED="$STATE/closed"
+TUNNEL_CONFIG="$POB_HOME/tunnel/config.yml"
 mkdir -p "$POB_HOME/logs/deploy" "$STATE/public" "$POB_HOME/backups/daily" "$POB_HOME/backups/pre-deploy" \
   "$POB_HOME/backups/pre-restore" "$POB_HOME/backups/photos" "$POB_HOME/backups/tmp"
 chmod 700 "$POB_HOME/backups/daily" "$POB_HOME/backups/pre-deploy" "$POB_HOME/backups/pre-restore" "$POB_HOME/backups/photos"
@@ -78,6 +85,35 @@ record_attempt() {
   write_status
 }
 
+# DB 파일의 표 — 앱이 켤 때 견주는 값 (server/src/plaza/photoGate.ts markOf)
+db_mark() { stat -c '%i-%W' "$1" 2>/dev/null || echo none; }
+
+# ── 바깥 공개 ── 밖에서 앱에 닿는 길은 터널 하나다. 복원을 시작하거나 배포가 스스로 되돌리지 못하거나 운영자가 restore.sh --close를
+# 부르면 닫고, 점검을 마친 운영자가 restore.sh --open으로만 다시 연다. 닫힌 동안 앱은 안에서만 닿는다(docker compose exec, status.sh).
+# 터널을 멈추기만 하면 다시 켜는 길이 여럿이라(서버 재부팅, 타이머의 compose up, 손) 터널 설정도 옆으로 치운다 — 설정이 없으면
+# cloudflared는 어느 터널인지 몰라 끝난다.
+# state/closed는 한 줄씩: 단계(restoring·stopped·incomplete·done·failed·manual), 때, 까닭, 그때의 DB 표, 지금 놓인 DB에 모자란 것(없으면 빈 줄)
+is_closed() { [ -e "$CLOSED" ]; }
+closed_line() { sed -n "$1p" "$CLOSED" 2>/dev/null; }
+# mark_closed <단계> <까닭> [모자란 것]. 셋째를 안 주면 앞의 것을 잇는다 — 모자란 채 복원한 뒤 다시 하다가 멈춰도 모자란 것은 남는다
+mark_closed() {
+  local gap; gap=$(closed_line 5)
+  [ "$(closed_line 1)" != restoring ] || [ "$(closed_line 4)" = "$(db_mark "$DB_FILE")" ] || gap="복원이 DB를 바꾼 뒤 끊겼어요"
+  printf '%s\n' "$1" "$(now)" "$2" "$(db_mark "$DB_FILE")" "${3-$gap}" > "$CLOSED.tmp" && sync "$CLOSED.tmp" && mv -f "$CLOSED.tmp" "$CLOSED"
+}
+# close_public <단계> <까닭> [함께 멈출 서비스]
+close_public() { mark_closed "$1" "$2" && shut_tunnel "${@:3}"; }
+# 터널(과 준 서비스)을 멈추고 설정을 치운다. 여러 번 불러도 같다. 멈춘 것을 확인하지 못하면 실패한다
+shut_tunnel() {
+  local tag; tag=$(live_tag)
+  [ ! -f "$TUNNEL_CONFIG" ] || mv -f "$TUNNEL_CONFIG" "$TUNNEL_CONFIG.closed" || return 1
+  [ -f "$LIVE_COMPOSE" ] || return 0
+  POB_TAG="$tag" compose "$LIVE_COMPOSE" stop tunnel "$@" \
+    && [ -z "$(POB_TAG="$tag" compose "$LIVE_COMPOSE" ps -q --status running tunnel "$@")" ]
+}
+# 닫혀 있고 DB 파일도 없으면 앱을 켜지 않는다 — 빈 DB로 시작해 버린다
+lost_db() { is_closed && [ ! -f "$DB_FILE" ]; }
+
 # 앱 컨테이너 안에서 주소 하나를 읽는다 (바깥에 연 포트가 없다)
 app_get() {
   compose "$1" exec -T app node -e \
@@ -99,7 +135,15 @@ healthy() {
 # 파일 하나의 무결성 검사 (컨테이너 사용자로)
 intact() { [ "$(as_app sqlite3 "$1" 'PRAGMA integrity_check;')" = "ok" ]; }
 
-# 운영 DB 스냅샷 (온라인 백업 API — 앱이 도는 중에도 안전) → 한 파일로 접기 → 무결성 검사 → 지운 줄의 옛 글자 빼기(VACUUM)
+# 사본에서 지운 것의 표식을 뺀다 (server/src/db/goneMarks.ts) — 실으면 이 백업이 사는 만큼 더 남는다. 복원은 지금 DB의 표식을 쓴다.
+# 계보와 몇 번째까지 지웠는지(sqlite_sequence)는 남는다 — 이 백업 뒤의 근거가 빠짐없는지 견줄 때 쓴다
+forget_marks() {
+  local has
+  has=$(as_app sqlite3 "$1" "SELECT count(*) FROM sqlite_master WHERE name = 'gone_marks';") || return 1
+  [ "$has" = 0 ] || as_app sqlite3 "$1" "DELETE FROM gone_marks WHERE kind <> 'origin';"
+}
+
+# 운영 DB 스냅샷 (온라인 백업 API — 앱이 도는 중에도 안전) → 한 파일로 접기 → 무결성 검사 → 표식 빼기 → 지운 줄의 옛 글자 빼기(VACUUM)
 # → 다시 검사 → gzip. 만든 파일 경로를 찍는다. 앞의 검사를 빼면 안 된다 — VACUUM을 거치면 뒤의 검사에 안 보이는 깨짐이 있다.
 # 어디서 실패하든 만들던 파일을 남기지 않는다
 snapshot_db() {
@@ -109,7 +153,7 @@ snapshot_db() {
   tmp="$POB_HOME/backups/tmp/$name"
   out="$POB_HOME/backups/$kind/$name.gz"
   if as_app sqlite3 "$DB_FILE" ".backup '$tmp'" && as_app sqlite3 "$tmp" 'PRAGMA journal_mode=DELETE;' >/dev/null \
-    && intact "$tmp" && as_app sqlite3 "$tmp" 'VACUUM;' && intact "$tmp" \
+    && intact "$tmp" && forget_marks "$tmp" && as_app sqlite3 "$tmp" 'VACUUM;' && intact "$tmp" \
     && ( umask 077; gzip -9 -c "$tmp" > "$out.partial" ) && mv "$out.partial" "$out"; then
     rm -f "$tmp"*
     echo "$out"
@@ -120,27 +164,152 @@ snapshot_db() {
   fi
 }
 
+# 떠 둔 DB(.sqlite.gz)와 사진 폴더가 한 쌍인지 본다: 사진 줄마다 같은 크기의 보통 파일이 있어야 한다. 하나라도 모자라면 아니다
+#   photo_snapshot verify <DB> <폴더>
+#   photo_snapshot latest               지금도 맞는 마지막 매일 백업의 쌍 "<DB의 때> <사진의 때>". 표식(last-photo-pair, last-backup.json)이
+#                                       가리키는 것부터 보고, 표식이 없거나 틀리면 남은 것에서 찾는다. 없으면 아무것도 찍지 않는다
+#   photo_snapshot partial <DB>         맞는 쌍이 없을 때 치우기가 남길 사진 폴더. 손으로 일부라도 되살릴 자료일 뿐, 정상 백업이라는 뜻이 아니다
+photo_snapshot() {
+  python3 - "$POB_HOME" "$@" <<'PY'
+import gzip, json, re, shutil, sqlite3, sys, tempfile, zlib
+from contextlib import closing
+from pathlib import Path
+
+home = Path(sys.argv[1])
+backups, state = home / 'backups', home / 'state'
+
+def matches(db, folder, recorded=False):
+    try:
+        with gzip.open(db) as source, tempfile.NamedTemporaryFile(dir=backups / 'tmp') as copy:
+            shutil.copyfileobj(source, copy)
+            copy.flush()
+            if not copy.tell():
+                return False
+            with closing(sqlite3.connect(copy.name)) as conn:
+                if conn.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+                    return False
+                if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plaza_photos'").fetchone():
+                    return recorded or any(p.is_file() for p in folder.iterdir())
+                for key, mime, size in conn.execute('SELECT id, mime, bytes FROM plaza_photos'):
+                    if not isinstance(key, str) or mime not in ('image/png', 'image/jpeg'):
+                        return False
+                    file = folder / (key + ('.png' if mime == 'image/png' else '.jpg'))
+                    if file.parent != folder or file.is_symlink() or not file.is_file() or file.stat().st_size != size:
+                        return False
+                return True
+    except (FileNotFoundError, gzip.BadGzipFile, EOFError, zlib.error, sqlite3.DatabaseError):
+        return False
+
+if sys.argv[2] == 'verify':
+    sys.exit(0 if matches(Path(sys.argv[3]), Path(sys.argv[4]), recorded=True) else 1)
+
+daily, photos = backups / 'daily', backups / 'photos'
+stamp = r'[0-9]{8}-[0-9]{6}'
+dbs = {p.name[5:20]: p for p in daily.iterdir()
+       if re.fullmatch('haru-' + stamp + r'\.sqlite\.gz', p.name) and p.is_file() and not p.is_symlink()}
+dirs = {p.name: p for p in photos.iterdir()
+        if re.fullmatch(stamp, p.name) and p.is_dir() and not p.is_symlink()}
+
+if sys.argv[2] == 'partial':
+    files = {name: {(p.name, p.stat().st_size) for p in dirs[name].iterdir() if not p.is_symlink() and p.is_file() and p.stat().st_size}
+             for name in sorted(dirs, reverse=True)}
+    pictured = [name for name in files if any(file.endswith(('.png', '.jpg')) for file, _ in files[name])]
+    others = [name for name in files if files[name]] or list(files)
+    try:
+        with gzip.open(sys.argv[3]) as source, tempfile.NamedTemporaryFile(dir=backups / 'tmp') as copy:
+            shutil.copyfileobj(source, copy)
+            copy.flush()
+            with closing(sqlite3.connect(copy.name)) as conn:
+                if conn.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+                    raise sqlite3.DatabaseError
+                ends = {'image/png': '.png', 'image/jpeg': '.jpg'}
+                wanted = {(f'{key}{ends[mime]}', size) for key, mime, size in conn.execute('SELECT id, mime, bytes FROM plaza_photos') if mime in ends}
+    except (OSError, EOFError, zlib.error, sqlite3.Error):
+        print(*(pictured or others[:1])) # 어느 사진이 쓸 것인지 모른다 — 사진이 든 폴더를 모두 남긴다
+    else:
+        print(*([name for name in files if files[name] & wanted] or pictured or others)[:1])
+    sys.exit(0)
+
+def emit(db, folder):
+    print(db, folder)
+    sys.exit(0)
+
+def recorded_pair(path):
+    try:
+        record = json.loads(path.read_text())
+        if path.name == 'status.json':
+            record = record['lastBackup']
+        db, folder = Path(record['db']), Path(record['photos'])
+        key = db.name[5:20]
+        if dbs.get(key) == db and dirs.get(folder.name) == folder and key <= folder.name:
+            return key, folder.name
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+
+try:
+    key = (backups / 'last-photo-pair').read_text().strip()
+    marker = (key, key) if key in dbs and key in dirs else None
+except (OSError, ValueError):
+    marker = None
+
+records = {marker, recorded_pair(state / 'last-backup.json'), recorded_pair(state / 'status.json')}
+records.discard(None)
+for db, folder in sorted(records, reverse=True):
+    if matches(dbs[db], dirs[folder], recorded=True):
+        emit(db, folder)
+
+next_db = None
+for db in sorted(dbs, reverse=True):
+    for folder in sorted(f for f in dirs if db <= f and (not next_db or f < next_db)):
+        if (db, folder) not in records and matches(dbs[db], dirs[folder]):
+            emit(db, folder)
+    next_db = db
+PY
+}
+
 # 보관 기간(KEEP_DAILY일)이 찬 백업을 지운다. 배포 타이머(몇 분마다)와 매일 백업이 부른다.
 # 나이는 이름의 때로 잰다 — 사진 폴더와 broken-*의 mtime은 원본 파일의 것이다. 이름에 때가 없는 파일(손으로 뜬 것)만 mtime으로. 기간보다 한 시간 일찍 지워 다음 확인까지 넘기지 않는다.
-# 배포 타이머를 멈춰 두면 하루 한 번(매일 백업)만 치우므로, 그동안은 배포·복원 직전 백업을 하루 더 일찍 지운다.
-# 가장 새 DB 백업과 사진은 나이와 상관없이 남긴다 — 백업이 내리 실패할 때 마지막 하나까지 지우지 않게
-drop_old_backups() {
-  local b="$POB_HOME/backups" minutes=$(( KEEP_DAILY * 1440 - 60 )) cut cut_pre newest_db newest_photos path at limit
+# 배포 타이머를 멈춰 두면 매일 백업 때(install.sh의 04:10 KST = 전날 19:10 UTC)만 치운다. 그동안은 매일 백업의 DB와 사진 가운데 그다음 04:10
+# 전에 KEEP_DAILY일이 차는 것을 이번에 지운다 — 딱 그때 차는 것은 그때 지운다. 배포·복원 직전 백업은 하루 더 일찍 지운다.
+# 나이와 상관없이 남기는 것: 가장 새 DB 백업 하나, 그리고 마지막으로 검증된 매일 백업의 DB와 사진 한 쌍. 백업이 내리 실패하는 동안 더 새 배포 전
+# DB가 있어도 쌍의 한쪽만 지우지 않게. 맞는 쌍이 하나도 없으면 가장 새 DB의 사진이 한 장이라도 온전히 든 가장 새 사진 폴더를 남긴다. 그 DB를 읽지
+# 못하면 사진이 든 폴더를 모두 남기고 0으로 끝낸다 — 실패로 끝내면 매일 백업까지 막혀 새 쌍이 생기지 않는다.
+# 매일 백업이 사본을 놓는 동안에는 기다린다(backup.lock)
+drop_old_backups() (
+  flock -w 60 8 || return 1
+  local b="$POB_HOME/backups" minutes=$(( KEEP_DAILY * 1440 - 60 )) cut cut_pre newest_db pair db_at photo_at path at limit checked=""
+  local now next cut_next="" daily_at=$(( 19 * 3600 + 10 * 60 ))
   cut=$(date -u -d "-$minutes minutes" '+%Y%m%d-%H%M%S') || return 1
   cut_pre="$cut"
-  systemctl is-active --quiet pob-deploy.timer || cut_pre=$(date -u -d "-$(( minutes - 1440 )) minutes" '+%Y%m%d-%H%M%S') || return 1
+  if ! systemctl is-active --quiet pob-deploy.timer; then
+    cut_pre=$(date -u -d "-$(( minutes - 1440 )) minutes" '+%Y%m%d-%H%M%S') || return 1
+    now=$(date -u +%s) || return 1
+    next=$(( now - (now - daily_at) % 86400 + 86400 ))
+    cut_next=$(date -u -d "@$(( next - KEEP_DAILY * 86400 ))" '+%Y%m%d-%H%M%S') || return 1
+  fi
   newest_db=$(find "$b/daily" "$b/pre-deploy" -name 'haru-[0-9]*.sqlite.gz' -printf '%f %p\n' | sort | tail -n 1 | cut -d' ' -f2-)
-  newest_photos=$(find "$b/photos" -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
   find "$b/daily" "$b/photos" "$b/pre-deploy" "$b/pre-restore" -mindepth 1 -maxdepth 1 | while read -r path; do
     at="${path##*/}"; at="${at#haru-}"; at="${at#broken-}"; at="${at:0:15}"
     [[ "$at" =~ ^[0-9]{8}-[0-9]{6}$ ]] || { [ -f "$path" ] && at=$(date -u -r "$path" '+%Y%m%d-%H%M%S'); } || continue
-    limit="$cut"; case "$path" in "$b"/pre-*) limit="$cut_pre" ;; esac
-    if [[ "$at" < "$limit" && "$path" != "$newest_db" && "$path" != "$newest_photos" ]]; then rm -rf "$path"; fi
-  done
-  # 도중에 죽어 남은 것 (떠 둔 사본에는 원문이 그대로 있다)
-  find "$b/tmp" -mindepth 1 -mmin +60 -delete
+    limit="$cut"
+    if [[ "$path" == "$b"/pre-* ]]; then limit="$cut_pre"
+    elif [[ "$cut_next" > "$cut" && ( ( "$path" == "$b/daily/haru-$at.sqlite.gz" && -f "$path" ) || ( "$path" == "$b/photos/$at" && -d "$path" ) ) ]]; then
+      limit="$cut_next"
+    fi
+    [[ "$at" < "$limit" && "$path" != "$newest_db" ]] || continue
+    if [[ -z "$checked" && ( "$path" == "$b"/daily/* || "$path" == "$b"/photos/* ) ]]; then
+      pair=$(photo_snapshot latest) || return 1 # 고르지 못하면 아무것도 지우지 않는다
+      read -r db_at photo_at <<< "$pair"
+      [ -n "$pair" ] || photo_at=$(photo_snapshot partial "$newest_db") || return 1
+      checked=1
+    fi
+    [[ "$path" != "$b/daily/haru-$db_at.sqlite.gz" && " $photo_at " != *" ${path#"$b/photos/"} "* ]] || continue
+    rm -rf "$path" || return 1
+  done || return 1
+  # 도중에 죽어 남은 것 (떠 둔 사본에는 원문이 그대로 있다). 폴더째 본다 — 매일 백업이 모으는 사진의 mtime은 원본 것이라 오래됐다
+  find "$b/tmp" -mindepth 1 -maxdepth 1 -mmin +60 -exec rm -rf {} +
   find "$b" -mindepth 2 -maxdepth 2 -name '*.partial' -mmin +60 -delete
-}
+) 8>"$STATE/backup.lock"
 
 # 도는 앱의 로그를 떠 둔다 — 컨테이너를 바꾸면 사라진다. 최근 10개만
 save_app_log() {
@@ -173,7 +342,9 @@ def read_json(name):
     return json.loads(text) if text else None
 attempt = read_json('last-attempt.json')
 backup = read_json('last-backup.json')
+closed = read('closed')
 full = {
+    'closed': closed and dict(zip(('phase', 'at', 'why'), closed.split('\n'))),
     'live': {'commit': read('live-commit'), 'image': read('live-tag'), 'since': read('live-at')},
     'lastAttempt': attempt,
     'lastBackup': backup,

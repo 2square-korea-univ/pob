@@ -14,7 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { userMessage } from '@/api/client';
-import { plazaApi, plazaPhotoUrl } from '@/api/plaza';
+import { plazaApi } from '@/api/plaza';
 import { Page } from '@/components/common/Page';
 import { Text, TextInput } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
@@ -25,8 +25,10 @@ import { MonthCalendar, TimeChips } from '@/components/plaza/DatePicker';
 import { revealScroll } from '@/components/plaza/keyboardReveal';
 import { PlazaDoor } from '@/components/plaza/PlazaDoor';
 import { plazaErrorMessage } from '@/components/plaza/plazaMessage';
-import { Choice, ChoiceWrap, RegionSheet } from '@/components/plaza/PlazaSheets';
+import { PlazaPhotoImage } from '@/components/plaza/PlazaPhotoImage';
+import { Choice, ChoiceGroup, RegionSheet } from '@/components/plaza/PlazaSheets';
 import { type LocalPhoto, pickPhotos } from '@/components/plaza/pickPhotos';
+import { sentToast } from '@/components/plaza/plazaText';
 import { type WriteForm, checkForm, emptyForm, formOf } from '@/components/plaza/writeForm';
 import { useAppState } from '@/state/AppState';
 import { fRadius, fSpace } from '@/theme/f';
@@ -183,7 +185,7 @@ function PlazaWrite() {
       }
       const draft = { ...check.draft, photoIds };
       const { post } = editId ? await plazaApi.update(editId, draft) : await plazaApi.create(draft);
-      showToast(editId ? '고친 글을 올렸어요.' : '광장에 올렸어요. 글을 올려도 경험치는 그대로예요.');
+      showToast(sentToast(post, !!editId));
       router.replace({ pathname: '/plaza/[id]', params: { id: post.id } });
     } catch (e) {
       setError(plazaErrorMessage(e, '올리지 못했어요. 잠시 뒤 다시 해 주세요.', text));
@@ -232,20 +234,22 @@ function PlazaWrite() {
             <>
               {editId ? null : (
                 <Section label="어떤 글인가요?">
-                  <ChoiceWrap>
-                    {kinds.map((k) => (
-                      <Choice key={k} label={PLAZA_KIND_LABEL[k]} on={form.kind === k} onPress={() => patch({ kind: k, online: false, price: '', free: false })} />
-                    ))}
-                  </ChoiceWrap>
+                  <ChoiceGroup
+                    label="글 종류"
+                    options={kinds.map((id) => ({ id, label: PLAZA_KIND_LABEL[id] }))}
+                    value={form.kind}
+                    onChange={(kind) => patch({ kind, online: false, price: '', free: false })}
+                  />
                 </Section>
               )}
 
               <Section label="취미">
-                <ChoiceWrap>
-                  {HOBBIES.map((h) => (
-                    <Choice key={h.id} label={h.name} on={form.hobbyId === h.id} onPress={() => patch({ hobbyId: h.id })} />
-                  ))}
-                </ChoiceWrap>
+                <ChoiceGroup
+                  label="취미"
+                  options={HOBBIES.map(({ id, name }) => ({ id, label: name }))}
+                  value={form.hobbyId}
+                  onChange={(hobbyId) => patch({ hobbyId })}
+                />
               </Section>
 
               <Section label="제목" count={`${form.title.length}/${PLAZA_LIMITS.title}`}>
@@ -308,10 +312,12 @@ function PlazaWrite() {
 
               <Section label={form.kind === 'lesson' ? '방식과 동네' : '동네'}>
                 {canOnline ? (
-                  <ChoiceWrap>
-                    <Choice label="만나서" on={!form.online} onPress={() => patch({ online: false })} />
-                    <Choice label="온라인" on={form.online} onPress={() => patch({ online: true })} />
-                  </ChoiceWrap>
+                  <ChoiceGroup
+                    label="방식"
+                    options={MEET_WAYS}
+                    value={form.online ? 'online' : 'inPerson'}
+                    onChange={(way) => patch({ online: way === 'online' })}
+                  />
                 ) : null}
                 <View style={styles.inline}>
                   <LineIcon name="pin" size={18} color={fColors.muted} />
@@ -338,13 +344,11 @@ function PlazaWrite() {
                 <View style={styles.photos}>
                   {photos.map((item, i) => (
                     <View key={item.key} style={styles.thumb}>
-                      <Image
-                        source={{ uri: item.kind === 'local' ? item.local.uri : plazaPhotoUrl(item.photo) }}
-                        style={StyleSheet.absoluteFill}
-                        contentFit="cover"
-                        accessible
-                        accessibilityLabel={`사진 ${i + 1}`}
-                      />
+                      {item.kind === 'local' ? (
+                        <Image source={{ uri: item.local.uri }} {...thumbProps(i)} />
+                      ) : (
+                        <PlazaPhotoImage photo={item.photo} {...thumbProps(i)} />
+                      )}
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`사진 ${i + 1} 빼기`}
@@ -372,7 +376,9 @@ function PlazaWrite() {
                     </Pressable>
                   ) : null}
                 </View>
-                <Text style={styles.hint}>올릴 때 사진 속 위치(GPS)·기기 정보는 지워요. 사진이 없으면 취미에 맞는 그림을 보여 줘요.</Text>
+                <Text style={styles.hint}>
+                  사진은 운영자가 확인한 뒤에 모두에게 보여요. 사진 속 위치(GPS)·기기 정보는 지워요. 사진이 없으면 취미에 맞는 그림을 보여 줘요.
+                </Text>
               </Section>
 
               <Section label="연락 방법">
@@ -453,6 +459,13 @@ function PlazaWrite() {
     </Page>
   );
 }
+
+const MEET_WAYS = [
+  { id: 'inPerson', label: '만나서' },
+  { id: 'online', label: '온라인' },
+] as const;
+
+const thumbProps = (i: number) => ({ style: StyleSheet.absoluteFill, contentFit: 'cover', accessible: true, accessibilityLabel: `사진 ${i + 1}` }) as const;
 
 const PLACEHOLDER = {
   meetup: '예: 금요일 밤 한강 7km 천천히 달려요',

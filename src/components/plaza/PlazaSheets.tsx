@@ -10,16 +10,15 @@ import { plazaApi } from '@/api/plaza';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
-import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { fFonts, fLayout, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 import {
   HOBBIES,
   type HobbyId,
   PLAZA_REPORT_LABEL,
-  PLAZA_REPORT_REASONS,
   type PlazaPost,
-  type PlazaReportReason,
+  type PlazaReportTarget,
   type RegionKey,
   SIDO,
   SIGUNGU,
@@ -30,33 +29,41 @@ import {
   sidoOf,
 } from '../../../packages/shared/src';
 
+import { radioAfterKey } from './choiceKeys';
 import { PlazaSheet } from './PlazaSheet';
 import { plazaErrorMessage } from './plazaMessage';
+import { REPORT_NOTE, type ReportForm, reasonsFor, reportButtonLabel, withTarget } from './reportForm';
 
 // ── 고르는 알약 ──
 
-export function Choice({
-  label,
-  on,
-  onPress,
-  disabled,
-}: {
-  label: string;
-  on: boolean;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
+/** 웹에서만 다는 속성 — 네이티브는 스스로 처리한다 */
+const onWeb = (props: { onKeyDown?: (event: React.KeyboardEvent<HTMLElement>) => void; tabIndex?: 0 | -1 }) =>
+  Platform.OS === 'web' ? (props as object) : null;
+
+/** 켜고 끄는 것(checkbox)을 웹에서 스페이스로도 누른다 (choiceKeys.ts) */
+const spaceToggles = (onPress: () => void) =>
+  onWeb({
+    onKeyDown: (event) => {
+      if (event.key !== ' ') return;
+      event.preventDefault(); // 화면이 스크롤되지 않게
+      onPress();
+    },
+  });
+
+function Pill({ role, label, on, onPress, web }: { role: 'radio' | 'checkbox'; label: string; on: boolean; onPress: () => void; web: object | null }) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
   return (
     <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: on, disabled }}
+      accessibilityRole={role}
+      accessibilityState={{ selected: on }}
+      // 웹(react-native-web)은 accessibilityState를 빼므로 aria-checked로
+      aria-checked={on}
       accessibilityLabel={label}
-      disabled={disabled}
       hitSlop={CHOICE_HIT}
       onPress={onPress}
       style={({ pressed }) => [styles.choice, on && styles.choiceOn, pressed && !on && styles.choicePressed]}
+      {...web}
     >
       {on ? <LineIcon name="check" size={14} color={fColors.onSolid} /> : null}
       <Text style={[styles.choiceText, on && styles.choiceTextOn]}>{label}</Text>
@@ -64,9 +71,53 @@ export function Choice({
   );
 }
 
-export function ChoiceWrap({ children }: { children: React.ReactNode }) {
+/** 따로 켜고 끄는 알약 하나 */
+export function Choice({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  return <Pill role="checkbox" label={label} on={on} onPress={onPress} web={spaceToggles(onPress)} />;
+}
+
+/** 여럿 가운데 하나만 고르는 알약들. 웹에서는 탭으로 묶음에 들어와 화살표로 옮기며 고른다 */
+export function ChoiceGroup<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  column,
+}: {
+  /** 무엇을 고르는지 — 화면 읽기에만 */
+  label: string;
+  options: readonly { id: T; label: string }[];
+  value: T | null;
+  onChange: (id: T) => void;
+  /** 한 줄에 하나씩 */
+  column?: boolean;
+}) {
   const styles = useFStyles(makeStyles);
-  return <View style={styles.wrap}>{children}</View>;
+  const at = options.findIndex((o) => o.id === value);
+  const keys = onWeb({
+    onKeyDown: (event) => {
+      const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+      const next = radioAfterKey(event.key, radios.indexOf(event.target as HTMLElement), radios.length);
+      if (next === null) return;
+      event.preventDefault(); // 화면이 스크롤되지 않게
+      radios[next].focus();
+      onChange(options[next].id);
+    },
+  });
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={column ? styles.column : styles.wrap} {...keys}>
+      {options.map((o, i) => (
+        <Pill
+          key={o.id}
+          role="radio"
+          label={o.label}
+          on={i === at}
+          onPress={() => onChange(o.id)}
+          web={onWeb({ tabIndex: i === Math.max(at, 0) ? 0 : -1 })}
+        />
+      ))}
+    </View>
+  );
 }
 
 // ── 내 동네 ──
@@ -106,27 +157,19 @@ export function RegionSheet({
         동네(시·구)에 맞는 소식을 먼저 보여 줘요. 정확한 주소나 위치(GPS)는 쓰지 않아요. 언제든 제목 옆 동네를 눌러 바꿀 수 있어요.
       </Text>
       <Text style={fType.labelBold}>시·도</Text>
-      <ChoiceWrap>
-        {SIDO.map((s) => (
-          <Choice
-            key={s}
-            label={s}
-            on={sido === s}
-            onPress={() => {
-              setSido(s);
-              setSigungu(SIGUNGU[s].length === 1 ? SIGUNGU[s][0] : null);
-            }}
-          />
-        ))}
-      </ChoiceWrap>
+      <ChoiceGroup
+        label="시·도"
+        options={SIDO.map((s) => ({ id: s, label: s }))}
+        value={sido}
+        onChange={(s) => {
+          setSido(s);
+          setSigungu(SIGUNGU[s].length === 1 ? SIGUNGU[s][0] : null);
+        }}
+      />
       {sido ? (
         <>
           <Text style={fType.labelBold}>시·군·구</Text>
-          <ChoiceWrap>
-            {SIGUNGU[sido].map((g) => (
-              <Choice key={g} label={g} on={sigungu === g} onPress={() => setSigungu(g)} />
-            ))}
-          </ChoiceWrap>
+          <ChoiceGroup label="시·군·구" options={SIGUNGU[sido].map((g) => ({ id: g, label: g }))} value={sigungu} onChange={setSigungu} />
         </>
       ) : null}
     </PlazaSheet>
@@ -164,11 +207,11 @@ export function HobbySheet({
           ? `기록에서 자란 ${record.map((h) => hobbyOf(h).name).join(', ')} 소식은 늘 먼저 보여 줘요. 더 보고 싶은 취미를 골라요.`
           : '기록이 쌓이면 취미도 함께 찾아요. 지금 보고 싶은 취미를 골라요.'}
       </Text>
-      <ChoiceWrap>
+      <View style={styles.wrap}>
         {HOBBIES.filter((h) => !record.includes(h.id)).map((h) => (
           <Choice key={h.id} label={h.name} on={picked.includes(h.id)} onPress={() => toggle(h.id)} />
         ))}
-      </ChoiceWrap>
+      </View>
     </PlazaSheet>
   );
 }
@@ -294,39 +337,92 @@ function Bullet({ text }: { text: string }) {
 
 // ── 신고 ──
 
+const POST_TARGETS: readonly { id: PlazaReportTarget; label: string }[] = [
+  { id: 'post', label: '이 글' },
+  { id: 'person', label: '쓴 사람' },
+];
+
+/** 글이면 글과 쓴 사람 가운데 고르고 차단도 함께 할 수 있다. 광고는 이유만 */
 export function ReportSheet({
+  about,
   visible,
   onSubmit,
   onClose,
   busy,
+  problem,
 }: {
+  about: 'post' | 'ad';
   visible: boolean;
-  onSubmit: (reason: PlazaReportReason) => void;
+  onSubmit: (form: ReportForm) => void;
   onClose: () => void;
   busy: boolean;
+  /** 보내지 못한 까닭 */
+  problem: string | null;
 }) {
   const styles = useFStyles(makeStyles);
-  const [reason, setReason] = useState<PlazaReportReason | null>(null);
+  const { fType } = useF();
+  const [form, setForm] = useState<ReportForm>({ target: about, reason: null, block: false });
   return (
     <PlazaSheet
       visible={visible}
-      title="이 글 신고하기"
+      title={about === 'ad' ? '이 광고 신고하기' : '신고하기'}
       onClose={onClose}
+      problem={problem}
       footer={
-        <FButton
-          label={busy ? '보내는 중' : '신고하기'}
-          disabled={!reason || busy}
-          onPress={() => reason && onSubmit(reason)}
-        />
+        <>
+          {/* 이유가 길어 스크롤되므로, 차단은 늘 보이는 단추 바로 위에 둔다 */}
+          {about === 'post' ? (
+            <CheckRow label="이 사람 차단도 하기" on={form.block} onToggle={() => setForm((f) => ({ ...f, block: !f.block }))} />
+          ) : null}
+          <FButton
+            label={busy ? '보내는 중' : reportButtonLabel(form)}
+            disabled={(!form.reason && !form.block) || busy}
+            onPress={() => onSubmit(form)}
+          />
+        </>
       }
     >
-      <Text style={styles.note}>어떤 점이 문제인지 골라 주세요. 신고한 글은 내 광장에서 바로 사라지고, 운영자가 살펴봐요.</Text>
-      <View style={styles.reasons}>
-        {PLAZA_REPORT_REASONS.map((r) => (
-          <Choice key={r} label={PLAZA_REPORT_LABEL[r]} on={reason === r} onPress={() => setReason(r)} />
-        ))}
-      </View>
+      {about === 'post' ? (
+        <ChoiceGroup
+          label="신고할 대상"
+          options={POST_TARGETS}
+          value={form.target}
+          onChange={(target) => setForm((f) => withTarget(f, target))}
+        />
+      ) : null}
+      <Text style={[styles.note, KEEP_WORDS]} lineBreakStrategyIOS="hangul-word">
+        {REPORT_NOTE[form.target]}
+      </Text>
+      <Text style={fType.labelBold}>이유</Text>
+      <ChoiceGroup
+        label="신고하는 이유"
+        options={reasonsFor(form.target).map((id) => ({ id, label: PLAZA_REPORT_LABEL[id] }))}
+        value={form.reason}
+        onChange={(reason) => setForm((f) => ({ ...f, reason }))}
+        column
+      />
     </PlazaSheet>
+  );
+}
+
+function CheckRow({ label, on, onToggle }: { label: string; on: boolean; onToggle: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      // 웹(react-native-web)은 accessibilityState를 빼므로 aria-checked로
+      aria-checked={on}
+      accessibilityLabel={label}
+      onPress={onToggle}
+      style={({ pressed }) => [styles.check, pressed && styles.choicePressed]}
+      {...spaceToggles(onToggle)}
+    >
+      <View style={[styles.checkBox, on && styles.choiceOn]}>
+        {on ? <LineIcon name="check" size={14} color={fColors.onSolid} /> : null}
+      </View>
+      <Text style={styles.checkText}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -340,6 +436,7 @@ export function ConfirmSheet({
   onConfirm,
   onClose,
   busy,
+  problem,
 }: {
   visible: boolean;
   title: string;
@@ -348,6 +445,7 @@ export function ConfirmSheet({
   onConfirm: () => void;
   onClose: () => void;
   busy?: boolean;
+  problem?: string | null;
 }) {
   const styles = useFStyles(makeStyles);
   return (
@@ -355,6 +453,7 @@ export function ConfirmSheet({
       visible={visible}
       title={title}
       onClose={onClose}
+      problem={problem}
       footer={
         <>
           <FButton label={busy ? '잠시만요' : confirmLabel} disabled={busy} onPress={onConfirm} />
@@ -370,11 +469,12 @@ export function ConfirmSheet({
 }
 
 /** 한글을 낱말 가운데서 끊지 않는다 — 웹은 keep-all, iOS는 Text의 hangul-word */
-const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextStyle) : null;
+export const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextStyle) : null;
 
 /** 보이는 높이 36 → 누르는 높이 44 */
 const CHOICE_HIT = { top: 4, bottom: 4, left: 0, right: 0 } as const;
 const CHOICE_H = 36;
+const CHECK_BOX = 22;
 
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   note: {
@@ -386,7 +486,7 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     flexWrap: 'wrap',
     gap: fSpace.xs,
   },
-  reasons: {
+  column: {
     alignItems: 'flex-start',
     gap: fSpace.xs,
   },
@@ -415,6 +515,28 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   choiceTextOn: {
     color: fColors.onSolid,
     fontFamily: fFonts.bold,
+  },
+  check: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.xs,
+    minHeight: fLayout.hit,
+    borderRadius: fRadius.chip,
+  },
+  checkBox: {
+    width: CHECK_BOX,
+    height: CHECK_BOX,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: fRadius.chip,
+    borderWidth: 1,
+    borderColor: fColors.muted,
+    backgroundColor: fColors.card,
+  },
+  checkText: {
+    ...fType.label,
+    color: fColors.ink,
+    flex: 1,
   },
   bullet: {
     flexDirection: 'row',

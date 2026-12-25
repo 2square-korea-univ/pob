@@ -94,7 +94,8 @@ chown 65532:65532 "$POB_HOME/tunnel" && chmod 700 "$POB_HOME/tunnel"
 if [ -f "$POB_HOME/tunnel/credentials.json" ]; then
   chown 65532:65532 "$POB_HOME/tunnel/credentials.json" && chmod 400 "$POB_HOME/tunnel/credentials.json"
 fi
-[ -f "$POB_HOME/tunnel/config.yml" ] || echo "주의: $POB_HOME/tunnel/config.yml이 없어요 — 터널 컨테이너가 뜨지 못해요 (deploy/tunnel.example.yml)"
+if [ -e "$POB_HOME/state/closed" ]; then echo "바깥 공개가 닫혀 있어요 — $POB_HOME/bin/restore.sh --check 뒤 --open"
+elif [ ! -f "$POB_HOME/tunnel/config.yml" ]; then echo "주의: $POB_HOME/tunnel/config.yml이 없어요 — 터널 컨테이너가 뜨지 못해요 (deploy/tunnel.example.yml)"; fi
 
 unit() { printf '%s\n' "$2" > "/etc/systemd/system/$1"; echo "씀: /etc/systemd/system/$1"; }
 unit pob-deploy.service "[Unit]

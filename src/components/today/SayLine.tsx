@@ -12,8 +12,6 @@ const MAX_LENGTH = 300;
 interface SayLineProps {
   /** 보낸 뒤 true를 돌려주면 입력칸을 비운다 */
   onSend: (text: string) => Promise<boolean>;
-  /** 음성 입력은 아직 없다 — 눌러도 안내만 */
-  onMic: () => void;
   busy: boolean;
   /** 빈 칸 글·화면 읽기 이름 (첫 하루는 "방금까지 한 일"·"이따가 할 일") */
   placeholder?: string;
@@ -22,11 +20,10 @@ interface SayLineProps {
 
 /**
  * 아래 한 줄 입력 (시안 .say-line): 알약 입력칸(52) + 둥근 버튼(52).
- * 비어 있으면 마이크, 한 글자라도 쓰면 같은 자리가 보내기 화살표로 바뀐다. 키보드의 '보내기'로도 보낸다.
+ * 버튼은 늘 보내기 화살표다. 비어 있으면 흐려지기만 해서 글을 써도 줄이 움직이지 않는다. 키보드의 '보내기'로도 보낸다.
  */
 export function SayLine({
   onSend,
-  onMic,
   busy,
   placeholder = '오늘 한 일, 한 줄이면 충분해요',
   label = '오늘 한 일 한 줄',
@@ -36,9 +33,10 @@ export function SayLine({
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
   const line = text.trim();
+  const empty = !line;
 
   const submit = async () => {
-    if (!line || busy) return;
+    if (empty || busy) return;
     if (await onSend(line)) setText('');
   };
 
@@ -66,16 +64,16 @@ export function SayLine({
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={line ? '보내기' : '말로 남기기'}
-        accessibilityState={{ disabled: busy, busy }}
-        disabled={busy}
-        onPress={line ? submit : onMic}
-        style={({ pressed }) => [styles.round, pressed && styles.roundPressed]}
+        accessibilityLabel="보내기"
+        accessibilityState={{ disabled: empty || busy, busy }}
+        disabled={empty || busy}
+        onPress={submit}
+        style={({ pressed }) => [styles.round, pressed && styles.roundPressed, empty && !busy && styles.roundDisabled]}
       >
         {busy ? (
           <ActivityIndicator color={fColors.onSolid} />
         ) : (
-          <LineIcon name={line ? 'send' : 'mic'} size={24} color={fColors.onSolid} />
+          <LineIcon name="send" size={24} color={fColors.onSolid} />
         )}
       </Pressable>
     </View>
@@ -137,6 +135,10 @@ const makeStyles = ({ fColors }: FLook) => StyleSheet.create({
   roundPressed: {
     backgroundColor: fColors.ink2,
     transform: [{ scale: 0.96 }],
+  },
+  // FButton의 disabled와 같은 흐림
+  roundDisabled: {
+    opacity: 0.55,
   },
 });
 

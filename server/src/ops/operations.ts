@@ -8,6 +8,8 @@ import { adventures } from '../db/schema.js';
 import type { OpenAiBudget } from '../llm/budget.js';
 import type { StatDecisionRecord } from '../llm/jev/decider.js';
 import type { AdventureGeneration } from '../llm/provider.js';
+import { plazaWaiting } from '../plaza/moderation.js';
+import { stuckPhotoFiles } from '../plaza/sweep.js';
 import { usageSince } from '../usage.js';
 import { errorKind } from './safeLog.js';
 
@@ -34,6 +36,8 @@ export const OPS_LIMITS = {
   backupMaxAgeMs: 30 * 60 * 60_000,
   /** 배포 확인은 3분마다, 빌드 중에는 10분쯤 멈춘다 */
   deployCheckMaxAgeMs: 60 * 60_000,
+  /** 광장 신고·확인 전 사진이 운영자를 기다린 시간 */
+  plazaMaxWaitMs: 24 * 60 * 60_000,
 } as const;
 
 /** 한 번만 나도 그 뒤 호출이 계속 실패하는 종류 — 키 거절, 잔액 소진, 그 뒤 쉬는 중 */
@@ -81,6 +85,8 @@ export interface OperationsOptions {
   incidentFile?: string;
   /** 지운 글자를 비우지 못하고 있는지 (db/residue.ts) */
   residueStuck?: () => boolean;
+  /** 광장 사진 폴더 — 지웠어야 하는데 남은 파일을 센다. 생략하면 보지 않는다 */
+  plazaPhotoDir?: string;
   clock?: () => number;
   freeBytes?: (dir: string) => number;
   log?: (line: string) => void;
@@ -107,6 +113,7 @@ export class Operations {
   private deployStatusFile?: string;
   private incidentFile?: string;
   private residueStuck: () => boolean;
+  private plazaPhotoDir?: string;
   private clock: () => number;
   private freeBytes: (dir: string) => number;
   private log: (line: string) => void;
@@ -122,6 +129,7 @@ export class Operations {
     this.deployStatusFile = options.deployStatusFile;
     this.incidentFile = options.incidentFile;
     this.residueStuck = options.residueStuck ?? (() => false);
+    this.plazaPhotoDir = options.plazaPhotoDir;
     this.clock = options.clock ?? Date.now;
     this.freeBytes = options.freeBytes ?? freeBytesOf;
     this.log = options.log ?? ((line) => console.warn(line));
@@ -222,7 +230,21 @@ export class Operations {
 
     if (this.residueStuck()) issues.push('residue');
 
-    return this.settle(now, issues, { http: { windowMin: OPS_LIMITS.windowMin, requests, errors, errorRate }, ai, cost: this.checkCost(issues), disk: this.checkDisk(issues), host: this.checkHost(now, issues) });
+    return this.settle(now, issues, { http: { windowMin: OPS_LIMITS.windowMin, requests, errors, errorRate }, ai, cost: this.checkCost(issues), disk: this.checkDisk(issues), host: this.checkHost(now, issues), plaza: this.checkPlaza(now, issues) });
+  }
+
+  /** 운영자를 기다리는 광장 신고와 사진(따로 알림이 없어, 하루 넘게 못 보면 여기서 걸린다)과 못 지운 사진 파일 */
+  private checkPlaza(now: number, issues: string[]) {
+    try {
+      const waiting = plazaWaiting(this.db);
+      if (waiting.oldestAt && now - Date.parse(waiting.oldestAt) > OPS_LIMITS.plazaMaxWaitMs) issues.push('plaza_waiting');
+      // 폴더를 읽지 못해 셀 수 없으면 null — 남았는지 모르는 것도 알린다
+      const filesLeft = this.plazaPhotoDir ? (stuckPhotoFiles(this.db, this.plazaPhotoDir, now)?.length ?? null) : 0;
+      if (filesLeft !== 0) issues.push('plaza_files');
+      return { ...waiting, filesLeft };
+    } catch {
+      return null; // DB가 안 되는 것은 checkCost가 issues에 적는다
+    }
   }
 
   private checkCost(issues: string[]) {

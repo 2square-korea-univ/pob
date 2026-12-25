@@ -9,7 +9,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
-import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { fFonts, fLayout, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import {
   PLAZA_KIND_LABEL,
@@ -27,6 +27,7 @@ import {
   daysUntil,
   formatTime,
   formatWhen,
+  photoPillLabel,
   placeLabel,
   plazaWhy,
   priceLabel,
@@ -38,6 +39,11 @@ function photoAlt(post: PlazaPost) {
   return `${post.title} 사진`;
 }
 
+function PhotoPill({ post }: { post: PlazaPost }) {
+  const label = photoPillLabel(post);
+  return label ? <StatePill label={label} onPhoto /> : null;
+}
+
 // ── 모임 ──
 
 export function MeetupCard({ post, me, onOpen }: { post: PlazaPost; me: PlazaMe; onOpen: () => void }) {
@@ -47,17 +53,16 @@ export function MeetupCard({ post, me, onOpen }: { post: PlazaPost; me: PlazaMe;
   const why = plazaWhy(post, me);
   const when = startsAtOf(post.detail);
   const photo = post.photos[0];
-  const state = stateLabel(post);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[`${kind}, ${post.title}`, when ? formatWhen(when) : null, placeLabel(post), authorLabel(post)].filter(Boolean).join(', ')}
+      accessibilityLabel={[`${kind}, ${post.title}`, when ? formatWhen(when) : null, placeLabel(post), authorLabel(post), photoPillLabel(post)].filter(Boolean).join(', ')}
       onPress={onOpen}
       style={({ pressed }) => [styles.post, pressed && styles.pressed]}
     >
       <PhotoFrame photo={photo} alt={photoAlt(post)} aspectRatio={photo ? 16 / 10 : 16 / 7} art={plazaArt(post.kind, post.hobbyId)}>
         <KindTag label={`${kind} · ${hobbyOf(post.hobbyId).name}`} />
-        {state ? <StatePill label={state} onPhoto /> : null}
+        <PhotoPill post={post} />
       </PhotoFrame>
       <View style={styles.body}>
         <Text style={styles.h2} accessibilityRole="header">
@@ -93,7 +98,7 @@ export function MeetupCard({ post, me, onOpen }: { post: PlazaPost; me: PlazaMe;
  * 광고는 "광고" 표와 광고주를 맨 앞에 두고, 왜 보이는지를 숨기지 않는다.
  * 누르거나 사는 것은 경험치·능력치와 아무 상관이 없다 — 왜 보이는지를 누르면 그렇게 적어 준다.
  */
-export function AdCard({ ad, onOpen }: { ad: PlazaAd; onOpen: () => void }) {
+export function AdCard({ ad, onOpen, onReport }: { ad: PlazaAd; onOpen: () => void; onReport: () => void }) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
   const [whyOpen, setWhyOpen] = useState(false);
@@ -104,6 +109,9 @@ export function AdCard({ ad, onOpen }: { ad: PlazaAd; onOpen: () => void }) {
           <Text style={styles.adTagText}>광고</Text>
         </View>
         <Text style={styles.adWhoText}>{ad.advertiser}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="이 광고 신고하기" onPress={onReport} style={styles.adReport}>
+          {({ pressed }) => <Text style={[styles.adWhyText, pressed && { color: fColors.ink }]}>신고</Text>}
+        </Pressable>
       </View>
       <View style={styles.adRow}>
         <View style={styles.brand} aria-hidden>
@@ -207,19 +215,18 @@ export function ListingTile({ post, onOpen }: { post: PlazaPost; onOpen: () => v
   const kind = PLAZA_KIND_LABEL[post.kind];
   const price = priceLabel(post.detail);
   const sub = post.detail.kind === 'lesson' ? post.detail.subject : null;
-  const state = stateLabel(post);
   const who = post.author.isMine ? '내 글' : authorLabel(post);
   const place = placeLabel(post);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[`${kind}, ${post.title}`, sub, price ? `${price.figure}${price.unit}` : null, who, place, state].filter(Boolean).join(', ')}
+      accessibilityLabel={[`${kind}, ${post.title}`, sub, price ? `${price.figure}${price.unit}` : null, who, place, photoPillLabel(post)].filter(Boolean).join(', ')}
       onPress={onOpen}
       style={({ pressed }) => [styles.post, styles.tile, pressed && styles.pressed]}
     >
       <PhotoFrame photo={post.photos[0]} alt={photoAlt(post)} aspectRatio={4 / 5} art={plazaArt(post.kind, post.hobbyId)}>
         <KindTag label={kind} />
-        {state ? <StatePill label={state} onPhoto /> : null}
+        <PhotoPill post={post} />
       </PhotoFrame>
       <View style={styles.tileBody}>
         <Text style={styles.tileTitle} numberOfLines={2}>
@@ -365,9 +372,20 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
     lineHeight: AD_TAG_LINE,
     color: fColors.ink,
   },
+  // 광고주는 줄이지 않고 줄을 바꾼다 — 누구 광고인지는 다 보여야 한다
   adWhoText: {
     ...fType.caption,
     color: fColors.ink2,
+    flex: 1,
+    minWidth: 0,
+  },
+  // 누르는 자리는 44인데 줄 높이는 "광고" 표만큼만 차지한다
+  adReport: {
+    minWidth: fLayout.hit,
+    minHeight: fLayout.hit,
+    marginVertical: (AD_TAG_LINE - fLayout.hit) / 2,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   adRow: {
     flexDirection: 'row',

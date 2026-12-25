@@ -628,7 +628,7 @@ describe('지우기', () => {
     for (const [ago, subject] of [[0, a.id], [29, a.id], [30, a.id], [30, SERVICE], [0, 'gone-user']] as const) {
       addUsage(t.db, day(ago), subject, 'plaza_photo_bytes', 1);
     }
-    expect(sweepOwnerless(t.db, t.dir, now)).toEqual({ avatarDirs: 0, usageRows: 2, removedPosts: 0 });
+    expect(sweepOwnerless(t.db, t.dir, now)).toEqual({ avatarDirs: 0, usageRows: 2, marks: 0, removedPosts: 0 });
     const left = t.db.select().from(dailyUsage).all().map((r) => `${r.subject} ${r.day}`);
     expect(left.sort()).toEqual([`${a.id} ${day(0)}`, `${a.id} ${day(29)}`, `${SERVICE} ${day(30)}`].sort());
   });

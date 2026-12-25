@@ -13,10 +13,14 @@ import {
   friendships,
   invites,
   plans,
+  plazaAdReports,
   plazaBlocks,
   plazaMembers,
+  plazaModerationLog,
+  plazaPersonReports,
   plazaPhotos,
   plazaPosts,
+  plazaRejectedPhotos,
   plazaReports,
   profiles,
   quests,
@@ -60,13 +64,23 @@ export function deleteAccount(db: DB, userId: string, hold: ErasedHold | null): 
       .map((r) => r.id);
     const onMyPosts = myPostIds.length > 0 ? inArray(plazaReports.postId, myPostIds) : undefined;
     tx.delete(plazaReports).where(or(eq(plazaReports.reporterId, userId), onMyPosts)).run();
+    tx.delete(plazaPersonReports).where(or(eq(plazaPersonReports.reporterId, userId), eq(plazaPersonReports.userId, userId))).run();
+    tx.delete(plazaAdReports).where(eq(plazaAdReports.reporterId, userId)).run();
     tx.delete(plazaBlocks).where(or(eq(plazaBlocks.blockerId, userId), eq(plazaBlocks.blockedId, userId))).run();
     const photoWhere = or(
       eq(plazaPhotos.userId, userId),
       myPostIds.length > 0 ? inArray(plazaPhotos.postId, myPostIds) : undefined,
     );
-    const photos = tx.select({ id: plazaPhotos.id, mime: plazaPhotos.mime }).from(plazaPhotos).where(photoWhere).all();
+    const mine = eq(plazaRejectedPhotos.userId, userId);
+    const photos = [
+      ...tx.select({ id: plazaPhotos.id, mime: plazaPhotos.mime }).from(plazaPhotos).where(photoWhere).all(),
+      // 내린 사진의 파일은 대개 이미 없다 — 못 지운 것이 있으면 함께 지운다
+      ...tx.select({ id: plazaRejectedPhotos.id, mime: plazaRejectedPhotos.mime }).from(plazaRejectedPhotos).where(mine).all(),
+    ];
     tx.delete(plazaPhotos).where(photoWhere).run();
+    tx.delete(plazaRejectedPhotos).where(mine).run();
+    // 운영자가 이 사람·이 사람 글·사진을 처리한 기록 (사진 줄이 먼저 지워졌어도 남지 않는다)
+    tx.delete(plazaModerationLog).where(eq(plazaModerationLog.userId, userId)).run();
     tx.delete(plazaPosts).where(eq(plazaPosts.userId, userId)).run();
     tx.delete(plazaMembers).where(eq(plazaMembers.userId, userId)).run();
 

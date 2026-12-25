@@ -211,6 +211,7 @@ export const feedPosts = sqliteTable(
     /** {slot}[] — 이름·그림은 카드 테마에서 (옛 {label, icon}은 db/themeBackfill.ts가 옮긴다) */
     lootTagsJson: text('loot_tags_json').notNull().default('[]'),
     imageVariant: text('image_variant').notNull().default('dawn'),
+    /** public만 남에게 보인다 | restore: 백업을 복원하며 되살아났는데 그 사이 내린 카드일 수 있어 숨김 (쓴 사람이 내렸다 다시 올리면 새 카드) */
     visibility: text('visibility').notNull().default('public'),
     /** 데모 시드용 기본 리액션 수 {blessing,potion,cheer,comment} */
     seedReactionsJson: text('seed_reactions_json').notNull().default('{}'),
@@ -447,6 +448,24 @@ export const deletedEntries = sqliteTable(
   },
   (t) => [index('deleted_entries_user_idx').on(t.userId)],
 );
+
+/**
+ * 지운 것의 표식 — 적고 치우는 규칙은 db/goneMarks.ts, 쓰는 곳은 scripts/deploy/restore.sh.
+ * 번호는 앞 18자(무작위 60비트)만, 14일 안에 치운다: 백업의 줄과 견줄 수는 있고, 그것만으로는 누구인지도 사진 주소도 나오지 않는다.
+ */
+export const goneMarks = sqliteTable('gone_marks', {
+  /** 지운 차례. 치워도 다시 쓰지 않는다 — 빈 순번이 있으면 근거가 모자란 것이다 */
+  seq: integer('seq').primaryKey({ autoIncrement: true }),
+  /** 계정·사진 번호의 앞 18자, 계보면 무작위 값, 기록·공유 카드면 비움 */
+  mark: text('mark'),
+  /**
+   * account: 지운 계정 | photo: 글에 붙은 채 지운 사진 | draft: 글에 붙지 않은 채 치운 사진. 저절로도 치우므로, 다른 백업에서 글에
+   * 붙어 있으면 지운 것으로 보지 않는다 | record: 지운 기록 | card: 내린 공유 카드 | origin: 이 DB의 계보(줄 하나, 치우지 않는다)
+   */
+  kind: text('kind').notNull(),
+  /** 지운 때, 시간까지만. 계보면 비움 */
+  goneAt: text('gone_at'),
+});
 
 /**
  * 하루 사용량 (한국 시간 날짜별) — OpenAI로 보낸 기록 수·쓴 돈, 광장 사진 바이트 (server/src/usage.ts).

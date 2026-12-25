@@ -62,6 +62,8 @@ export const envSchema = z.object({
   WEB_DIR: z.preprocess(blankAsUnset, z.string().optional()),
   // 배포 상태 파일(배포 스크립트가 쓴다). 주면 WEB_DIR 주소의 /deploy-status.json으로 낸다
   DEPLOY_STATUS_FILE: z.preprocess(blankAsUnset, z.string().optional()),
+  // 실패하면 공개를 닫는 배포 스크립트가 넘기는 표시 (scripts/deploy/lib.sh, db/migrate.ts가 본다). 손으로 넣지 않는다
+  POB_CAN_CLOSE: z.preprocess(blankAsUnset, z.string().optional()),
   CORS_ORIGIN: z.string().default('*'),
   // TRUST_PROXY는 리버스 프록시(Cloudflare Tunnel 등) 뒤에서만 켤 것 —
   // 포트가 직접 노출된 환경에서 켜면 헤더 스푸핑으로 rate limit 우회 가능.
@@ -72,7 +74,7 @@ export const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
   // 광장 운영자 검수 API(/admin/plaza) 토큰 — 24자 이상 무작위 값 (openssl rand -hex 24). 비우면 그 API가 꺼진다
   ADMIN_TOKEN: z.preprocess(blankAsUnset, z.string().min(24).optional()),
-  // 광장 사진 폴더 (EXIF를 지운 사진). 백업 대상
+  // 광장 사진 폴더 (EXIF를 지운 사진). 파일은 `<이 값>-gated`에 있고 이 자리는 막아 둔다 (plaza/photoGate.ts). 백업은 -gated를
   PLAZA_PHOTO_DIR: z.preprocess(blankAsUnset, z.string().default('./data/plaza-photos')),
   // 광장 사진 사람당 하루 올리기 용량 (MB, 한국 시간 하루) — plaza/routes.ts PLAZA_PHOTO_DAILY_BYTES
   PLAZA_PHOTO_DAILY_MB: z.preprocess(blankAsUnset, z.coerce.number().min(0).default(30)),

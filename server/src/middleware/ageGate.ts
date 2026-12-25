@@ -26,7 +26,12 @@ const SHARE = /^\/adventures\/[^/]+\/share$/;
 const ALWAYS = /^\/(me\/age|auth\/link|guardian(\/.*)?)$/;
 /** 고르기 전의 공유(SHARE)는 라우트가 막는다 — 그 기록을 나만 보기로 저장하고 거절한다 (app.ts) */
 /** 고르기 전에도 되는 광장 쓰기 — 보는 데 필요하거나 스스로 지키는 것. 여기 없는 광장 쓰기는 막는다 */
-const PLAZA_WITHOUT_AGE = [/^PUT \/plaza\/me$/, /^POST \/plaza\/posts\/[^/]+\/(close|report|block)$/, /^POST \/feed\/[^/]+\/reactions$/];
+const PLAZA_WITHOUT_AGE = [
+  /^PUT \/plaza\/me$/,
+  /^POST \/plaza\/posts\/[^/]+\/(close|report|report-author|block)$/,
+  /^POST \/plaza\/ads\/[^/]+\/report$/,
+  /^POST \/feed\/[^/]+\/reactions$/,
+];
 
 /** 친구·파티를 쓸 수 있는 사람인지 — 초대한 쪽처럼 요청을 보내지 않은 사람을 볼 때 */
 export function canBeJoined(band: AgeBand | null, consented: boolean): boolean {

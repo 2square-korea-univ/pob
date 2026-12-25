@@ -24,7 +24,7 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 주 플로우: 오늘 한 줄 입력 → 기록 결과(보낸 한 줄이 판타지 제목·서사로 번역되는 장면이 주인공이고, 윤슬 모습이 바뀌고, 이번 기록의 전리품·별가루가 발밑에 떨어져 눌러서 줍는다. 번역은 서버가 뒤이어 채워서 모습·얻은 것이 먼저 나온다 — `docs/GAME_SYSTEM.md` 12절) → "나만 보기로 저장"(일지로) 또는 "공유 카드 만들기"(광장에 sanitize된 판타지 요약만). **고르지 않고 떠나면(닫기·뒤로) 나만 보기로 저장**하고, 줍지 않은 전리품도 가방에 들어간다.
 가방은 탭이 아니다: 캐릭터 화면 "최근 전리품" 선반(새로 들어온 것은 연두 점) → 누르면 가방 시트. 탭으로 올릴지는 써 보고 다시 정한다.
 
-**광장 글** (2026-12-08): 광장 카드는 사용자가 직접 올린 모임·대회·중고·과외 글이다(목업 없음). 동네는 시·군·구만(처음 열 때 한 번 고르기, GPS 없음), 찾기 차례는 내 동네·내 취미 먼저 그다음 새 글(인기·순위 없음). 연락 방법은 "연락하기"를 누른 로그인 사용자에게만(첫 안전 안내), 본문의 전화·계좌·오픈채팅은 막고 연락 칸으로. 사진은 서버가 EXIF·GPS를 지운다. 신고 3건이면 숨김 → 운영자 검수(`ADMIN_TOKEN`, `npm run plaza:admin`), 차단은 서로 안 보임. 글·연락·광고는 보상을 바꾸지 않는다. 규칙 `packages/shared/src/plaza.ts`, 서버 `server/src/plaza/`, 앱 `src/app/plaza/`·`src/components/plaza/`, 문서 `docs/PRODUCT_SPEC.md` 6.4·`docs/PRIVACY_AND_SAFETY.md` 7절.
+**광장 글** (2026-12-08): 광장 카드는 사용자가 직접 올린 모임·대회·중고·과외 글이다(목업 없음). 동네는 시·군·구만(처음 열 때 한 번 고르기, GPS 없음), 찾기 차례는 내 동네·내 취미 먼저 그다음 새 글(인기·순위 없음). 연락 방법은 "연락하기"를 누른 로그인 사용자에게만(첫 안전 안내), 본문의 전화·계좌·오픈채팅은 막고 연락 칸으로. 사진은 서버가 EXIF·GPS를 지우고, 운영자가 확인하기 전까지 쓴 사람에게만 보인다. 글·쓴 사람·광고 신고는 첫 건부터 운영자 목록에 나오고(`ADMIN_TOKEN`, `npm run plaza:admin -- queue`, 처리 순서 `docs/OPERATIONS.md`), 글은 3건이면 먼저 숨긴다. 신고한 사람은 상대에게도 운영자 목록에도 싣지 않는다. 차단은 신고와 따로이고 서로 안 보임. 주소 없는 광고는 나오지 않는다. 글·연락·광고는 보상을 바꾸지 않는다. 규칙 `packages/shared/src/plaza.ts`, 서버 `server/src/plaza/`, 앱 `src/app/plaza/`·`src/components/plaza/`, 문서 `docs/PRODUCT_SPEC.md` 6.4·`docs/PRIVACY_AND_SAFETY.md` 7절.
 
 **튜토리얼 "윤슬과 첫 하루"** (흐름 2026-12-10): 새 계정은 노말 테마 Lv 1·빈 가방·예시 기록 3개로 시작하고, 첫 하루 화면(`src/app/first-day.tsx`)이 한 화면에 하나씩 이끈다 — 셀카(자리) → "조금 전까지 뭐 하다 왔어?" 한 줄(평소 기록 엔진) → 결과에서 떨어진 것 줍기 → "이따가 뭐 할 거야?" 한 줄(늘 계획, 고르는 칸 없이) → 언제부터 언제까지 → 레벨업(셋째 단계에서 서버가 첫 하루 경험치 300) → 첫 레벨업 선물(보상 자리, 아래 문단) → 오늘 탭 옷장 해금(테마 고르기). 단계는 `record`·`result`·`plan` 셋. 셀카 캐릭터와 첫 레벨업 보상은 `src/components/tutorial/slots/`의 자리로만 끼우고, 비어 있으면 건너뛰고 지금 윤슬을 그린다. "나중에"로 접으면 오늘 탭 한 줄로 다시 연다. 진행은 `profiles.tutorial_json`·`POST /me/tutorial`(공용 규칙 `packages/shared/src/tutorial.ts`, 앱 `src/state/Tutorial.tsx`), 자세한 것은 `docs/GAME_SYSTEM.md` 16절.
 
@@ -140,7 +140,7 @@ npm run lint               # 린트
 - `docs/GAME_SYSTEM.md` — 스탯/XP/재화/루트/칭호/월드 시스템
 - `docs/PRIVACY_AND_SAFETY.md` — 프라이버시 경계, sanitize 규칙, 경고 카피, 감정 안전 규칙, 서버 강제 섹션
 - `docs/API_SPEC.md` — 서버 API 전체 계약 (엔드포인트, 인증 흐름, 인증 확장 계획)
-- `docs/OPERATIONS.md` — 운영 서버(VPS, Docker compose `pob`, Cloudflare 터널, main 머지마다 자동 배포·되돌리기, 매일 백업, PWA). 웹과 API는 한 주소(`/`, `/api`), 배포 상태는 운영 주소 `/deploy-status.json`. 상태 점검 `/api/status`, 장애 대응 순서와 되돌리기 `rollback.sh`도 여기. 로그에는 오류 message·요청 주소를 찍지 않는다(`server/src/ops/safeLog.ts`)
+- `docs/OPERATIONS.md` — 운영 서버(VPS, Docker compose `pob`, Cloudflare 터널, main 머지마다 자동 배포·되돌리기, 매일 백업, PWA). 웹과 API는 한 주소(`/`, `/api`), 배포 상태는 운영 주소 `/deploy-status.json`. 상태 점검 `/api/status`, 장애 대응 순서와 되돌리기 `rollback.sh`도 여기. 복원(`restore.sh`)을 시작하면 바깥 공개가 닫히고 `restore.sh --open`으로만 다시 열린다. 로그에는 오류 message·요청 주소를 찍지 않는다(`server/src/ops/safeLog.ts`)
 - `docs/FEATURES.md` — 기능 스위치(친구·파티·보호자 동의, 운영 기본 꺼짐): 서버 `requireFeature`, 앱 `useFeature`, 시험 `createApp({ features })`
 - `docs/NATIVE_RELEASE.md` — 아이폰·안드로이드 앱의 정한 값(식별자·버전·빌드 번호 규칙·권한), 서명 없는 배포용 빌드, 초대 링크로 앱 열기, 계정 삭제·지원 웹 페이지
 - `docs/SELF_HOSTING_MAC_MINI.md` — 맥미니 셀프호스팅(설치/env/백업/Cloudflare Tunnel/launchd)

@@ -262,7 +262,7 @@ describe('닉네임이 생기기 전 사용자 옮기기', () => {
     }
     upgrade(db);
     expect(contents(sqlite, columns)).toEqual(before);
-    expect(Object.keys(columnsOf(sqlite)).filter((t) => !(t in columns))).toEqual(['nickname_holds']);
+    expect(Object.keys(columnsOf(sqlite)).filter((t) => !(t in columns))).toContain('nickname_holds'); // 뒤 마이그레이션의 표도 있다
     expect(sqlite.pragma('foreign_key_check')).toEqual([]);
   });
 

@@ -148,6 +148,13 @@
       "when": 1798193034143,
       "tag": "0020_nicknames",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1798201877846,
+      "tag": "0021_plaza_moderation",
+      "breakpoints": true
     }
   ]
 }

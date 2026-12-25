@@ -4,6 +4,7 @@ import { deleteAccountById, findAccounts, MIN_WORDS } from '../src/accounts/dele
 import { createDb } from '../src/db/index.js';
 import { cleanResidue } from '../src/db/residue.js';
 import { env } from '../src/env.js';
+import { gatedPhotoDir } from '../src/plaza/photoGate.js';
 import { newTermsAt } from '../../packages/shared/src/newTerms.js';
 
 /**
@@ -31,7 +32,7 @@ if (command === 'find' && DAY.test(args[0] ?? '') && DAY.test(args[1] ?? '') && 
 } else if (command === 'delete' && args[0] && args[1] === '--yes') {
   const now = Date.now();
   const hold = newTermsAt(now, env.NEW_TERMS_POSTPONED_TO).inForce ? { now, secret: env.JWT_SECRET } : null;
-  const done = deleteAccountById(db, args[0], { photos: env.PLAZA_PHOTO_DIR, avatars: env.AVATAR_DIR }, hold);
+  const done = deleteAccountById(db, args[0], { photos: gatedPhotoDir(env.PLAZA_PHOTO_DIR), avatars: env.AVATAR_DIR }, hold);
   console.log(done ? '지웠어요.' : '그런 계정이 없어요.');
   if (!done) process.exitCode = 1;
   else if (!cleanResidue(sqlite)) console.log('DB를 다른 곳에서 쓰는 중이라 파일에 남은 글자는 새벽에 서버가 비워요.');

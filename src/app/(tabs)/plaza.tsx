@@ -23,10 +23,12 @@ import { KindChips } from '@/components/plaza/KindChips';
 import { AdCard, ListingPair, MeetupCard, RaceCard } from '@/components/plaza/PlazaCards';
 import { PlazaDoor } from '@/components/plaza/PlazaDoor';
 import { PlazaHeader } from '@/components/plaza/PlazaHeader';
-import { ConfirmSheet, HobbySheet, RegionSheet } from '@/components/plaza/PlazaSheets';
+import { ConfirmSheet, HobbySheet, RegionSheet, ReportSheet } from '@/components/plaza/PlazaSheets';
+import { isTooFast } from '@/components/plaza/plazaMessage';
 import { PlazaEmpty, PlazaError, PlazaLoading } from '@/components/plaza/PlazaStates';
 import { StoryCard } from '@/components/plaza/StoryCard';
 import { PLAZA_VIEWS, type PlazaView, plazaBasisLine, plazaViewLine } from '@/components/plaza/plazaText';
+import { REPORT_RECEIVED } from '@/components/plaza/reportForm';
 import {
   type PlazaFilter,
   type PlazaRow,
@@ -39,8 +41,9 @@ import {
 import { useAppState } from '@/state/AppState';
 import { fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
+import { useAppTheme } from '@/theme/ThemeContext';
 import { todayIso } from '@/utils/date';
-import { type HobbyId, type PlazaPost, type RegionKey, regionName } from '../../../packages/shared/src';
+import { type HobbyId, type PlazaPost, type PlazaReportReason, type RegionKey, regionName } from '../../../packages/shared/src';
 
 /** 화면 위에서 40% 줄을 지나는 카드가 윤슬의 말을 가져간다 (시안 connect.html) */
 const QUIP_LINE = 0.4;
@@ -128,6 +131,29 @@ function Plaza() {
     setUnsharing(null);
   };
 
+  // 광고 신고 — 보내면 서버가 그 광고를 이 사람에게 더 내보내지 않아 목록을 다시 받는다
+  const { text: theme } = useAppTheme();
+  const [reportingAd, setReportingAd] = useState<string | null>(null);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportProblem, setReportProblem] = useState<string | null>(null);
+  const reportAd = (reason: PlazaReportReason) => {
+    if (!reportingAd) return;
+    setReportBusy(true);
+    setReportProblem(null);
+    plazaApi.report('ad', reportingAd, reason).then(
+      () => {
+        setReportBusy(false);
+        setReportingAd(null);
+        showToast(REPORT_RECEIVED);
+        reload();
+      },
+      (e: unknown) => {
+        setReportBusy(false);
+        setReportProblem(isTooFast(e) ? theme.plaza.tooFast : '신고를 보내지 못했어요. 잠시 뒤 다시 해 주세요.');
+      },
+    );
+  };
+
   const [filter, setFilter] = useState<PlazaFilter>('all');
   // 내가 광장에 올린 이야기 (서버가 sanitize한 요약) — 최근 셋
   const myStories = useMemo(() => feedPosts.filter((p) => p.isMine).slice(0, 3), [feedPosts]);
@@ -212,10 +238,8 @@ function Plaza() {
         return (
           <AdCard
             ad={row.ad}
-            onOpen={() => {
-              if (row.ad.url) void Linking.openURL(row.ad.url);
-              else showToast('광고 페이지는 아직 연결 전이에요.');
-            }}
+            onOpen={() => void Linking.openURL(row.ad.url)}
+            onReport={() => setReportingAd(row.ad.id)}
           />
         );
       case 'pair':
@@ -342,6 +366,18 @@ function Plaza() {
         busy={unshareBusy}
         onConfirm={unshare}
         onClose={() => setUnsharing(null)}
+      />
+      <ReportSheet
+        key={`ad-report-${reportingAd ?? 'none'}`}
+        about="ad"
+        visible={reportingAd !== null}
+        busy={reportBusy}
+        problem={reportProblem}
+        onSubmit={({ reason }) => reason && reportAd(reason)}
+        onClose={() => {
+          setReportingAd(null);
+          setReportProblem(null);
+        }}
       />
     </Page>
   );
