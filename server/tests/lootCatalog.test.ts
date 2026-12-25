@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { getThemeText, LOOT_SLOTS, TITLE_SLOTS } from '../../packages/shared/src/index.js';
+import { getThemeText, LOOT_IDS, LOOT_SLOTS, type LootId, TITLE_SLOTS } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { createDb, runMigrations } from '../src/db/index.js';
 import { adventures, userInventory } from '../src/db/schema.js';
@@ -17,6 +17,7 @@ import {
   AdventureGenerationProvider,
   adventureGenerationOutputSchema,
 } from '../src/llm/provider.js';
+import { lootSlotsOf } from './helpers/loot.js';
 
 /**
  * 지어낸 전리품 저장 실패(0단계, PR #5 응급 처치)의 근본 해결: AI는 전리품 칸 id(enum)만 고를 수 있다.
@@ -89,7 +90,7 @@ describe('AI 출력은 칸만 고른다', () => {
   });
 });
 
-describe('가방은 칸 행만 가리킨다', () => {
+describe('가방은 이름표의 변형 행만 가리킨다', () => {
   let db: ReturnType<typeof createDb>['db'];
   let app: ReturnType<typeof createApp>;
   let token: string;
@@ -170,27 +171,26 @@ describe('가방은 칸 행만 가리킨다', () => {
     expect(saved.profileDelta.newTitle).toBe('무지개를 든 자');
   });
 
-  it('API: 생성 → 저장이 성공하고 가방에는 칸만 들어간다', async () => {
+  it('API: 생성 → 저장이 성공하고 가방에는 이름표의 변형만 들어간다', async () => {
     const genRes = await authed('/adventures/generate', {
       method: 'POST',
       body: JSON.stringify({ rawText: RAINY_RECORD.rawText, moodTags: [], activityTags: [], date: '2026-12-04' }),
     });
     expect(genRes.status).toBe(201);
     const gen = (await genRes.json()) as { adventure: { id: string; loot: { id: string; name: string }[] } };
-    expect(gen.adventure.loot.map((l) => [l.id, l.name])).toEqual([
-      ['rain', '젖은 망토'],
-      ['meeting', '회의의 룬 조각'],
-    ]);
+    expect(lootSlotsOf(gen.adventure.loot)).toEqual(['rain', 'meeting']);
+    for (const l of gen.adventure.loot) expect(l.name).toBe(getThemeText('normal').loot[l.id as LootId].name);
 
     const saveRes = await authed(`/adventures/${gen.adventure.id}/save`, { method: 'POST' });
     expect(saveRes.status).toBe(200);
     const saved = (await saveRes.json()) as { inventoryDelta: { itemId: string; name: string }[] };
-    expect(saved.inventoryDelta.map((d) => d.itemId)).toEqual(['rain', 'meeting']);
+    const dropped = gen.adventure.loot.map((l) => l.id);
+    expect(saved.inventoryDelta.map((d) => d.itemId)).toEqual(dropped);
 
     const invRes = await authed('/inventory');
     const inv = (await invRes.json()) as { items: { id: string }[] };
-    for (const item of inv.items) expect(LOOT_SLOTS).toContain(item.id);
-    expect(inv.items.map((i) => i.id)).toEqual(expect.arrayContaining(['rain', 'meeting']));
+    for (const item of inv.items) expect(LOOT_IDS).toContain(item.id);
+    expect(inv.items.map((i) => i.id)).toEqual(expect.arrayContaining(dropped));
   });
 });
 

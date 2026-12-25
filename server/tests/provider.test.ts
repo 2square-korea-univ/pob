@@ -35,6 +35,7 @@ describe('MockAdventureProvider', () => {
       { key: 'rain', quantity: 1 },
       { key: 'meeting', quantity: 1 },
       { key: 'workout', quantity: 1 },
+      { key: 'commute', quantity: 1 },
     ]);
   });
 
@@ -139,7 +140,7 @@ describe('MockAdventureProvider', () => {
       ['cafe', '커피의 성배', 1],
       ['study', '지혜의 깃펜', 9],
     ]);
-    expect(result.loot[0].rarity).toBe(3);
+    expect(result.loot[0].rarity).toBe(1); // 칸 id는 그 칸의 첫 ★1 — 별은 저장 직전에 굴린다
     expect(result.titleBadge).toBe('성배의 감별사');
     expect(result.xpGained).toBe(300); // 서버 상한
   });

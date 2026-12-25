@@ -4,7 +4,7 @@ import { env } from '../src/env.js';
 import { OpenAiResponsesClient } from '../src/llm/openai/client.js';
 import { OpenAiStatDecider } from '../src/llm/openai/statDecider.js';
 import { OpenAiAdventureProvider } from '../src/llm/openai/translator.js';
-import { isLootSlot, isTitleSlot, NORMAL_THEME } from '../../packages/shared/src/index.js';
+import { isLootId, isTitleSlot, NORMAL_THEME } from '../../packages/shared/src/index.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
 import { outputToAdventureResult, type AdventureGenerationInput } from '../src/llm/provider.js';
 
@@ -47,7 +47,7 @@ describe.runIf(LIVE)('OpenAI 라이브 (실제 호출, 과금)', () => {
       // 칸 enum 밖 값은 오지 않는다 — 고른 칸에 노말 이름이 채워진다
       expect(isTitleSlot(out.titleSlot)).toBe(true);
       expect(adventure.loot.length).toBeGreaterThan(0);
-      expect(adventure.loot.every((l) => isLootSlot(l.id) && l.name.length > 0)).toBe(true);
+      expect(adventure.loot.every((l) => isLootId(l.id) && l.name.length > 0)).toBe(true);
       expect(adventure.narrative.length).toBeGreaterThanOrEqual(2);
     }
     expect(second.title).not.toBe(first.title);

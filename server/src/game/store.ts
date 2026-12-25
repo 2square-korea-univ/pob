@@ -9,14 +9,14 @@ import type {
   TitleKey,
 } from '../../../packages/shared/src/index.js';
 import {
-  isLootSlot,
+  isLootId,
   isQuestSlot,
   isTitleSlot,
   legacyLootSlot,
   legacyStatKey,
   legacyTitleSlot,
   themedLoot,
-  toLootSlot,
+  toLootId,
 } from '../../../packages/shared/src/index.js';
 
 /**
@@ -37,15 +37,15 @@ export function lootToJson(loot: readonly LootItem[]): string {
 }
 
 /**
- * loot_json → 그 기록 테마의 LootItem. 옛 행은 옛 id(wet-cloak)의 LootItem 전체라 LEGACY_LOOT_ID로 칸을 찾는다.
- * 칸을 못 찾는 항목(칸이 생기기 전 AI가 지어낸 전리품)은 저장된 이름 그대로 둔다 — 아이콘 없이 이름만 보인다.
+ * loot_json → 그 기록 테마의 LootItem. 옛 행은 옛 id(wet-cloak)의 LootItem 전체라 LEGACY_LOOT_ID로 찾는다.
+ * 못 찾는 항목(칸이 생기기 전 AI가 지어낸 전리품)은 저장된 이름 그대로 둔다 — 아이콘 없이 이름만 보인다.
  */
 export function lootFromJson(json: string, theme: ThemeText): LootItem[] {
   const items = JSON.parse(json) as (Partial<LootItem> & { id: string })[];
   return items.map((item) => {
-    const slot = toLootSlot(item.id);
+    const id = toLootId(item.id);
     const quantity = typeof item.quantity === 'number' ? item.quantity : 1;
-    return slot ? themedLoot(slot, quantity, theme) : (item as LootItem);
+    return id ? themedLoot(id, quantity, theme) : (item as LootItem);
   });
 }
 
@@ -110,6 +110,7 @@ export interface StoredStatTag {
   delta: number;
 }
 export interface StoredLootTag {
+  /** 전리품 변형 id (LootId). 변형이 생기기 전 카드의 칸 id도 그 칸의 첫 변형이라 그대로 읽힌다 */
   slot: string;
 }
 
@@ -121,10 +122,10 @@ export function statTagsFor(adventure: Pick<AdventureResult, 'statDeltas'>): Sto
     .map((d) => ({ key: d.key, delta: d.delta }));
 }
 
-/** 광장 카드 전리품 태그 — 첫 하나 (칸이 아닌 옛 항목은 뺀다) */
+/** 광장 카드 전리품 태그 — 첫 하나 (이름표에 없는 옛 항목은 뺀다) */
 export function lootTagsFor(adventure: Pick<AdventureResult, 'loot'>): StoredLootTag[] {
   return adventure.loot
-    .filter((l) => isLootSlot(l.id))
+    .filter((l) => isLootId(l.id))
     .slice(0, 1)
     .map((l) => ({ slot: l.id }));
 }
@@ -144,7 +145,7 @@ export function upgradeStatTag(tag: unknown): StoredStatTag | null {
 /** 옛 카드 태그 {label: '젖은 망토', icon} → {slot}. 맞출 수 없는 태그는 null */
 export function upgradeLootTag(tag: unknown): StoredLootTag | null {
   const t = tag as Partial<StoredLootTag> & { label?: string };
-  if (t.slot && isLootSlot(t.slot)) return { slot: t.slot };
+  if (isLootId(t.slot)) return { slot: t.slot };
   const slot = t.label ? legacyLootSlot(t.label) : null;
   return slot ? { slot } : null;
 }

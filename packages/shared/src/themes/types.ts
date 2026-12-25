@@ -7,7 +7,7 @@ import type {
   ActivityId,
   ActorActivity,
   CurrencyKey,
-  LootSlot,
+  LootId,
   PlaceActivity,
   TitleSlot,
 } from './slots';
@@ -64,8 +64,11 @@ export interface ThemeText {
   };
   /** 능력치 이름. 3자 이하 (칩·카드에 들어가야 한다) */
   stats: Record<StatKey, string>;
-  /** 전리품 칸의 이름(11자 이하)·설명·한 줄 이야기 */
-  loot: Record<LootSlot, { name: string; description: string; flavorText: string }>;
+  /**
+   * 전리품 변형 51종의 이름(11자 이하)·설명·한 줄 이야기 (docs/GAME_SYSTEM.md 5절).
+   * 열쇠가 칸 id인 것은 그 칸의 첫 ★1이자 AI에게 보여 주는 칸 이름이다. 같은 변형이라도 테마마다 물건이 다르다
+   */
+  loot: Record<LootId, { name: string; description: string; flavorText: string }>;
   /** 칭호 칸 문구. 12자 이하 */
   titles: Record<TitleSlot, string>;
   /**

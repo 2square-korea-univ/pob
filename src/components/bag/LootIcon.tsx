@@ -1,6 +1,6 @@
 /**
- * 전리품 그림 한 칸 — 그리는 자리 테마(useTheme)의 칸 그림(assets/themes/<테마>/loot/<칸>.png).
- * 칸이 아닌 옛 항목(칸이 생기기 전 지어낸 전리품)은 이모지(LootItem.icon)로 그린다.
+ * 전리품 그림 한 칸 — 그리는 자리 테마(useTheme)의 변형 그림(assets/themes/<테마>/loot/<변형>.png).
+ * 이름표에 없는 옛 항목(칸이 생기기 전 지어낸 전리품)은 이모지(LootItem.icon)로 그린다.
  *
  * 아이콘은 64칸 격자를 4배로 키운 256px 그림이다. 64의 배수(64·128) 크기로 그려야 픽셀이 고르게 남는다
  * — iOS는 그림을 부드럽게 줄이므로 그 밖의 크기에서는 조금 흐려진다.
@@ -14,7 +14,7 @@ import type { LootItem } from '@/types';
 import { fRadius } from '@/theme/f';
 import { useFStyles, type FLook } from '@/theme/surface';
 import { useTheme } from '@/theme/ThemeContext';
-import { type CurrencyKey, toLootSlot } from '../../../packages/shared/src';
+import { type CurrencyKey, toLootId } from '../../../packages/shared/src';
 
 /** 픽셀이 고르게 남는 그림 크기 */
 export const LOOT_ICON_SIZE = 64;
@@ -34,8 +34,8 @@ export function LootIcon({
 }) {
   const styles = useFStyles(makeStyles);
   const { look } = useTheme();
-  const slot = toLootSlot(item.id);
-  const source = slot ? look.loot[slot] : undefined;
+  const id = toLootId(item.id);
+  const source = id ? look.loot[id] : undefined;
   return (
     <View
       style={[styles.box, { width: size, height: size }, tile && styles.tile, style]}

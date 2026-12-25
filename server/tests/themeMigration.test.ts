@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { LOOT_SLOTS } from '../../packages/shared/src/index.js';
+import { LOOT_IDS, LOOT_SLOTS } from '../../packages/shared/src/index.js';
 import { createApp } from '../src/app.js';
 import { issueToken } from '../src/auth.js';
 import { createDb, MIGRATIONS_FOLDER, runMigrations } from '../src/db/index.js';
@@ -95,11 +95,11 @@ beforeAll(async () => {
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 // ── 비교용 모양: id·얻는 법(source)·시간 표시처럼 일부러 바뀐 것은 뺀다 ──
+// 희귀도도 뺀다 — 2026-12-25부터 별은 칸이 아니라 변형마다이고, 옛 전리품은 그 칸의 첫 ★1이다 (아래에서 따로 본다)
 
 const lootView = (l: Json) => ({
   name: l.name,
   quantity: l.quantity,
-  rarity: l.rarity,
   icon: l.icon,
   description: l.description,
   flavorText: l.flavorText,
@@ -144,12 +144,12 @@ describe('옛 데이터 옮기기 (0004 + 채우기)', () => {
     expect(ctx.oldItemIds.every((id) => id.includes('-'))).toBe(true);
   });
 
-  it('가방의 전리품 id가 모두 칸 id가 되고, 카탈로그는 칸 10개뿐이며 FK가 온전하다', () => {
+  it('가방의 전리품 id가 모두 칸 id가 되고, 카탈로그는 변형 51개이며 FK가 온전하다', () => {
     const owned = ctx.sqlite.prepare('SELECT DISTINCT item_id FROM user_inventory').all() as { item_id: string }[];
     expect(owned.every((r) => (LOOT_SLOTS as readonly string[]).includes(r.item_id))).toBe(true);
     expect(owned.length).toBe(ctx.oldItemIds.length); // 옛 id와 칸은 1:1이라 합쳐지는 줄이 없다
     const catalog = (ctx.sqlite.prepare('SELECT id FROM inventory_items').all() as { id: string }[]).map((r) => r.id);
-    expect(catalog.sort()).toEqual([...LOOT_SLOTS].sort());
+    expect(catalog.sort()).toEqual([...LOOT_IDS].sort());
     expect(ctx.sqlite.pragma('foreign_key_check')).toEqual([]);
   });
 
@@ -165,8 +165,9 @@ describe('옛 데이터 옮기기 (0004 + 채우기)', () => {
     expect(keys).toEqual(['rest', '철벽의 수련자', 'rain-commute', 'friend']);
   });
 
-  it('가방: 전리품마다 이름·개수·희귀도·설명이 같고 재화도 같다', async () => {
+  it('가방: 전리품마다 이름·개수·설명이 같고 재화도 같다 — 별은 그 칸의 첫 ★1', async () => {
     const after = await ctx.get('/inventory');
+    expect(after.items.map((i: Json) => i.rarity)).toEqual(after.items.map(() => 1));
     expect(after.currency).toEqual(before.inventory.currency);
     expect(bag(after.items)).toEqual(bag(before.inventory.items));
     // 차례도 같다 — 가방 시트와 캐릭터 선반이 이 차례로 놓는다
@@ -233,6 +234,6 @@ describe('옛 데이터 옮기기 (0004 + 채우기)', () => {
     expect(backfillThemeKeys(ctx.db)).toEqual({ profiles: 0, adventures: 0, feedPosts: 0 });
     await ensureCatalog(ctx.db);
     const catalog = ctx.sqlite.prepare('SELECT COUNT(*) AS n FROM inventory_items').get() as { n: number };
-    expect(catalog.n).toBe(LOOT_SLOTS.length);
+    expect(catalog.n).toBe(LOOT_IDS.length);
   });
 });

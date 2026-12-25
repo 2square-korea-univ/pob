@@ -9,15 +9,15 @@ import { useAppTheme } from '@/theme/ThemeContext';
 import {
   SCENE_PROP_COUNT,
   scenePlaceFor,
-  toLootSlot,
+  toLootId,
   type HeroMood,
-  type LootSlot,
+  type LootId,
   type SceneTime,
 } from '../../../packages/shared/src';
 
 import { sceneStageHeight, type HeroScene } from './Hero';
 
-/** 선반 칸이 없는 옛 전리품을 건너뛰고도 셋을 채우려고 넉넉히 본다 */
+/** 그림이 없는 옛 전리품을 건너뛰고도 셋을 채우려고 넉넉히 본다 */
 const LOOT_LOOKAHEAD = 12;
 
 export interface HeroSceneSetup {
@@ -52,13 +52,13 @@ export function useHeroScene({
   const { adventures, profile } = useAppState();
 
   const loot = useMemo(() => {
-    const slots: LootSlot[] = [];
+    const ids: LootId[] = [];
     for (const item of recentLoot(adventures, profile.inventory, LOOT_LOOKAHEAD)) {
-      const slot = toLootSlot(item.id);
-      if (slot && !slots.includes(slot)) slots.push(slot);
-      if (slots.length === SCENE_PROP_COUNT) break;
+      const id = toLootId(item.id);
+      if (id && !ids.includes(id)) ids.push(id);
+      if (ids.length === SCENE_PROP_COUNT) break;
     }
-    return slots;
+    return ids;
   }, [adventures, profile.inventory]);
 
   useEffect(() => {

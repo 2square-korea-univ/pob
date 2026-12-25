@@ -16,6 +16,7 @@ import { createDb, runMigrations } from '../src/db/index.js';
 import { themeEntitlements } from '../src/db/schema.js';
 import { ensureCatalog } from '../src/game/starter.js';
 import { MockAdventureProvider } from '../src/llm/mockProvider.js';
+import { lootSlotsOf } from './helpers/loot.js';
 
 /**
  * 옷장 — PUT /me/theme과 테마 왕복. 바꾸면 이름·그림만 바뀌고 숫자는 그대로, 지난 기록·광장 카드는 쓴 때 테마.
@@ -206,7 +207,8 @@ describe('옷장 (PUT /me/theme)', () => {
         xp: a.xpGained,
         currency: a.currencyGained,
         stats: a.statDeltas.map((d: Json) => [d.key, d.delta]),
-        loot: a.loot.map((l: Json) => [l.id, l.quantity]),
+        // 같은 날 셋째 기록까지라 변형은 저마다 굴러 나온다 — 칸이 같으면 된다
+        loot: lootSlotsOf(a.loot),
         titleSlot: a.titleSlot,
       });
     }

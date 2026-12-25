@@ -32,6 +32,8 @@ AI가 사용자의 짧은 일상 기록(한 문장이어도 충분)을 아늑한
 
 **내 캐릭터** (2026-12-11): 첫 하루 맨 앞에서 셀카를 찍으면 서버가 OpenAI 이미지(`gpt-image-2`, 한 번 $0.064·30초)로 윤슬 그림체의 여섯 모습을 한 장에 그려 잘라 두고(`server/src/avatar/`, 견본 `server/avatar-kit/`), 앱은 여섯 장을 다 받은 뒤 노말 테마의 윤슬 그림만 바꿔 끼운다(`src/state/Avatar.tsx` → `ThemeProvider`의 `hero`). 거절·시늉·실패·상한이면 머리·옷 색 고르기. 첫 레벨업 코트를 입으면 코트 차림 여섯 모습(`coatKey`)으로 그린다 — 셀카 캐릭터는 셀카 뒤에 이어 한 번 더 그리고(같은 하루 몫, 안 되면 지금 모습), 고르기 캐릭터는 코트 차림 윤슬의 색을 바꾼다. 사진은 메모리에서만 쓰고 버린다, 셀카로 세 번까지, 셀카 몫 하루 $2(전체 $5 안). 자리 `src/components/avatar/`·`slots/selfie.tsx`, `docs/GAME_SYSTEM.md` 25절·`docs/PRIVACY_AND_SAFETY.md` 9절.
 
+**전리품 15칸·51종** (2026-12-25, POB-32): 칸(`LootSlot`)은 어떤 하루인지(AI·키워드 엔진이 고른다), 변형(`LootId`, 칸 id = 그 칸의 첫 ★1, 새것은 `칸.뜻`)은 저장·가방·그림의 열쇠다. 한 일이 있는 기록은 빈손이 없다 — 맞는 칸이 없으면 하루 조각(`day`, 쓴 때로 아침·낮·밤). 별은 65/25/8/2로 굴리고, 오랜만·첫 취미 기록·레벨 업·돌아온 날·계획 완수·개운한 회복이면 ★3. 씨앗이 사용자+날짜+칸+그날 몇 번째라 다시 써도 같은 것이 나온다. 확률·별 숫자는 화면에 글로 적지 않는다. 규칙 `packages/shared/src/lootRoll.ts`·`lootWords.ts`·`themes/slots.ts`, 서버 `server/src/game/loot.ts`, 문서 `docs/GAME_SYSTEM.md` 5절.
+
 **옷장**: 캐릭터 화면 위 옷장 단추 → 옷장 시트(`src/components/wardrobe/`). 튜토리얼 전에는 잠긴 모습(미리 입어 보기만), 마치면 오늘 탭에서 한 번 해금 연출. 가진 테마(노말 + `theme_entitlements`, 프로필 `ownedThemeIds`)로만 `PUT /me/theme`. 갈아입어도 숫자·칸은 그대로, 이름·그림만 바뀌고, 지난 기록·광장 카드는 쓴 때 테마로 그린다(다르면 "○○ 테마로 쓴 기록" 한 줄). `docs/GAME_SYSTEM.md` 15절.
 
 **살아 있는 장면** (배경 C): 오늘·캐릭터 위쪽을 테마 장면 그림이 채운다. 장소는 윤슬 모습이(활기·회복·든든 → 바깥, 쉼·지침·찌뿌둥 → 안), 때는 기기 시각이 고른다(낮·밤 그림, 아침·저녁은 빛만 덧입힘). 장면은 `Hero`의 `scene`이 그려서 모습·옷과 같은 순간에 바뀌고, 최근 주운 전리품 셋이 소품으로 놓인다. 그림은 `assets/themes/<테마>/scenes/`(원본 → `scripts/scenes/prepare_scenes.py`), 규칙은 `docs/GAME_SYSTEM.md` 17절. 모습 큰 한 줄에는 장소·때를 쓰지 않는다.
@@ -106,7 +108,7 @@ npm run db:migrate / db:seed / db:backup / skills:backfill
 - 한국어 UI 카피는 반드시 위 카피 톤 원칙 준수 (docs/PRODUCT_SPEC.md 참고)
 - 새 화면/기능 추가 시 디자인 토큰(`src/theme/f.ts`·`src/theme/palette.ts`, 설명은 `docs/DESIGN_SYSTEM.md`)과 게임 시스템 정의(`docs/GAME_SYSTEM.md`)를 우선 확인하고 임의로 색상/스탯 체계를 만들지 않는다
 - 픽셀 그림(윤슬·전리품 아이콘 `assets/themes/<테마>/`)은 원본 격자의 정수배 크기로 그린다 — 전리품 아이콘은 64pt (장면 소품은 32·64pt). 장면 그림은 1pt 격자(@2x 2px·@3x 3px)
-- 테마: 저장은 키(능력치 키·전리품 칸·칭호 칸)로, 이름·그림은 그릴 때 테마 묶음에서 찾는다. 화면 글은 `useTheme()`(기록 안이면 그 기록의 테마)·`useAppTheme()`(지금 테마, 윤슬) — `src/theme/ThemeContext.tsx`. 능력치·전리품·칭호 이름을 화면에 직접 쓰지 않는다. 규칙은 `docs/GAME_SYSTEM.md` 15절
+- 테마: 저장은 키(능력치 키·전리품 변형·칭호 칸)로, 이름·그림은 그릴 때 테마 묶음에서 찾는다. 화면 글은 `useTheme()`(기록 안이면 그 기록의 테마)·`useAppTheme()`(지금 테마, 윤슬) — `src/theme/ThemeContext.tsx`. 능력치·전리품·칭호 이름을 화면에 직접 쓰지 않는다. 규칙은 `docs/GAME_SYSTEM.md` 15절
 
 ## 빌드 / 검증 명령 (모바일 앱, 루트에서)
 

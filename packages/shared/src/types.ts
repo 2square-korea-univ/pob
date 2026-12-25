@@ -1,5 +1,5 @@
 import type { FirstReward } from './firstReward';
-import type { LootSlot, TitleKey, TitleSlot } from './themes/slots';
+import type { LootId, TitleKey, TitleSlot } from './themes/slots';
 import type { ThemeId } from './themes/types';
 import type { QuestTouch } from './quests';
 import type { Skill, SkillGain } from './skills';
@@ -60,11 +60,11 @@ export type Rarity = 1 | 2 | 3 | 4 | 5;
 export type LootCategory = 'equipment' | 'consumable' | 'memory' | 'title';
 
 /**
- * 전리품 한 칸. id는 칸 id(themes/slots.ts LootSlot)이고, 이름·설명·이야기는 서버가 테마로 채워 보낸다(옛 앱 호환).
- * 새 화면은 id로 테마에서 이름과 그림을 찾는다. 칸에 맞추지 못한 아주 옛 기록의 전리품만 id가 칸 밖이다.
+ * 전리품 하나. id는 변형 id(themes/slots.ts LootId)이고, 이름·설명·이야기는 서버가 테마로 채워 보낸다(옛 앱 호환).
+ * 새 화면은 id로 테마에서 이름과 그림을 찾는다. 이름표에 맞추지 못한 아주 옛 기록의 전리품만 id가 이 밖이다.
  */
 export interface LootItem {
-  id: LootSlot | (string & {});
+  id: LootId | (string & {});
   name: string;
   description: string;
   rarity: Rarity;
@@ -240,7 +240,7 @@ export interface FeedPost {
   /** label은 카드 테마로 채운 "체력 +2" (옛 앱 호환) */
   statTags: { key: StatKey; delta: number; label: string; colorRole: ColorRole }[];
   /** label·icon은 카드 테마로 채운 이름과 대체 글자 (옛 앱 호환) */
-  lootTags: { slot: LootSlot; label: string; icon: string }[];
+  lootTags: { slot: LootId; label: string; icon: string }[];
   reactions: Reaction[];
   commentsCount: number;
   imageVariant: HeroTheme;

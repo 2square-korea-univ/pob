@@ -31,6 +31,7 @@ import {
 } from '../src/llm/openai/translator.js';
 import type { AdventureGenerationInput } from '../src/llm/provider.js';
 import { selectStatDecider, StatDeciderChain } from '../src/llm/stats.js';
+import { lootSlotsOf } from './helpers/loot.js';
 
 /**
  * OpenAI 번역·능력치 결정 테스트. 네트워크 없음, 과금 없음 — OpenAI 응답은 전부 가짜다.
@@ -610,7 +611,7 @@ describe('POST /adventures/generate + OpenAI', () => {
     const { c } = client(f.impl);
     const provider = new OpenAiAdventureProvider({ client: c, model: 'gpt-6.2-sol', log: () => {} });
     const { body, db, save } = await generateVia(provider, undefined, '퇴근하고 헬스장 갔다');
-    const ids = body.adventure.loot.map((l) => l.id);
+    const ids = lootSlotsOf(body.adventure.loot);
     expect(ids).toEqual(['workout']);
     expect(save.status).toBe(200);
     expect(db.select().from(userInventory).all().length).toBeGreaterThan(0);
@@ -677,9 +678,11 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
     expect(early.adventure.pending).toBeUndefined();
     expect(early.generatedBy).toBe('mock');
     expect(early.statsDecidedBy).toBe('fallback');
-    for (const key of ['title', 'narrative', 'xpGained', 'currencyGained', 'statDeltas', 'loot', 'titleBadge'] as const) {
+    for (const key of ['title', 'narrative', 'xpGained', 'currencyGained', 'statDeltas', 'titleBadge'] as const) {
       expect(early.adventure[key]).toEqual(plain.adventure[key]);
     }
+    // 같은 날 둘째 기록이라 변형은 다시 굴린다 — 칸은 같다
+    expect(lootSlotsOf(early.adventure.loot)).toEqual(lootSlotsOf(plain.adventure.loot));
   });
 
   it('OpenAI가 느리면 경험치부터 응답하고, 능력치·번역은 끝나는 대로 wait로 받는다', async () => {
@@ -707,7 +710,7 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
     const done = (await wait(id, 'story')).adventure;
     expect(done.pending).toBeUndefined();
     expect(done.title).toBe('뚜껑 닫히기 직전');
-    expect(done.loot.map((l: any) => l.id)).toEqual(['workout']);
+    expect(lootSlotsOf(done.loot)).toEqual(['workout']);
     expect(done.xpGained).toBe(first.adventure.xpGained);
     const row = db.select().from(adventures).all().find((r) => r.id === id)!;
     expect(row.generatedBy).toBe('openai');
@@ -742,10 +745,10 @@ describe('POST /adventures/generate early + GET /adventures/:id/wait', () => {
     const saved = (await (await saving).json()) as any;
     expect(saved.adventure.title).toBe('뚜껑 닫히기 직전');
     expect(saved.adventure.pending).toBeUndefined();
-    expect(saved.adventure.loot.map((l: any) => l.id)).toEqual(['study']);
+    expect(lootSlotsOf(saved.adventure.loot)).toEqual(['study']);
     const owned = db.select().from(userInventory).all();
-    expect(owned.find((r) => r.itemId === 'study')?.quantity).toBe(1);
-    expect(owned.find((r) => r.itemId === 'workout')).toBeUndefined(); // 키워드 엔진이 고른 칸은 들어가지 않는다
+    expect(owned.find((r) => r.itemId === saved.adventure.loot[0].id)?.quantity).toBe(1);
+    expect(lootSlotsOf(owned.map((r) => ({ id: r.itemId })))).not.toContain('workout'); // 키워드 엔진이 고른 칸은 들어가지 않는다
   });
 
   it('번역 중에 공유해도 광장 카드는 번역된 이야기로 만든다', async () => {
@@ -811,13 +814,16 @@ describe('번역 규칙 다듬기 (2026-12-04 평가의 남은 일 3·4)', () =>
     expect(instructions).toContain('그 세계의 단위로 바꾸는 숫자는 한 장면에 하나뿐이에요');
   });
 
-  it('작은 승리의 깃발은 다른 전리품이 있으면 빼고, 그것뿐이면 남긴다', () => {
+  it('흔한 칸(해낸 일·하루 조각)은 다른 전리품이 있으면 빼고, 그것뿐이면 하나만 남긴다', () => {
     expect(pickStoryLoot(['workout', 'done'])).toEqual(['workout']);
+    expect(pickStoryLoot(['day', 'care'])).toEqual(['care']);
     expect(pickStoryLoot(['done', 'done'])).toEqual(['done']);
+    expect(pickStoryLoot(['day', 'done'])).toEqual(['done']);
+    expect(pickStoryLoot(['day'])).toEqual(['day']);
     expect(pickStoryLoot(['meeting', 'meeting', 'meal'])).toEqual(['meeting', 'meal']);
     // 옛 key(번역 라이브러리 묶음 등)도 칸으로 읽고, 칸 밖 값은 버린다
     expect(pickStoryLoot(['strengthEmber', 'victoryFlag', 'dragonEgg'])).toEqual(['workout']);
-    expect(buildTranslationInstructions()).toContain('done은 어느 것도 가깝지 않을 때만');
+    expect(buildTranslationInstructions()).toContain('day는 어느 것도 가깝지 않을 때만');
   });
 
   it('번역 결과의 전리품에서도 깃발이 빠진다', async () => {

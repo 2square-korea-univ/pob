@@ -30,6 +30,7 @@ import {
   withFirstRecordLoot,
   type DailyEntry,
 } from '../../packages/shared/src/index.js';
+import { lootSlotsOf } from './helpers/loot.js';
 
 /**
  * 한 일이 없는 기록 — 하기 싫은 마음·해야 할 일·안 한 일 (packages/shared/src/undone.ts, docs/GAME_SYSTEM.md 23절).
@@ -155,8 +156,7 @@ describe('한 일이 없는 기록 — 키워드 엔진', () => {
   });
 
   it('튜토리얼 첫 기록의 전리품은 해낸 일 깃발 대신 쉼', () => {
-    expect(withFirstRecordLoot([], theme, true).map((l) => l.id)).toEqual(['rest']);
-    expect(withFirstRecordLoot([], theme).map((l) => l.id)).toEqual(['done']);
+    expect(withFirstRecordLoot([], theme).map((l) => l.id)).toEqual(['rest']);
   });
 });
 
@@ -279,7 +279,7 @@ async function generateOnce(
 const judged = (a: any) => ({
   titleSlot: a.titleSlot,
   titleBadge: a.titleBadge,
-  loot: a.loot.map((l: { id: string }) => l.id),
+  loot: lootSlotsOf(a.loot),
   statDeltas: a.statDeltas.map((s: { key: string; delta: number }) => `${s.key}+${s.delta}`),
   xpGained: a.xpGained,
   currencyGained: a.currencyGained,

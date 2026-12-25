@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
-import type { HeroMood, LootSlot, ScenePlace, SceneTime } from '../../../packages/shared/src';
+import type { HeroMood, LootId, ScenePlace, SceneTime } from '../../../packages/shared/src';
 import { HERO_MOOD_COPY, SCENE_ASPECT, SCENE_FOOT_LINE, scenePlaceFor } from '../../../packages/shared/src';
 import { useAppWidth } from '@/components/common/AppColumn';
 import { Text } from '@/components/common/ScaledText';
@@ -42,7 +42,7 @@ export interface HeroScene {
   /** 하루의 때 (useSceneTime) */
   time: SceneTime;
   /** 장면에 놓을 최근 주운 전리품 칸 (최근 것부터) */
-  loot: readonly LootSlot[];
+  loot: readonly LootId[];
   /** 무대 위쪽부터 화면 맨 위까지 (pt) — 장면이 거기까지 덮는다 */
   reachTop: number;
   /**

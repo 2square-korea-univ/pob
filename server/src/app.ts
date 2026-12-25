@@ -6,24 +6,27 @@ import { z } from 'zod';
 
 import type { AdventurePart, AdventureResult, RecordPlanLink, StatDelta } from '../../packages/shared/src/index.js';
 import {
+  boostBonusXp,
   classNameFor,
   detectPrivacyWarnings,
   getThemeText,
   hasRecoveryDrop,
-  isLootSlot,
+  isLootId,
   isThemeReady,
   isUndoneKind,
   questIdsOfTags,
-  RECORD_XP_RULES,
-  settleUndone,
   questSignalsOf,
+  RECORD_XP_RULES,
+  recoversFromTired,
+  recoveryRoll,
+  rollLoot,
+  settleUndone,
+  skillGainsFor,
   STARTER_RECORD_TAG,
   streakBonusXp,
-  boostBonusXp,
   THEME_ACCESS,
   themedLoot,
   todayIso,
-  recoveryRoll,
   TUTORIAL_STEPS,
   tutorialForClients,
   withFirstRecordLoot,
@@ -69,8 +72,9 @@ import {
   planBonusFor,
   settlePlanLink,
 } from './game/planLink.js';
-import { skillGainsForEntry } from './game/skills.js';
+import { loadSkillRecords, skillGainsForEntry } from './game/skills.js';
 import { loadStreakDays } from './game/streak.js';
+import { loadLootHistory, loadMoodRecords, minuteOfEntry } from './game/loot.js';
 import { deleteEntry, deletedEntryOwner, unshareAdventure } from './game/recordDelete.js';
 import { deleteAccount } from './game/accountDelete.js';
 import { recordTimeOf } from './game/recordTime.js';
@@ -773,14 +777,36 @@ export function createApp({
     // 한 일이 없는 종류는 칭호·숙련도·해낸 일 전리품이 없고, 능력치는 결정기 대신 키워드 엔진 값이다.
     const tags: string[] = [...JSON.parse(entryRow.moodTagsJson), ...JSON.parse(entryRow.activityTagsJson)];
     const ruleKind = settleEntryKind(null, entryRow.rawText, tags);
-    const withLoot = (result: AdventureResult, kind: SettledKind): AdventureResult => {
+    // 전리품은 여기까지 칸으로 오고, 마지막에 한 번 굴려 변형이 된다 (빈손 막기·희귀도·★3 신호, shared lootRoll.ts)
+    // 지난 기록은 지금 한 번만 읽는다 — 늦게 오는 이야기를 굴릴 때는 이 기록이 이미 저장돼 있을 수 있다
+    const lootHistory = loadLootHistory(db, userId, entryRow.id);
+    const lootMinute = minuteOfEntry(entryRow.createdAt, localMin);
+    const skillsBefore = loadSkillRecords(db, userId);
+    const moodBefore = loadMoodRecords(db, userId, entryRow);
+    const writtenNow = new Date();
+    const withLoot = (result: AdventureResult, kind: SettledKind, planned: PlanOutcome | null): AdventureResult => {
       const settled = settleUndone(result, entryRow.rawText, tags, kind.value);
-      const guaranteed = firstRecord
-        ? { ...settled, loot: withFirstRecordLoot(settled.loot, theme, isUndoneKind(kind.value)) }
-        : settled;
-      // 회복 드랍의 회복 칭호도 같은 종류로 본다 (결정기가 정한 종류만 기록에 붙인다)
+      const guaranteed =
+        firstRecord && isUndoneKind(kind.value)
+          ? { ...settled, loot: withFirstRecordLoot(settled.loot, theme) }
+          : settled;
+      // 회복 드랍의 회복 칭호·모습도 같은 종류로 본다 (결정기가 정한 종류만 기록에 붙인다)
       const record = kind.by === 'decider' ? { ...entryRecord, kind: kind.value } : entryRecord;
-      return recoveryDrop ? withRecoveryDrop(guaranteed, theme, record) : guaranteed;
+      const dropped = recoveryDrop ? withRecoveryDrop(guaranteed, theme, record) : guaranteed;
+      return {
+        ...dropped,
+        loot: rollLoot(dropped.loot, {
+          userId,
+          date: entryRow.date,
+          minute: lootMinute,
+          kind: kind.value,
+          theme,
+          history: lootHistory,
+          skillGains: skillGainsFor({ rawText: entryRow.rawText, tags, date: entryRow.date, kind: kind.value }, skillsBefore),
+          planKept: (planned?.bonusXp ?? 0) > 0,
+          recovered: recoversFromTired(moodBefore, record, writtenNow),
+        }),
+      };
     };
     const generationInput: AdventureGenerationInput = {
       rawText: entryRow.rawText,
@@ -816,9 +842,13 @@ export function createApp({
           };
         })()
       : null;
-    /** 종류가 정해진 뒤 한 번 — 할 일이면 계획을 넣고, 한 일이면 끝낸 계획을 닫는다 */
-    const settlePlans = (d: Decided): PlanOutcome => {
-      if (checkedOutcome) return checkedOutcome;
+    /**
+     * 종류가 정해진 뒤 한 번 — 할 일이면 계획을 넣고, 한 일이면 끝낸 계획을 닫는다.
+     * 능력치 칸(보너스 경험치)과 이야기 칸(계획을 지킨 날의 전리품)이 함께 쓰므로 먼저 온 쪽이 정한 값을 나눠 쓴다
+     */
+    let plannedOnce: PlanOutcome | null = checkedOutcome;
+    const settlePlans = (d: Decided): PlanOutcome => (plannedOnce ??= closePlans(d));
+    const closePlans = (d: Decided): PlanOutcome => {
       if (d.kind.value === 'plan') {
         const made = makePlanFromRecord(db, userId, entryRow, localMin);
         return { link: { made: madeLink(made) }, bonusXp: 0, info: { planId: made.id, by: 'made', bonusXp: 0 } };
@@ -869,12 +899,13 @@ export function createApp({
       // 먼저 보내는 값은 원문 규칙의 종류로 — 결정기가 다른 종류로 정하면 능력치 칸(경험치·별가루·숙련도 포함)이 고친다
       const base = await keywordEngine.generate({ ...generationInput, entryKind: ruleKind.value });
       const adventureId = crypto.randomUUID();
-      const toResult = (output: typeof base, kind: SettledKind) =>
+      const toResult = (output: typeof base, kind: SettledKind, planned: PlanOutcome | null) =>
         withLoot(
           outputToAdventureResult({ output, theme, id: adventureId, entryId: entryRow.id, date: entryRow.date }),
           kind,
+          planned,
         );
-      const draft = toResult(base, ruleKind);
+      const draft = toResult(base, ruleKind, checkedOutcome);
       // 버프는 기록 경험치에만 — 계획 완수 보너스를 더하기 전에 잰다 (GAME_SYSTEM 24절)
       const draftBoost = boostOf(draft.xpGained);
       // 계획 묻기로 남긴 기록은 보너스가 처음부터 정해져 있다
@@ -922,11 +953,11 @@ export function createApp({
               ? base
               : await keywordEngine.generate({ ...generationInput, entryKind: d.kind.value });
           const stats = statsFor(d, keyword.statDeltas);
-          const result = toResult({ ...keyword, statDeltas: stats.statDeltas }, d.kind);
+          const planned = settlePlans(d);
+          const result = toResult({ ...keyword, statDeltas: stats.statDeltas }, d.kind, planned);
           // 결정기가 키워드 밖의 쉼·걷기·만남을 알아봤으면 퀘스트가 더 움직일 수 있다 (달성은 더해지기만 한다)
           countQuests(userId, entryRow, adventureId, result.statDeltas);
           rememberKind(d.kind);
-          const planned = settlePlans(d);
           return {
             statDeltasJson: statDeltasToJson(result.statDeltas),
             statDecisionJson: JSON.stringify({ ...stats.record, ...(planned.info ? { planLink: planned.info } : {}) }),
@@ -939,7 +970,8 @@ export function createApp({
         }),
         story: finishPart(adventureId, 'story', async () => {
           const { output, generatedBy } = await makeStory();
-          const story = toResult(output, (await decided).kind);
+          const d = await decided;
+          const story = toResult(output, d.kind, settlePlans(d));
           return {
             title: story.title,
             subtitle: story.subtitle,
@@ -969,6 +1001,7 @@ export function createApp({
     const adventureId = crypto.randomUUID();
     const stats = statsFor(d, output.statDeltas);
     const statDecision = { ...d.decision, record: stats.record };
+    const planned = settlePlans(d);
     const adventure = withLoot(
       outputToAdventureResult({
         output: { ...output, statDeltas: stats.statDeltas },
@@ -978,6 +1011,7 @@ export function createApp({
         date: entryRow.date,
       }),
       d.kind,
+      planned,
     );
     const skillGains = skillGainsForEntry(db, userId, entryRow, d.kind.value);
     adventure.privacyWarnings = privacyWarnings;
@@ -995,7 +1029,6 @@ export function createApp({
       adventure.xpGained += boostBonus;
       adventure.boostBonusXp = boostBonus;
     }
-    const planned = settlePlans(d);
     adventure.xpGained += planned.bonusXp;
     if (planned.link) adventure.plan = planned.link;
     if (planned.info) statDecision.record = { ...statDecision.record, planLink: planned.info };
@@ -1435,7 +1468,7 @@ export function createApp({
   app.get('/inventory/:itemId', async (c) => {
     const userId = currentUserId(c);
     const itemId = c.req.param('itemId');
-    if (!isLootSlot(itemId)) return errorResponse(c, 404, 'not_found', '아이템을 찾을 수 없어요.');
+    if (!isLootId(itemId)) return errorResponse(c, 404, 'not_found', '아이템을 찾을 수 없어요.');
     const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
     const owned = await db
       .select()

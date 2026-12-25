@@ -1,4 +1,5 @@
-import { hobbiesInText } from './hobbies';
+import { hobbiesInText, hobbyOf } from './hobbies';
+import { lootWordSlots } from './lootWords';
 import { detectPrivacyWarnings } from './privacy';
 import { streakBonusXp } from './streak';
 import { getThemeText, themedLoot } from './themes';
@@ -9,7 +10,6 @@ import {
   AdventureResult,
   DailyEntry,
   HeroTheme,
-  LootItem,
   StatDelta,
   StatKey,
   UserProfile,
@@ -76,6 +76,7 @@ const ACTIVITIES: ActivityDef[] = [
     keywords: ['출근', '퇴근', '지하철', '버스', '통근', '출장'],
     actor: { priority: 10 },
     deltas: { health: 1, will: 1, fatigue: 1 },
+    loot: 'commute',
     badge: { slot: 'commute', priority: 3 },
   },
   {
@@ -193,6 +194,7 @@ const ACTIVITIES: ActivityDef[] = [
     keywords: ['힘들', '울었', '눈물', '지쳤', '망했', '실패', '엉망', '포기'],
     chipIds: ['tired'],
     deltas: { emotion: 2, recovery: 1 },
+    loot: 'hard',
     badge: { slot: 'hard-day', priority: 8 },
   },
 ];
@@ -250,15 +252,39 @@ export function extractActivities(rawText: string, tags: string[]): ActivityHint
     .map((f) => ({ id: f.def.id, label: f.def.label, matched: f.matched! }));
 }
 
-/** 잡힌 활동이 떨어뜨리는 전리품 칸. 활동 표 순서, 겹치지 않게. */
+/** 기록 한 건이 떨어뜨리는 전리품 칸 수 */
+const MAX_LOOT_SLOTS = 4;
+/** 하루 어디에나 있는 칸 — 다른 칸이 넷을 채우면 빠지게 맨 뒤로 보낸다 (출근 없이 되는 날이 드물다) */
+const BACKGROUND_SLOTS: readonly LootSlot[] = ['hard', 'commute'];
+
+/** 겹친 칸을 빼고 늘 나오는 칸을 뒤로 */
+function orderSlots(slots: readonly LootSlot[]): LootSlot[] {
+  const unique = [...new Set(slots)];
+  return [
+    ...unique.filter((slot) => !BACKGROUND_SLOTS.includes(slot)),
+    ...BACKGROUND_SLOTS.filter((slot) => unique.includes(slot)),
+  ];
+}
+
+/** 잡힌 활동이 떨어뜨리는 전리품 칸. 활동 표 순서(출퇴근·힘든 하루는 뒤), 겹치지 않게. */
 export function lootSlotsForActivities(hints: ActivityHint[]): LootSlot[] {
-  const slots: LootSlot[] = [];
-  for (const def of ACTIVITIES) {
-    if (def.loot && hints.some((h) => h.id === def.id) && !slots.includes(def.loot)) {
-      slots.push(def.loot);
-    }
-  }
-  return slots;
+  return orderSlots(
+    ACTIVITIES.flatMap((def) => (def.loot && hints.some((h) => h.id === def.id) ? [def.loot] : [])),
+  );
+}
+
+/**
+ * 한 일이 있는 기록의 전리품 칸 — 활동 → 취미 사전 → 전리품 낱말표(lootWords.ts) 차례로 넷까지.
+ * 취미와 낱말표는 전리품만 고른다. 활동 표에 낱말을 더하면 경험치·능력치·칭호까지 바뀌기 때문이다.
+ * 어느 칸도 없으면 빈 배열이고, 하루 조각은 굴림(lootRoll.ts)이 채운다.
+ */
+export function lootSlotsForRecord(rawText: string, hints: ActivityHint[]): LootSlot[] {
+  const doneText = doneTextOf(rawText);
+  return orderSlots([
+    ...lootSlotsForActivities(hints),
+    ...hobbiesInText(rawText).map((id) => hobbyOf(id).loot),
+    ...lootWordSlots(doneText),
+  ]).slice(0, MAX_LOOT_SLOTS);
 }
 
 // ── 한 일이 없는 기록 ─────────────────────────────────────────
@@ -393,12 +419,11 @@ export interface RewardBundle {
   xpGained: number;
   currencyGained: number;
   statDeltas: StatDelta[];
-  loot: LootItem[];
 }
 
 /**
- * 활동/무드 힌트를 XP·재화·스탯·전리품으로 환산한다. 휴식도 동일하게 보상한다.
- * 테마는 이름표(능력치 이름·전리품 이름)만 정한다 — 숫자·키·칸은 테마와 무관하다.
+ * 활동/무드 힌트를 XP·재화·스탯으로 환산한다. 휴식도 동일하게 보상한다 (전리품은 lootSlotsForRecord).
+ * 테마는 이름표(능력치 이름)만 정한다 — 숫자·키는 테마와 무관하다.
  */
 export function calculateRewards(
   activityHints: ActivityHint[],
@@ -408,7 +433,6 @@ export function calculateRewards(
   kind: EntryKind = 'done',
 ): RewardBundle {
   const totals = new Map<StatKey, number>();
-  const loot: LootItem[] = [];
 
   const defs = activityHints
     .map((h) => ACTIVITIES.find((a) => a.id === h.id))
@@ -417,9 +441,6 @@ export function calculateRewards(
   for (const def of defs) {
     for (const [key, amount] of Object.entries(def.deltas) as [StatKey, number][]) {
       totals.set(key, (totals.get(key) ?? 0) + amount);
-    }
-    if (def.loot && !loot.some((l) => l.id === def.loot)) {
-      loot.push(themedLoot(def.loot, 1, theme));
     }
   }
 
@@ -444,7 +465,7 @@ export function calculateRewards(
   const xpGained = recordXpFor(kind, defs.length) + streakBonusXp(userProfile.streakDays);
   const currencyGained = 60 + defs.length * 20;
 
-  return { xpGained, currencyGained, statDeltas, loot: loot.slice(0, 4) };
+  return { xpGained, currencyGained, statDeltas };
 }
 
 // ── 제목/서사 조합 ───────────────────────────────────────────
@@ -571,7 +592,9 @@ export function generateAdventureFromEntry(
   const { title, heroTheme } = composeTitle(undone ? [] : defs, seed, theme);
   const narrative = composeNarrative(defs, hints, mood, theme, entry.rawText, tags, kind);
   const rewards = calculateRewards(hints, mood, userProfile, theme, kind);
-  // 한 일이 없는 기록은 칭호가 없다 (전리품은 이미 그 글에서 잡힌 칸뿐이다)
+  // 전리품은 칸까지만 — 빈손 채우기·희귀도·변형은 저장하는 쪽이 마지막에 굴린다 (lootRoll.ts)
+  const lootSlots = undone ? lootSlotsForActivities(hints) : lootSlotsForRecord(entry.rawText, hints);
+  // 한 일이 없는 기록은 칭호가 없다
   const titleSlot = undone ? null : titleSlotForActivities(hints);
   const privacyWarnings = detectPrivacyWarnings(entry.rawText);
 
@@ -587,7 +610,7 @@ export function generateAdventureFromEntry(
     xpGained: rewards.xpGained,
     ...(streakBonusXp(userProfile.streakDays) > 0 ? { streakBonusXp: streakBonusXp(userProfile.streakDays) } : {}),
     currencyGained: rewards.currencyGained,
-    loot: rewards.loot,
+    loot: lootSlots.map((slot) => themedLoot(slot, 1, theme)),
     titleSlot,
     titleBadge: titleSlot ? theme.titles[titleSlot] : '',
     privacyWarnings,

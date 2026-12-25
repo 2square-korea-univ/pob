@@ -130,22 +130,14 @@ export function tutorialForClients(state: TutorialState): TutorialState {
 
 /**
  * 튜토리얼 첫 기록(아직 record를 끝내지 않은 사람의 한 줄)에는 전리품이 꼭 하나 떨어진다 — 다음 단계가 "줍기"라서.
- * 별가루도 늘 함께 떨어지므로 발밑에는 둘 이상이 놓인다 (오너 "아이템도 한두 개 떨어뜨려 주고 줍게").
- * 활동이 맞지 않아 빈손이면 이 칸을 준다. 어느 테마에서도 "아무도 모르게 해낸 하루"의 물건이라 어떤 한 줄에도 맞고,
- * 쉼(rest)처럼 그 사람이 하지 않았을 수도 있는 일을 말하지 않는다.
- */
-export const FIRST_RECORD_LOOT_SLOT: LootSlot = 'done';
-
-/**
- * 한 일이 없는 첫 기록("일 해야 되는데 너무 귀찮다", isUndoneRecord)의 전리품 — 해낸 일 깃발 대신 포근한 쉼의 물건.
- * 하기 싫은 마음을 적은 날에 "해야 할 일을 해내면" 나오는 물건을 주면 이야기와 따로 논다 (docs/GAME_SYSTEM.md 23절)
+ * 한 일이 있는 기록은 굴림(lootRoll.ts)이 늘 하나를 채우므로, 여기서는 한 일이 없는 첫 기록("일 해야 되는데 너무 귀찮다")만 챙긴다.
+ * 해낸 일 깃발 대신 포근한 쉼의 물건 — 하기 싫은 마음을 적은 날에 해낸 일의 물건을 주면 이야기와 따로 논다 (docs/GAME_SYSTEM.md 23절)
  */
 export const FIRST_UNDONE_RECORD_LOOT_SLOT: LootSlot = 'rest';
 
-/** 튜토리얼 첫 기록의 전리품 — 떨어진 게 있으면 그대로, 빈손이면 FIRST_RECORD_LOOT_SLOT(한 일이 없는 기록이면 쉼) 하나 */
-export function withFirstRecordLoot(loot: LootItem[], theme: ThemeText, undone = false): LootItem[] {
-  if (loot.length > 0) return loot;
-  return [themedLoot(undone ? FIRST_UNDONE_RECORD_LOOT_SLOT : FIRST_RECORD_LOOT_SLOT, 1, theme)];
+/** 한 일이 없는 튜토리얼 첫 기록의 전리품 — 떨어진 게 있으면 그대로, 빈손이면 쉼 하나 */
+export function withFirstRecordLoot(loot: LootItem[], theme: ThemeText): LootItem[] {
+  return loot.length > 0 ? loot : [themedLoot(FIRST_UNDONE_RECORD_LOOT_SLOT, 1, theme)];
 }
 
 // ── 앱이 못 보낸 표시 (계정별) ──────────────────────────────────

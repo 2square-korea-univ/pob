@@ -9,6 +9,7 @@ import {
   findPrivacyMatches,
   generateAdventureFromEntry,
   HERO_MOODS,
+  LOOT_IDS,
   LOOT_SLOTS,
   POUCH_ITEMS,
   SCENE_LIGHTS,
@@ -114,9 +115,11 @@ describe('금지어 검사 자체', () => {
 
 describe.each(PACKS)('묶음 검사: %s', (id, pack) => {
   it('칸마다 글이 비어 있지 않다', () => {
-    for (const slot of LOOT_SLOTS) {
-      expect(pack.loot[slot].name.trim(), `loot.${slot}`).not.toBe('');
-      expect(pack.loot[slot].description.trim(), `loot.${slot}.description`).not.toBe('');
+    expect(Object.keys(pack.loot).sort()).toEqual([...LOOT_IDS].sort());
+    for (const id of LOOT_IDS) {
+      expect(pack.loot[id].name.trim(), `loot.${id}`).not.toBe('');
+      expect(pack.loot[id].description.trim(), `loot.${id}.description`).not.toBe('');
+      expect(pack.loot[id].flavorText.trim(), `loot.${id}.flavorText`).not.toBe('');
     }
     for (const slot of TITLE_SLOTS) expect(pack.titles[slot].trim(), `titles.${slot}`).not.toBe('');
     for (const key of CURRENCY_KEYS) expect(pack.words.currency[key].trim(), `currency.${key}`).not.toBe('');
@@ -126,6 +129,13 @@ describe.each(PACKS)('묶음 검사: %s', (id, pack) => {
     // 숙련도 부르는 말 — "러닝 숙련도 Lv 3" 한 줄과 표 제목에 들어가야 한다
     expect(pack.words.skill.trim(), 'words.skill').not.toBe('');
     expect(pack.words.skill.length, 'words.skill').toBeLessThanOrEqual(4);
+  });
+
+  it('전리품 이름이 서로 겹치지 않고, 다른 테마와도 같은 이름을 쓰지 않는다', () => {
+    const names = LOOT_IDS.map((lootId) => pack.loot[lootId].name);
+    expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
+    const others = PACKS.filter(([other]) => other !== id).flatMap(([, other]) => LOOT_IDS.map((lootId) => other.loot[lootId].name));
+    expect(names.filter((name) => others.includes(name))).toEqual([]);
   });
 
   it('금지어가 없다 (진단·비교·서열·다침·벌주는 피로)', () => {
@@ -139,7 +149,7 @@ describe.each(PACKS)('묶음 검사: %s', (id, pack) => {
 
   it(`길이: 전리품 ${MAX_LENGTH.loot}자, 칭호 ${MAX_LENGTH.title}자, 능력치 ${MAX_LENGTH.stat}자 이하`, () => {
     const over = [
-      ...LOOT_SLOTS.filter((s) => pack.loot[s].name.length > MAX_LENGTH.loot).map((s) => `loot.${s}: ${pack.loot[s].name}`),
+      ...LOOT_IDS.filter((s) => pack.loot[s].name.length > MAX_LENGTH.loot).map((s) => `loot.${s}: ${pack.loot[s].name}`),
       ...TITLE_SLOTS.filter((s) => pack.titles[s].length > MAX_LENGTH.title).map((s) => `titles.${s}: ${pack.titles[s]}`),
       ...Object.entries(pack.stats)
         .filter(([, label]) => label.length > MAX_LENGTH.stat)
@@ -148,14 +158,14 @@ describe.each(PACKS)('묶음 검사: %s', (id, pack) => {
     expect(over).toEqual([]);
   });
 
-  it('그림: 윤슬 640×640(@2x)·960×960(@3x), 전리품·재화 256×256, 모두 투명, 파일 이름 = 칸 id', () => {
+  it('그림: 윤슬 640×640(@2x)·960×960(@3x), 전리품·재화 256×256, 모두 투명, 파일 이름 = 변형 id', () => {
     const dir = path.join(ASSETS, id);
     for (const mood of HERO_MOODS) {
       expect(png(path.join(dir, 'hero', `${mood}@2x.png`))).toEqual({ width: 640, height: 640, rgba: true });
       expect(png(path.join(dir, 'hero', `${mood}@3x.png`))).toEqual({ width: 960, height: 960, rgba: true });
     }
-    for (const slot of LOOT_SLOTS) {
-      expect(png(path.join(dir, 'loot', `${slot}.png`))).toEqual({ width: 256, height: 256, rgba: true });
+    for (const lootId of LOOT_IDS) {
+      expect(png(path.join(dir, 'loot', `${lootId}.png`))).toEqual({ width: 256, height: 256, rgba: true });
     }
     for (const key of CURRENCY_KEYS) {
       expect(png(path.join(dir, 'currency', `${key}.png`))).toEqual({ width: 256, height: 256, rgba: true });
@@ -231,7 +241,7 @@ describe.each(PACKS)('묶음 검사 (픽셀·파일 이름·개인정보·장면
 
   it('전리품·재화: 네 모서리 투명, 64칸 격자 ×4 (4×4 칸마다 같은 색)', () => {
     const files = [
-      ...LOOT_SLOTS.map((slot) => path.join(dir, 'loot', `${slot}.png`)),
+      ...LOOT_IDS.map((lootId) => path.join(dir, 'loot', `${lootId}.png`)),
       ...CURRENCY_KEYS.map((key) => path.join(dir, 'currency', `${key}.png`)),
     ];
     const bad = files.filter((file) => {
@@ -258,9 +268,9 @@ describe.each(PACKS)('묶음 검사 (픽셀·파일 이름·개인정보·장면
     expect(bad.map(([file]) => file)).toEqual([]);
   });
 
-  it('그림 파일 이름이 칸 id·모습 id와 정확히 같다 (남는 파일 없음)', () => {
+  it('그림 파일 이름이 변형 id·모습 id와 정확히 같다 (남는 파일 없음)', () => {
     const names = (folder: string) => readdirSync(path.join(dir, folder)).filter((f) => f.endsWith('.png')).sort();
-    expect(names('loot')).toEqual(LOOT_SLOTS.map((s) => `${s}.png`).sort());
+    expect(names('loot')).toEqual(LOOT_IDS.map((s) => `${s}.png`).sort());
     expect(names('currency')).toEqual(CURRENCY_KEYS.map((k) => `${k}.png`).sort());
     expect(names('hero')).toEqual(HERO_MOODS.flatMap((m) => [`${m}@2x.png`, `${m}@3x.png`]).sort());
     expect(names('hero-coat')).toEqual(HERO_MOODS.flatMap((m) => [`${m}@2x.png`, `${m}@3x.png`]).sort());
@@ -390,11 +400,11 @@ describe.each(PACKS)('전리품 바닥 표: %s', (id) => {
   it('lootFeet.ts의 아래 빈 줄 수가 그림과 같다 (장면 소품을 보이는 바닥에 맞춘다)', () => {
     const table = LOOT_FOOT_CELLS[id];
     expect(table, `${id} 표`).toBeDefined();
-    for (const slot of LOOT_SLOTS) {
-      const img = readRgbaPng(path.join(ASSETS, id, 'loot', `${slot}.png`));
+    for (const lootId of LOOT_IDS) {
+      const img = readRgbaPng(path.join(ASSETS, id, 'loot', `${lootId}.png`));
       let bottom = img.height - 1;
       while (bottom > 0 && [...Array(img.width).keys()].every((x) => alphaAt(img, x, bottom) === 0)) bottom--;
-      expect(table![slot], `${id}/${slot}`).toBe((img.height - 1 - bottom) / 4);
+      expect(table![lootId], `${id}/${lootId}`).toBe((img.height - 1 - bottom) / 4);
     }
   });
 });

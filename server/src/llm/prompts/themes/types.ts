@@ -3,7 +3,7 @@ import type { ThemeId } from '../../../../../packages/shared/src/index.js';
 /**
  * 테마 묶음의 서사 프롬프트 조각 (서버만). 판타지 번역 프롬프트(llm/openai/translationPrompt.ts)는
  * 공통 규칙 뒤에 이 테마 블록을 붙인다 — 공통 규칙이 앞에 있어 테마가 달라도 앞부분 캐시를 같이 쓴다.
- * 테마 블록에는 이것 말고도 그 테마의 전리품 10칸 이름·칭호 12칸 문구(ThemeText)가 자동으로 들어간다.
+ * 테마 블록에는 이것 말고도 그 테마의 전리품 15칸 이름·칭호 12칸 문구(ThemeText)가 자동으로 들어간다.
  */
 export interface ThemePrompt {
   id: ThemeId;
