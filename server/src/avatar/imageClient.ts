@@ -47,6 +47,8 @@ export const IMAGE_TIMEOUT_COST_MICRO = 80_000;
 export const IMAGE_TIMEOUT_MS = 120_000;
 const BLOCK_MS = 10 * 60 * 1000;
 
+const LAYER_RULE = 'Keep the back of the scarf behind the head and hair. Place the front wrap, tails and collar below the jaw, leaving eyes, mouth and chin clear in every pose. Overlap sleeves at the shoulders and wrists without gaps. Keep hands in front of their cuffs.';
+
 export const SHEET_PROMPT = `Image 1 is a selfie photo of a person. Image 2 is the character sheet of a cozy game hero: high-density pixel art, chibi proportions (big head, small body), dark brown pixel outlines, soft cel shading, six mood poses in a 3 by 2 grid on a flat magenta background.
 Top row, left to right: lively (jumping, waving, big open smile), full and content (sitting cross-legged, eyes closed, hands on belly, small bowl with chopsticks beside), refreshed (standing, both fists raised, white towel around neck, eyes happily closed).
 Bottom row, left to right: resting (lying asleep on a round cushion under a blue blanket), stiff (standing bent, one hand on lower back, leaning on a wooden walking stick, wry face), tired (standing slumped, droopy eyes, sweat drop, cloth tote bag on shoulder).
@@ -54,6 +56,7 @@ Bottom row, left to right: resting (lying asleep on a round cushion under a blue
 Make a new character sheet with exactly the same art style, pixel density, grid layout, six poses, expressions and props, but the hero is a cute chibi pixel-art version of the person in Image 1.
 Keep from the person: hairstyle, hair length and hair color, bangs, eyebrow and eye shape, glasses and earrings if any, facial hair if any, skin tone, overall vibe. No knit hat, so the hairstyle shows.
 Keep the cozy winter adventurer outfit from Image 2: green knit scarf, blue zip-up jacket, brown pants, white sneakers, little backpack straps.
+${LAYER_RULE}
 The same person in all six poses. Each pose sits centered in its own cell of the 3 by 2 grid, whole body inside its cell with some margin, nothing crossing into another cell.
 Background: one flat solid magenta (#FF00FF) everywhere, no floor, no shadow, no gradient. Use magenta only for the background, never on the character.
 Avoid: text, letters, numbers, frames, grid lines, photo realism, blur, extra characters.`;
@@ -67,6 +70,7 @@ Image 2 shows a reference character in the same six poses wearing a brown winter
 Redraw image 1 exactly: the same character in each cell, the same face, hair, glasses, skin tone, expression, scarf, shoes, props (bowl, pillow, blanket, cane, bag), the same pose, size and position in each cell, and the same high-density pixel-art style with dark outlines.
 The only change: the character now wears the brown winter duffle coat from image 2 over their clothes, drawn the way image 2 draws it for that pose (in the sleeping pose the coat shows above the blanket).
 Do not copy the face, hair or hat from image 2. Do not add a hat.
+${LAYER_RULE}
 Keep the solid flat magenta (#FF00FF) background in every cell. Use magenta only for the background, never on the character.
 Avoid: changing the person, changing hair color or length, new accessories, text, borders, shadows on the background, extra characters.`;
 

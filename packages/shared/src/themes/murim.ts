@@ -139,6 +139,7 @@ export const MURIM_THEME: ThemeText = {
       alt: '수건을 두르고 기지개를 쭉 켜는 윤슬',
     },
   },
+  restAwake: { line: '잠시 숨 고르는 중이에요', hi: '어서 와! 한 줄 남겨 줄래?' },
   quests: {
     word: '수련 과제',
     board: '이번 주 수련 과제',

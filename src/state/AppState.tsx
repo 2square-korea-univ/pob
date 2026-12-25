@@ -105,6 +105,7 @@ function mergeRecords(base: HeroRecord[], extra: HeroRecord[]): HeroRecord[] {
 
 interface AppState {
   mode: ConnectionMode;
+  account: string | null;
   profile: UserProfile;
   adventures: AdventureResult[];
   feedPosts: FeedPost[];
@@ -1196,6 +1197,7 @@ export function AppStateProvider({
   const value = useMemo<AppState>(
     () => ({
       mode,
+      account,
       profile,
       adventures: visibleAdventures,
       feedPosts,
@@ -1227,6 +1229,7 @@ export function AppStateProvider({
     }),
     [
       mode,
+      account,
       profile,
       visibleAdventures,
       feedPosts,

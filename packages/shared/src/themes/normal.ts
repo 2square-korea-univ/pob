@@ -118,6 +118,7 @@ export const NORMAL_THEME: ThemeText = {
     tired: { line: '오늘은 조금 지쳤어요', hi: '와 줘서 고마워', alt: '어깨가 축 처진 채 천천히 숨 쉬는 윤슬' },
     recover: { line: '한결 개운해졌어요!', hi: '개운해! 안녕!', alt: '수건을 두르고 기지개를 쭉 켜는 윤슬' },
   },
+  restAwake: { line: '잠시 쉬어 가는 중이에요', hi: '안녕! 한 줄 남겨 줄래?' },
   quests: {
     word: '의뢰',
     board: '이번 주 의뢰',

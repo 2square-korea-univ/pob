@@ -77,7 +77,8 @@ export function useTrackStyle(track: Track | null, run: boolean, restartKey: unk
   }, [track, run, restartKey, p]);
 
   return useAnimatedStyle(() => {
-    if (!track) return {};
+    // 빈 스타일을 주면 Reanimated가 앞 트랙의 마지막 자리를 남겨 둔다. 그림이 옆으로 치우치거나 뜬 채로 선다
+    if (!track) return { transform: [{ translateX: 0 }] };
     const v = p.get();
     const steps = track.steps ?? 1;
     const transform: ({ translateX: number } | { translateY: number } | { scaleX: number })[] = [];
