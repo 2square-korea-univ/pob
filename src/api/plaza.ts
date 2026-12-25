@@ -9,6 +9,7 @@ import type {
   PlazaPost,
   PlazaPostDraft,
   PlazaReportReason,
+  PlazaReportTarget,
   PrivacyWarning,
   HobbyId,
   RegionKey,
@@ -28,6 +29,13 @@ const PHOTO_TIMEOUT_MS = 30_000;
 export function plazaPhotoUrl(photo: Pick<PlazaPhoto, 'path'>): string {
   return `${BASE_URL}${photo.path}`;
 }
+
+/** 사람 신고도 글 id로 보낸다 — 앱은 쓴 사람의 계정 id를 모른다 */
+const REPORT_PATH: Record<PlazaReportTarget, (id: string) => string> = {
+  post: (id) => `/plaza/posts/${id}/report`,
+  person: (id) => `/plaza/posts/${id}/report-author`,
+  ad: (id) => `/plaza/ads/${id}/report`,
+};
 
 export const plazaApi = {
   me() {
@@ -57,8 +65,8 @@ export const plazaApi = {
   contact(id: string) {
     return request<{ contact: string }>(`/plaza/posts/${id}/contact`, { method: 'POST' });
   },
-  report(id: string, reason: PlazaReportReason) {
-    return request<{ ok: true }>(`/plaza/posts/${id}/report`, { method: 'POST', body: { reason } });
+  report(target: PlazaReportTarget, id: string, reason: PlazaReportReason) {
+    return request<{ ok: true }>(REPORT_PATH[target](id), { method: 'POST', body: { reason } });
   },
   block(id: string) {
     return request<{ ok: true }>(`/plaza/posts/${id}/block`, { method: 'POST' });

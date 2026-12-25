@@ -140,9 +140,40 @@ export function priceLabel(detail: PlazaDetail): { figure: string; unit: string 
 
 /** 닫힌 글의 이름표 */
 export function stateLabel(post: PlazaPost): string | null {
+  if (post.takenDown) return '내린 글';
   if (post.state === 'reviewing') return '검토 중';
   if (post.state === 'closed') return post.kind === 'used' ? '판매 완료' : '마감';
   return null;
+}
+
+/** 운영자가 확인하기 전 사진의 이름표 (쓴 사람에게만 — 남에게는 사진이 오지 않는다) */
+export const PHOTO_PENDING_LABEL = '확인 중';
+
+/** 카드 사진 위 알약은 하나 — 글의 상태가 먼저, 없으면 첫 사진이 확인 중인지 */
+export function photoPillLabel(post: PlazaPost): string | null {
+  return stateLabel(post) ?? (post.photos[0]?.pending ? PHOTO_PENDING_LABEL : null);
+}
+
+/**
+ * 쓴 사람에게만 보이는 설명 줄 (글 화면·내 글 목록). 나만 볼 수 있는 글이면 "모두에게 보여요"를 말하지 않는다.
+ */
+export function ownerNotes(post: PlazaPost): string[] {
+  const notes: string[] = [];
+  if (post.takenDown) notes.push('광장 규칙에 맞지 않아 운영자가 내렸어요. 나만 볼 수 있어요.');
+  else if (post.state === 'reviewing') notes.push('신고가 쌓여 운영자가 살펴보는 중이에요. 그동안은 나만 볼 수 있어요.');
+  else if (post.photos.some((p) => p.pending)) notes.push('사진은 운영자가 확인하면 모두에게 보여요.');
+  if (post.rejectedPhotos) notes.push(`광장에 맞지 않는 사진 ${post.rejectedPhotos}장을 내렸어요.`);
+  return notes;
+}
+
+/** 글을 올리거나 고친 뒤의 토스트 */
+export function sentToast(post: Pick<PlazaPost, 'photos'>, edited: boolean): string {
+  if (post.photos.some((p) => p.pending)) {
+    return edited
+      ? '고친 글을 올렸어요. 새 사진은 확인한 뒤에 모두에게 보여요.'
+      : '광장에 올렸어요. 사진은 확인한 뒤에 모두에게 보여요.';
+  }
+  return edited ? '고친 글을 올렸어요.' : '광장에 올렸어요. 글을 올려도 경험치는 그대로예요.';
 }
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];

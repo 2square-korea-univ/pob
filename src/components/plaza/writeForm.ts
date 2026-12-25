@@ -117,7 +117,7 @@ export interface FormCheck {
 /** 고치기에서는 연락 방법을 쓴 사람 본인이 연락하기 API로 받아 칸에 채운다 */
 export function checkForm(form: WriteForm): FormCheck {
   const texts = [form.title, form.body, form.kind === 'lesson' ? form.subject : ''];
-  const problems = plazaProblems(form.kind, texts);
+  const problems = plazaProblems(form.kind, texts, form.contact);
   const warnings = plazaPrivacyWarnings([form.title, form.body]);
   const detail = detailOf(form);
   // 화면 차례(취미 → 제목 → 날짜·가격·과목 → 동네 → 본문 → 연락 → 성인 확인)대로 첫 빈칸을 알려 준다

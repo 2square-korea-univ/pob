@@ -10,16 +10,15 @@ import { plazaApi } from '@/api/plaza';
 import { Text } from '@/components/common/ScaledText';
 import { FButton } from '@/components/f';
 import { LineIcon } from '@/components/f/LineIcon';
-import { fFonts, fRadius, fSpace } from '@/theme/f';
+import { fFonts, fLayout, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { useAppTheme } from '@/theme/ThemeContext';
 import {
   HOBBIES,
   type HobbyId,
   PLAZA_REPORT_LABEL,
-  PLAZA_REPORT_REASONS,
   type PlazaPost,
-  type PlazaReportReason,
+  type PlazaReportTarget,
   type RegionKey,
   SIDO,
   SIGUNGU,
@@ -32,6 +31,7 @@ import {
 
 import { PlazaSheet } from './PlazaSheet';
 import { plazaErrorMessage } from './plazaMessage';
+import { REPORT_NOTE, type ReportForm, reasonsFor, reportButtonLabel, withTarget } from './reportForm';
 
 // ── 고르는 알약 ──
 
@@ -294,39 +294,84 @@ function Bullet({ text }: { text: string }) {
 
 // ── 신고 ──
 
+const POST_TARGETS: readonly { target: PlazaReportTarget; label: string }[] = [
+  { target: 'post', label: '이 글' },
+  { target: 'person', label: '쓴 사람' },
+];
+
+/** 글이면 글과 쓴 사람 가운데 고르고 차단도 함께 할 수 있다. 광고는 이유만 */
 export function ReportSheet({
+  about,
   visible,
   onSubmit,
   onClose,
   busy,
 }: {
+  about: 'post' | 'ad';
   visible: boolean;
-  onSubmit: (reason: PlazaReportReason) => void;
+  onSubmit: (form: ReportForm) => void;
   onClose: () => void;
   busy: boolean;
 }) {
   const styles = useFStyles(makeStyles);
-  const [reason, setReason] = useState<PlazaReportReason | null>(null);
+  const { fType } = useF();
+  const [form, setForm] = useState<ReportForm>({ target: about, reason: null, block: false });
   return (
     <PlazaSheet
       visible={visible}
-      title="이 글 신고하기"
+      title={about === 'ad' ? '이 광고 신고하기' : '신고하기'}
       onClose={onClose}
       footer={
-        <FButton
-          label={busy ? '보내는 중' : '신고하기'}
-          disabled={!reason || busy}
-          onPress={() => reason && onSubmit(reason)}
-        />
+        <>
+          {/* 이유가 길어 스크롤되므로, 차단은 늘 보이는 단추 바로 위에 둔다 */}
+          {about === 'post' ? (
+            <CheckRow label="이 사람 차단도 하기" on={form.block} onToggle={() => setForm((f) => ({ ...f, block: !f.block }))} />
+          ) : null}
+          <FButton
+            label={busy ? '보내는 중' : reportButtonLabel(form)}
+            disabled={(!form.reason && !form.block) || busy}
+            onPress={() => onSubmit(form)}
+          />
+        </>
       }
     >
-      <Text style={styles.note}>어떤 점이 문제인지 골라 주세요. 신고한 글은 내 광장에서 바로 사라지고, 운영자가 살펴봐요.</Text>
+      {about === 'post' ? (
+        <ChoiceWrap>
+          {POST_TARGETS.map(({ target, label }) => (
+            <Choice key={target} label={label} on={form.target === target} onPress={() => setForm((f) => withTarget(f, target))} />
+          ))}
+        </ChoiceWrap>
+      ) : null}
+      <Text style={[styles.note, KEEP_WORDS]} lineBreakStrategyIOS="hangul-word">
+        {REPORT_NOTE[form.target]}
+      </Text>
+      <Text style={fType.labelBold}>이유</Text>
       <View style={styles.reasons}>
-        {PLAZA_REPORT_REASONS.map((r) => (
-          <Choice key={r} label={PLAZA_REPORT_LABEL[r]} on={reason === r} onPress={() => setReason(r)} />
+        {reasonsFor(form.target).map((r) => (
+          <Choice key={r} label={PLAZA_REPORT_LABEL[r]} on={form.reason === r} onPress={() => setForm((f) => ({ ...f, reason: r }))} />
         ))}
       </View>
     </PlazaSheet>
+  );
+}
+
+function CheckRow({ label, on, onToggle }: { label: string; on: boolean; onToggle: () => void }) {
+  const styles = useFStyles(makeStyles);
+  const { fColors } = useF();
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      // 웹(react-native-web)은 accessibilityState를 빼므로 aria-checked로
+      aria-checked={on}
+      accessibilityLabel={label}
+      onPress={onToggle}
+      style={({ pressed }) => [styles.check, pressed && styles.choicePressed]}
+    >
+      <View style={[styles.checkBox, on && styles.choiceOn]}>
+        {on ? <LineIcon name="check" size={14} color={fColors.onSolid} /> : null}
+      </View>
+      <Text style={styles.checkText}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -375,6 +420,7 @@ const KEEP_WORDS = Platform.OS === 'web' ? ({ wordBreak: 'keep-all' } as TextSty
 /** 보이는 높이 36 → 누르는 높이 44 */
 const CHOICE_HIT = { top: 4, bottom: 4, left: 0, right: 0 } as const;
 const CHOICE_H = 36;
+const CHECK_BOX = 22;
 
 const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   note: {
@@ -415,6 +461,28 @@ const makeStyles = ({ fColors, fType }: FLook) => StyleSheet.create({
   choiceTextOn: {
     color: fColors.onSolid,
     fontFamily: fFonts.bold,
+  },
+  check: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: fSpace.xs,
+    minHeight: fLayout.hit,
+    borderRadius: fRadius.chip,
+  },
+  checkBox: {
+    width: CHECK_BOX,
+    height: CHECK_BOX,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: fRadius.chip,
+    borderWidth: 1,
+    borderColor: fColors.muted,
+    backgroundColor: fColors.card,
+  },
+  checkText: {
+    ...fType.label,
+    color: fColors.ink,
+    flex: 1,
   },
   bullet: {
     flexDirection: 'row',

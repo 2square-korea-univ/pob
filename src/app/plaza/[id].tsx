@@ -16,7 +16,8 @@ import { KindTag, PhotoFrame, StatePill } from '@/components/plaza/parts';
 import { ConfirmSheet, ContactSheet, ReportSheet } from '@/components/plaza/PlazaSheets';
 import { isTooFast } from '@/components/plaza/plazaMessage';
 import { PlazaLoading } from '@/components/plaza/PlazaStates';
-import { authorLabel, formatWhen, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
+import { authorLabel, formatWhen, ownerNotes, PHOTO_PENDING_LABEL, placeLabel, priceLabel, stateLabel } from '@/components/plaza/plazaText';
+import { type ReportForm, reportDone } from '@/components/plaza/reportForm';
 import { useAppState } from '@/state/AppState';
 import { fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
@@ -24,7 +25,6 @@ import { useAppTheme } from '@/theme/ThemeContext';
 import {
   PLAZA_KIND_LABEL,
   type PlazaPost,
-  type PlazaReportReason,
   hobbyOf,
   josa,
   plazaArt,
@@ -79,15 +79,26 @@ export default function PlazaPostScreen() {
   const bottom = Math.max(fSpace.lg, insets.bottom + fSpace.xs);
   const post = load.kind === 'ready' ? load.post : null;
 
-  const report = (reason: PlazaReportReason) => {
+  const report = ({ target, reason, block: alsoBlock }: ReportForm) => {
     if (!post) return;
+    if (!reason) {
+      block();
+      return;
+    }
     setBusy(true);
-    plazaApi.report(post.id, reason).then(
-      () => {
+    plazaApi.report(target, post.id, reason).then(
+      async () => {
+        const blocked = alsoBlock
+          ? await plazaApi.block(post.id).then(
+              () => 'done' as const,
+              () => 'failed' as const,
+            )
+          : 'none';
+        const { toast, leave } = reportDone(target, blocked);
         setBusy(false);
         setSheet(null);
-        showToast('신고를 받았어요. 운영자가 살펴볼게요.');
-        back();
+        showToast(toast);
+        if (leave) back();
       },
       (e: unknown) => {
         setBusy(false);
@@ -201,18 +212,20 @@ export default function PlazaPostScreen() {
                 onMomentumScrollEnd={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / photoW))}
               >
                 {post.photos.map((photo, i) => (
-                  <Image
-                    key={photo.id}
-                    source={{ uri: plazaPhotoUrl(photo) }}
-                    style={{
-                      width: photoW,
-                      aspectRatio: Math.min(ASPECT_MAX, Math.max(ASPECT_MIN, photo.width / photo.height)),
-                    }}
-                    contentFit="cover"
-                    accessible
-                    accessibilityRole="image"
-                    accessibilityLabel={`${post.title} 사진 ${i + 1}/${post.photos.length}`}
-                  />
+                  <View key={photo.id}>
+                    <Image
+                      source={{ uri: plazaPhotoUrl(photo) }}
+                      style={{
+                        width: photoW,
+                        aspectRatio: Math.min(ASPECT_MAX, Math.max(ASPECT_MIN, photo.width / photo.height)),
+                      }}
+                      contentFit="cover"
+                      accessible
+                      accessibilityRole="image"
+                      accessibilityLabel={`${post.title} 사진 ${i + 1}/${post.photos.length}`}
+                    />
+                    {photo.pending ? <StatePill label={PHOTO_PENDING_LABEL} onPhoto /> : null}
+                  </View>
                 ))}
               </ScrollView>
               {post.photos.length > 1 ? (
@@ -256,9 +269,11 @@ export default function PlazaPostScreen() {
           </Text>
         </View>
 
-        {post.state === 'reviewing' ? (
-          <Text style={styles.note}>신고가 쌓여 운영자가 살펴보는 중이에요. 그동안은 나만 볼 수 있어요.</Text>
-        ) : null}
+        {ownerNotes(post).map((note) => (
+          <Text key={note} style={styles.note}>
+            {note}
+          </Text>
+        ))}
 
         {mine ? (
           <View style={styles.ownerRow}>
@@ -290,7 +305,7 @@ export default function PlazaPostScreen() {
       <SceneStatusBar />
 
       <ContactSheet key={`contact-${sheet === 'contact'}`} post={sheet === 'contact' ? post : null} onClose={() => setSheet(null)} />
-      <ReportSheet key={`report-${sheet === 'report'}`} visible={sheet === 'report'} busy={busy} onSubmit={report} onClose={() => setSheet(null)} />
+      <ReportSheet key={`report-${sheet === 'report'}`} about="post" visible={sheet === 'report'} busy={busy} onSubmit={report} onClose={() => setSheet(null)} />
       <ConfirmSheet
         visible={sheet === 'block'}
         title="이 사람을 차단할까요?"

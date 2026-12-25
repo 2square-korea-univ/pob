@@ -25,6 +25,7 @@ import { revealScroll } from '@/components/plaza/keyboardReveal';
 import { plazaErrorMessage } from '@/components/plaza/plazaMessage';
 import { Choice, ChoiceWrap, RegionSheet } from '@/components/plaza/PlazaSheets';
 import { type LocalPhoto, pickPhotos } from '@/components/plaza/pickPhotos';
+import { sentToast } from '@/components/plaza/plazaText';
 import { type WriteForm, checkForm, emptyForm, formOf } from '@/components/plaza/writeForm';
 import { useAppState } from '@/state/AppState';
 import { fRadius, fSpace } from '@/theme/f';
@@ -152,7 +153,7 @@ export default function PlazaWriteScreen() {
       }
       const draft = { ...check.draft, photoIds };
       const { post } = editId ? await plazaApi.update(editId, draft) : await plazaApi.create(draft);
-      showToast(editId ? '고친 글을 올렸어요.' : '광장에 올렸어요. 글을 올려도 경험치는 그대로예요.');
+      showToast(sentToast(post, !!editId));
       router.replace({ pathname: '/plaza/[id]', params: { id: post.id } });
     } catch (e) {
       setError(plazaErrorMessage(e, '올리지 못했어요. 잠시 뒤 다시 해 주세요.', text));
@@ -341,7 +342,9 @@ export default function PlazaWriteScreen() {
                     </Pressable>
                   ) : null}
                 </View>
-                <Text style={styles.hint}>올릴 때 사진 속 위치(GPS)·기기 정보는 지워요. 사진이 없으면 취미에 맞는 그림을 보여 줘요.</Text>
+                <Text style={styles.hint}>
+                  사진은 운영자가 확인한 뒤에 모두에게 보여요. 사진 속 위치(GPS)·기기 정보는 지워요. 사진이 없으면 취미에 맞는 그림을 보여 줘요.
+                </Text>
               </Section>
 
               <Section label="연락 방법">
