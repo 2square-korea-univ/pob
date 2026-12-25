@@ -17,7 +17,17 @@ const updatedAt = () => text('updated_at').notNull();
 
 export const users = sqliteTable('users', {
   id: id(),
+  /** 닉네임이 켜지기 전의 이름 (겹칠 수 있다). 켜진 뒤 화면은 nickname을 쓰고, 이 칸은 되돌리거나 미뤄도 이름이 남게 둔다 */
   displayName: text('display_name').notNull(),
+  /** 닉네임. 바뀐 약관이 시행되기 전에는 아래 다섯 칸이 모두 비어 있고, 시행 뒤 첫 요청이 채운다 (social/nicknames.ts) */
+  nickname: text('nickname'),
+  /** 겹침 검사용 값 (NFC, 영문 소문자) */
+  nicknameKey: text('nickname_key'),
+  nicknameChangedAt: text('nickname_changed_at'),
+  /** 아직 고르지 않은 까닭 — first(새 계정)·moved(옮기면서 바뀜), 골랐으면 null */
+  nicknamePick: text('nickname_pick'),
+  /** 처음 고른 뒤 아직 바꾸지 않았다 — 앱이 답을 못 받고 고르기 화면에서 한 번 더 고르면 바꾸기로 세지 않는다 */
+  nicknameRepick: integer('nickname_repick', { mode: 'boolean' }),
   avatarKey: text('avatar_key').notNull().default('🧑‍🎓'),
   authProvider: text('auth_provider').notNull().default('anonymous'),
   ageBand: text('age_band', { enum: AGE_BANDS }),
@@ -27,7 +37,20 @@ export const users = sqliteTable('users', {
   loginLostProvider: text('login_lost_provider'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}, (t) => [uniqueIndex('users_nickname_key').on(t.nicknameKey)]);
+
+/**
+ * 묶어 둔 닉네임 — 아무도 가져가지 못한다.
+ * 운영·NPC 이름은 user_id와 until이 비어 계속 묶인다. 바꾸기 전 닉네임은 그 사람만 until까지 되돌릴 수 있다 —
+ * 임시 닉네임과 되돌리면서 놓은 닉네임은 name을 비워 묶어만 둔다.
+ * 지운 계정의 것은 user_id·name을 비우고 nickname_key도 비교값(HMAC)으로 바꿔, 누구 것이었는지도 무슨 이름이었는지도 남지 않는다.
+ */
+export const nicknameHolds = sqliteTable('nickname_holds', {
+  nicknameKey: text('nickname_key').primaryKey(),
+  name: text('name'),
+  userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  until: text('until'),
+}, (t) => [index('nickname_holds_user').on(t.userId), index('nickname_holds_until').on(t.until)]);
 
 export const profiles = sqliteTable('profiles', {
   userId: text('user_id')

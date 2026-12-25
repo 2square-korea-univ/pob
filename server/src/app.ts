@@ -1,5 +1,5 @@
-import { and, desc, eq, getTableColumns, isNull, ne, notLike, or, sql } from 'drizzle-orm';
-import { Hono, type Context } from 'hono';
+import { and, desc, eq, getTableColumns, isNull, ne, notLike, or, type SQL, sql } from 'drizzle-orm';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import crypto from 'node:crypto';
 import { z } from 'zod';
@@ -19,6 +19,8 @@ import {
   isThemeReady,
   isUndoneKind,
   lootKindOf,
+  NICKNAME_FALLBACK,
+  NICKNAME_MAX,
   questIdsOfTags,
   questSignalsOf,
   RECORD_XP_RULES,
@@ -37,7 +39,15 @@ import {
   withFirstRecordLoot,
   withRecoveryDrop,
 } from '../../packages/shared/src/index.js';
-import { AnonymousAuthProvider, currentUserId, type GuardianConsentCheck, issueToken, refreshSession, requireUser } from './auth.js';
+import {
+  AnonymousAuthProvider,
+  currentUserId,
+  type GuardianConsentCheck,
+  issueToken,
+  refreshSession,
+  requireUser,
+  tokenOwner,
+} from './auth.js';
 import type { DB } from './db/index.js';
 import {
   adventures,
@@ -58,10 +68,19 @@ import { Operations } from './ops/operations.js';
 import { createOpsRoutes } from './ops/routes.js';
 import { errorKind, errorTrace, requestLog } from './ops/safeLog.js';
 import {
+  canUseNickname,
+  changeNickname,
+  ensureNicknames,
+  releaseNickname,
+  shownName,
+  temporaryNickname,
+} from './social/nicknames.js';
+import {
   ReactionCounts,
   adventureRowToResult,
   feedPostRowToFeedPost,
   loadUserProfile,
+  ownUser,
   storedThemeId,
 } from './game/serialize.js';
 import { lootTagsFor, lootToJson, statDeltasToJson, statTagsFor } from './game/store.js';
@@ -115,7 +134,18 @@ const TITLE_EFFECTS: Record<string, string> = {
 
 type AppEnv = { Variables: { userId: string } };
 
-type RateLimitBucket = 'auth' | 'refresh' | 'generate' | 'reaction' | 'comment' | 'link' | 'native' | 'invite' | 'webhook';
+type RateLimitBucket =
+  | 'auth'
+  | 'refresh'
+  | 'generate'
+  | 'reaction'
+  | 'comment'
+  | 'link'
+  | 'native'
+  | 'invite'
+  | 'webhook'
+  | 'nicknameCheck'
+  | 'nickname';
 
 /** 기본 레이트리밋 규칙 — 셀프호스팅 규모에 맞춘 관대한 상한이다. */
 const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
@@ -128,9 +158,14 @@ const DEFAULT_RATE_LIMITS: Record<RateLimitBucket, RateLimitRule> = {
   native: { windowMs: 5 * 60 * 1000, max: 60 }, // 5분당 IP 60회 — 앱 로그인 한 번이 세 번(시작·넘기기·마치기)이다
   invite: { windowMs: 10 * 60 * 1000, max: 20 }, // 10분당 유저 20회 — 초대 코드 보기·받기 (코드 맞혀 보기 막기)
   webhook: { windowMs: 60 * 1000, max: 300 }, // 1분당 IP 300회 — 카카오가 몇 안 되는 주소에서 모아 보낸다. 넘쳐도 카카오가 다시 보낸다
+  nicknameCheck: { windowMs: 60 * 1000, max: 10 }, // 1분당 유저 10회 — 쓸 수 있는지 보기 (누가 있는지 떠보기 막기)
+  nickname: { windowMs: 60 * 1000, max: 10 }, // 1분당 유저 10회 — 정하기·바꾸기 (거절 응답도 쓰는 사람이 있다는 뜻이라)
 };
 
 const MAX_BODY_BYTES = 64 * 1024; // 64KB
+
+/** 닉네임 채우기가 안 되면(잠긴 DB, 꽉 찬 디스크) 이만큼 쉬고 다시 한다 — 잠긴 DB를 요청마다 5초씩 기다리지 않게 */
+const NICKNAME_RETRY_MS = 10_000;
 
 /**
  * early 생성에서 응답 전에 기다려 주는 시간. mock 번역·꺼진 결정기·막힌 키(401·429 뒤)처럼 바로 끝나는 부분은
@@ -253,7 +288,6 @@ export function createApp({
 }: AppDeps) {
   const app = new Hono<AppEnv>();
   const features = readFeatures(configuredFeatures);
-  const anonymousAuth = new AnonymousAuthProvider();
   /** early 생성의 보상 값(경험치·별가루)과 넘김 능력치·이야기 자리값 */
   const keywordEngine = new MockAdventureProvider();
   /**
@@ -267,10 +301,11 @@ export function createApp({
       ? null
       : { ...DEFAULT_RATE_LIMITS, ...(rateLimits ?? {}) };
 
-  /** 바뀐 약관이 시행됐는지 — 그 전에는 나이 구간·로그인 확인 시각·카카오 알림을 받지도 저장하지도 않는다 */
+  /** 바뀐 약관이 시행됐는지 — 그 전에는 나이 구간·로그인 확인 시각·카카오 알림을 받지도 저장하지도 않고, 닉네임도 없다 */
   const newTerms = () => newTermsAt(clock(), newTermsPostponedTo);
   const termsOn = () => newTerms().inForce;
-  const profileOf = (userId: string) => loadUserProfile(db, userId, today(), termsOn());
+  const profileOf = (userId: string) => loadUserProfile(db, userId, today(), termsOn(), clock());
+  const anonymousAuth = new AnonymousAuthProvider((tx) => (termsOn() ? temporaryNickname(tx, 'first', clock(), jwtSecret) : {}));
 
   const bandOf = (userId: string) => db.select({ band: users.ageBand }).from(users).where(eq(users.id, userId)).get()?.band ?? null;
 
@@ -321,6 +356,21 @@ export function createApp({
     if (c.req.method === 'DELETE' && c.res.ok) onDeleted();
   });
 
+  // 닉네임은 시행 뒤 첫 요청에서 만든다. 못 만들어도 요청은 계속한다 — 그동안 이름은 "모험가"로 보인다
+  let nicknamesAt = 0;
+  app.use(async (_c, next) => {
+    if (termsOn() && clock() >= nicknamesAt) {
+      try {
+        const made = ensureNicknames(db, jwtSecret, clock());
+        if (made && !quiet) console.log(`[db] 닉네임 채움 — 사용자 ${made.users} (겹친 사람 ${made.shared}, 임시 닉네임 ${made.temporary})`);
+      } catch (error) {
+        nicknamesAt = clock() + NICKNAME_RETRY_MS;
+        console.error(`[db] 닉네임을 못 채움: ${errorTrace(error)}`);
+      }
+    }
+    await next();
+  });
+
   app.onError((err, c) => {
     console.error(`[api] ${c.req.method} 처리 안 된 오류: ${errorTrace(err)}`);
     return errorResponse(c, 500, 'internal_error', '서버에서 문제가 발생했어요. 잠시 후 다시 시도해 주세요.');
@@ -353,7 +403,7 @@ export function createApp({
     const { userId } = await anonymousAuth.authenticate(db, { ageBand: termsOn() ? ageBand : undefined, deviceName });
     await createStarterData(db, userId);
     const token = await issueToken(db, jwtSecret, userId, deviceName);
-    const user = await db.select().from(users).where(eq(users.id, userId)).get();
+    const user = await ownUser(db, userId);
     const profile = await profileOf(userId);
     return c.json({ token, user, profile }, 201);
   });
@@ -400,7 +450,7 @@ export function createApp({
     photoDir: plazaPhotoDir,
     photoDailyBytes: plazaPhotoDailyBytes,
     clock,
-    asksAge: termsOn,
+    termsOn,
   });
   app.route('/plaza', plaza.user);
   app.route('/admin/plaza', plaza.admin);
@@ -452,7 +502,7 @@ export function createApp({
 
   app.get('/me', async (c) => {
     const userId = currentUserId(c);
-    const user = await db.select().from(users).where(eq(users.id, userId)).get();
+    const user = await ownUser(db, userId);
     const profile = await profileOf(userId);
     return c.json({ user, profile });
   });
@@ -464,7 +514,7 @@ export function createApp({
   app.delete('/me', (c) => {
     const userId = currentUserId(c);
     const avatarKeys = avatar.keysOf(userId);
-    const { photos } = deleteAccount(db, userId);
+    const { photos } = deleteAccount(db, userId, termsOn() ? { now: clock(), secret: jwtSecret } : null);
     try {
       removePlazaPhotoFiles(plazaPhotoDir, photos);
       // 내 캐릭터 줄은 계정과 함께 지워진다 (외래 키 cascade) — 그림 파일(지금 모습·코트 차림)만 남았다
@@ -476,22 +526,71 @@ export function createApp({
     return c.json({ deleted: true });
   });
 
+  // ── 닉네임 (social/nicknames.ts) — 바뀐 약관이 시행되기 전에는 없는 길이다 ──
+
+  const nicknamesOpen: MiddlewareHandler = async (c, next) => (termsOn() ? next() : c.notFound());
+  for (const path of ['/nicknames/*', '/me/nickname', '/me/nickname/*']) app.use(path, nicknamesOpen);
+  app.use('/nicknames/*', auth);
+  if (limits) {
+    const later = '잠시 뒤에 다시 해 주세요';
+    app.get('/nicknames/:nickname/available', rateLimit('nicknameCheck', limits.nicknameCheck, byUserOrIp, later));
+    const change = rateLimit('nickname', limits.nickname, byUserOrIp, later);
+    app.put('/me/nickname', change);
+    app.post('/me/nickname/release', change);
+    app.put('/me/profile', async (c, next) => (termsOn() ? change(c, next) : next()));
+  }
+
+  app.get('/nicknames/:nickname/available', (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({ available: canUseNickname(db, currentUserId(c), c.req.param('nickname'), clock(), jwtSecret) });
+  });
+
+  /** 거절이면 그 응답, 됐으면 null */
+  const rename = (c: Context, nickname: string, from?: string) => {
+    const error = changeNickname(db, currentUserId(c), nickname, clock(), jwtSecret, from);
+    return error && errorResponse(c, error.status, error.code, error.message);
+  };
+
+  app.put('/me/nickname', async (c) => {
+    // 자모로 풀린 한글(NFD)은 한 글자가 세 글자까지 늘어나서 넉넉히 받는다
+    const name = z.string().max(NICKNAME_MAX * 4);
+    const parsed = await parseBody(c, z.object({ nickname: name, from: name.optional() }));
+    if (!parsed.ok) return parsed.response;
+    const refused = rename(c, parsed.data.nickname, parsed.data.from);
+    if (refused) return refused;
+    return c.json({ profile: await profileOf(currentUserId(c)) });
+  });
+
+  /** 전 계정으로 들어온 뒤, 이 기기에 두고 온 계정(그 토큰)이 비었으면 거기서 고른 닉네임을 푼다. 지금 계정의 것은 풀지 않는다 */
+  app.post('/me/nickname/release', async (c) => {
+    const parsed = await parseBody(c, z.object({ token: z.string().max(2048) }));
+    if (!parsed.ok) return parsed.response;
+    const leftId = await tokenOwner(db, jwtSecret, parsed.data.token);
+    return c.json({ released: !!leftId && leftId !== currentUserId(c) && releaseNickname(db, leftId, clock(), jwtSecret) });
+  });
+
   app.put('/me/profile', async (c) => {
     const parsed = await parseBody(
       c,
       z.object({
-        displayName: z.string().min(1).max(30).optional(),
+        displayName: z.string().min(1).max(termsOn() ? NICKNAME_MAX * 4 : 30).optional(),
         avatarKey: z.string().max(20).optional(),
       }),
     );
     if (!parsed.ok) return parsed.response;
     const userId = currentUserId(c);
+    // displayName은 닉네임이 생기기 전 이름 칸 — 닉네임이 켜지면 같은 규칙으로 바꾼다
+    if (parsed.data.displayName !== undefined && termsOn()) {
+      const refused = rename(c, parsed.data.displayName);
+      if (refused) return refused;
+      delete parsed.data.displayName;
+    }
     await db
       .update(users)
       .set({ ...parsed.data, updatedAt: new Date().toISOString() })
       .where(eq(users.id, userId));
     const profile = await profileOf(userId);
-    const user = await db.select().from(users).where(eq(users.id, userId)).get();
+    const user = await ownUser(db, userId);
     return c.json({ user, profile });
   });
 
@@ -878,7 +977,8 @@ export function createApp({
       date: entryRow.date,
       locale: 'ko-KR',
       profile: {
-        displayName: user?.displayName ?? '모험가',
+        // 임시 닉네임(모험가384920)은 이야기에 부르지 않는다
+        displayName: !user || (termsOn() && user.nicknamePick) ? NICKNAME_FALLBACK : shownName(user, termsOn()),
         level: profile?.level ?? 1,
         className: classNameFor(theme, profile?.level ?? 1),
         streakDays: streak,
@@ -1348,7 +1448,7 @@ export function createApp({
           id: crypto.randomUUID(),
           userId,
           adventureId: row.id,
-          authorName: user?.displayName ?? '모험가',
+          authorName: user ? shownName(user, termsOn()) : NICKNAME_FALLBACK,
           authorAvatar: user?.avatarKey ?? '🧑‍🎓',
           authorColorRole: 'will',
           // 카드는 그 기록을 쓴 때의 테마로 그린다 (나중에 테마를 바꿔도 이미 올린 카드는 그대로)
@@ -1366,11 +1466,7 @@ export function createApp({
         .onConflictDoNothing();
     }
 
-    const postRow = await db
-      .select()
-      .from(feedPosts)
-      .where(eq(feedPosts.adventureId, row.id))
-      .get();
+    const postRow = cards(eq(feedPosts.adventureId, row.id)).get();
     return c.json({
       adventure,
       post: postRow ? feedPostRowToFeedPost(postRow, {}, 0, userId) : null,
@@ -1408,13 +1504,18 @@ export function createApp({
    */
   const authorShown = or(isNull(users.ageBand), ne(users.ageBand, 'under14'));
 
-  const shownFeedPost = (postId: string) =>
+  /** 공유 카드. 닉네임이 켜지면 글쓴이는 카드에 적어 둔 author_name이 아니라 지금 닉네임이다 (author_name은 앞 버전이 읽는다) */
+  const cards = (where: SQL | undefined) =>
     db
-      .select(getTableColumns(feedPosts))
+      .select({
+        ...getTableColumns(feedPosts),
+        authorName: termsOn() ? sql<string>`coalesce(${users.nickname}, ${NICKNAME_FALLBACK})` : sql<string>`${feedPosts.authorName}`,
+      })
       .from(feedPosts)
       .innerJoin(users, eq(users.id, feedPosts.userId))
-      .where(and(eq(feedPosts.id, postId), authorShown))
-      .get();
+      .where(where);
+
+  const shownFeedPost = (postId: string) => cards(and(eq(feedPosts.id, postId), authorShown)).get();
 
   async function commentCountFor(postId: string): Promise<number> {
     const row = await db
@@ -1428,11 +1529,7 @@ export function createApp({
 
   app.get('/feed', async (c) => {
     const userId = currentUserId(c);
-    const rows = await db
-      .select(getTableColumns(feedPosts))
-      .from(feedPosts)
-      .innerJoin(users, eq(users.id, feedPosts.userId))
-      .where(and(eq(feedPosts.visibility, 'public'), authorShown))
+    const rows = cards(and(eq(feedPosts.visibility, 'public'), authorShown))
       .orderBy(desc(feedPosts.createdAt))
       .limit(50)
       .all();
@@ -1498,7 +1595,7 @@ export function createApp({
       comments: rows.map(({ comment, author }) => ({
         id: comment.id,
         body: comment.body,
-        author: { name: author.displayName, avatar: author.avatarKey },
+        author: { name: shownName(author, termsOn()), avatar: author.avatarKey },
         createdAt: comment.createdAt,
       })),
     });

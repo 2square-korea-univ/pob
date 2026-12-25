@@ -237,6 +237,8 @@ async function make(over: Partial<AppDeps> = {}, mount = '') {
     const { status, json } = await call(null, 'POST', '/auth/anonymous', { ageBand });
     expect(status).toBe(201);
     const token = String(json.token);
+    // 받은 임시 닉네임을 그대로 쓴다 — 고르기 전이면 친구 길이 나이 다음에 닉네임을 묻는다
+    expect((await call(token, 'PUT', '/me/nickname', { nickname: json.profile.name })).status).toBe(200);
     return { id: String(json.profile.id), token, call: (method: string, url: string, body?: unknown) => call(token, method, url, body) };
   };
   const names = (sqlite.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite!_%' escape '!'").all() as { name: string }[]).map((r) => r.name);
@@ -383,7 +385,7 @@ const recordRows = ({ me }: Lived): Row[] => [
   ['POST', '/me/plans', { date: TODAY, startMin: 600, endMin: 660, act: 'cook', title: '점심 만들기' }],
   ['PATCH', `/me/plans/${me.planId}`, { title: '저녁 산책' }],
   ['POST', `/me/plans/${me.planId}/check`, { result: 'changed', text: '대신 집에서 스트레칭했다' }],
-  ['PUT', '/me/profile', { displayName: '새 이름' }],
+  ['PUT', '/me/profile', { displayName: '새이름' }],
   ['PUT', '/me/theme', { themeId: 'normal' }],
 ];
 

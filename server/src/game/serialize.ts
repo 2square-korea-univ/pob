@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, getTableColumns } from 'drizzle-orm';
 
 import type {
   AdventurePart,
@@ -34,6 +34,7 @@ import { loadFatigue } from './fatigue.js';
 import { firstRewardOf } from './firstReward.js';
 import { loadSkills, skillGainsFromJson } from './skills.js';
 import { loadStreakDays } from './streak.js';
+import { loadNicknameState, shownName } from '../social/nicknames.js';
 import {
   adventures,
   feedPosts,
@@ -164,8 +165,20 @@ export function feedPostRowToFeedPost(
   };
 }
 
-/** 유저의 전체 프로필(스탯/칭호/인벤토리/월드)을 shared UserProfile로 조립. asksAge는 나이 구간을 묻는 때인지 (middleware/ageGate.ts) */
-export async function loadUserProfile(db: DB, userId: string, today = todayIso(), asksAge = true): Promise<UserProfile | null> {
+/** 응답의 `user` 줄. 닉네임 칸은 싣지 않는다 — 앱은 `profile.name`·`profile.nicknameState`를 보고, 시행 전 응답은 닉네임이 없던 때와 같아야 한다 */
+export async function ownUser(db: DB, userId: string) {
+  const { nickname, nicknameKey, nicknameChangedAt, nicknamePick, nicknameRepick, ...columns } = getTableColumns(users);
+  return db.select(columns).from(users).where(eq(users.id, userId)).get();
+}
+
+/** 유저의 전체 프로필(스탯/칭호/인벤토리/월드)을 shared UserProfile로 조립. termsOn은 바뀐 약관이 시행됐는지 — 나이 구간과 닉네임이 이때 켜진다 */
+export async function loadUserProfile(
+  db: DB,
+  userId: string,
+  today = todayIso(),
+  termsOn = true,
+  now = Date.now(),
+): Promise<UserProfile | null> {
   const user = await db.select().from(users).where(eq(users.id, userId)).get();
   const profile = await db.select().from(profiles).where(eq(profiles.userId, userId)).get();
   if (!user || !profile) return null;
@@ -210,8 +223,10 @@ export async function loadUserProfile(db: DB, userId: string, today = todayIso()
   return {
     id: user.id,
     // 구간 칸이 없으면 앱은 나이를 묻지 않는다
-    ...(ageUnasked(user.ageBand, asksAge) ? {} : { ageBand: user.ageBand, ageBandSetAt: user.ageBandSetAt }),
-    name: user.displayName,
+    ...(ageUnasked(user.ageBand, termsOn) ? {} : { ageBand: user.ageBand, ageBandSetAt: user.ageBandSetAt }),
+    name: shownName(user, termsOn),
+    // 닉네임 칸도 없으면 앱은 닉네임을 보이지도 묻지도 않는다
+    ...(termsOn && user.nicknameKey ? { nicknameState: loadNicknameState(db, user, now) } : {}),
     avatar: user.avatarKey,
     themeId: storedThemeId(profile.themeId),
     level: profile.level,
