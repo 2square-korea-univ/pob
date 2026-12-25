@@ -350,9 +350,9 @@ describe('완수 보너스 악용 막기', () => {
 // ── 어떤 계획을 끝냈나 ─────────────────────────────────────────
 
 /** 종류를 한 일로 두고(결정기가 done으로 답한 것과 같다) 이름만 견준다. 계획은 저녁 7시 */
-const linked = (title: string, rawText: string, startMin = 19 * 60) => {
-  const plan = { title, startMin, endMin: startMin + 60 } as typeof plans.$inferSelect;
-  return planDoneBy([plan], rawText, 'done') === plan;
+const linked = (title: string, rawText: string, startMin = 19 * 60, localMin?: number) => {
+  const plan = { title, date: DAY, startMin, endMin: startMin + 60 } as typeof plans.$inferSelect;
+  return planDoneBy([plan], { rawText, date: DAY }, 'mixed', localMin) === plan;
 };
 
 describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
@@ -375,6 +375,12 @@ describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
     ['러닝 5km', '러닝 5km'],
     ['헬스', '헬스장 갔다'],
     ['시험', '드디어 시험 봤다'],
+    ['숙제', '숙제 다 했다'],
+    ['보고서 쓰기', '보고서 다 썼다'],
+    ['러닝', '러닝 5km 뛰었다'],
+    ['러닝', '5km 러닝했다'],
+    ['공부', '1시간 공부했다'],
+    ['저녁 약속', '저녁 약속 다녀왔다'],
   ])('잇는다: 계획 "%s" ← 기록 "%s"', (title, rawText) => {
     expect(linked(title, rawText)).toBe(true);
   });
@@ -430,20 +436,46 @@ describe('계획 이름과 기록 견주기 (planDoneBy)', () => {
     ['저녁 러닝', '아침에 러닝했다'],
     ['저녁 산책', '점심시간에 산책했다'],
     ['저녁 식사', '점심 식사했다'],
+    ['저녁 러닝', '아침에 러닝했다. 저녁에는 푹 쉬었다'],
+    ['저녁 산책', '점심에 산책했다. 저녁은 집에서 먹었다'],
+    // 싫은 마음을 적은 마디에만 날과 때가 있다
+    ['러닝', '어제 너무 귀찮았는데 러닝했다'],
+    ['청소', '어제 진짜 하기 싫었는데 청소했다'],
+    ['저녁 러닝', '아침에 귀찮았지만 러닝했다'],
+    // 갔지만 못 했다
+    ['러닝', '러닝 갔는데 비 와서 못 했다'],
+    ['헬스', '헬스장 갔는데 문 닫아서 그냥 왔다'],
+    ['헬스', '헬스장 갔는데 문 닫았다'],
+    ['스쿼시', '스쿼시 갔는데 코트 없어서 못 쳤다'],
+    ['병원', '병원 갔다. 사람이 많아서 그냥 왔다'],
+    // "했다"에서 끝나지 않는다
+    ['운동', '운동했다 치고 치킨 먹었다'],
+    ['운동', '운동했다 거짓말했다'],
+    // 이름은 같지만 다른 행동
+    ['축구', '저녁에 축구 봤다'],
+    ['책', '책 샀다'],
+    ['저녁 약속', '친구랑 약속했다'],
   ])('잇지 않는다: 계획 "%s" ← 기록 "%s"', (title, rawText) => {
     expect(linked(title, rawText)).toBe(false);
   });
 
   it('오후 회의는 "오전 회의 끝냈다"로 끝나지 않는다', () => {
     expect(linked('오후 회의', '오전 회의 끝냈다', 15 * 60)).toBe(false);
+    expect(linked('오후 회의', '오전 회의 끝냈다. 점심은 김치찌개', 15 * 60)).toBe(false);
     expect(linked('오후 회의', '오후 회의 끝냈다', 15 * 60)).toBe(true);
+  });
+
+  it('시작까지 두 시간 넘게 남은 계획은 끝내지 않는다', () => {
+    expect(linked('회의', '회의했다', 15 * 60, 11 * 60)).toBe(false);
+    expect(linked('러닝', '러닝했다', 19 * 60, 18 * 60)).toBe(true);
+    expect(linked('러닝', '러닝했다', 19 * 60)).toBe(true);
   });
 
   it('긴 기록과 많은 계획에도 서버가 멈추지 않는다', () => {
     const open = Array.from({ length: 1000 }, (_, i) => ({ title: `러닝 ${i}`, startMin: 600, endMin: 660 }) as typeof plans.$inferSelect);
-    for (const long of [`러닝 1분${' '.repeat(1990)}`, `러닝${' \n'.repeat(990)}`, `러닝 ${'1분 '.repeat(600)}`, '랑'.repeat(2000), '가랑 '.repeat(600)]) {
+    for (const long of [`러닝 1분${' '.repeat(1990)}`, `러닝${' \n'.repeat(990)}`, `러닝 ${'1분 '.repeat(600)}`, '랑'.repeat(2000), '가랑 '.repeat(600), `러닝 1분${','.repeat(1990)}가`, '1분'.repeat(1000)]) {
       const started = performance.now();
-      planDoneBy(open, long, 'done');
+      planDoneBy(open, { rawText: long, date: DAY }, 'done');
       expect(performance.now() - started, JSON.stringify(long.slice(0, 12))).toBeLessThan(500);
     }
   });

@@ -857,7 +857,7 @@ export function createApp({
         const made = makePlanFromRecord(db, userId, entryRow, localMin);
         return { link: { made: madeLink(made) }, bonusXp: 0, info: { planId: made.id, by: 'made', bonusXp: 0 } };
       }
-      const done = planDoneBy(openPlans, entryRow.rawText, d.kind.value);
+      const done = planDoneBy(openPlans, entryRow, d.kind.value, localMin);
       if (done) {
         const bonus = planBonusFor(db, userId, done, entryRow);
         if (claimPlanForEntry(db, done.id, entryRow.id, bonus.xp)) {

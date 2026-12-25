@@ -30,9 +30,13 @@ import { applyQuestBonusInTx } from './rewards.js';
 
 type EntryRow = typeof entries.$inferSelect;
 
+const OPEN_PLANS_MAX = 300;
+/** 계획이 시작하기 이보다 먼저 쓴 기록은 다른 일로 본다 (아침 11시의 "회의했다"와 오후 3시 "회의") */
+const EARLY_MIN = 120;
+
 /**
  * 이 기록이 끝낼 수 있는 열린 계획 — 기록 날짜와 그 앞 이틀의 아직 답하지 않은 계획 중 이 기록보다 먼저 넣은 것.
- * 이 기록이 넣은 계획은 뺀다.
+ * 이 기록이 넣은 계획은 뺀다. 계획은 수를 막지 않으므로 견주는 데 서버가 오래 붙잡히지 않게 OPEN_PLANS_MAX개까지만 본다.
  */
 export function openPlansFor(db: DB, userId: string, entry: Pick<EntryRow, 'id' | 'date' | 'createdAt'>): PlanRow[] {
   return db
@@ -47,6 +51,8 @@ export function openPlansFor(db: DB, userId: string, entry: Pick<EntryRow, 'id' 
         lt(plans.createdAt, entry.createdAt),
       ),
     )
+    .orderBy(desc(plans.createdAt))
+    .limit(OPEN_PLANS_MAX)
     .all()
     .filter((p) => p.sourceEntryId !== entry.id);
 }
@@ -59,17 +65,24 @@ const DAY_PARTS = [
 ] as const;
 
 /**
- * 이 기록이 끝낸 계획 — 이름이 기록에 한 일로 적혔고(planName.ts) 적은 때와 어긋나지 않는 열린 계획이 하나뿐일 때 그 계획,
- * 아니면 null. 잇지 못한 계획은 계획 탭이 묻고 사용자가 답한다.
+ * 이 기록이 끝낸 계획 — 이름이 기록에 한 일로 적혔고(planName.ts) 때가 어긋나지 않는 열린 계획이 하나뿐일 때 그 계획,
+ * 아니면 null. 잇지 못한 계획은 계획 탭이 묻고 사용자가 답한다. localMin은 앱이 보낸 쓴 때(그날 0시부터 분).
  */
-export function planDoneBy(open: readonly PlanRow[], rawText: string, kind: EntryKind): PlanRow | null {
+export function planDoneBy(
+  open: readonly PlanRow[],
+  { rawText, date }: Pick<EntryRow, 'rawText' | 'date'>,
+  kind: EntryKind,
+  localMin?: number,
+): PlanRow | null {
   if (isUndoneKind(kind) || open.length === 0) return null;
-  const doneText = deedTextOf(rawText, kind);
-  const nameDone = planNameMatcher(doneText);
-  const said = DAY_PARTS.filter((part) => part.words.test(doneText));
+  const nameDone = planNameMatcher(rawText, deedTextOf(rawText, kind));
+  // 때는 안 한 일까지 적힌 원문에서 찾는다. 둘을 적었으면("아침에 러닝했다. 저녁에는 쉬었다") 어느 문장의 때인지 몰라 둘 다 맞아야 한다
+  const said = DAY_PARTS.filter((part) => part.words.test(rawText));
   const matches = open.filter(
     (plan) =>
-      nameDone(plan.title) && (said.length === 0 || said.some((part) => plan.startMin >= part.from && plan.startMin < part.to)),
+      nameDone(plan.title) &&
+      said.every((part) => plan.startMin >= part.from && plan.startMin < part.to) &&
+      !(localMin !== undefined && plan.date === date && plan.startMin > localMin + EARLY_MIN),
   );
   return matches.length === 1 ? matches[0] : null;
 }
