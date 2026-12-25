@@ -36,7 +36,7 @@
 
 | 적은 것 | 까닭 | 빼도 되는 때 |
 |---|---|---|
-| 기타 콘텐츠·피트니스의 "타사 광고" | 광장 광고를 기록에서 찾은 취미로 고른다 (`server/src/plaza/routes.ts`의 `pickAd`) | 광고를 고를 때 기록 취미를 쓰지 않을 때 |
+| 기타 콘텐츠·피트니스의 "타사 광고" | 광장 광고를 기록에서 찾은 취미로 고른다 (`server/src/plaza/routes.ts`의 `pickAd`). **제출 전에 빼야 한다** — App Store 심사 지침 5.1.3(i)은 피트니스 자료를 광고에 쓰지 못하게 한다 | 광고를 고를 때 기록 취미를 쓰지 않을 때 |
 | 기타 자료의 "타사 광고" | 광장에서 고른 취미로도 광고를 고른다 | 고른 취미도 쓰지 않을 때 |
 | 결제 정보 | 본문에 계좌번호를 쓰면 연락 칸에 적으라고 안내한다 (`packages/shared/src/plaza.ts`의 `plazaProblemMessage`) | 안내와 약관이 계좌번호를 적지 말라고 바뀔 때 |
 
@@ -92,14 +92,18 @@ unzip -p android/app/build/outputs/apk/release/app-release.apk assets/index.andr
 
 ### 메일로 온 계정 삭제 요청
 
-처음 쓴 날과 기록 속 낱말로 계정을 찾는다. 기록 원문은 보여 주지 않는다. 운영 컨테이너 안에서 돌린다.
+처음·마지막으로 쓴 날과 기록·계획 속 낱말로 계정을 찾는다. 원문은 보여 주지 않는다. 운영 컨테이너 안에서 돌린다.
 
 ```bash
-docker compose -p pob exec app node dist/account-admin.js find 2026-12-20 한강 자전거
+set +o history     # 메일에 적힌 낱말이 셸 기록에 남지 않게
+docker compose -p pob exec app node dist/account-admin.js find 2026-12-01 2026-12-20 한강 자전거
 docker compose -p pob exec app node dist/account-admin.js delete <계정 번호> --yes   # 되돌릴 수 없다
 ```
 
-하나로 좁혀지지 않으면 지우지 말고 낱말을 더 묻는다. 메일을 받은 날부터 7일 안에 지우고 답장한다(`/delete-account`에 적은 기간).
+- **하나만 나와도 바로 지우지 않는다.** "퇴근", "운동" 같은 흔한 낱말은 남의 계정 하나만 맞을 수 있다. 기록을 몇 개쯤 남겼는지 메일로 묻고 나온 수와 견준다.
+- 둘 이상이면 낱말을 더 받아 하나로 좁힌다. 좁혀지지 않으면 지우지 않는다.
+- 로그인을 이은 계정이면 메일로 지우지 않고, 웹에서 로그인해 직접 지우도록 안내한다.
+- 메일을 받은 날부터 7일 안에 지우고 답장한다(`/delete-account`에 적은 기간).
 
 ## 제출 전에 고칠 글
 
