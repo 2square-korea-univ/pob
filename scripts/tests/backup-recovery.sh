@@ -32,7 +32,7 @@ init() {
     CREATE TABLE users(id PRIMARY KEY);
     CREATE TABLE entries(id PRIMARY KEY, raw_text);
     CREATE TABLE deleted_entries(id PRIMARY KEY);
-    CREATE TABLE feed_posts(id PRIMARY KEY);
+    CREATE TABLE feed_posts(id PRIMARY KEY, adventure_id TEXT);
     CREATE TABLE plaza_posts(id PRIMARY KEY, moderation);
     CREATE TABLE plaza_photos(id PRIMARY KEY, mime, bytes);
     INSERT INTO entries VALUES(1, 'keep');
