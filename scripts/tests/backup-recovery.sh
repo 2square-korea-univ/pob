@@ -147,6 +147,10 @@ mkdir "$later"
 cp "$first/a.png" "$later/a.png"
 cp "$good" "$POB_HOME/backups/daily/haru-20261203-191000.sqlite.gz"
 clock='2026-12-15 19:10:00'
+printf '20261203-191000\n' > "$POB_HOME/backups/last-photo-pair"
+drop_old_backups
+check_pair
+rm "$POB_HOME/backups/last-photo-pair"
 drop_old_backups
 check_pair
 printf '{"db":"%s","photos":"%s"}\n' "$POB_HOME/backups/daily/haru-20261203-191000.sqlite.gz" "$later" > "$state"

@@ -159,24 +159,35 @@ def emit(db, folder):
     print(db, folder)
     sys.exit(0)
 
-try:
-    key = (backups / 'last-photo-pair').read_text().strip()
-    if key in dbs and key in dirs:
-        emit(key, key)
-except (OSError, ValueError):
-    pass
-
-for path in (state / 'last-backup.json', state / 'status.json'):
+def recorded_pair(path):
     try:
         record = json.loads(path.read_text())
         if path.name == 'status.json':
             record = record['lastBackup']
         db, folder = Path(record['db']), Path(record['photos'])
         key = db.name[5:20]
-        if dbs.get(key) == db and dirs.get(folder.name) == folder and key <= folder.name and matches(db, folder, recorded=True):
-            emit(key, folder.name)
+        if dbs.get(key) == db and dirs.get(folder.name) == folder and key <= folder.name:
+            return key, folder.name
     except (OSError, KeyError, TypeError, ValueError):
         pass
+
+last = recorded_pair(state / 'last-backup.json')
+try:
+    key = (backups / 'last-photo-pair').read_text().strip()
+    if key in dbs and key in dirs:
+        # 두 완료 기록이 같으면 3분마다 DB를 풀 필요가 없다. 한쪽만 남거나 서로 다르면 실제 파일을 확인한다.
+        if last == (key, key):
+            emit(key, key)
+        marker = (key, key)
+    else:
+        marker = None
+except (OSError, ValueError):
+    marker = None
+
+records = (marker, last, recorded_pair(state / 'status.json'))
+for db, folder in sorted({pair for pair in records if pair}, reverse=True):
+    if matches(dbs[db], dirs[folder], recorded=True):
+        emit(db, folder)
 
 for folder in sorted(dirs, reverse=True):
     db = max((d for d in dbs if d <= folder), default=None)
