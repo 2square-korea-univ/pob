@@ -1,0 +1,79 @@
+/* Hallmark · shape: app screen · theme: 하루던전 · signature: 윤슬과 계정 찾기 */
+/* Critique: 계정과 기록을 확인한 뒤에만 앱에서 삭제를 확정한다. */
+:root {
+  --day-paper: #f5efe3;
+  --day-ink: #2a211b;
+  --day-rule: #e3d7c2;
+  --night-paper: #15141f;
+  --night-ink: #f1e8d8;
+  --night-rule: #36334a;
+}
+:root[data-theme="hunter"] {
+  --day-paper: #f0eef8;
+  --day-ink: #171a2c;
+  --day-rule: #dbdbe7;
+  --night-paper: #181e36;
+  --night-ink: #eaecf5;
+  --night-rule: #373e58;
+}
+:root[data-theme="murim"] {
+  --day-paper: #f6eedf;
+  --day-ink: #2a231c;
+  --day-rule: #e4d6bf;
+  --night-paper: #1e1c2a;
+  --night-ink: #f1e9da;
+  --night-rule: #3d3a52;
+}
+:root {
+  --font: system-ui, sans-serif;
+  --paper: var(--day-paper);
+  --ink: var(--day-ink);
+  --rule: var(--day-rule);
+}
+:root[data-night] {
+  --paper: var(--night-paper);
+  --ink: var(--night-ink);
+  --rule: var(--night-rule);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: var(--night-paper);
+    --ink: var(--night-ink);
+    --rule: var(--night-rule);
+  }
+}
+html, body { overflow-x: clip; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.65 var(--font);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+main { max-width: 30rem; margin: auto; padding: 2rem 1.25rem 3rem; }
+h1, h2 { min-width: 0; overflow-wrap: break-word; text-wrap: balance; line-height: 1.35; margin: 2rem 0 .5rem; }
+h1 { font-size: 1.75rem; }
+h2 { font-size: 1.125rem; }
+p { margin: .5rem 0; }
+ol { padding-inline-start: 1.4rem; }
+li { padding: .25rem 0 .25rem .25rem; }
+a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-underline-offset: .25em; }
+a:hover { text-decoration-thickness: 2px; }
+a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+a:active { opacity: .8; }
+.brand { gap: .6rem; font-weight: 700; text-decoration: none; }
+.brand img { border-radius: 12px; }
+.action {
+  display: flex;
+  justify-content: center;
+  margin: 1rem 0 .25rem;
+  padding: .25rem .5rem;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.action:hover, .brand:hover { text-decoration: underline; }
+footer { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-top: 2rem; border-top: 1px solid var(--rule); font-size: .875rem; }

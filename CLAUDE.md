@@ -136,6 +136,7 @@ npm run lint               # 린트
 - `docs/API_SPEC.md` — 서버 API 전체 계약 (엔드포인트, 인증 흐름, 인증 확장 계획)
 - `docs/OPERATIONS.md` — 운영 서버(VPS, Docker compose `pob`, Cloudflare 터널, main 머지마다 자동 배포·되돌리기, 매일 백업, PWA). 웹과 API는 한 주소(`/`, `/api`), 배포 상태는 운영 주소 `/deploy-status.json`. 상태 점검 `/api/status`, 장애 대응 순서와 되돌리기 `rollback.sh`도 여기. 로그에는 오류 message·요청 주소를 찍지 않는다(`server/src/ops/safeLog.ts`)
 - `docs/FEATURES.md` — 기능 스위치(친구·파티·보호자 동의, 운영 기본 꺼짐): 서버 `requireFeature`, 앱 `useFeature`, 시험 `createApp({ features })`
+- `docs/NATIVE_RELEASE.md` — 아이폰·안드로이드 앱의 정한 값(식별자·버전·빌드 번호 규칙·권한), 서명 없는 배포용 빌드, 초대 링크로 앱 열기, 계정 삭제·지원 웹 페이지
 - `docs/SELF_HOSTING_MAC_MINI.md` — 맥미니 셀프호스팅(설치/env/백업/Cloudflare Tunnel/launchd)
 - `docs/IMPLEMENTATION_NOTES.md` — 단계별 구현 기록 및 설계 결정, 검증 결과
 - `docs/design/F-port-plan.md` — 시안 F 옮기기 계획·결정, `docs/design/f-port/` — 레인 보고와 시안 비교 이미지

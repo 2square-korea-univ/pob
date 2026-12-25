@@ -1,0 +1,73 @@
+# 아이폰·안드로이드 앱 (NATIVE_RELEASE)
+
+스토어에 올리는 앱의 정한 값, 서명 없이 배포용 빌드를 만드는 법, 초대 링크를 설치된 앱으로 여는 연결. 네이티브 폴더(`ios/`, `android/`)는 커밋하지 않고 `app.json`에서 그때마다 만든다.
+
+## 정한 값 (`app.json`)
+
+| 항목 | 값 | 규칙 |
+| --- | --- | --- |
+| 이름 | 하루던전 | 홈 화면 이름. 스토어 이름과 같게 둔다 |
+| 앱 식별자 | `com.nobaprotocol.pob` (iOS 번들 ID, Android 패키지) | 스토어에 처음 올린 뒤에는 바꾸지 못한다. 서버의 `NATIVE_APP_ID`(`server/src/appLinks.ts`)와 같아야 하고 `server/tests/web.test.ts`가 견준다 |
+| 버전 | `1.0.0` | 사용자에게 보이는 번호. 스토어에 나간 뒤 다음 심사는 더 큰 번호로 |
+| 빌드 번호 | iOS `buildNumber`, Android `versionCode` | **올릴 때마다 둘 다 1씩** 올린다. 심사에서 떨어진 번호도 다시 쓰지 않는다. 두 앱의 번호를 같게 둔다 |
+| 기기 | 아이폰·안드로이드 휴대폰, 세로 | `supportsTablet: false`. 아이패드에서는 아이폰 크기로 뜬다 |
+| 언어 | 한국어 | iOS 개발 언어가 `ko`라 사진 고르기 같은 시스템 화면도 한국어로 뜬다 |
+| 수출 규정 | `usesNonExemptEncryption: false` | HTTPS와 기기 키체인만 쓴다. 따로 만든 암호화를 넣으면 다시 본다 |
+| 주소 스킴 | `pob` | |
+| API 주소 | 배포용 빌드는 `https://pob.nobaprotocol.com/api` | `src/api/client.ts`. 개발은 `localhost:8787`, `EXPO_PUBLIC_API_BASE_URL`이 있으면 그 값 |
+
+아이콘은 `python3 scripts/pwa/make_icons.py`가 윤슬 원본에서 만든다(웹 아이콘과 같은 그림).
+
+## 권한
+
+| 권한 | 쓰는 곳 | 거절하면 |
+| --- | --- | --- |
+| 카메라 | 셀카로 내 캐릭터 그리기 | 머리·옷 색 고르기로 넘어간다 |
+| 사진 | 광장 글 사진. 시스템 사진 고르기 화면이라 권한을 묻지 않는다 | 고르지 않고 닫으면 사진 없이 올린다 |
+| 저장소 쓰기 (Android 9 이하만) | 카메라를 열 때 `expo-image-picker`가 같이 묻는다 (`scripts/with-legacy-camera-storage.js`) | 카메라와 같다 |
+
+알림·위치·연락처·녹음은 쓰지 않는다. 라이브러리가 끼워 넣는 권한은 `android.blockedPermissions`로 막는다. 알림(POB-41)을 붙일 때는 이 목록에서 `POST_NOTIFICATIONS`를 뺀다.
+
+## 서명 없이 배포용 빌드 보기
+
+가상 기기용이다. 스토어에 올리는 파일은 서명 키가 있어야 만든다.
+
+```bash
+npm ci && CI=1 npx expo prebuild        # ios/·android/를 만든다. package.json의 ios·android 줄이 바뀌면 되돌린다
+
+# 아이폰 시뮬레이터 (임시 서명 "-". 서명을 아예 끄면 키체인을 못 써서 로그인 토큰이 저장되지 않는다)
+xcodebuild -workspace ios/app.xcworkspace -scheme app -configuration Release -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
+
+# 안드로이드 에뮬레이터 (틀에 든 debug 서명. JDK 17)
+cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+```
+
+배포용 안드로이드 앱은 `http://` 서버에 붙지 않는다. 로컬 서버로 볼 때만 만들어진 `android/app/src/main/AndroidManifest.xml`에 `android:usesCleartextTraffic="true"`를 넣는다(커밋되지 않는 폴더다).
+
+## 초대 링크를 앱으로 열기
+
+`https://pob.nobaprotocol.com/i/<코드>`를 누르면 앱이 있는 기기는 앱으로, 없으면 브라우저로 열린다. 운영 주소가 두 파일로 "이 앱이 내 앱"이라고 답해야 한다(`server/src/appLinks.ts`).
+
+| 파일 | `app.env` 값 | 어디서 |
+| --- | --- | --- |
+| `/.well-known/apple-app-site-association` | `APPLE_TEAM_ID` (영문 대문자·숫자 10자) | Apple Developer 계정의 Membership details |
+| `/.well-known/assetlinks.json` | `ANDROID_APP_SHA256` (`AA:BB:…` 32칸, 둘 이상이면 쉼표) | Play Console의 앱 서명 키 인증서 SHA-256 |
+
+- 비밀값이 아니다. 값이 없거나 꼴이 틀리면 404다.
+- 넣은 뒤 앱 컨테이너를 다시 만든다(`docs/OPERATIONS.md` "번역 바꾸기"의 명령). 시작 로그의 "초대 링크로 앱 열기" 줄과 두 주소로 확인한다.
+- 아이폰은 앱을 깔거나 업데이트할 때 Apple을 거쳐 파일을 받아 간다. 값을 넣기 전에 깐 앱은 다시 깔아야 한다.
+- 앱 안에서는 `src/app/i/[code].tsx`가 받는다. `social` 스위치가 꺼져 있으면 오늘 탭으로, 켜져 있으면 초대 화면으로 간다. 친구 화면(POB-39)은 이 파일의 `OpenInvite`를 이어 쓴다.
+- 앱이 보내는 초대 글에 링크가 들어가려면 서버의 `PUBLIC_WEB_URL`이 있어야 한다. 비어 있으면 앱은 코드만 보낸다(`src/components/reward/InviteCard.tsx`).
+
+## 앱 밖 웹 페이지
+
+`public/`의 정적 파일이라 앱·로그인·나이 확인 없이 열린다. 스토어 등록 정보에 이 주소를 넣는다.
+
+| 주소 | 내용 |
+| --- | --- |
+| `/delete-account` | 앱을 지운 사람이 웹에서 로그인해 계정을 지우는 순서, 이메일 요청 |
+| `/support` | 문의 메일 |
+| `/legal/privacy`, `/legal/terms` | 처리방침, 약관 (앱 화면) |
+
+`/delete-account`의 단추 이름은 앱 화면의 이름을 그대로 적은 것이다. `AgeGate`·`ContinueView`·`AccountDelete`의 이름을 바꾸면 같이 고친다(`server/tests/helpPages.test.ts`가 견준다).
