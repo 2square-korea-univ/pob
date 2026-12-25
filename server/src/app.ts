@@ -95,7 +95,7 @@ import { generateAdventure, outputToAdventureResult, RECENT_STORY_LIMIT, RECENT_
 import { AGE_DENIAL_MESSAGE, ageUnasked } from './middleware/ageGate.js';
 import type { RateLimitRule } from './middleware/rateLimit.js';
 import { keyByIp, keyByUserOrIp, rateLimit } from './middleware/rateLimit.js';
-import { registerPlanRoutes } from './routes/plans.js';
+import { type PendingPlanCheck, registerPlanRoutes } from './routes/plans.js';
 import { registerAccountRoutes } from './routes/account.js';
 import { type IdentityVerifier, NO_IDENTITY } from './accounts/identity.js';
 import type { KakaoExchange } from './accounts/kakao.js';
@@ -783,7 +783,7 @@ export function createApp({
     entryRow: EntryRow,
     early: boolean,
     /** localMin: 앱이 보낸 쓴 때(그날 0시부터 분) — 할 일 기록이 넣는 계획의 시각에 쓴다 */
-    { localMin }: { localMin?: number } = {},
+    { localMin, check }: { localMin?: number; check?: PendingPlanCheck } = {},
   ): Promise<GenerateBody> {
     // 2) 생성 전 프라이버시 감지 (서버가 단일 진실 공급원)
     const privacyWarnings = detectPrivacyWarnings(entryRow.rawText);
@@ -931,9 +931,11 @@ export function createApp({
       }
       return { bonusXp: 0, info: null };
     };
-    const planJsonOf = (o: PlanOutcome) => {
+    const planJsonOf = (o: PlanOutcome, write: 'insert' | 'update' = 'insert') => {
       if (o.made) return JSON.stringify({ made: o.made });
-      return o.info?.planId ? doneLinkJson(userId, entryRow.id, o.info.planId, o.bonusXp) : null;
+      if (!o.info?.planId) return null;
+      const deleted = check?.planId === o.info.planId ? check.deleted : undefined;
+      return doneLinkJson(userId, entryRow.id, o.info.planId, o.bonusXp, write === 'update' ? 'draft' : deleted);
     };
 
     // 결정기는 기록마다 한 번 — 능력치와 기록 종류를 같은 요청에서 묻는다 (decide()는 던지지 않지만 혹시 몰라 막는다)
@@ -1033,7 +1035,7 @@ export function createApp({
             boostBonusXp: boostOf(result.xpGained),
             currencyGained: result.currencyGained,
             skillGainsJson: JSON.stringify(skillGainsForEntry(db, userId, entryRow, d.kind.value)),
-            planJson: planJsonOf(planned),
+            planJson: planJsonOf(planned, 'update'),
           };
         }),
         story: finishPart(adventureId, 'story', async () => {

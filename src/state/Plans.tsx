@@ -141,7 +141,7 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
     (owner: string | null, op: PlanOp, plan: Plan | null) => {
       setServer((prev) => {
         if (prev.account !== owner) return prev;
-        const plans = op.kind === 'delete' ? prev.plans.filter((p) => p.id !== op.id) : plan ? upsert(prev.plans, plan) : prev.plans;
+        const plans = plan ? upsert(prev.plans, plan) : prev.plans.filter((p) => p.id !== opPlanId(op));
         saveCache(owner, plans);
         return { ...prev, plans };
       });
@@ -316,7 +316,7 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
         const res = await api.checkPlan(id, { result, text, early: true });
         applySent(accountRef.current, { kind: 'check', id, result }, res.plan);
         if (res.alreadyChecked) return { kind: 'already' };
-        if (res.linked) return { kind: 'linked', quests: res.quests ?? [], bonusXp: res.plan.bonusXp ?? 0 };
+        if (res.linked) return { kind: 'linked', quests: res.quests ?? [], bonusXp: res.plan?.bonusXp ?? 0 };
         if (res.generated) {
           const rawText = result === 'kept' ? planRecordLine(plan) : (text ?? '');
           openServerResult(res.generated.adventure, rawText, planRecordTags(plan.act, result === 'kept' ? 'kept' : 'changed', plan.questId));

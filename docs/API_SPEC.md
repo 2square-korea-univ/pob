@@ -375,6 +375,7 @@ zod: `z.object({ themeId: z.string().max(40) })`
 - `kept` — 같은 날 같은 활동 기록(예시 기록 빼고, 가장 이른 것)이 있으면 새로 만들지 않고 그 기록에 잇는다: 200 `{ "plan": Plan, "linked": true }`. 계획을 세우고 30분 뒤에 남긴 기록이면 완수 보너스를 그 기록 경험치에 더하고(저장한 기록이면 프로필에도 바로), `plan.bonusXp`에 적는다. 계획에 퀘스트가 붙어 있으면 그 퀘스트만 이은 기록으로 세어 `quests`(`QuestTouch[]`, 움직인 것이 없으면 칸이 없다)에 싣고, 이은 기록이 이미 저장됐으면 달성 보너스를 그때 한 번 넣는다(아직이면 그 기록을 저장할 때). 없으면 계획 제목으로 한 줄(`"기타 연습 30분"`, 칸 계획이나 숫자가 든 제목은 제목 그대로)을 기록으로 남긴다. 기록 태그 `["plan", "plan:<act>"]`(+ 러닝·걷기·스트레칭은 `workout`, 모임은 `friend`, 퀘스트 계획이면 `quest:<퀘스트 id>` — 신호가 없는 한 줄이어도 그 퀘스트를 센다).
 - `changed` — `text`(1–2000자)가 필요하다. 그 한 줄을 기록으로 남긴다(태그 `["plan"]`).
 - 기록을 남기면 보통 기록 흐름(`POST /adventures/generate`와 같은 함수 — 번역·능력치·전리품, 프라이버시 경고)을 지난다. 응답 201 `{ "plan": Plan, "generated": GenerateResponse }`. `early: true`면 결과 화면이 먼저 뜨고 늦은 결정은 `GET /adventures/:id/wait`로 받는다. 보상은 `POST /adventures/:id/save` 때 한 번(떠나면 저장).
+- 기록 생성 중 계획을 지워도 201로 결과를 돌려준다. 이때 `plan`은 `null`이고 생성된 기록은 그대로 저장할 수 있다. 원본에서 복사한 이름만 "계획"으로 바꾸며 직접 고친 이름과 보상은 유지한다. 지운 계획에 새로 보낸 묻기 요청은 404이고 기록이나 보상을 추가하지 않는다.
 - `autoSave: true`(오프라인 대기열이 다시 보낼 때) — 결과 화면 없이 바로 나만 보기로 저장한다. 응답 201 `{ "plan", "generated", "saved": { "adventure", "profileDelta", "inventoryDelta" } }`(`saved`는 `POST /adventures/:id/save` 응답과 같다).
 - 기록을 만들다 실패하면 계획은 `planned`로 돌아가고(다시 답할 수 있다) 모험이 안 생긴 기록은 지운다.
 

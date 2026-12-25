@@ -181,10 +181,26 @@ export function madeLink(plan: PlanRow): NonNullable<RecordPlanLink['made']> {
   };
 }
 
-export function doneLinkJson(userId: string, entryId: string, planId: string, bonusXp: number) {
+function sourceTitle(db: Tx, plan: PlanRow) {
+  if (!plan.sourceEntryId) return;
+  const source = db.select({ text: entries.rawText }).from(entries)
+    .where(and(eq(entries.id, plan.sourceEntryId), eq(entries.userId, plan.userId))).get();
+  if (source) return planTitleOfText(source.text);
+}
+
+function retainedPlanTitle(plan: PlanRow, original: string | undefined) {
+  return !plan.sourceEntryId || (original !== undefined && original !== plan.title) ? plan.title : NAMELESS;
+}
+
+export function doneLinkJson(userId: string, entryId: string, planId: string, bonusXp: number, missing?: 'draft' | { title: string }) {
   const title = sql`(SELECT ${plans.title} FROM ${plans}
     WHERE ${plans.id} = ${planId} AND ${plans.userId} = ${userId} AND ${plans.entryId} = ${entryId})`;
-  return sql<string>`json_object('done', json_object('id', ${planId}, 'title', coalesce(${title}, ${NAMELESS}), 'bonusXp', ${bonusXp}))`;
+  const retained = missing === 'draft'
+    ? sql`CASE WHEN ${adventures.userId} = ${userId} AND ${adventures.entryId} = ${entryId}
+        AND json_extract(${adventures.planJson}, '$.done.id') = ${planId}
+        THEN json_extract(${adventures.planJson}, '$.done.title') END`
+    : missing?.title ?? null;
+  return sql<string>`json_object('done', json_object('id', ${planId}, 'title', coalesce(${title}, ${retained}, ${NAMELESS}), 'bonusXp', ${bonusXp}))`;
 }
 
 /**
@@ -217,8 +233,9 @@ export function grantPlanBonusToEntry(db: DB, userId: string, plan: PlanRow, ent
   });
 }
 
-function forgetCopiedTitleInTx(tx: Tx, plan: PlanRow, original: string, now: string, draftTitle = NAMELESS) {
+function forgetCopiedTitleInTx(tx: Tx, plan: PlanRow, original: string, now: string) {
   if (!plan.entryId) return;
+  const draftTitle = retainedPlanTitle(plan, original);
   tx.update(adventures)
     .set({
       planJson: sql`json_set(${adventures.planJson}, '$.done.title', CASE WHEN ${adventures.statsPending} THEN ${draftTitle} ELSE ${NAMELESS} END)`,
@@ -235,18 +252,15 @@ function forgetCopiedTitleInTx(tx: Tx, plan: PlanRow, original: string, now: str
     .run();
 }
 
-export function deletePlan(db: DB, userId: string, planId: string): boolean {
+export function deletePlan(db: DB, userId: string, planId: string) {
   return db.transaction((tx) => {
     const owned = and(eq(plans.id, planId), eq(plans.userId, userId));
     const plan = tx.select().from(plans).where(owned).get();
-    if (!plan) return false;
-    if (plan.sourceEntryId) {
-      const source = tx.select({ text: entries.rawText }).from(entries)
-        .where(and(eq(entries.id, plan.sourceEntryId), eq(entries.userId, userId))).get();
-      if (source) forgetCopiedTitleInTx(tx, plan, planTitleOfText(source.text), new Date().toISOString());
-    }
+    if (!plan) return;
+    const original = sourceTitle(tx, plan);
+    if (original !== undefined) forgetCopiedTitleInTx(tx, plan, original, new Date().toISOString());
     tx.delete(plans).where(owned).run();
-    return true;
+    return { entryId: plan.entryId, title: retainedPlanTitle(plan, original) };
   });
 }
 
@@ -258,8 +272,8 @@ export function forgetRecordPlansInTx(tx: Tx, entry: EntryRow, now: string) {
   for (const plan of made) {
     if (isOpen(plan)) continue;
     const original = planTitleOfText(entry.rawText);
-    const title = original === plan.title ? NAMELESS : plan.title;
+    const title = retainedPlanTitle(plan, original);
     tx.update(plans).set({ sourceEntryId: null, title, updatedAt: now }).where(eq(plans.id, plan.id)).run();
-    forgetCopiedTitleInTx(tx, plan, original, now, title);
+    forgetCopiedTitleInTx(tx, plan, original, now);
   }
 }
