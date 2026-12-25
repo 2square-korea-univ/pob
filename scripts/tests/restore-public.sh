@@ -696,7 +696,9 @@ claimed() {
   wrong "다 놓았지만 실패로 끝남" "$db; $files; $mark; $json_db; $json_photos; $made; exit 1"
   wrong "쌍 표식(last-photo-pair)만 앞의 것" "$db; $files; $json_db; $json_photos; $made"
   wrong "성공 표식(last-backup.json)만 앞의 것" "$db; $files; $mark; $made"
+  wrong "성공 표식의 사진 경로만 앞의 것" "$db; $files; $mark; $json_db; $made"
   wrong "성공 표식의 DB 경로만 앞의 것" "$db; $files; $mark; $json_photos; $made"
+  wrong "성공 표식이 깨짐" "$db; $files; $mark; $made; echo '{\"db\":\"$b/daily/haru-$n.sqlite.gz\"' > $json"
   wrong "사진 폴더가 없음" "$db; $mark; $json_db; $json_photos; $made"
   wrong "DB가 없음" "$files; $mark; $json_db; $json_photos; $made"
   mv "$H/backup.sh" "$H/bin/backup.sh"; both_marks "$held"; whole "$held"; want "사본의 확인한 사진" "$(saved)" 0

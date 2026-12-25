@@ -421,12 +421,21 @@ say({'확인 전 사진': count('plaza_photos', "review = 'pending' AND post_id 
 LOOK
 }
 
-# 두 표식이 함께 가리키고 DB와 사진이 그 자리에 있는 쌍의 때. 어긋나거나 없으면 빈 줄
-last_pair() {
-  local b="$POB_HOME/backups" at
-  at=$(cat "$b/last-photo-pair" 2>/dev/null)
-  [[ "$at" =~ ^[0-9]{8}-[0-9]{6}$ && -f "$b/daily/haru-$at.sqlite.gz" && -d "$b/photos/$at" ]] || return 0
-  [ "$(sed -n 's/.*"db":"[^"]*\/haru-\([0-9]*-[0-9]*\)\.sqlite\.gz".*/\1/p' "$STATE/last-backup.json" 2>/dev/null)" != "$at" ] || echo "$at"
+# 두 표식이 모두 이 때($1)의 쌍을 가리키고 그 DB와 사진 폴더가 그 자리에 있는가. 성공 표식은 DB와 사진의 경로를 따로 본다
+marked() {
+  python3 - "$POB_HOME/backups" "$STATE/last-backup.json" "$1" <<'PY'
+import json, sys
+from pathlib import Path
+backups, status, at = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+db, photos = backups / 'daily' / f'haru-{at}.sqlite.gz', backups / 'photos' / at
+try:
+    record = json.loads(status.read_text())
+    good = ((backups / 'last-photo-pair').read_text().strip() == at and Path(record['db']) == db and Path(record['photos']) == photos
+            and db.is_file() and photos.is_dir())
+except (OSError, KeyError, TypeError, ValueError):
+    good = False
+sys.exit(0 if good else 1)
+PY
 }
 
 # 공개를 다시 열어도 되는지 하나씩 본다. 걸린 것이 있으면 1. 앱은 안에서만 다시 켠다.
@@ -460,7 +469,7 @@ ready() {
   POB_BACKUP_MADE="$made" "$(dirname "$0")/backup.sh" 9>&- | sed 's/^/        /'
   code=${PIPESTATUS[0]}; pair=$(cat "$made" 2>/dev/null); rm -f "$made"
   if [ "$code" != 0 ]; then no "새 백업이 되지 않아요 — 위의 까닭을 고치세요"
-  elif [[ -n "$pair" && "$(last_pair)" = "$pair" ]]; then ok "지금 뜬 백업이 DB와 사진까지 맞음 ($pair)"
+  elif marked "$pair"; then ok "지금 뜬 백업이 DB와 사진까지 맞음 ($pair)"
   else no "새 백업이 되지 않아요 — 이번에 놓은 쌍과 두 표식이 맞지 않음. 다른 백업과 겹쳤을 수 있으니 다시 부르세요"; fi
   if out=$(look_over "$DB_FILE"); then ok "지운 계정·사진·글과 내린 사진이 남아 있지 않음"; printf '  사람이 볼 것: %s\n' "$out"
   else no "지우거나 내린 것이 남아 있어요: ${out:-DB를 읽지 못함}"; fi
