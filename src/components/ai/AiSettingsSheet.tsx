@@ -1,8 +1,8 @@
 /**
  * "AI로 보내기" 설정 — 쓴 글과 셀카를 따로 켜고 끈다 (docs/PRIVACY_AND_SAFETY.md 11절).
  * 끄면 되묻지 않고 바로 끈다. 켜려면 같은 시트 안에서 묻는 글을 읽고 동의를 눌러야 한다.
- * 스위치는 서버가 저장한 값을 보인다 — 끄기가 서버에 닿지 못했으면 켜진 채로 두고 알린다. 묻는 글에서 거절한 것만은
- * 저장되기 전에도 꺼짐이다.
+ * 켜짐은 서버가 저장한 것만 보인다. 끈 것은 저장되기 전에도 꺼짐이고, 저장하지 못했으면 그렇다고 알린다.
+ * 서버에 닿지 못하면 기기에 적힌 답을 보인다 — 켤 수는 없고 끌 수는 있다.
  */
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Animated, Pressable, StyleSheet, View } from 'react-native';
@@ -13,6 +13,7 @@ import { FButton, FCard } from '@/components/f';
 import { spacePicks } from '@/components/legal/AgeChoices';
 import { useAiConsent } from '@/state/AiConsent';
 import { afterSettingsAgree, AI_CONSENT_UI, isPaused, settingsTap, type ConsentNote } from '@/state/aiConsentFlow';
+import type { KnownConsent } from '@/state/aiConsentKeeper';
 import { fLayout, fMotion, fRadius, fSpace } from '@/theme/f';
 import { useF, useFStyles, type FLook } from '@/theme/surface';
 import { AI_CONSENT, AI_CONSENT_SCOPES, type AiConsentScope, type AiConsentState } from '../../../packages/shared/src';
@@ -25,17 +26,19 @@ import { usePolicyReading } from './PolicyReader';
 export function AiSettingsSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const styles = useFStyles(makeStyles);
   const { fColors } = useF();
-  const { view, decide, refuse, refresh, reload } = useAiConsent();
+  const { view, unsaved, agree, refuse, refresh, reload, onDevice } = useAiConsent();
   useCloseOnLeave(visible, onClose);
   const reading = usePolicyReading();
   /** 켜기 전에 묻는 중인 것. null이면 스위치 둘 */
   const [asking, setAsking] = useState<AiConsentScope | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<ConsentNote | null>(null);
-  /** 끄기를 저장하지 못한 것. 저장됐는데 답만 못 받았으면 곧 꺼짐으로 바뀌고, 그때는 알리지 않는다 */
-  const [offFailed, setOffFailed] = useState<AiConsentScope | null>(null);
   /** 서버 값을 받지 못했다 (받는 중이면 false) */
   const [unloaded, setUnloaded] = useState(false);
+  /** 그때 대신 보일 기기의 답 */
+  const [device, setDevice] = useState<KnownConsent | null>(null);
+  const shown = view ?? device?.view;
+  const pending = view ? unsaved : (device?.unsaved ?? []);
   // 다시 열면 스위치부터. 닫을 때 되돌리면 내려가는 동안 글이 바뀌어 보인다
   const [wasVisible, setWasVisible] = useState(visible);
   if (visible !== wasVisible) {
@@ -43,7 +46,6 @@ export function AiSettingsSheet({ visible, onClose }: { visible: boolean; onClos
     if (visible) {
       setAsking(null);
       setNote(null);
-      setOffFailed(null);
       reading.reset();
     }
   }
@@ -52,13 +54,16 @@ export function AiSettingsSheet({ visible, onClose }: { visible: boolean; onClos
   useEffect(() => {
     if (!visible) return;
     let live = true;
-    void refresh().then((got) => {
-      if (live) setUnloaded(got === null);
+    void refresh().then(async (got) => {
+      const kept = got ? null : await onDevice();
+      if (!live) return;
+      setDevice(kept);
+      setUnloaded(got === null);
     });
     return () => {
       live = false;
     };
-  }, [visible, refresh]);
+  }, [visible, refresh, onDevice]);
 
   /** 한 단계 뒤로: 처리방침 → 묻는 글 → 스위치 */
   const back = () => {
@@ -70,29 +75,29 @@ export function AiSettingsSheet({ visible, onClose }: { visible: boolean; onClos
     setNote(null);
   };
 
-  const tap = async (scope: AiConsentScope, state: AiConsentState) => {
+  const turnOff = async (scope: AiConsentScope) => {
+    setBusy(true);
+    await refuse(scope);
+    if (!view) setDevice(await onDevice());
+    setBusy(false);
+  };
+
+  const tap = (scope: AiConsentScope, state: AiConsentState) => {
     const next = settingsTap(state);
     if (busy || next === 'none') return;
-    setOffFailed(null);
-    if (next === 'ask') {
-      setAsking(scope);
-      return;
-    }
-    setBusy(true);
-    const saved = await decide(scope, false);
-    setBusy(false);
-    if (saved !== 'saved') setOffFailed(scope);
+    if (next === 'ask') setAsking(scope);
+    else void turnOff(scope);
   };
 
   const answer = async (scope: AiConsentScope, granted: boolean) => {
     setNote(null);
     if (!granted) {
-      void refuse(scope);
       setAsking(null);
+      await turnOff(scope);
       return;
     }
     setBusy(true);
-    const next = afterSettingsAgree(await decide(scope, true));
+    const next = afterSettingsAgree(await agree(scope));
     setBusy(false);
     if (next === 'list') setAsking(null);
     else setNote(next);
@@ -121,28 +126,24 @@ export function AiSettingsSheet({ visible, onClose }: { visible: boolean; onClos
           <>
             <AiSheetHead title={AI_CONSENT_UI.settings.title} onClose={onClose} drag={drag} />
             <MoreScroll contentContainerStyle={styles.listContent}>
-              {view ? (
+              {shown ? (
                 <FCard style={styles.card}>
                   {AI_CONSENT_SCOPES.map((scope, i) => (
                     <SettingRow
                       key={scope}
                       scope={scope}
-                      state={view[scope]}
+                      state={shown[scope]}
                       busy={busy}
                       next={i > 0}
-                      onPress={() => void tap(scope, view[scope])}
+                      onPress={() => tap(scope, shown[scope])}
                     />
                   ))}
                 </FCard>
-              ) : unloaded ? (
-                <>
-                  <AiNote note="unloaded" />
-                  <FButton label={AI_CONSENT_UI.settings.retry} tone="line" onPress={() => void retry()} />
-                </>
-              ) : (
+              ) : unloaded ? null : (
                 <ActivityIndicator color={fColors.ink2} style={styles.loading} />
               )}
-              <AiNote note={offFailed && view && settingsTap(view[offFailed]) === 'turnOff' ? 'offFailed' : null} />
+              <AiNote note={!busy && pending.length > 0 ? 'unsaved' : !view && unloaded ? 'unloaded' : null} />
+              {!view && unloaded ? <FButton label={AI_CONSENT_UI.settings.retry} tone="line" onPress={() => void retry()} /> : null}
             </MoreScroll>
           </>
         )

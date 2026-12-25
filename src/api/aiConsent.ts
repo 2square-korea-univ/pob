@@ -6,11 +6,14 @@ export const aiConsentApi = {
   get() {
     return request<{ consent: AiConsentView }>('/me/ai-consent');
   },
-  /** 판은 이 앱이 보여 준 글의 것이다 — 서버의 글이 더 새것이면 409 consent_outdated */
-  decide(scope: AiConsentScope, granted: boolean) {
+  /**
+   * 판은 이 앱이 보여 준 글의 것이다 — 서버의 글이 더 새것이면 409 consent_outdated. after는 보고 누른 마지막 답이고, 동의인데
+   * 그사이 다른 답이 있었으면 409 consent_changed
+   */
+  decide(answer: { scope: AiConsentScope; granted: boolean; id: string; after: string | null }) {
     return request<{ consent: AiConsentView }>('/me/ai-consent', {
       method: 'PUT',
-      body: { scope, granted, version: AI_CONSENT[scope].version },
+      body: { ...answer, version: AI_CONSENT[answer.scope].version },
     });
   },
 };

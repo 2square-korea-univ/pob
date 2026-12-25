@@ -150,13 +150,13 @@ interface AppState {
   /**
    * 한 줄로 기록 결과를 만든다 (서버 우선, 닿지 못하면 이 기기에서).
    * firstRecord: 튜토리얼 첫 기록이면 이 기기에서 만들 때도 전리품을 하나 보장한다 — 서버는 자기 진행으로 정한다
-   * stayHome: 외부 AI로 보내기를 거절하고 쓴 글 — 쌓였다가 나중에 보낼 때도 그대로 따라간다
+   * consent: 쓸 때의 외부 AI 동의 — 쌓였다가 나중에 보낼 때도 그대로 따라간다. 없으면 이 글은 외부로 가지 않는다
    */
   generateAdventure: (
     rawText: string,
     moodTagIds: string[],
     attachmentCount: number,
-    options?: { firstRecord?: boolean; stayHome?: boolean },
+    options?: { firstRecord?: boolean; consent?: string | null },
   ) => Promise<AdventureResult>;
   /**
    * 서버가 이미 만든 기록 결과를 결과 화면에 띄운다 — 계획 "그대로 했어·바꿔서 했어"(POST /me/plans/:id/check).
@@ -455,7 +455,7 @@ export function AppStateProvider({
               date: job.date,
               writtenAt: job.createdAt,
               localMin: minuteNow(new Date(job.createdAt)),
-              stayHome: job.stayHome === true || (await refusalUnsaved(AsyncStorage, owner)),
+              consent: (await refusalUnsaved(AsyncStorage, owner)) ? null : (job.consent ?? null),
             });
             const save = () => api.saveAdventure(res.adventure.id);
             if (job.action !== 'share') await save();
@@ -884,8 +884,8 @@ export function AppStateProvider({
   );
 
   const generateAdventure = useCallback(
-    async (rawText: string, moodTagIds: string[], attachmentCount: number, options?: { firstRecord?: boolean; stayHome?: boolean }) => {
-      const stayHome = options?.stayHome ?? false;
+    async (rawText: string, moodTagIds: string[], attachmentCount: number, options?: { firstRecord?: boolean; consent?: string | null }) => {
+      const consent = options?.consent ?? null;
       const generateOnServer = async () => {
         await ensureSession(); // connecting 중이어도 세션을 보장 (single-flight라 중복 계정 없음)
         const res = await api.generateAdventure({
@@ -893,7 +893,7 @@ export function AppStateProvider({
           moodTags: moodTagIds,
           date: todayIso(),
           localMin: minuteNow(),
-          stayHome,
+          consent,
         });
         openServerResult(res.adventure, rawText, moodTagIds);
         return res.adventure;
@@ -930,7 +930,7 @@ export function AppStateProvider({
         date: result.date,
         createdAt: new Date().toISOString(),
         action: 'save',
-        ...(stayHome ? { stayHome } : {}),
+        ...(consent ? { consent } : {}),
         adventure: result,
       };
       pendingLocalJob.current = job;

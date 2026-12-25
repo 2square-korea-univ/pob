@@ -26,9 +26,9 @@ export function useSendRecord(): { busy: boolean; send: (line: string) => Promis
       if (busy) return false;
       setBusy(true);
       try {
-        const answer = await askBefore('record');
-        if (answer === 'cancel') return false;
-        const result = await generateAdventure(line, [], 0, { firstRecord, stayHome: answer === 'home' });
+        const sending = await askBefore('record');
+        if (!sending) return false;
+        const result = await generateAdventure(line, [], 0, { firstRecord, consent: sending.consent });
         completeTutorial('record');
         router.push(`/adventure/${result.id}`);
         return true;

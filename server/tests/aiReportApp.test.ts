@@ -37,7 +37,10 @@ const { aiReportsApi } = await vi.importActual<{
   aiReportsApi: { send(target: AiReportTarget, reason: AiReportReason): Promise<{ report: { status: string } }> };
 }>('../../src/api/aiReports');
 const { aiConsentApi } = await vi.importActual<{
-  aiConsentApi: Record<'get' | 'decide', (scope?: AiConsentScope, granted?: boolean) => Promise<{ consent: AiConsentView }>>;
+  aiConsentApi: {
+    get(): Promise<{ consent: AiConsentView }>;
+    decide(answer: { scope: AiConsentScope; granted: boolean; id: string; after: string | null }): Promise<{ consent: AiConsentView }>;
+  };
 }>('../../src/api/aiConsent');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -99,8 +102,9 @@ describe('알릴 수 있는 이야기', () => {
     // 이 서버는 밖으로 보내지 않아 켤 수 없다. 거절은 저장된다
     const off = { granted: false, ask: false, canTurnOn: false };
     expect((await aiConsentApi.get()).consent).toMatchObject({ record: { ...off, decidedAt: null }, selfie: off });
-    expect((await aiConsentApi.decide('record', false)).consent.record).toMatchObject({ ...off, decidedAt: expect.any(String) });
-    await expect(aiConsentApi.decide('record', true)).resolves.toMatchObject({ error: { code: 'consent_unavailable' } });
+    const answer = { scope: 'record', id: newRecordId(), after: null } as const;
+    expect((await aiConsentApi.decide({ ...answer, granted: false })).consent.record).toMatchObject({ ...off, answerId: answer.id, decidedAt: expect.any(String) });
+    await expect(aiConsentApi.decide({ ...answer, id: newRecordId(), granted: true })).resolves.toMatchObject({ error: { code: 'consent_unavailable' } });
   });
 
   it('새 계정의 예시 기록에는 보이지 않는다', async () => {

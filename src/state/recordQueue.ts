@@ -27,8 +27,8 @@ export interface RecordJob {
   date: string;
   createdAt: string;
   action: RecordAction;
-  /** 외부 AI로 보내기를 거절하고 쓴 글 — 그 뒤에 동의했어도 이 글은 보내지 않는다 (POST /adventures/generate의 stayHome) */
-  stayHome?: true;
+  /** 쓸 때의 외부 AI 동의 (POST /adventures/generate의 consent). 없으면 그 뒤에 동의했어도 이 글은 외부로 가지 않는다 */
+  consent?: string;
   /** 이 기기에서 만든 결과 — 보내기 전까지 일지에 보인다 */
   adventure: AdventureResult;
 }
@@ -100,7 +100,7 @@ function parseJob(value: unknown): RecordJob | null {
     date: job.date,
     createdAt: job.createdAt,
     action: job.action,
-    ...(job.stayHome === true ? { stayHome: true as const } : {}),
+    ...(isText(job.consent) ? { consent: job.consent } : {}),
     adventure: job.adventure,
   };
 }

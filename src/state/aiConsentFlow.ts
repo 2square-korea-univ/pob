@@ -38,8 +38,9 @@ export const AI_CONSENT_UI = {
   },
   note: {
     outdated: '안내가 바뀌었어요. 앱을 새로 열고 다시 골라 주세요.',
+    changed: '그사이 답이 바뀌었어요. 다시 골라 주세요.',
     failed: '저장하지 못했어요. 잠시 뒤에 다시 눌러 주세요.',
-    offFailed: '끄지 못해서 아직 켜진 그대로예요. 잠시 뒤에 다시 꺼 주세요.',
+    unsaved: '이 기기에서는 껐어요. 서버에는 아직 저장하지 못해서 연결되면 다시 저장해요.',
     unloaded: '지금은 불러오지 못했어요.',
   },
 } as const;
@@ -48,11 +49,15 @@ export type ConsentNote = keyof typeof AI_CONSENT_UI.note;
 
 // ── 답 저장 ──
 
-/** 답을 서버에 저장한 결과. failed는 닿지 못했거나 서버 문제 — 서버에는 전에 저장한 답이 그대로 남아 있다 */
-export type SaveResult = 'saved' | 'outdated' | 'unavailable' | 'failed';
+/**
+ * 답을 서버에 저장한 결과. changed는 그사이 다른 답(다른 기기의 거절)이 있어 받지 않은 것, failed는 닿지 못했거나 서버 문제 —
+ * 서버에는 전에 저장한 답이 그대로 남아 있다
+ */
+export type SaveResult = 'saved' | 'outdated' | 'changed' | 'unavailable' | 'failed';
 
 export function saveFailure(error: unknown): Exclude<SaveResult, 'saved'> {
   if (error instanceof ApiError && error.code === 'consent_outdated') return 'outdated';
+  if (error instanceof ApiError && error.code === 'consent_changed') return 'changed';
   if (error instanceof ApiError && error.code === 'consent_unavailable') return 'unavailable';
   return 'failed';
 }
@@ -60,80 +65,97 @@ export function saveFailure(error: unknown): Exclude<SaveResult, 'saved'> {
 // ── 기록 보내기 전 (한 줄 보내기, 계획 "그대로 했어"·"바꿔서 했어") ──
 
 /**
- * send: 보낸다 (외부로 갈지는 서버가 저장된 동의로 정한다)
- * · home: 거절하고 쓴 글 — 외부로 보내지 말라는 표시(stayHome)를 달아 보낸다. 거절을 저장하지 못했거나 이 글이 쌓였다가
- *   동의한 뒤에 가도 외부로 나가지 않게
+ * go: 보낸다. 외부로 갈지는 서버가 그 글에 실린 동의(aiConsentKeeper.ts consentOf)로 정한다
+ * · agreed: 이 글 앞에서 물어 방금 동의했다. 보낸다
  * · cancel: 아무것도 보내지 않는다
  */
-export type AskAnswer = 'send' | 'home' | 'cancel';
+export type AskAnswer = 'go' | 'agreed' | 'cancel';
 export type ConsentChoice = 'agree' | 'refuse' | 'close';
 
-/** 묻지 않아도 되면 그 답, 물어야 하면 null. 상태를 모르면(서버에 닿지 못함) 묻지 않고 서버에 맡긴다 */
-function settled(state: AiConsentState | undefined): AskAnswer | null {
-  if (!state) return 'send';
-  if (state.answer === 'refuse') return 'home';
-  return state.ask ? null : 'send';
+/** 보내는 글에 실을 것 */
+export interface SendingConsent {
+  /** 쓸 때의 동의. null이면 그 뒤에 동의해도 이 글은 나가지 않는다 */
+  consent: string | null;
+  /** 이 글 앞에서 물어 방금 동의했다 — 계획은 이름을 그 전에 썼어도 보낸다 */
+  agreedHere: boolean;
 }
 
-// 거절은 기기에도 적는다. 저장이 서버에 닿지 못해도 누른 순간부터 거절이고, 오프라인에서는 서버의 답을 볼 수 없다
-
-/** 기기에 적은 거절 하나 (aiConsentKeeper.ts). saved가 false면 서버에 아직 저장하지 못했다 */
-export interface Refusal {
+/** 기기에 적은 마지막 답 하나 (aiConsentKeeper.ts). 계정과 자료마다 하나다 */
+export interface KeptAnswer {
   account: string;
   scope: AiConsentScope;
+  /** 서버에 적힌 답의 id. 저장하지 못한 거절이면 적힐 id */
+  id: string;
+  granted: boolean;
+  /** 저장하지 못한 거절이면 false. 동의는 서버가 받은 것만 적는다 */
   saved: boolean;
 }
 
-export function parseRefusals(raw: string | null): Refusal[] {
+export function parseAnswers(raw: string | null): KeptAnswer[] {
   try {
     const list = JSON.parse(raw ?? '[]') as unknown;
     if (!Array.isArray(list)) return [];
-    return (list as (Partial<Refusal> | null)[]).flatMap((r) => {
+    return (list as (Partial<KeptAnswer> | null)[]).flatMap((r) => {
       const scope = AI_CONSENT_SCOPES.find((s) => s === r?.scope);
-      return scope && typeof r?.account === 'string' ? [{ account: r.account, scope, saved: r.saved === true }] : [];
+      if (!scope || typeof r?.account !== 'string' || typeof r.id !== 'string') return [];
+      return [{ account: r.account, scope, id: r.id, granted: r.granted === true, saved: r.saved === true }];
     });
   } catch {
     return [];
   }
 }
 
-export const refusalOf = (kept: readonly Refusal[], account: string | null, scope: AiConsentScope): Refusal | undefined =>
+export const answerOf = (kept: readonly KeptAnswer[], account: string | null, scope: AiConsentScope): KeptAnswer | undefined =>
   kept.find((r) => r.account === account && r.scope === scope);
 
-/** 이 계정의 이 자료에 적힌 것을 바꾼다. saved가 null이면 지운다 — 다른 계정과 다른 자료의 거절은 그대로 */
-export const withRefusal = (kept: readonly Refusal[], { account, scope, saved }: { account: string; scope: AiConsentScope; saved: boolean | null }): Refusal[] => [
-  ...kept.filter((r) => r.account !== account || r.scope !== scope),
-  ...(saved === null ? [] : [{ account, scope, saved }]),
+const without = (kept: readonly KeptAnswer[], account: string, scope: AiConsentScope) =>
+  kept.filter((r) => r.account !== account || r.scope !== scope);
+
+/** 이 계정의 이 자료에 적힌 답을 바꾼다 — 다른 계정과 다른 자료의 답은 그대로 */
+export const withAnswer = (kept: readonly KeptAnswer[], answer: KeptAnswer): KeptAnswer[] => [
+  ...without(kept, answer.account, answer.scope),
+  answer,
 ];
 
-/** 서버의 상태를 받은 뒤. 저장하지 못한 거절은 서버가 거절을 말할 때까지 남는다 — 서버는 그 앞의 답을 말하고 있다 */
-export function refusalsAfter(kept: readonly Refusal[], account: string, view: AiConsentView): Refusal[] {
-  return AI_CONSENT_SCOPES.reduce<Refusal[]>((list, scope) => {
-    if (view[scope].answer === 'refuse') return withRefusal(list, { account, scope, saved: true });
-    return refusalOf(list, account, scope)?.saved === false ? list : withRefusal(list, { account, scope, saved: null });
+/** 서버에 아직 저장하지 못한 거절 */
+export const unsavedOf = (kept: readonly KeptAnswer[], account: string | null): AiConsentScope[] =>
+  AI_CONSENT_SCOPES.filter((scope) => answerOf(kept, account, scope)?.saved === false);
+
+/** 서버의 상태를 받은 뒤. 저장하지 못한 거절은 서버가 바로 그 거절을 말할 때까지 남는다 — 서버는 그 앞의 답을 말하고 있다 */
+export function answersAfter(kept: readonly KeptAnswer[], account: string, view: AiConsentView): KeptAnswer[] {
+  return AI_CONSENT_SCOPES.reduce<KeptAnswer[]>((list, scope) => {
+    const { answer, answerId: id } = view[scope];
+    const here = answerOf(list, account, scope);
+    if (here?.saved === false && here.id !== id) return list;
+    return id === null ? without(list, account, scope) : withAnswer(list, { account, scope, id, granted: answer === 'agree', saved: true });
   }, [...kept]);
 }
 
 /** 이 기기에서 볼 상태 — 저장하지 못한 거절은 서버가 무어라 하든 거절이다 */
-export function viewHere(view: AiConsentView, kept: readonly Refusal[], account: string): AiConsentView {
+export function viewHere(view: AiConsentView, kept: readonly KeptAnswer[], account: string): AiConsentView {
   const here = { ...view };
-  for (const scope of AI_CONSENT_SCOPES) {
-    if (refusalOf(kept, account, scope)?.saved === false) {
-      here[scope] = { ...view[scope], granted: false, ask: false, answer: 'refuse' };
-    }
-  }
+  for (const scope of unsavedOf(kept, account)) here[scope] = { ...view[scope], granted: false, ask: false, answer: 'refuse' };
   return here;
 }
 
+/** 서버에 닿지 못하는 동안 기기에 적힌 답만으로 본 상태 — 켤 수는 없고, 남아 있는 동의를 끌 수는 있다 (isPaused) */
+export const viewOffline = (kept: readonly KeptAnswer[], account: string): AiConsentView =>
+  Object.fromEntries(
+    AI_CONSENT_SCOPES.map((scope): [AiConsentScope, AiConsentState] => {
+      const last = answerOf(kept, account, scope);
+      const answer = last ? (last.granted ? 'agree' : 'refuse') : null;
+      return [scope, { granted: false, ask: false, canTurnOn: false, answer, answerId: last?.id ?? null, decidedAt: null }];
+    }),
+  ) as AiConsentView;
+
 /**
- * 묻고 답을 받을 때까지. 동의는 저장해 본 뒤 보낸다(저장이 서버에 닿지 못해도 기록을 붙잡지 않는다). 거절은 기다리지
- * 않는다 — 저장되든 아니든 그 글에는 표시가 붙는다.
- * 동의했는데 글이 바뀌었다는 답(outdated)일 때만 다시 고르게 한다.
+ * 묻고 답을 받을 때까지. 상태를 모르면(서버에 닿지 못함) 묻지 않고 보낸다. 동의는 저장해 본 뒤 보내고, 저장하지 못했어도 기록을
+ * 붙잡지 않는다(그 글에는 동의가 실리지 않는다). 거절은 기다리지 않는다.
+ * 동의했는데 글이 바뀌었거나(outdated) 그사이 다른 답이 있었을 때(changed)만 다시 고르게 한다.
  */
 export async function askThen({
   view,
   scope,
-  refusedBefore,
   choose,
   agree,
   refuse,
@@ -141,8 +163,6 @@ export async function askThen({
 }: {
   view: AiConsentView | null;
   scope: AiConsentScope;
-  /** 상태를 받을 수 없는데 기기에 거절이 적혀 있다 — 다시 묻지 않는다 */
-  refusedBefore: boolean;
   /** 시트를 띄우고 누른 것을 준다 (note는 단추 위에 보일 알림) */
   choose: (note: ConsentNote | null) => Promise<ConsentChoice>;
   /** 동의를 저장한다 */
@@ -152,8 +172,7 @@ export async function askThen({
   /** 시트를 닫으면 풀린다 — 저장을 기다리는 사이면 답은 저장돼도 보내기는 바로 그만둔다 */
   left: Promise<void>;
 }): Promise<AskAnswer> {
-  const known = refusedBefore ? 'home' : settled(view?.[scope]);
-  if (known) return known;
+  if (!view?.[scope].ask) return 'go';
   const gone = left.then(() => 'left' as const);
   let note: ConsentNote | null = null;
   for (;;) {
@@ -161,12 +180,13 @@ export async function askThen({
     if (choice === 'close') return 'cancel';
     if (choice === 'refuse') {
       refuse();
-      return 'home';
+      return 'go';
     }
     const saved = await Promise.race([agree(), gone]);
     if (saved === 'left') return 'cancel';
-    if (saved !== 'outdated') return 'send';
-    note = 'outdated';
+    if (saved === 'saved') return 'agreed';
+    if (saved !== 'outdated' && saved !== 'changed') return 'go';
+    note = saved;
   }
 }
 
@@ -209,7 +229,7 @@ export function afterSelfieAgree({
   /** 누른 뒤 걸린 시간 — 웹에서만 잰다 (앱은 0) */
   waitedMs: number;
 }): SelfieNext {
-  if (saved === 'outdated' || saved === 'failed') return { go: 'again', note: saved };
+  if (saved === 'outdated' || saved === 'changed' || saved === 'failed') return { go: 'again', note: saved };
   if (saved === 'unavailable' || doors?.selfieOpen === false) return { go: 'picker', why: 'closed' };
   return { go: cameraStillOpens(waitedMs) ? 'camera' : 'shutter' };
 }
@@ -226,8 +246,8 @@ export function settingsTap(state: AiConsentState): 'turnOff' | 'ask' | 'none' {
 export const isPaused = (state: AiConsentState): boolean => !state.canTurnOn && state.answer === 'agree';
 
 /** 켜기를 누른 뒤 — 'list'면 스위치로 돌아가고, 아니면 그 자리에서 알린다 */
-export function afterSettingsAgree(saved: SaveResult): 'list' | 'outdated' | 'failed' {
-  return saved === 'outdated' || saved === 'failed' ? saved : 'list';
+export function afterSettingsAgree(saved: SaveResult): 'list' | 'outdated' | 'changed' | 'failed' {
+  return saved === 'saved' || saved === 'unavailable' ? 'list' : saved;
 }
 
 // ── 글 놓기 ──

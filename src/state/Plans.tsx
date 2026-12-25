@@ -94,7 +94,7 @@ function opPlanId(op: PlanOp): string {
 
 export function PlansProvider({ children }: { children: React.ReactNode }) {
   const { mode, profile, openServerResult, refresh } = useAppState();
-  const { askBefore } = useAiConsent();
+  const { askBefore, consentOf } = useAiConsent();
   /** 기기에 적힌 계정 (서버에 닿기 전·오프라인) */
   const [storedAccount, setStoredAccount] = useState<string | null>(null);
   /** 지금 화면의 계정 — 서버에 닿은 프로필, 아직 모르면 기기에 적힌 계정 */
@@ -164,8 +164,8 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
         await api.deletePlan(op.id);
         return { plan: null, recorded: false };
       case 'check': {
-        const stayHome = op.stayHome === true || (await refusalUnsaved(AsyncStorage, owner));
-        const res = await api.checkPlan(op.id, { result: op.result, text: op.text, autoSave: true, stayHome });
+        const consent = (await refusalUnsaved(AsyncStorage, owner)) ? null : (op.consent ?? null);
+        const res = await api.checkPlan(op.id, { result: op.result, text: op.text, autoSave: true, consent, agreedHere: op.agreedHere });
         return { plan: res.plan, recorded: !!res.generated };
       }
     }
@@ -296,26 +296,31 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
 
   const add = useCallback(
     (input: Omit<NewPlan, 'id'>) => {
-      const plan: NewPlan = { ...input, id: newPlanId() };
+      // 옮긴 계획은 이름을 쓸 때의 동의를 이미 지니고 온다 (movedPlan)
+      const plan: NewPlan = { consent: consentOf(accountRef.current), ...input, id: newPlanId() };
       enqueue({ kind: 'create', plan });
       return applyPlanOps([], [{ kind: 'create', plan }], new Date().toISOString())[0];
     },
-    [enqueue],
+    [enqueue, consentOf],
   );
 
-  const update = useCallback((id: string, patch: PlanPatch) => enqueue({ kind: 'update', id, patch }), [enqueue]);
+  const update = useCallback(
+    (id: string, patch: PlanPatch) =>
+      enqueue({ kind: 'update', id, patch: patch.title === undefined ? patch : { ...patch, consent: consentOf(accountRef.current) } }),
+    [enqueue, consentOf],
+  );
   const remove = useCallback((id: string) => enqueue({ kind: 'delete', id }), [enqueue]);
 
   const check = useCallback(
     async (id: string, result: PlanCheckResult, text?: string): Promise<CheckOutcome> => {
       const plan = plans.find((p) => p.id === id);
       if (!plan) return { kind: 'failed', message: '계획을 찾을 수 없어요.' };
-      // 못 했어는 기록을 만들지 않는다. 대기열(sendAll)이 나중에 보낼 때도 묻지 않는다 — 막는 것은 서버다
-      const answer = result === 'skipped' ? 'send' : await askBefore('record');
-      if (answer === 'cancel') return { kind: 'cancelled' };
-      const stayHome = answer === 'home';
+      // 못 했어는 기록을 만들지 않는다. 대기열(sendAll)이 나중에 보낼 때는 묻지 않고, 지금의 답이 그대로 따라간다
+      const sending = result === 'skipped' ? { consent: null, agreedHere: false } : await askBefore('record');
+      if (!sending) return { kind: 'cancelled' };
+      const { consent, agreedHere } = sending;
       const queueIt = (): CheckOutcome => {
-        enqueue({ kind: 'check', id, result, ...(text ? { text } : {}), ...(stayHome ? { stayHome } : {}) });
+        enqueue({ kind: 'check', id, result, ...(text ? { text } : {}), ...(consent ? { consent } : {}), ...(agreedHere ? { agreedHere } : {}) });
         return result === 'skipped' ? { kind: 'skipped' } : { kind: 'queued' };
       };
       if (mode === 'offline') return queueIt();
@@ -323,7 +328,7 @@ export function PlansProvider({ children }: { children: React.ReactNode }) {
       await flush();
       if (pendingPlanOpsFor(outbox.current, accountRef.current).some((p) => opPlanId(p.op) === id)) return queueIt();
       try {
-        const res = await api.checkPlan(id, { result, text, early: true, stayHome });
+        const res = await api.checkPlan(id, { result, text, early: true, consent, agreedHere });
         applySent(accountRef.current, { kind: 'check', id, result }, res.plan);
         if (res.alreadyChecked) return { kind: 'already' };
         if (res.linked) return { kind: 'linked', quests: res.quests ?? [], bonusXp: res.plan.bonusXp ?? 0 };

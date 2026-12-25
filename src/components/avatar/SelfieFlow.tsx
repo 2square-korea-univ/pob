@@ -105,7 +105,7 @@ export function SelfieFlow({
   const styles = useFStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const avatar = useAvatar();
-  const { view: consent, decide, refuse, refresh: refreshConsent } = useAiConsent();
+  const { view: consent, agree, refuse, refresh: refreshConsent } = useAiConsent();
   const { coatOn } = useFirstReward();
   const hero = useAvatarHero();
   const { view, online } = avatar;
@@ -178,7 +178,7 @@ export function SelfieFlow({
     const mine = press.current;
     const waited = webWait();
     setPhase({ name: 'ask', from, busy: true, note: null });
-    const saved = await decide('selfie', true);
+    const saved = await agree('selfie');
     const doors = saved === 'saved' ? await avatar.refresh() : null;
     if (!mine || press.current !== mine) return;
     const next = afterSelfieAgree({ saved, doors, waitedMs: waited() });
